@@ -1,6 +1,8 @@
 // Gestor de Tags · servidor interno (reemplaza los servicios de claude.ai: base de datos, usuario y avisos en tiempo real).
 // - Base de datos propia, según Gestor:Motor: "SQLite" (archivo Gestor:BaseDatos, la original) o "SqlServer"
-//   (Gestor:ConexionSql, etapa 1 de la arquitectura nueva). NUNCA se conecta a HISTORIAN03.
+//   (Gestor:ConexionSql, etapa 1 de la arquitectura nueva). La base propia nunca está en HISTORIAN03.
+// - Etapa 2 (solo con SqlServer): catálogo vivo. Lee la configuración de HISTORIAN03 una vez al día, SOLO con SELECT
+//   y siempre a través del gobernador (Historian.cs). Página /catalogo para administradores.
 // - Usuario: cuenta de Windows (Negotiate/NTLM/Kerberos). En modo "Desarrollo" un usuario fijo, solo desde esta PC.
 // - La página es el mismo HTML del reporte; al entregarla se le agrega /claude-local.js, que imita window.claude.use().
 using System.Collections.Concurrent;
@@ -21,13 +23,17 @@ string Abs(string p) => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine
 
 bool EsSqlServer() => string.Equals(cfg.Motor, "SqlServer", StringComparison.OrdinalIgnoreCase);
 IAlmacen AbrirAlmacen() => EsSqlServer() ? new AlmacenSqlServer(cfg.ConexionSql) : new AlmacenSqlite(Abs(cfg.BaseDatos));
+// Etapa 2: lectura de HISTORIAN03 (solo con Motor = SqlServer). Todo pasa por el gobernador.
+var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg>() ?? new HistorianCfg();
 
 /* ---- Comandos (no levantan la web) ----
    importar <carpeta> [--reemplazar]                      carpeta exportada de claude.ai → base configurada
    migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  SQLite (solo lectura) → SQL Server, y verifica que la API responda igual
    exportar <archivo.json[.gz]>                           respaldo portátil de la base configurada
-   importar-respaldo <archivo> [--reemplazar]             carga un respaldo portátil en SQL Server (mudanza a otra instancia) */
-if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo")
+   importar-respaldo <archivo> [--reemplazar]             carga un respaldo portátil en SQL Server (mudanza a otra instancia)
+   revisar-catalogo [--simulacion <carpeta>]              una revisión de configuración de HISTORIAN03, ahora (o contra una foto simulada)
+   exportar-foto <carpeta>                                guarda la foto de configuración de HISTORIAN03 como JSON (para simulaciones) */
+if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto")
 {
     string? Arg(string nombre) { var i = Array.IndexOf(args, nombre); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
     var reemplazar = args.Contains("--reemplazar");
@@ -35,6 +41,32 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
     {
         switch (args[0])
         {
+            case "revisar-catalogo":
+                {
+                    if (!EsSqlServer()) { Console.WriteLine("El catálogo vivo necesita Gestor:Motor = SqlServer."); return; }
+                    if (Arg("--simulacion") is { } sim) hcfg.Simulacion = sim;
+                    var st = new AlmacenSqlServer(cfg.ConexionSql); var datos = new CatalogoDatos(st.Conexion);
+                    var gob = new Gobernador(hcfg, root) { Bitacora = datos.RegistrarConsulta };
+                    Console.WriteLine($"Base {st.Descripcion} · Historian: {gob.Origen}");
+                    var r = await new RevisionCatalogo(st.Conexion, gob, null).Ejecutar("comando revisar-catalogo", CancellationToken.None);
+                    Console.WriteLine($"Corrida {r.Corrida}{(r.LineaBase ? " (línea base)" : "")}: {RevisionCatalogo.Texto(r.Resumen, r.LineaBase)}");
+                    foreach (var a in r.Alertas) Console.WriteLine("  alerta: " + a);
+                    break;
+                }
+            case "exportar-foto":
+                {
+                    if (args.Length < 2) { Console.WriteLine("Uso: exportar-foto <carpeta>"); return; }
+                    var dir = Path.GetFullPath(args[1]); Directory.CreateDirectory(dir);
+                    CatalogoDatos? datos = EsSqlServer() ? new CatalogoDatos(new AlmacenSqlServer(cfg.ConexionSql).Conexion) : null;
+                    var gob = new Gobernador(hcfg, root) { Bitacora = r => { datos?.RegistrarConsulta(r); Console.WriteLine($"  {r.Plantilla}: {r.Resultado}, {r.Filas} filas, {r.DuracionMs} ms {r.Error}"); } };
+                    Console.WriteLine($"Foto de {gob.Origen} → {dir}");
+                    foreach (var p in Plantillas.Foto.Append("historia_tags"))
+                    {
+                        Gobernador.GuardarSimulacion(await gob.Consultar(p, "comando exportar-foto"), Path.Combine(dir, p + ".json"));
+                        await Task.Delay(1000);
+                    }
+                    break;
+                }
             case "importar":
                 {
                     if (args.Length < 2) { Console.WriteLine("Uso: importar <carpeta> [--reemplazar]"); return; }
@@ -92,6 +124,16 @@ if (!dev)
 builder.Services.AddSingleton<IAlmacen>(store);
 builder.Services.AddSingleton<Hub>();
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
+
+// Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
+CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null;
+if (store is AlmacenSqlServer sqlStore)
+{
+    catDatos = new CatalogoDatos(sqlStore.Conexion);
+    gobernador = new Gobernador(hcfg, root) { Bitacora = catDatos.RegistrarConsulta };
+    revision = new RevisionCatalogo(sqlStore.Conexion, gobernador, null);
+    builder.Services.AddHostedService(sp => new TareasCatalogo(revision, gobernador, hcfg, sp.GetRequiredService<ILogger<TareasCatalogo>>()));
+}
 
 var app = builder.Build();
 var hub = app.Services.GetRequiredService<Hub>();
@@ -256,7 +298,81 @@ app.MapGet("/api/v1/tags/{tid}", (string tid) =>
     return t == null ? Err(404, "not_found", "No existe un tag con ese ID.") : Results.Json(t, J);
 });
 
+/* ---- Etapa 2: catálogo vivo (solo administradores: el Owner y los de p3_config/admins) ---- */
+bool EsAdmin(Usuario u)
+{
+    if (u.Owner) return true;
+    var (_, d) = store.Get("p3_config", "admins");
+    if (d == null || JsonNode.Parse(d.Data) is not JsonObject o) return false;
+    bool En(string k, string v) => (o[k] as JsonArray)?.Any(x => x is JsonValue jv && jv.TryGetValue<string>(out var s) && string.Equals(s, v, StringComparison.OrdinalIgnoreCase)) == true;
+    return En("uids", u.Uid) || En("emails", u.Correo);
+}
+string Quien(HttpContext ctx) { var u = U(ctx); return $"{u.Nombre} ({u.Cuenta})"; }
+IResult? NoAdmin(HttpContext ctx) => EsAdmin(U(ctx)) ? null : Err(403, "permission_denied", "Solo administradores.");
+IResult SinCatalogo() => Err(503, "unavailable", "El catálogo vivo necesita Gestor:Motor = SqlServer.");
+async Task<JsonObject?> Cuerpo(HttpContext ctx) { try { return await JsonNode.ParseAsync(ctx.Request.Body) as JsonObject; } catch { return null; } }
+
+app.MapGet("/catalogo", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "catalogo.html"), "text/html; charset=utf-8"));
+var cat = app.MapGroup("/api/catalogo");
+cat.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Estado(revision!, gobernador!, hcfg))));
+cat.MapPost("/revision", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (revision == null || gobernador == null) return SinCatalogo();
+    if (!hcfg.Activo) return Err(409, "failed_precondition", "La lectura de HISTORIAN03 está desactivada (Gestor:Historian:Activo).");
+    if (revision.EnCurso) return Err(409, "failed_precondition", "Ya hay una revisión en curso.");
+    if (gobernador.PausaHasta is { } h) return Err(409, "failed_precondition", $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} (3 fallas seguidas).");
+    if (!await RevisionCatalogo.Responde(hcfg, gobernador, ctx.RequestAborted)) return Err(503, "unavailable", "HISTORIAN03 no responde. ¿Está conectada la VPN?");
+    var por = Quien(ctx);
+    _ = Task.Run(async () => { try { await revision.Ejecutar(por, CancellationToken.None); } catch (Exception e) { app.Logger.LogWarning("Revisión pedida por {p}: {m}", por, e.Message); } });
+    return Results.Accepted();
+});
+cat.MapGet("/alertas", (HttpContext ctx, string? estado, int? limite) =>
+    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", limite ?? 300))));
+cat.MapPost("/alertas/revisar", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (catDatos == null) return SinCatalogo();
+    var b = await Cuerpo(ctx);
+    var comentario = (b?["comentario"] as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : "";
+    if (comentario.Length < 3) return Err(400, "invalid_argument", "El comentario es obligatorio.");
+    var ids = (b?["ids"] as JsonArray)?.Select(x => x is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0).Where(n => n > 0).ToList() ?? new();
+    if (ids.Count == 0) return Err(400, "invalid_argument", "Falta la lista de alertas.");
+    return Results.Json(new { revisadas = catDatos.Revisar(ids, comentario.Length > 2000 ? comentario[..2000] : comentario, Quien(ctx)) });
+});
+cat.MapGet("/tags", (HttpContext ctx, string? q, string? central, string? estado, string? clasif, int? pagina, int? porPagina) =>
+    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Tags(q, central, estado, clasif, pagina ?? 0, porPagina ?? 100))));
+cat.MapGet("/tags/{tid}", (HttpContext ctx, string tid) =>
+    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : catDatos.Tag(tid) is { } t ? Results.Json(t) : Err(404, "not_found", "No existe un tag con ese ID.")));
+cat.MapPut("/tags/{tid}/clasificacion", async (HttpContext ctx, string tid) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (catDatos == null) return SinCatalogo();
+    var b = await Cuerpo(ctx); if (b == null) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
+    string? V(string k) => (b[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
+    var error = catDatos.Clasificar(tid, V("central"), V("unidad"), V("sistema"), V("equipo"), Quien(ctx));
+    return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
+});
+cat.MapDelete("/tags/{tid}/clasificacion", (HttpContext ctx, string tid) =>
+    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : catDatos.QuitarManual(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene corrección manual.")));
+cat.MapPost("/fusionar", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (catDatos == null) return SinCatalogo();
+    var b = await Cuerpo(ctx);
+    string V(string k) => (b?[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : "";
+    if (V("comentario").Length < 3) return Err(400, "invalid_argument", "El comentario es obligatorio.");
+    var error = catDatos.Fusionar(V("baja").ToUpperInvariant(), V("alta").ToUpperInvariant(), V("comentario"), Quien(ctx));
+    return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
+});
+cat.MapGet("/consultas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Consultas(limite ?? 100))));
+cat.MapGet("/corridas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Corridas(limite ?? 30))));
+cat.MapGet("/listas", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Listas())));
+
+if (revision != null) revision.Log = app.Logger;
 app.Logger.LogInformation("Gestor de Tags · base {db} · autenticación {a}", store.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows");
+if (gobernador != null)
+    app.Logger.LogInformation("Catálogo vivo: Historian {h}{a} · revisión diaria cada 24 h (se revisa cada {m} min)", gobernador.Origen, hcfg.Activo ? "" : " (DESACTIVADO)", hcfg.RevisarCadaMin);
 app.Run();
 
 /* ======================================================================== */

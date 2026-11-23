@@ -2,11 +2,10 @@
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.
 
-- **Nunca se conecta a HISTORIAN03.** Su base propia puede ser:
+- **Base propia**, que se elige con `Gestor:Motor`. La conexión a la base propia rechaza cualquier servidor cuyo nombre contenga "HISTORIAN". Puede ser:
   - SQL Server Express, base `GestorTags`: **la que usa el Gestor real desde el 23-11-2026** (etapa 1 de la arquitectura nueva, ver *Base en SQL Server* más abajo);
   - un archivo SQLite, `datos\gestor.db`: la original, que quedó congelada en el estado del 23-11-2026.
-
-  Se elige con `Gestor:Motor`. La conexión rechaza cualquier servidor cuyo nombre contenga "HISTORIAN".
+- **Desde la etapa 2 lee HISTORIAN03, solo con SELECT de configuración**, una vez al día y a través del gobernador de consultas (ver *Catálogo vivo* más abajo). Nunca escribe en el Historian.
 - La página es `reportes\Reporte_Situacion_Actual_Tags.html` sin cambios. El servidor le agrega `web\claude-local.js`, que ofrece la misma interfaz que claude.ai: base de datos, usuario y avisos en tiempo real.
 - Cada persona entra con su **cuenta de Windows**. No hay contraseñas nuevas.
 
@@ -47,6 +46,11 @@ Las dos cosas requieren autorización de TI.
 | `Usuarios` | Nombre visible y, si corresponde, el `uid` que la persona tenía en claude.ai (así conserva su bitácora y borradores) |
 | `Nombres` | Nombres de personas que trabajaron en claude.ai, para mostrarlos en la bitácora |
 | `GrupoPermitido` | Opcional: grupo de Active Directory autorizado (p. ej. `COOPELESCA\GG_GestorTags`). Vacío = cualquier cuenta del dominio |
+| `Historian:Activo` | `true`: la revisión diaria lee HISTORIAN03. `false`: no se consulta nada |
+| `Historian:Servidor`, `Historian:Base` | `HISTORIAN03` y `Runtime` |
+| `Historian:Simulacion` | Carpeta con una foto JSON que reemplaza al Historian (solo para pruebas). Vacío = el Historian real |
+| `Historian:RevisarCadaMin` | Cada cuántos minutos se revisa si toca la revisión diaria (15) |
+| `Historian:ZonaHoraria` | Zona de las fechas `DateCreated` del Historian, que vienen en hora local (`Central America Standard Time`, UTC−6) |
 
 ## Reglas de acceso (iguales a claude.ai)
 
@@ -92,10 +96,11 @@ La aplicación crea sola la base la primera vez. La base nueva:
 
 | Esquema | Tablas | Contenido |
 |---|---|---|
-| `gestion` | `docs`, `cambios`, `usuarios` | Lo mismo que el archivo SQLite: documentos de la página, bitácora y usuarios |
-| `catalogo` | `tag` | El ID estable de cada tag (`TG-000123`) |
-| `operacion` | `version_esquema` | Qué versión del esquema está aplicada |
-| `ingesta`, `series` | (vacíos) | Se llenan en las etapas 2 a 5 |
+| `gestion` | `docs`, `cambios`, `usuarios`; `alerta` (etapa 2) | Lo mismo que el archivo SQLite: documentos de la página, bitácora y usuarios. Además, las alertas de cambios |
+| `catalogo` | `tag`; `tag_historian`, `tag_version`, `infra_version`, `clasificacion` (etapa 2) | El ID estable de cada tag (`TG-000123`), su estado frente al Historian, su historia y su clasificación |
+| `operacion` | `version_esquema`; `consulta`, `tarea` (etapa 2) | Versión del esquema (hoy 2), bitácora de consultas a HISTORIAN03 y última corrida de cada tarea |
+| `ingesta` | `corrida`, `foto` (etapa 2) | Cada revisión y la foto cruda de la configuración (90 días) |
+| `series` | (vacío) | Se llena en las etapas 4 y 5 |
 
 Las rutas e IDs se comparan exacto (intercalación binaria), igual que en SQLite. La API v1 responde byte por byte igual con los dos motores.
 
@@ -123,6 +128,82 @@ Sin `--reemplazar`, ninguna carga escribe en una base que ya tenga datos.
 ```powershell
 $env:Gestor__Motor='SqlServer'; $env:Gestor__ConexionSql='Server=localhost;Database=GestorTags_prueba;Integrated Security=true;TrustServerCertificate=true;Encrypt=false'
 ```
+
+## Catálogo vivo (etapa 2 de la arquitectura nueva)
+
+Solo funciona con `Motor = SqlServer`. La página es **http://localhost:5080/catalogo**, y solo entran los administradores: el Owner y las cuentas de `p3_config/admins`.
+
+### Qué hace
+
+Una vez al día lee la **configuración** de HISTORIAN03, la compara con el catálogo y:
+
+- guarda una foto cruda de cada tag, topic, IOServer, nodo IDAS y unidad (`ingesta.foto`, 90 días);
+- guarda la historia de atributos de cada tag con vigencia desde–hasta (`catalogo.tag_version`) y la de topics, IOServers, nodos IDAS y unidades (`catalogo.infra_version`);
+- detecta altas, bajas, renombres y cambios de configuración y de adquisición, y genera **alertas agrupadas por topic** (`gestion.alerta`):
+  - los tags `Sys*` entran al catálogo y a su historia, pero no generan alertas;
+  - las alertas quedan **pendientes** hasta que un administrador las marca como revisadas, con un comentario obligatorio;
+- clasifica cada tag por central, unidad y sistema (`catalogo.clasificacion`):
+  - si tiene ficha con ruta, usa lo decidido en la ficha (origen `ficha`);
+  - si no, la deduce de lo que dicen las fichas sobre el mismo topic, el mismo inicio de nombre o las mismas palabras (origen `auto`), y guarda la regla que aplicó;
+  - la corrección manual desde la página manda siempre (origen `manual`);
+  - el nivel *equipo* queda vacío hasta que exista una lista de equipos.
+
+**Todos los tags tienen `TG-`**, también los que no tienen ficha. Esos tags no aparecen en la API v1, que sigue siendo la de las fichas y responde igual que antes.
+
+### Cuándo corre
+
+- Cada 15 min, la aplicación revisa si la última revisión correcta tiene 24 h o más (hora real) y si HISTORIAN03 responde: abre el puerto 1433, sin hacer ninguna consulta.
+  - Si las dos cosas se cumplen, lanza la revisión. Mientras el Gestor viva en esta PC, eso ocurre al encenderla con la VPN conectada.
+- Botón **Revisar ahora** en la página.
+- Comando: `revisar-catalogo`.
+
+### Protección de HISTORIAN03 (gobernador, `Historian.cs`)
+
+- Solo las plantillas SELECT escritas en `Plantillas`, sin SQL de usuarios: `Tag`, `AnalogTag` + `EngineeringUnit`, `DiscreteTag` + `Message`, `StringTag`, `Topic`, `IOServer`, `IODriver` y `EngineeringUnit`. `TagHistory` solo se lee para la línea base. Todas llevan TOP.
+- Cada plantilla pasa por la **misma guardia** de `sql\ejecutar_consulta.ps1`, al iniciar y antes de cada envío.
+- 2 consultas a la vez como máximo; 30 s de tiempo límite.
+- Cada consulta corre dentro de una transacción que se deshace al terminar.
+- Sin reintentos: tras 3 fallas seguidas, pausa de 15 min.
+- Si responde lento, alarga las pausas.
+- Conexión con `ApplicationIntent=ReadOnly` y `Application Name=GestorTags`.
+- **Bitácora** de cada consulta (`operacion.consulta`, 1 año), visible en la página.
+- Una revisión son 8 consultas de configuración, de 20 ms a 250 ms cada una (medido el 23-11-2026).
+
+### Línea base (primera revisión)
+
+- Enlaza cada `TG-` de las fichas con su tag por nombre. Los nombres con la Ñ o el ° dañados en la exportación del 29-10 se enlazan por coincidencia tolerante.
+- Los tags sin ficha reciben un `TG-` nuevo.
+- Las fichas cuyo tag ya está enlazado con otra ficha (por ejemplo, documentos de `p3_cr` o `p3_asg`) quedan como **duplicado**.
+- Carga como **historia previa** las versiones que guarda el propio Historian en `TagHistory` (desde abril de 2021), con los tags que ya no existen como **baja** y fecha desconocida.
+- No genera alertas.
+
+### Renombres
+
+El Historian no renombra: crea el tag nuevo y borra el viejo. Por eso, cuando un tag desaparece y otro aparece, se emparejan:
+
+1. por la misma clave (`TagId` o `wwTagKey`);
+2. por la misma **dirección** (IOServer + topic + ItemName).
+
+Si la dirección no identifica a uno solo (hoy 93 tags comparten 46 direcciones), sale una alerta de **posible renombre**. Un administrador lo confirma en la página, en la ficha del tag nuevo con «Confirmar renombre»: el tag nuevo toma el `TG-` del viejo, y el `TG-` del nuevo queda como `fusionado` y nunca se reutiliza.
+
+### Fechas
+
+Las fechas del Gestor están en UTC. `DateCreated` del Historian viene en hora local del servidor (UTC−6) y se convierte. Esto se comprobó el 23-11-2026: el servidor está en UTC−6 y las altas se concentran entre las 7 y las 17 h.
+
+### Comandos y pruebas
+
+| Comando | Qué hace |
+|---|---|
+| `revisar-catalogo [--simulacion <carpeta>]` | Una revisión ahora, contra HISTORIAN03 o contra una foto simulada |
+| `exportar-foto <carpeta>` | Guarda la foto de configuración de HISTORIAN03 (más `TagHistory`) como JSON, a través del gobernador. Sirve para armar simulaciones |
+
+Prueba del 23-11-2026, sobre `GestorTags_prueba` con la foto real y una copia modificada:
+
+- línea base: 5.258 tags, 4.866 enlazados con su ficha (76 por coincidencia tolerante), 392 sin ficha, 3 fichas duplicadas, y 4.937 versiones previas con 1.920 tags eliminados;
+- la copia modificada generó exactamente las 11 alertas esperadas: alta, baja, renombre por dirección, posible renombre, configuración, adquisición, topic modificado y tag que reaparece con su `TG-`. El cambio en un tag `Sys*` no alertó;
+- una segunda corrida con la misma foto no generó cambios;
+- funcionaron la confirmación de renombre, la corrección manual, el reconocimiento de alertas y el bloqueo para quien no es administrador (403);
+- el respaldo portátil incluye el catálogo vivo, y la mudanza de ida y vuelta salió idéntica.
 
 ## Pasar al servidor de la empresa
 

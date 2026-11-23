@@ -1,0 +1,215 @@
+// Gestor de Tags · etapa 2 · único punto de acceso a HISTORIAN03 (SOLO LECTURA).
+// Reglas (documento de arquitectura, "Protección de HISTORIAN03"):
+//  - solo plantillas SELECT escritas aquí, sin SQL de usuarios; cada una pasa por la misma guardia que sql\ejecutar_consulta.ps1;
+//  - 2 consultas a la vez como máximo, 30 s de tiempo límite, siempre con TOP;
+//  - sin reintentos en ciclo: tras 3 fallas seguidas se pausa 15 minutos;
+//  - cada consulta queda en la bitácora (operacion.consulta);
+//  - defensa adicional: cada consulta corre dentro de una transacción que se deshace al terminar.
+// La cuenta de desarrollo (aaUsers) tiene EXECUTE en 197 procedimientos: por eso la guardia no es opcional.
+using System.Data;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
+
+public sealed class HistorianCfg
+{
+    public bool Activo { get; set; } = true;            // false: el Gestor no consulta el Historian
+    public string Servidor { get; set; } = "HISTORIAN03";
+    public string Base { get; set; } = "Runtime";
+    public string Simulacion { get; set; } = "";        // carpeta con fotos JSON que reemplaza al Historian (pruebas)
+    public int RevisarCadaMin { get; set; } = 15;       // cada cuánto se revisa si toca la revisión diaria
+    // DateCreated de Tag y TagHistory viene en hora local del servidor (UTC−6, comprobado el 23-11-2026: las altas
+    // se concentran entre 7 y 17 h). El Gestor guarda todo en UTC.
+    public string ZonaHoraria { get; set; } = "Central America Standard Time";
+}
+
+/* Misma lista prohibida que sql\ejecutar_consulta.ps1: se revisa el texto sin comentarios ni literales. */
+public static class Guardia
+{
+    static readonly Regex Prohibido = new(
+        @"\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE|DENY|EXEC|EXECUTE|DBCC|BACKUP|RESTORE|KILL|SHUTDOWN|INTO|OPENROWSET|OPENQUERY|RECONFIGURE)\b|\b(sp_|xp_|ww_|aa)\w*\s*\(?|#\w",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /* null si es de solo lectura; si no, las palabras encontradas. */
+    public static string? Revisar(string sql)
+    {
+        var limpio = Regex.Replace(sql, @"(?s)/\*.*?\*/", " ");
+        limpio = Regex.Replace(limpio, @"--[^\r\n]*", " ");
+        limpio = Regex.Replace(limpio, @"'([^']|'')*'", "''");
+        var h = Prohibido.Matches(limpio).Select(m => m.Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return h.Count == 0 ? null : string.Join(", ", h);
+    }
+}
+
+/* Las únicas consultas que el Gestor puede hacer a HISTORIAN03 en la etapa 2: solo tablas de configuración, con TOP. */
+public static class Plantillas
+{
+    public static readonly IReadOnlyDictionary<string, string> Sql = new Dictionary<string, string>
+    {
+        ["ping"] = "SELECT 1 AS ok",
+        ["tags"] = @"SELECT TOP 20000 TagName, wwTagKey, TagId, TagType, Description, IOServerKey, TopicKey, ItemName, AcquisitionType, AcquisitionRate,
+                       StorageType, StorageRate, TimeDeadband, DeadbandType, ServerTimeStamp, ChannelStatus, AIHistory, CurrentEditor, Status, DateCreated, CreatedBy
+                     FROM Tag ORDER BY TagName",
+        ["analogicos"] = @"SELECT TOP 20000 a.TagName, e.Unit, a.MinEU, a.MaxEU, a.MinRaw, a.MaxRaw, a.Scaling, a.RawType, a.ValueDeadband, a.IntegerSize,
+                       a.SignedInteger, a.RateDeadband, a.InterpolationType, a.RolloverValue
+                     FROM AnalogTag a LEFT JOIN EngineeringUnit e ON e.EUKey = a.EUKey ORDER BY a.TagName",
+        ["discretos"] = @"SELECT TOP 20000 d.TagName, m.Message0, m.Message1 FROM DiscreteTag d LEFT JOIN Message m ON m.MessageKey = d.MessageKey ORDER BY d.TagName",
+        ["textos"] = "SELECT TOP 20000 TagName, MaxLength, DoubleByte FROM StringTag ORDER BY TagName",
+        ["topics"] = "SELECT TOP 5000 TopicKey, IOServerKey, StorageNodeKey, Name, TimeOut, Status, LateData, IdleDuration, ProcessingInterval FROM Topic ORDER BY TopicKey",
+        ["ioservers"] = "SELECT TOP 2000 IOServerKey, IODriverKey, StorageNodeKey, ApplicationName, Path, ComputerName, AltComputerName, AutoStart, ExeType, Status FROM IOServer ORDER BY IOServerKey",
+        ["iodrivers"] = @"SELECT TOP 500 IODriverKey, StorageNodeKey, ComputerName, AltComputerName, StoreForwardMode, StoreForwardPath, MinMBThreshold, Status, Enabled,
+                       StoreForwardDuration, AutonomousStartupTimeout, BufferCount, FileChunkSize, ForwardingDelay, ConnectionTimeout
+                     FROM IODriver ORDER BY IODriverKey",
+        ["unidades"] = "SELECT TOP 2000 EUKey, Unit, DefaultTagRate, IntegralDivisor FROM EngineeringUnit ORDER BY EUKey",
+        // Historia de versiones que guarda el propio Historian (desde 2021). Solo se lee para armar la línea base.
+        ["historia_tags"] = @"SELECT TOP 20000 TagId, TagName, Description, AcquisitionType, StorageType, StorageRate, TagType, TimeDeadband, DateCreated, CreatedBy,
+                       Unit, MinEU, MaxEU, MinRaw, MaxRaw, Scaling, RawType, ValueDeadband, RateDeadband, InterpolationType, Message0, Message1, MaxLength
+                     FROM TagHistory ORDER BY DateCreated, TagName",
+    };
+    /* Las que forman la foto diaria de configuración, en el orden en que se piden. */
+    public static readonly string[] Foto = { "ioservers", "iodrivers", "topics", "unidades", "tags", "analogicos", "discretos", "textos" };
+}
+
+/* Valor de una celda como texto canónico: así la foto real y la simulada se comparan igual. */
+public static class Canon
+{
+    public static string? Texto(object? v) => v switch
+    {
+        null or DBNull => null,
+        string s => s,
+        bool b => b ? "1" : "0",
+        double d => d.ToString("R", CultureInfo.InvariantCulture),
+        float f => f.ToString("R", CultureInfo.InvariantCulture),
+        DateTime t => t.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture),
+        Guid g => g.ToString("D"),
+        byte[] bytes => Convert.ToHexString(bytes),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => v.ToString()
+    };
+}
+
+public sealed record RegistroConsulta(DateTime Inicio, int DuracionMs, string Plantilla, string Origen, string? Detalle, int? Filas, string Resultado, string? Error);
+
+public sealed class GobernadorPausado(DateTime hasta)
+    : Exception($"Las consultas a HISTORIAN03 están en pausa hasta las {hasta.ToLocalTime():HH:mm} (3 fallas seguidas).");
+
+public sealed class Gobernador
+{
+    public const int CuposMax = 2, FallasParaPausa = 3, TiempoLimiteSeg = 30;
+    static readonly TimeSpan Pausa = TimeSpan.FromMinutes(15);
+    readonly string? cs, carpetaSim;
+    readonly SemaphoreSlim cupos = new(CuposMax, CuposMax);
+    readonly object lk = new(); int fallas; DateTime pausaHasta = DateTime.MinValue; readonly Queue<int> ultimos = new();
+    public Action<RegistroConsulta>? Bitacora { get; set; }
+    public string Origen { get; }
+    public bool Simulado => carpetaSim != null;
+    public TimeZoneInfo Zona { get; }
+    /* Fecha del Historian (hora local del servidor) → UTC. */
+    public DateTime? Utc(string? s) =>
+        DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(d, DateTimeKind.Unspecified), Zona) : null;
+
+    public Gobernador(HistorianCfg c, string raiz)
+    {
+        try { Zona = TimeZoneInfo.FindSystemTimeZoneById(c.ZonaHoraria); }
+        catch (TimeZoneNotFoundException) { Zona = TimeZoneInfo.CreateCustomTimeZone("UTC-6", TimeSpan.FromHours(-6), "UTC-6", "UTC-6"); }
+        foreach (var (n, sql) in Plantillas.Sql)
+        {
+            var g = Guardia.Revisar(sql);
+            if (g != null) throw new InvalidOperationException($"La plantilla '{n}' no pasa la guardia de solo lectura: {g}");
+        }
+        if (!string.IsNullOrWhiteSpace(c.Simulacion))
+        {
+            carpetaSim = Path.GetFullPath(Path.IsPathRooted(c.Simulacion) ? c.Simulacion : Path.Combine(raiz, c.Simulacion));
+            Origen = "simulación (" + carpetaSim + ")";
+            return;
+        }
+        var b = new SqlConnectionStringBuilder
+        {
+            DataSource = c.Servidor, InitialCatalog = c.Base, IntegratedSecurity = true,
+            ApplicationIntent = ApplicationIntent.ReadOnly, ApplicationName = "GestorTags",   // así TI la reconoce en sus monitores
+            ConnectTimeout = 10, Encrypt = SqlConnectionEncryptOption.Optional, TrustServerCertificate = true, MaxPoolSize = CuposMax,
+        };
+        cs = b.ConnectionString;
+        Origen = $"{c.Servidor} / {c.Base}";
+    }
+
+    public DateTime? PausaHasta { get { lock (lk) return DateTime.UtcNow < pausaHasta ? pausaHasta : null; } }
+    /* Autofreno: si el tiempo medio de las últimas 10 consultas pasa de 5 s, las tareas alargan sus pausas. */
+    public bool Lento { get { lock (lk) return ultimos.Count >= 3 && ultimos.Average() > 5000; } }
+
+    public async Task<DataTable> Consultar(string plantilla, string origen, string? detalle = null, CancellationToken ct = default)
+    {
+        if (!Plantillas.Sql.TryGetValue(plantilla, out var sql)) throw new ArgumentException("Plantilla desconocida: " + plantilla);
+        var g = Guardia.Revisar(sql);
+        if (g != null) throw new InvalidOperationException("Guardia de solo lectura: " + g);
+        if (PausaHasta is { } h) throw new GobernadorPausado(h);
+        await cupos.WaitAsync(ct);
+        var inicio = DateTime.UtcNow; var sw = Stopwatch.StartNew(); DataTable? dt = null; string? error = null;
+        try
+        {
+            dt = carpetaSim != null ? LeerSimulacion(plantilla) : await Ejecutar(sql, ct);
+            lock (lk) fallas = 0;
+            return dt;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            error = e.Message;
+            lock (lk) { if (++fallas >= FallasParaPausa) { pausaHasta = DateTime.UtcNow + Pausa; fallas = 0; } }
+            throw;
+        }
+        finally
+        {
+            sw.Stop(); cupos.Release();
+            lock (lk) { ultimos.Enqueue((int)sw.ElapsedMilliseconds); while (ultimos.Count > 10) ultimos.Dequeue(); }
+            try { Bitacora?.Invoke(new RegistroConsulta(inicio, (int)sw.ElapsedMilliseconds, plantilla, origen, detalle, dt?.Rows.Count, error == null ? "ok" : "error", error)); }
+            catch { /* la bitácora nunca tumba una consulta */ }
+        }
+    }
+
+    async Task<DataTable> Ejecutar(string sql, CancellationToken ct)
+    {
+        await using var c = new SqlConnection(cs);
+        await c.OpenAsync(ct);
+        await using var t = (SqlTransaction)await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var dt = new DataTable();
+        await using (var k = new SqlCommand(sql, c, t) { CommandTimeout = TiempoLimiteSeg })
+        await using (var rd = await k.ExecuteReaderAsync(ct))
+            dt.Load(rd);
+        await t.RollbackAsync(ct);   // nada de lo que haga esta conexión queda guardado
+        return dt;
+    }
+
+    /* Simulación: <carpeta>\<plantilla>.json, un arreglo de objetos con valores de texto (o null). */
+    DataTable LeerSimulacion(string plantilla)
+    {
+        var dt = new DataTable();
+        if (plantilla == "ping") { dt.Columns.Add("ok", typeof(int)); dt.Rows.Add(1); return dt; }
+        var f = Path.Combine(carpetaSim!, plantilla + ".json");
+        if (!File.Exists(f)) throw new FileNotFoundException("La simulación no tiene " + plantilla + ".json", f);
+        var arr = JsonNode.Parse(File.ReadAllText(f)) as JsonArray ?? throw new InvalidDataException(f + " no es un arreglo JSON.");
+        foreach (var o in arr.OfType<JsonObject>())
+            foreach (var kv in o) if (!dt.Columns.Contains(kv.Key)) dt.Columns.Add(kv.Key, typeof(string));
+        foreach (var o in arr.OfType<JsonObject>())
+        {
+            var row = dt.NewRow();
+            foreach (var kv in o) row[kv.Key] = kv.Value is JsonValue v ? (object?)Canon.Texto(v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : v.ToJsonString()) ?? DBNull.Value : DBNull.Value;
+            dt.Rows.Add(row);
+        }
+        return dt;
+    }
+
+    /* Guarda una consulta como JSON de simulación (valores en texto canónico). */
+    public static void GuardarSimulacion(DataTable dt, string archivo)
+    {
+        var arr = new JsonArray();
+        foreach (DataRow r in dt.Rows)
+        {
+            var o = new JsonObject();
+            foreach (DataColumn col in dt.Columns) o[col.ColumnName] = Canon.Texto(r[col]);
+            arr.Add(o);
+        }
+        File.WriteAllText(archivo, arr.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+    }
+}

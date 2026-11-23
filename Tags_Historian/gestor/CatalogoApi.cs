@@ -1,0 +1,252 @@
+// Gestor de Tags · etapa 2 · lecturas y acciones del catálogo vivo para la página /catalogo (solo administradores).
+// Nada de esto consulta HISTORIAN03: todo sale de la base del Gestor. La revisión diaria es la única que lee el Historian.
+using System.Data;
+using System.Text.Json.Nodes;
+using Microsoft.Data.SqlClient;
+
+public sealed class CatalogoDatos(string cs)
+{
+    SqlConnection Abrir() { var c = new SqlConnection(cs); c.Open(); return c; }
+    static JsonNode? F(SqlDataReader rd, int i) => rd.IsDBNull(i) ? null : rd.GetValue(i) switch
+    {
+        DateTime d => JsonValue.Create(Fecha.Texto(d)), string s => JsonValue.Create(s), int n => JsonValue.Create(n), long n => JsonValue.Create(n),
+        bool b => JsonValue.Create(b), Guid g => JsonValue.Create(g.ToString("D")), var o => JsonValue.Create(o.ToString()),
+    };
+    static JsonObject Fila(SqlDataReader rd)
+    {
+        var o = new JsonObject();
+        for (var i = 0; i < rd.FieldCount; i++)
+        {
+            var n = rd.GetName(i);
+            // Columnas con JSON guardado (atributos, cambios, detalle, resumen) se entregan como objeto, no como texto.
+            if (n is "atributos" or "cambios" or "detalle" or "resumen" && !rd.IsDBNull(i) && rd.GetString(i).TrimStart() is ['{' or '[', ..] json) o[n] = JsonNode.Parse(json);
+            else o[n] = F(rd, i);
+        }
+        return o;
+    }
+    static JsonArray Filas(SqlCommand k) { var a = new JsonArray(); using var rd = k.ExecuteReader(); while (rd.Read()) a.Add(Fila(rd)); return a; }
+    static string Like(string q) => "%" + q.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
+
+    /* Bitácora de cada consulta a HISTORIAN03 (la llama el gobernador). */
+    public void RegistrarConsulta(RegistroConsulta r)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand(@"INSERT INTO operacion.consulta (inicio, duracion_ms, plantilla, origen, detalle, filas, resultado, error)
+            VALUES (@i, @d, @p, @o, @de, @f, @r, @e)", c);
+        k.Parameters.Add("@i", SqlDbType.DateTime2).Value = r.Inicio; k.Parameters.Add("@d", SqlDbType.Int).Value = r.DuracionMs;
+        k.Parameters.Add("@p", SqlDbType.VarChar, 60).Value = r.Plantilla; k.Parameters.Add("@o", SqlDbType.NVarChar, 100).Value = r.Origen;
+        k.Parameters.Add("@de", SqlDbType.NVarChar, 400).Value = (object?)r.Detalle ?? DBNull.Value; k.Parameters.Add("@f", SqlDbType.Int).Value = (object?)r.Filas ?? DBNull.Value;
+        k.Parameters.Add("@r", SqlDbType.VarChar, 20).Value = r.Resultado;
+        k.Parameters.Add("@e", SqlDbType.NVarChar, 1000).Value = r.Error == null ? DBNull.Value : r.Error.Length > 1000 ? r.Error[..1000] : r.Error;
+        k.ExecuteNonQuery();
+    }
+
+    public JsonObject Estado(RevisionCatalogo rev, Gobernador gob, HistorianCfg cfg)
+    {
+        using var c = Abrir();
+        var o = new JsonObject
+        {
+            ["historian"] = new JsonObject
+            {
+                ["origen"] = gob.Origen, ["activo"] = cfg.Activo, ["simulado"] = gob.Simulado, ["lento"] = gob.Lento,
+                ["pausaHasta"] = gob.PausaHasta is { } p ? Fecha.Texto(p) : null, ["revisionEnCurso"] = rev.EnCurso, ["revisarCadaMin"] = cfg.RevisarCadaMin,
+            },
+        };
+        using (var k = new SqlCommand("SELECT nombre, ultimo_inicio, ultimo_fin, ultimo_ok, resultado, mensaje FROM operacion.tarea WHERE nombre = @n", c))
+        { k.Parameters.Add("@n", SqlDbType.VarChar, 40).Value = RevisionCatalogo.Tarea; var a = Filas(k); o["tarea"] = a.Count > 0 ? a[0]!.DeepClone() : null; }
+        using (var k = new SqlCommand("SELECT TOP 1 id, inicio, fin, resultado, linea_base, origen, por, resumen, mensaje FROM ingesta.corrida ORDER BY id DESC", c))
+        { var a = Filas(k); o["ultimaCorrida"] = a.Count > 0 ? a[0]!.DeepClone() : null; }
+        var t = new JsonObject();
+        using (var k = new SqlCommand(@"SELECT estado, COUNT(*) FROM catalogo.tag_historian GROUP BY estado
+            UNION ALL SELECT 'sistema', COUNT(*) FROM catalogo.tag_historian WHERE sistema = 1 AND estado = 'vigente'
+            UNION ALL SELECT 'sin_revisar', COUNT(*) FROM catalogo.tag g WHERE NOT EXISTS (SELECT 1 FROM catalogo.tag_historian h WHERE h.num = g.num)
+            UNION ALL SELECT 'alertas_pendientes', COUNT(*) FROM gestion.alerta WHERE estado = 'pendiente'
+            UNION ALL SELECT 'clasif_' + origen, COUNT(*) FROM catalogo.clasificacion GROUP BY origen
+            UNION ALL SELECT 'clasif_incompleta', COUNT(*) FROM catalogo.clasificacion c JOIN catalogo.tag_historian h ON h.num = c.num
+                WHERE h.estado = 'vigente' AND h.sistema = 0 AND (c.central IS NULL OR c.unidad IS NULL OR c.sistema IS NULL)", c))
+        using (var rd = k.ExecuteReader()) while (rd.Read()) t[rd.GetString(0)] = rd.GetInt32(1);
+        o["totales"] = t;
+        return o;
+    }
+
+    public JsonArray Alertas(string estado, int limite)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand($@"SELECT TOP (@n) id, creada, corrida, tipo, grupo, titulo, cantidad, detalle, estado, revisada_por, revisada_en, comentario
+            FROM gestion.alerta {(estado == "todas" ? "" : "WHERE estado = @e")} ORDER BY id DESC", c);
+        k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 1000); k.Parameters.Add("@e", SqlDbType.VarChar, 20).Value = estado;
+        return Filas(k);
+    }
+
+    /* Marca alertas como revisadas, con comentario obligatorio. Devuelve cuántas cambió. */
+    public int Revisar(IEnumerable<long> ids, string comentario, string por)
+    {
+        using var c = Abrir(); using var t = c.BeginTransaction(); var n = 0;
+        using (var k = new SqlCommand("UPDATE gestion.alerta SET estado = 'revisada', revisada_por = @p, revisada_en = SYSUTCDATETIME(), comentario = @c WHERE id = @id AND estado = 'pendiente'", c, t))
+        {
+            k.Parameters.Add("@p", SqlDbType.NVarChar, 200).Value = por; k.Parameters.Add("@c", SqlDbType.NVarChar, 2000).Value = comentario;
+            var pid = k.Parameters.Add("@id", SqlDbType.BigInt);
+            foreach (var id in ids.Distinct().Take(1000)) { pid.Value = id; n += k.ExecuteNonQuery(); }
+        }
+        t.Commit(); return n;
+    }
+
+    const string ConsultaTags = @"
+        FROM catalogo.tag g
+        JOIN catalogo.tag_historian h ON h.num = g.num
+        LEFT JOIN catalogo.clasificacion c ON c.num = g.num
+        OUTER APPLY (SELECT TOP 1 x.atributos, x.desde FROM catalogo.tag_version x WHERE x.num = g.num
+                     ORDER BY CASE WHEN x.hasta IS NULL THEN 0 ELSE 1 END, x.desde DESC, x.id DESC) v";
+
+    public JsonObject Tags(string? q, string? central, string? estado, string? clasif, int pagina, int porPagina)
+    {
+        using var c = Abrir();
+        var donde = new List<string>();
+        if (!string.IsNullOrWhiteSpace(q)) donde.Add("(h.nombre LIKE @q OR g.tid = @qt OR JSON_VALUE(v.atributos, '$.Description') LIKE @q)");
+        if (!string.IsNullOrWhiteSpace(central)) donde.Add("c.central = @central");
+        if (!string.IsNullOrWhiteSpace(estado)) donde.Add("h.estado = @estado");
+        if (clasif == "incompleta") donde.Add("h.sistema = 0 AND (c.num IS NULL OR c.central IS NULL OR c.unidad IS NULL OR c.sistema IS NULL)");
+        else if (!string.IsNullOrWhiteSpace(clasif)) donde.Add("c.origen = @clasif");
+        using var k = new SqlCommand($@"SELECT g.tid, g.col AS ficha, h.nombre, h.estado, h.sistema AS es_sistema, h.alta, h.baja,
+                c.central, c.unidad, c.sistema, c.origen AS clasificacion,
+                JSON_VALUE(v.atributos, '$.Description') AS descripcion, JSON_VALUE(v.atributos, '$.Unit') AS unidad_ing, v.desde AS version_desde,
+                COUNT(*) OVER () AS total
+            {ConsultaTags} {(donde.Count > 0 ? "WHERE " + string.Join(" AND ", donde) : "")}
+            ORDER BY g.num OFFSET @off ROWS FETCH NEXT @n ROWS ONLY", c) { CommandTimeout = 60 };
+        k.Parameters.Add("@q", SqlDbType.NVarChar, 300).Value = Like(q?.Trim() ?? "");
+        k.Parameters.Add("@qt", SqlDbType.VarChar, 12).Value = (q?.Trim().ToUpperInvariant() ?? "") is { Length: <= 12 } s ? s : "";
+        k.Parameters.Add("@central", SqlDbType.VarChar, 20).Value = central ?? "";
+        k.Parameters.Add("@estado", SqlDbType.VarChar, 20).Value = estado ?? "";
+        k.Parameters.Add("@clasif", SqlDbType.VarChar, 20).Value = clasif ?? "";
+        porPagina = Math.Clamp(porPagina, 10, 500);
+        k.Parameters.Add("@off", SqlDbType.Int).Value = Math.Max(0, pagina) * porPagina; k.Parameters.Add("@n", SqlDbType.Int).Value = porPagina;
+        var filas = Filas(k);
+        var total = filas.Count > 0 ? filas[0]!["total"]!.GetValue<int>() : 0;
+        foreach (var f in filas) f!.AsObject().Remove("total");
+        return new JsonObject { ["total"] = total, ["pagina"] = pagina, ["porPagina"] = porPagina, ["tags"] = filas };
+    }
+
+    public JsonObject? Tag(string tid)
+    {
+        using var c = Abrir();
+        JsonObject o;
+        using (var k = new SqlCommand(@"SELECT g.num, g.tid, g.col AS ficha_coleccion, g.doc AS ficha_id, g.asignado, h.nombre, h.estado, h.sistema AS es_sistema, h.origen,
+                h.alta, h.baja, h.ww_tag_key, h.tag_id, h.fusionado_en, h.nota,
+                c.central, c.unidad, c.sistema, c.equipo, c.origen AS clasificacion, c.regla, c.actualizado AS clasificacion_fecha, c.por AS clasificacion_por
+            FROM catalogo.tag g LEFT JOIN catalogo.tag_historian h ON h.num = g.num LEFT JOIN catalogo.clasificacion c ON c.num = g.num WHERE g.tid = @t", c))
+        {
+            k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
+            var a = Filas(k); if (a.Count == 0) return null; o = a[0]!.AsObject(); a.RemoveAt(0);
+        }
+        var num = o["num"]!.GetValue<int>();
+        using (var k = new SqlCommand("SELECT id, desde, hasta, corrida, origen, nombre, atributos, cambios FROM catalogo.tag_version WHERE num = @n ORDER BY desde DESC, id DESC", c))
+        { k.Parameters.Add("@n", SqlDbType.Int).Value = num; o["versiones"] = Filas(k); }
+        using (var k = new SqlCommand(@"SELECT TOP 50 a.id, a.creada, a.tipo, a.titulo, a.estado FROM gestion.alerta a
+            WHERE EXISTS (SELECT 1 FROM OPENJSON(a.detalle, '$.items') WITH (tid varchar(12) '$.tid') i WHERE i.tid = @t) ORDER BY a.id DESC", c))
+        { k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid; o["alertas"] = Filas(k); }
+        return o;
+    }
+
+    /* Listas de clasificación: las mismas de la página (colección p3_valores). */
+    public JsonObject Listas()
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand(@"SELECT JSON_VALUE(data, '$.field') AS campo, JSON_VALUE(data, '$.code') AS codigo, JSON_VALUE(data, '$.desc') AS descripcion
+            FROM gestion.docs WHERE col = 'p3_valores' ORDER BY JSON_VALUE(data, '$.field'), TRY_CAST(JSON_VALUE(data, '$.ord') AS int), JSON_VALUE(data, '$.code')", c);
+        var o = new JsonObject();
+        using var rd = k.ExecuteReader();
+        while (rd.Read())
+        {
+            if (rd.IsDBNull(0) || rd.IsDBNull(1)) continue;
+            if (o[rd.GetString(0)] is not JsonArray a) o[rd.GetString(0)] = a = new JsonArray();
+            a.Add(new JsonObject { ["codigo"] = rd.GetString(1), ["descripcion"] = rd.IsDBNull(2) ? null : rd.GetString(2) });
+        }
+        return o;
+    }
+
+    /* Corrección manual: manda sobre la ficha y la deducción automática, y las revisiones siguientes la respetan. */
+    public string? Clasificar(string tid, string? central, string? unidad, string? sistema, string? equipo, string por)
+    {
+        var l = Listas();
+        string? Validar(string campo, string? v)
+        {
+            if (string.IsNullOrWhiteSpace(v)) return null;
+            return (l[campo] as JsonArray)?.Any(x => (string?)x!["codigo"] == v) == true ? null : $"'{v}' no está en la lista de {campo.ToLowerInvariant()}.";
+        }
+        var error = Validar("CENTRAL", central) ?? Validar("UNIDAD", unidad) ?? Validar("SISTEMA", sistema);
+        if (error != null) return error;
+        using var c = Abrir();
+        using var k = new SqlCommand(@"DECLARE @n int = (SELECT num FROM catalogo.tag WHERE tid = @t);
+            IF @n IS NULL BEGIN SELECT 0; RETURN; END
+            UPDATE catalogo.clasificacion SET central = @c, unidad = @u, sistema = @s, equipo = @q, origen = 'manual', regla = N'corrección manual', actualizado = SYSUTCDATETIME(), por = @p WHERE num = @n;
+            IF @@ROWCOUNT = 0 INSERT INTO catalogo.clasificacion (num, central, unidad, sistema, equipo, origen, regla, actualizado, por)
+                VALUES (@n, @c, @u, @s, @q, 'manual', N'corrección manual', SYSUTCDATETIME(), @p);
+            SELECT 1;", c);
+        k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
+        k.Parameters.Add("@c", SqlDbType.VarChar, 20).Value = string.IsNullOrWhiteSpace(central) ? DBNull.Value : central;
+        k.Parameters.Add("@u", SqlDbType.VarChar, 20).Value = string.IsNullOrWhiteSpace(unidad) ? DBNull.Value : unidad;
+        k.Parameters.Add("@s", SqlDbType.VarChar, 20).Value = string.IsNullOrWhiteSpace(sistema) ? DBNull.Value : sistema;
+        k.Parameters.Add("@q", SqlDbType.NVarChar, 60).Value = string.IsNullOrWhiteSpace(equipo) ? DBNull.Value : equipo.Trim();
+        k.Parameters.Add("@p", SqlDbType.NVarChar, 200).Value = por;
+        return (int)k.ExecuteScalar()! == 1 ? null : "No existe un tag con ese ID.";
+    }
+
+    /* Quita la corrección manual: la próxima revisión vuelve a clasificarlo (ficha o deducción). */
+    public bool QuitarManual(string tid)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand("DELETE x FROM catalogo.clasificacion x JOIN catalogo.tag g ON g.num = x.num WHERE g.tid = @t AND x.origen = 'manual'", c);
+        k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid; return k.ExecuteNonQuery() > 0;
+    }
+
+    /* Confirma un renombre que la revisión no pudo decidir sola: el tag nuevo (sin ficha) pasa a ser el mismo TG- del que se dio de baja.
+       El TG- del nuevo queda como "fusionado" y nunca se reutiliza. */
+    public string? Fusionar(string tidBaja, string tidAlta, string comentario, string por)
+    {
+        using var c = Abrir(); using var t = c.BeginTransaction();
+        (int num, string? col, string? estado, string? nombre) Leer(string tid)
+        {
+            using var k = new SqlCommand("SELECT g.num, g.col, h.estado, h.nombre FROM catalogo.tag g WITH (UPDLOCK) LEFT JOIN catalogo.tag_historian h ON h.num = g.num WHERE g.tid = @t", c, t);
+            k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid; using var rd = k.ExecuteReader();
+            return rd.Read() ? (rd.GetInt32(0), rd.IsDBNull(1) ? null : rd.GetString(1), rd.IsDBNull(2) ? null : rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3)) : (0, null, null, null);
+        }
+        var b = Leer(tidBaja); var a = Leer(tidAlta);
+        if (b.num == 0 || a.num == 0) return "No existe alguno de los dos TG-.";
+        if (b.estado != "baja") return $"{tidBaja} no está de baja.";
+        if (a.estado != "vigente") return $"{tidAlta} no está vigente.";
+        if (a.col != null) return $"{tidAlta} ya tiene ficha propia: no se puede fusionar automáticamente.";
+        var nota = $"renombre confirmado: antes {b.nombre} ({tidBaja}); {tidAlta} fusionado";
+        using (var k = new SqlCommand(@"
+            UPDATE catalogo.tag_version SET hasta = SYSUTCDATETIME() WHERE num = @b AND hasta IS NULL;
+            UPDATE catalogo.tag_version SET num = @b WHERE num = @a;
+            UPDATE x SET nombre = y.nombre, estado = 'vigente', baja = NULL, ww_tag_key = y.ww_tag_key, tag_id = y.tag_id, nota = @nota, actualizado = SYSUTCDATETIME()
+              FROM catalogo.tag_historian x JOIN catalogo.tag_historian y ON y.num = @a WHERE x.num = @b;
+            UPDATE catalogo.tag_historian SET estado = 'fusionado', fusionado_en = @b, nota = @nota, actualizado = SYSUTCDATETIME() WHERE num = @a;
+            DELETE FROM catalogo.clasificacion WHERE num = @a;
+            INSERT INTO gestion.alerta (creada, tipo, grupo, titulo, cantidad, detalle, estado, revisada_por, revisada_en, comentario)
+              VALUES (SYSUTCDATETIME(), 'renombre', NULL, @titulo, 1, @detalle, 'revisada', @p, SYSUTCDATETIME(), @com);", c, t))
+        {
+            k.Parameters.Add("@a", SqlDbType.Int).Value = a.num; k.Parameters.Add("@b", SqlDbType.Int).Value = b.num;
+            k.Parameters.Add("@nota", SqlDbType.NVarChar, 400).Value = nota;
+            k.Parameters.Add("@titulo", SqlDbType.NVarChar, 400).Value = $"Renombre confirmado: {b.nombre} → {a.nombre}";
+            k.Parameters.Add("@detalle", SqlDbType.NVarChar, -1).Value = new JsonObject { ["items"] = new JsonArray(new JsonObject { ["tid"] = tidBaja, ["antes"] = b.nombre, ["nombre"] = a.nombre, ["fusionado"] = tidAlta }) }.ToJsonString();
+            k.Parameters.Add("@p", SqlDbType.NVarChar, 200).Value = por; k.Parameters.Add("@com", SqlDbType.NVarChar, 2000).Value = comentario;
+            k.ExecuteNonQuery();
+        }
+        t.Commit(); return null;
+    }
+
+    public JsonArray Consultas(int limite)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand("SELECT TOP (@n) id, inicio, duracion_ms, plantilla, origen, detalle, filas, resultado, error FROM operacion.consulta ORDER BY id DESC", c);
+        k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 1000); return Filas(k);
+    }
+
+    public JsonArray Corridas(int limite)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand("SELECT TOP (@n) id, inicio, fin, resultado, linea_base, origen, por, mensaje FROM ingesta.corrida ORDER BY id DESC", c);
+        k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 500); return Filas(k);
+    }
+}

@@ -92,7 +92,88 @@ public sealed class AlmacenSqlServer : IAlmacen
                 INSERT INTO operacion.version_esquema (version, descripcion) VALUES (1, N'Etapa 1: documentos, bitácora, usuarios e IDs de tag');");
             t.Commit();
         }
+        if (actual < 2)
+        {
+            // Etapa 2: catálogo vivo. Un tag que solo existe en el Historian (sin ficha) también recibe su TG-: col/doc quedan vacíos.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE catalogo.tag DROP CONSTRAINT UQ_tag_doc",
+                $"ALTER TABLE catalogo.tag ALTER COLUMN col varchar(1000) {Bin} NULL",
+                $"ALTER TABLE catalogo.tag ALTER COLUMN doc varchar(200) {Bin} NULL",
+                "CREATE UNIQUE INDEX UX_tag_doc ON catalogo.tag (col, doc) WHERE col IS NOT NULL",
+                // Estado de cada TG- frente a HISTORIAN03.
+                @"CREATE TABLE catalogo.tag_historian (
+                    num int NOT NULL CONSTRAINT PK_tag_historian PRIMARY KEY,
+                    nombre nvarchar(256) NOT NULL,
+                    estado varchar(20) NOT NULL,                 -- vigente | baja | no_encontrado | fusionado
+                    sistema bit NOT NULL CONSTRAINT DF_tag_historian_sistema DEFAULT 0,
+                    origen varchar(20) NOT NULL,                 -- historian | ficha | taghistory
+                    alta datetime2(3) NULL, baja datetime2(3) NULL,
+                    ww_tag_key int NULL, tag_id uniqueidentifier NULL,
+                    fusionado_en int NULL, nota nvarchar(400) NULL,
+                    actualizado datetime2(3) NOT NULL)",
+                "CREATE INDEX IX_tag_historian_nombre ON catalogo.tag_historian (nombre)",
+                // Historia de atributos (SCD tipo 2): una versión abierta (hasta = NULL) por tag como máximo.
+                @"CREATE TABLE catalogo.tag_version (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_tag_version PRIMARY KEY,
+                    num int NOT NULL, desde datetime2(3) NOT NULL, hasta datetime2(3) NULL,
+                    corrida int NULL, origen varchar(20) NOT NULL,   -- revision | taghistory
+                    nombre nvarchar(256) NOT NULL, huella char(64) NOT NULL,
+                    atributos nvarchar(max) NOT NULL CONSTRAINT CK_tag_version_json CHECK (ISJSON(atributos) = 1),
+                    cambios nvarchar(max) NULL)",
+                "CREATE INDEX IX_tag_version_num ON catalogo.tag_version (num, desde)",
+                "CREATE UNIQUE INDEX UX_tag_version_abierta ON catalogo.tag_version (num) WHERE hasta IS NULL",
+                // Topics, IOServers, nodos IDAS y unidades de ingeniería, también con historia.
+                @"CREATE TABLE catalogo.infra_version (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_infra_version PRIMARY KEY,
+                    tipo varchar(20) NOT NULL, clave int NOT NULL, nombre nvarchar(400) NOT NULL,
+                    desde datetime2(3) NOT NULL, hasta datetime2(3) NULL, corrida int NULL, huella char(64) NOT NULL,
+                    atributos nvarchar(max) NOT NULL CONSTRAINT CK_infra_version_json CHECK (ISJSON(atributos) = 1),
+                    cambios nvarchar(max) NULL)",
+                "CREATE UNIQUE INDEX UX_infra_version_abierta ON catalogo.infra_version (tipo, clave) WHERE hasta IS NULL",
+                @"CREATE TABLE catalogo.clasificacion (
+                    num int NOT NULL CONSTRAINT PK_clasificacion PRIMARY KEY,
+                    central varchar(20) NULL, unidad varchar(20) NULL, sistema varchar(20) NULL, equipo nvarchar(60) NULL,
+                    origen varchar(20) NOT NULL,                 -- ficha | auto | manual | sistema
+                    regla nvarchar(400) NULL, actualizado datetime2(3) NOT NULL, por nvarchar(200) NULL)",
+                @"CREATE TABLE ingesta.corrida (
+                    id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_corrida PRIMARY KEY,
+                    tarea varchar(40) NOT NULL, inicio datetime2(3) NOT NULL, fin datetime2(3) NULL,
+                    resultado varchar(20) NOT NULL,              -- en_curso | ok | error
+                    linea_base bit NOT NULL CONSTRAINT DF_corrida_linea_base DEFAULT 0,
+                    origen nvarchar(400) NULL, por nvarchar(200) NULL, resumen nvarchar(max) NULL, mensaje nvarchar(2000) NULL)",
+                @"CREATE TABLE ingesta.foto (
+                    corrida int NOT NULL, tipo varchar(20) NOT NULL, clave nvarchar(256) NOT NULL, huella char(64) NOT NULL,
+                    datos nvarchar(max) NOT NULL,
+                    CONSTRAINT PK_foto PRIMARY KEY (corrida, tipo, clave))",
+                @"CREATE TABLE operacion.consulta (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_consulta PRIMARY KEY,
+                    inicio datetime2(3) NOT NULL, duracion_ms int NOT NULL, plantilla varchar(60) NOT NULL, origen nvarchar(100) NOT NULL,
+                    detalle nvarchar(400) NULL, filas int NULL, resultado varchar(20) NOT NULL, error nvarchar(1000) NULL)",
+                "CREATE INDEX IX_consulta_inicio ON operacion.consulta (inicio)",
+                @"CREATE TABLE operacion.tarea (
+                    nombre varchar(40) NOT NULL CONSTRAINT PK_tarea PRIMARY KEY,
+                    ultimo_inicio datetime2(3) NULL, ultimo_fin datetime2(3) NULL, ultimo_ok datetime2(3) NULL,
+                    resultado varchar(20) NULL, mensaje nvarchar(2000) NULL)",
+                @"CREATE TABLE gestion.alerta (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_alerta PRIMARY KEY,
+                    creada datetime2(3) NOT NULL, corrida int NULL, tipo varchar(30) NOT NULL, grupo nvarchar(300) NULL,
+                    titulo nvarchar(400) NOT NULL, cantidad int NOT NULL,
+                    detalle nvarchar(max) NOT NULL CONSTRAINT CK_alerta_json CHECK (ISJSON(detalle) = 1),
+                    estado varchar(20) NOT NULL CONSTRAINT DF_alerta_estado DEFAULT 'pendiente',
+                    revisada_por nvarchar(200) NULL, revisada_en datetime2(3) NULL, comentario nvarchar(2000) NULL)",
+                "CREATE INDEX IX_alerta_estado ON gestion.alerta (estado, creada)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (2, N'Etapa 2: catálogo vivo (versiones, clasificación, alertas y bitácora de consultas)')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
+
+    /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
+    public static readonly string[] TablasCatalogo =
+        { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta" };
+    public string Conexion => cs;
 
     SqlConnection Open() { var c = new SqlConnection(cs); c.Open(); return c; }
     static void Exec(SqlConnection c, SqlTransaction? t, string sql) { using var k = new SqlCommand(sql, c, t) { CommandTimeout = 120 }; k.ExecuteNonQuery(); }
@@ -113,15 +194,36 @@ public sealed class AlmacenSqlServer : IAlmacen
     }
     static int AsignarIds(SqlConnection c, SqlTransaction t, string? col, string? id)
     {
-        var nuevos = new List<(string col, string id)>();
+        var nuevos = new List<(string col, string id)>(); var nombres = new Dictionary<(string, string), string?>();
         using (var k = Cmd(c, t, @"SELECT d.col, d.id, d.data FROM gestion.docs d
                 WHERE d.col LIKE 'p3[_]%' AND NOT EXISTS (SELECT 1 FROM catalogo.tag x WHERE x.col = d.col AND x.doc = d.id)" +
                 (col != null ? " AND d.col = @c AND d.id = @i" : "")))
         {
             if (col != null) { PCol(k, "@c", col); PId(k, "@i", id!); }
             using var rd = k.ExecuteReader();
-            while (rd.Read()) if (ReglasTag.EsTag(rd.GetString(0), rd.GetString(2))) nuevos.Add((rd.GetString(0), rd.GetString(1)));
+            while (rd.Read())
+                if (ReglasTag.EsTag(rd.GetString(0), rd.GetString(2)))
+                {
+                    nuevos.Add((rd.GetString(0), rd.GetString(1)));
+                    nombres[(rd.GetString(0), rd.GetString(1))] = (JsonNode.Parse(rd.GetString(2)) as JsonObject)?["tag"]?.GetValue<string>();
+                }
         }
+        if (nuevos.Count == 0) return 0;
+        // Etapa 2: si el catálogo ya tiene ese tag del Historian sin ficha, la ficha toma su TG- (un tag, un solo ID).
+        using (var k = Cmd(c, t, "SELECT CASE WHEN OBJECT_ID('catalogo.tag_historian') IS NULL THEN 0 ELSE 1 END"))
+            if ((int)k.ExecuteScalar()! == 1)
+                foreach (var (cc, dd) in nuevos.ToList())
+                {
+                    if (nombres[(cc, dd)] is not { Length: > 0 } nombre) continue;
+                    int? num;
+                    using (var b = Cmd(c, t, @"SELECT TOP 1 g.num FROM catalogo.tag g WITH (UPDLOCK, HOLDLOCK) JOIN catalogo.tag_historian h ON h.num = g.num
+                            WHERE g.col IS NULL AND h.nombre = @n AND h.estado IN ('vigente', 'baja') ORDER BY CASE h.estado WHEN 'vigente' THEN 0 ELSE 1 END, g.num"))
+                    { PTexto(b, "@n", nombre, 256); num = b.ExecuteScalar() as int?; }
+                    if (num == null) continue;
+                    using (var u = Cmd(c, t, "UPDATE catalogo.tag SET col = @c, doc = @d WHERE num = @n"))
+                    { PCol(u, "@c", cc); PId(u, "@d", dd); u.Parameters.Add("@n", SqlDbType.Int).Value = num.Value; u.ExecuteNonQuery(); }
+                    nuevos.Remove((cc, dd));
+                }
         if (nuevos.Count == 0) return 0;
         nuevos.Sort((a, b) => { var x = string.CompareOrdinal(a.col, b.col); return x != 0 ? x : string.CompareOrdinal(a.id, b.id); });
         int n; using (var k = Cmd(c, t, "SELECT ISNULL(MAX(num),0) FROM catalogo.tag WITH (UPDLOCK, HOLDLOCK)")) n = (int)k.ExecuteScalar()!;
@@ -137,8 +239,9 @@ public sealed class AlmacenSqlServer : IAlmacen
     public List<TagApi> TagsApi(string? tid)
     {
         using var c = Open();
-        using var k = Cmd(c, null, "SELECT t.tid, t.col, t.doc, d.data FROM catalogo.tag t LEFT JOIN gestion.docs d ON d.col = t.col AND d.id = t.doc" +
-            (tid != null ? " WHERE t.tid = @t" : "") + " ORDER BY t.num");
+        // La API v1 sigue siendo la de las fichas: los tags que solo están en el Historian (col vacío) no aparecen aquí.
+        using var k = Cmd(c, null, "SELECT t.tid, t.col, t.doc, d.data FROM catalogo.tag t LEFT JOIN gestion.docs d ON d.col = t.col AND d.id = t.doc WHERE t.col IS NOT NULL" +
+            (tid != null ? " AND t.tid = @t" : "") + " ORDER BY t.num");
         if (tid != null) k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
         var r = new List<TagApi>(); using var rd = k.ExecuteReader();
         while (rd.Read()) r.Add(ReglasTag.Construir(rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3)));
@@ -272,7 +375,25 @@ public sealed class AlmacenSqlServer : IAlmacen
             while (rd.Read()) r.Usuarios.Add(new FilaUsuario(rd.GetString(0), rd.GetString(1), rd.IsDBNull(2) ? null : rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3),
                 rd.IsDBNull(4) ? null : rd.GetDateTime(4), rd.IsDBNull(5) ? null : rd.GetDateTime(5)));
         using (var k = Cmd(c, t, "SELECT num, tid, col, doc, asignado FROM catalogo.tag ORDER BY num")) using (var rd = k.ExecuteReader())
-            while (rd.Read()) r.Tags.Add(new FilaTag(rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetDateTime(4)));
+            while (rd.Read()) r.Tags.Add(new FilaTag(rd.GetInt32(0), rd.GetString(1), rd.IsDBNull(2) ? null : rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3), rd.GetDateTime(4)));
+        foreach (var tabla in TablasCatalogo)
+        {
+            using var k = Cmd(c, t, $"SELECT * FROM {tabla} ORDER BY 1"); using var rd = k.ExecuteReader();
+            var cols = Enumerable.Range(0, rd.FieldCount).Select(rd.GetName).ToArray(); var filas = new List<JsonArray>();
+            while (rd.Read())
+            {
+                var fila = new JsonArray();
+                for (var i = 0; i < rd.FieldCount; i++)
+                    fila.Add(rd.IsDBNull(i) ? null : rd.GetValue(i) switch
+                    {
+                        string s => JsonValue.Create(s), int n => JsonValue.Create(n), long n => JsonValue.Create(n), short n => JsonValue.Create(n),
+                        bool b => JsonValue.Create(b), DateTime d => JsonValue.Create(Fecha.Texto(d)), Guid g => JsonValue.Create(g.ToString("D")),
+                        var o => JsonValue.Create(Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture))
+                    });
+                filas.Add(fila);
+            }
+            if (filas.Count > 0) r.Tablas.Add(new TablaExtra(tabla, cols, filas));
+        }
         t.Commit(); return r;
     }
 
@@ -285,7 +406,11 @@ public sealed class AlmacenSqlServer : IAlmacen
             using var c = Open(); using var t = c.BeginTransaction();
             long hay; using (var k = Cmd(c, t, "SELECT (SELECT COUNT_BIG(*) FROM gestion.docs) + (SELECT COUNT_BIG(*) FROM gestion.cambios) + (SELECT COUNT_BIG(*) FROM catalogo.tag)")) hay = (long)k.ExecuteScalar()!;
             if (hay > 0 && !reemplazar) throw new InvalidOperationException("La base de SQL Server ya tiene datos. Use --reemplazar para borrarlos y cargar de nuevo.");
-            if (reemplazar) Exec(c, t, "DELETE FROM catalogo.tag; DELETE FROM gestion.docs; DELETE FROM gestion.cambios; DELETE FROM gestion.usuarios;");
+            if (reemplazar)
+            {
+                foreach (var tabla in TablasCatalogo.Reverse()) Exec(c, t, $"DELETE FROM {tabla}");
+                Exec(c, t, "DELETE FROM ingesta.foto; DELETE FROM catalogo.tag; DELETE FROM gestion.docs; DELETE FROM gestion.cambios; DELETE FROM gestion.usuarios;");
+            }
 
             var cambios = new DataTable(); cambios.Columns.Add("seq", typeof(long)); cambios.Columns.Add("col"); cambios.Columns.Add("id"); cambios.Columns.Add("tipo"); cambios.Columns.Add("at", typeof(DateTime)); cambios.Columns.Add("by");
             foreach (var r in x.Cambios) cambios.Rows.Add(r.Seq, r.Col, r.Id, r.Tipo, r.At, (object?)r.By ?? DBNull.Value);
@@ -300,8 +425,36 @@ public sealed class AlmacenSqlServer : IAlmacen
             Masivo(c, t, "gestion.usuarios", usuarios, SqlBulkCopyOptions.Default);
 
             var tags = new DataTable(); tags.Columns.Add("num", typeof(int)); tags.Columns.Add("tid"); tags.Columns.Add("col"); tags.Columns.Add("doc"); tags.Columns.Add("asignado", typeof(DateTime));
-            foreach (var r in x.Tags) tags.Rows.Add(r.Num, r.Tid, r.Col, r.Doc, r.Asignado);
+            foreach (var r in x.Tags) tags.Rows.Add(r.Num, r.Tid, (object?)r.Col ?? DBNull.Value, (object?)r.Doc ?? DBNull.Value, r.Asignado);
             Masivo(c, t, "catalogo.tag", tags, SqlBulkCopyOptions.Default);
+
+            // Catálogo vivo (etapa 2): cada tabla se arma con los tipos de la base de destino.
+            foreach (var te in x.Tablas)
+            {
+                if (!TablasCatalogo.Contains(te.Nombre)) throw new InvalidDataException("Tabla desconocida en el respaldo: " + te.Nombre);
+                var dt = new DataTable();
+                using (var k = Cmd(c, t, $"SELECT TOP 0 * FROM {te.Nombre}")) using (var rd = k.ExecuteReader()) dt.Load(rd);
+                foreach (DataColumn dc in dt.Columns) { dc.ReadOnly = false; dc.AllowDBNull = true; dc.AutoIncrement = false; dc.MaxLength = -1; }
+                foreach (var f in te.Filas)
+                {
+                    var row = dt.NewRow();
+                    for (var i = 0; i < te.Columnas.Length; i++)
+                    {
+                        var dc = dt.Columns[te.Columnas[i]] ?? throw new InvalidDataException($"La tabla {te.Nombre} no tiene la columna {te.Columnas[i]}.");
+                        var v = f[i];
+                        row[dc] = v == null ? DBNull.Value
+                            : dc.DataType == typeof(DateTime) ? Fecha.Leer(v.GetValue<string>()) ?? (object)DBNull.Value
+                            : dc.DataType == typeof(Guid) ? Guid.Parse(v.GetValue<string>())
+                            : dc.DataType == typeof(bool) ? v.GetValue<bool>()
+                            : dc.DataType == typeof(int) ? v.GetValue<int>()
+                            : dc.DataType == typeof(long) ? v.GetValue<long>()
+                            : dc.DataType == typeof(short) ? v.GetValue<short>()
+                            : v.GetValue<string>();
+                    }
+                    dt.Rows.Add(row);
+                }
+                Masivo(c, t, te.Nombre, dt, SqlBulkCopyOptions.KeepIdentity);
+            }
             t.Commit();
         }
         finally { wlock.Release(); }

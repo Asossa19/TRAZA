@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo vivo · Gestor de Tags</title>
+<style>
+  :root {
+    --fondo: #f5f6f8; --panel: #ffffff; --texto: #1c2430; --suave: #5b6675; --borde: #dde1e7; --acento: #0b6e4f; --acento-suave: #e3f2ec;
+    --alerta: #b4232c; --alerta-suave: #fbe9ea; --aviso: #9a6700; --aviso-suave: #fff4d6; --info: #1f5fbf; --info-suave: #e7effb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
+      --alerta: #ff7b84; --alerta-suave: #3a1c20; --aviso: #e8b64a; --aviso-suave: #352a12; --info: #7aa8ff; --info-suave: #1a2740; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--borde); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .sub { color: var(--suave); font-size: 13px; }
+  header a { margin-left: auto; color: var(--acento); }
+  nav { display: flex; gap: 4px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--borde); overflow-x: auto; }
+  nav button { border: 0; background: none; padding: 10px 14px; font: inherit; color: var(--suave); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+  nav button.activo { color: var(--texto); border-bottom-color: var(--acento); font-weight: 600; }
+  main { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }
+  .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 12px 0 18px; }
+  .tarjeta { background: var(--panel); border: 1px solid var(--borde); border-radius: 8px; padding: 10px 12px; }
+  .tarjeta .n { font-size: 22px; font-weight: 600; }
+  .tarjeta .t { color: var(--suave); font-size: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--borde); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  .panel h2 { font-size: 15px; margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+  th { font-size: 12px; color: var(--suave); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+  tr.clic { cursor: pointer; } tr.clic:hover td { background: var(--acento-suave); }
+  .tabla { max-height: 70vh; overflow: auto; border: 1px solid var(--borde); border-radius: 8px; background: var(--panel); }
+  .insignia { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; background: var(--info-suave); color: var(--info); white-space: nowrap; }
+  .i-alta, .i-vigente, .i-ok, .i-ficha { background: var(--acento-suave); color: var(--acento); }
+  .i-baja, .i-error, .i-no_encontrado { background: var(--alerta-suave); color: var(--alerta); }
+  .i-duplicado, .i-fusionado, .i-sistema, .i-revisada { background: var(--fondo); color: var(--suave); }
+  .i-renombre, .i-posible_renombre, .i-pendiente, .i-auto { background: var(--aviso-suave); color: var(--aviso); }
+  .suave { color: var(--suave); }
+  .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+  button.b, select, input, textarea { font: inherit; color: var(--texto); background: var(--panel); border: 1px solid var(--borde); border-radius: 6px; padding: 6px 10px; }
+  button.b { cursor: pointer; } button.b.primario { background: var(--acento); color: #fff; border-color: var(--acento); }
+  button.b:disabled { opacity: .5; cursor: default; }
+  .fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .msg { padding: 8px 12px; border-radius: 6px; margin: 8px 0; }
+  .msg.error { background: var(--alerta-suave); color: var(--alerta); } .msg.ok { background: var(--acento-suave); color: var(--acento); }
+  a { color: var(--acento); }
+  details > summary { cursor: pointer; }
+  .detalle { background: var(--fondo); border-radius: 6px; padding: 8px 10px; margin-top: 6px; }
+  .cambio { font-size: 12.5px; } .cambio del { color: var(--alerta); } .cambio ins { color: var(--acento); text-decoration: none; }
+  .dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; }
+  @media (max-width: 900px) { .dos { grid-template-columns: 1fr; } }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; } dt { color: var(--suave); }
+  .oculto { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Catálogo vivo</h1>
+  <span class="sub" id="origen">HISTORIAN03 · solo lectura</span>
+  <a href="/">Volver al reporte</a>
+</header>
+<nav id="pestanas">
+  <button data-p="resumen" class="activo">Resumen</button>
+  <button data-p="alertas">Alertas <span id="nAlertas" class="insignia i-pendiente oculto"></span></button>
+  <button data-p="catalogo">Catálogo</button>
+  <button data-p="bitacora">Bitácora de consultas</button>
+</nav>
+<main>
+  <div id="aviso"></div>
+
+  <section id="p-resumen">
+    <div class="panel">
+      <div class="fila"><h2 style="margin:0">Revisión diaria de configuración</h2>
+        <button class="b primario" id="revisar" style="margin-left:auto">Revisar ahora</button></div>
+      <dl id="tarea"></dl>
+    </div>
+    <div class="tarjetas" id="totales"></div>
+    <div class="panel"><h2>Últimas revisiones</h2><div id="corridas"></div></div>
+  </section>
+
+  <section id="p-alertas" class="oculto">
+    <div class="fila">
+      <select id="fEstadoAlerta"><option value="pendiente">Pendientes</option><option value="revisada">Revisadas</option><option value="todas">Todas</option></select>
+      <span class="suave" id="cuentaAlertas"></span>
+      <span style="margin-left:auto"></span>
+      <input id="comentario" placeholder="Comentario (obligatorio)" style="min-width:280px">
+      <button class="b primario" id="marcar">Marcar seleccionadas como revisadas</button>
+    </div>
+    <div class="tabla"><table><thead><tr><th><input type="checkbox" id="todas"></th><th>Fecha</th><th>Tipo</th><th>Alerta</th><th>Tags</th><th>Estado</th></tr></thead>
+      <tbody id="alertas"></tbody></table></div>
+  </section>
+
+  <section id="p-catalogo" class="oculto">
+    <div class="fila">
+      <input id="q" placeholder="Buscar nombre, TG- o descripción" style="min-width:280px">
+      <select id="fCentral"><option value="">Todas las centrales</option></select>
+      <select id="fEstado"><option value="">Todos los estados</option><option value="vigente">Vigentes</option><option value="baja">De baja</option>
+        <option value="no_encontrado">Fichas sin tag</option><option value="duplicado">Fichas duplicadas</option><option value="fusionado">Fusionados</option></select>
+      <select id="fClasif"><option value="">Toda clasificación</option><option value="ficha">De la ficha</option><option value="auto">Automática</option>
+        <option value="manual">Manual</option><option value="sistema">Sistema</option><option value="incompleta">Incompleta</option></select>
+      <span class="suave" id="cuentaTags"></span>
+      <span style="margin-left:auto"></span>
+      <button class="b" id="ant">‹</button><span id="pag" class="suave"></span><button class="b" id="sig">›</button>
+    </div>
+    <div class="dos">
+      <div class="tabla"><table><thead><tr><th>ID</th><th>Nombre</th><th>Estado</th><th>Central · unidad · sistema</th></tr></thead><tbody id="tags"></tbody></table></div>
+      <div id="ficha" class="panel"><p class="suave">Elija un tag de la lista para ver su historia y su clasificación.</p></div>
+    </div>
+  </section>
+
+  <section id="p-bitacora" class="oculto">
+    <p class="suave">Cada consulta que el Gestor hizo a HISTORIAN03, a través del gobernador (solo SELECT, 2 a la vez como máximo, 30 s de límite).</p>
+    <div class="tabla"><table><thead><tr><th>Inicio</th><th>Plantilla</th><th>Origen</th><th>Detalle</th><th>Filas</th><th>ms</th><th>Resultado</th></tr></thead>
+      <tbody id="consultas"></tbody></table></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+function h(tag, props, ...hijos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of hijos.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+/* Reemplaza el contenido ignorando los vacíos (replaceChildren escribiría "null"). */
+const poner = (el, ...hijos) => el.replaceChildren(...hijos.flat(Infinity).filter(x => x != null && x !== false));
+const fecha = s => s ? new Date(s).toLocaleString("es-CR", { dateStyle: "short", timeStyle: "short" }) : "—";
+const insignia = (t, txt) => h("span", { class: "insignia i-" + t }, txt ?? t.replace("_", " "));
+const TIPOS = { alta: "Alta", baja: "Baja", renombre: "Renombre", posible_renombre: "Posible renombre", configuracion: "Configuración", adquisicion: "Adquisición" };
+function aviso(texto, tipo = "error") { const a = $("aviso"); a.replaceChildren(texto ? h("div", { class: "msg " + tipo }, texto) : ""); if (texto && tipo === "ok") setTimeout(() => aviso(""), 6000); }
+async function api(url, opciones) {
+  const r = await fetch(url, Object.assign({ credentials: "same-origin", headers: { "Content-Type": "application/json" } }, opciones));
+  if (r.status === 204 || r.status === 202) return null;
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch { }
+  if (!r.ok) throw new Error((j && j.message) || t || r.statusText);
+  return j;
+}
+
+/* ---- Pestañas ---- */
+let pestana = "resumen";
+document.querySelectorAll("#pestanas button").forEach(b => b.onclick = () => mostrar(b.dataset.p));
+function mostrar(p) {
+  pestana = p;
+  document.querySelectorAll("#pestanas button").forEach(b => b.classList.toggle("activo", b.dataset.p === p));
+  for (const s of ["resumen", "alertas", "catalogo", "bitacora"]) $("p-" + s).classList.toggle("oculto", s !== p);
+  ({ resumen: cargarResumen, alertas: cargarAlertas, catalogo: cargarTags, bitacora: cargarConsultas })[p]();
+}
+
+/* ---- Resumen ---- */
+let sondeo = null;
+async function cargarResumen() {
+  try {
+    const e = await api("/api/catalogo/estado"); const t = e.totales || {}; const tarea = e.tarea || {}; const hi = e.historian;
+    $("origen").textContent = "Historian: " + hi.origen + (hi.activo ? "" : " (lectura desactivada)") + " · solo lectura";
+    const pendientes = t.alertas_pendientes || 0;
+    $("nAlertas").textContent = pendientes; $("nAlertas").classList.toggle("oculto", !pendientes);
+    const proxima = tarea.ultimo_ok ? new Date(new Date(tarea.ultimo_ok).getTime() + 24 * 3600e3) : null;
+    poner($("tarea"), 
+      h("dt", {}, "Estado"), h("dd", {}, hi.revisionEnCurso ? insignia("pendiente", "en curso…") : tarea.resultado ? insignia(tarea.resultado) : "nunca se ha corrido"),
+      h("dt", {}, "Última revisión correcta"), h("dd", {}, fecha(tarea.ultimo_ok)),
+      h("dt", {}, "Resultado"), h("dd", {}, tarea.mensaje || "—"),
+      h("dt", {}, "Próxima"), h("dd", {}, proxima ? (proxima < new Date() ? "en cuanto HISTORIAN03 responda (se prueba cada " + hi.revisarCadaMin + " min)" : fecha(proxima.toISOString())) : "en cuanto HISTORIAN03 responda"),
+      hi.pausaHasta ? [h("dt", {}, "Pausa"), h("dd", {}, "consultas en pausa hasta " + fecha(hi.pausaHasta) + " (3 fallas seguidas)")] : null,
+      hi.lento ? [h("dt", {}, "Ritmo"), h("dd", {}, "HISTORIAN03 responde lento: las tareas alargan sus pausas")] : null,
+    );
+    $("revisar").disabled = hi.revisionEnCurso || !hi.activo;
+    const tarjeta = (n, txt) => h("div", { class: "tarjeta" }, h("div", { class: "n" }, (n ?? 0).toLocaleString("es-CR")), h("div", { class: "t" }, txt));
+    poner($("totales"), 
+      tarjeta(t.vigente, "tags vigentes en el Historian"), tarjeta(t.sistema, "de ellos, tags de sistema (Sys*)"),
+      tarjeta(t.baja, "tags de baja"), tarjeta(t.no_encontrado, "fichas sin tag en el Historian"),
+      t.duplicado ? tarjeta(t.duplicado, "fichas duplicadas (el tag ya tiene otra ficha)") : null,
+      tarjeta(pendientes, "alertas pendientes"), tarjeta(t.clasif_ficha, "clasificados por su ficha"),
+      tarjeta(t.clasif_auto, "clasificados automáticamente"), tarjeta(t.clasif_manual, "con corrección manual"),
+      tarjeta(t.clasif_incompleta, "vigentes con clasificación incompleta"), t.sin_revisar ? tarjeta(t.sin_revisar, "TG- todavía sin revisar") : null);
+    const c = await api("/api/catalogo/corridas?limite=15");
+    poner($("corridas"), c.length ? h("table", {}, h("thead", {}, h("tr", {}, ["N.º", "Inicio", "Duración", "Resultado", "Pedida por", "Detalle"].map(x => h("th", {}, x)))),
+      h("tbody", {}, c.map(x => h("tr", {}, h("td", {}, x.id), h("td", {}, fecha(x.inicio)),
+        h("td", {}, x.fin ? Math.round((new Date(x.fin) - new Date(x.inicio)) / 1000) + " s" : "—"),
+        h("td", {}, insignia(x.resultado), x.linea_base ? [" ", insignia("info", "línea base")] : null), h("td", { class: "suave" }, x.por || ""), h("td", {}, x.mensaje || ""))))) : h("p", { class: "suave" }, "Todavía no hay revisiones."));
+    clearTimeout(sondeo); if (hi.revisionEnCurso && pestana === "resumen") sondeo = setTimeout(cargarResumen, 5000);
+  } catch (e) { aviso(e.message); }
+}
+$("revisar").onclick = async () => {
+  $("revisar").disabled = true;
+  try { await api("/api/catalogo/revision", { method: "POST" }); aviso("Revisión iniciada. Toma alrededor de un minuto.", "ok"); setTimeout(cargarResumen, 1500); }
+  catch (e) { aviso(e.message); $("revisar").disabled = false; }
+};
+
+/* ---- Alertas ---- */
+let alertas = [];
+$("fEstadoAlerta").onchange = cargarAlertas;
+$("todas").onchange = () => document.querySelectorAll("#alertas input[type=checkbox]").forEach(c => c.checked = $("todas").checked);
+async function cargarAlertas() {
+  try {
+    alertas = await api("/api/catalogo/alertas?estado=" + $("fEstadoAlerta").value);
+    $("cuentaAlertas").textContent = alertas.length + " alerta" + (alertas.length === 1 ? "" : "s");
+    poner($("alertas"), ...alertas.map(filaAlerta));
+    if (!alertas.length) $("alertas").append(h("tr", {}, h("td", { colspan: 6, class: "suave" }, "No hay alertas en esta vista.")));
+  } catch (e) { aviso(e.message); }
+}
+function cambiosLista(cambios) {
+  return (cambios || []).map(c => h("div", { class: "cambio" }, h("span", { class: "mono" }, c.campo), ": ", h("del", {}, c.antes ?? "(vacío)"), " → ", h("ins", {}, c.despues ?? "(vacío)")));
+}
+function filaAlerta(a) {
+  const items = (a.detalle && a.detalle.items) || [];
+  const det = h("div", { class: "detalle" }, items.slice(0, 300).map(it => {
+    if (a.tipo === "posible_renombre")
+      return h("div", {}, h("div", {}, "Dirección: ", h("span", { class: "mono" }, it.direccion || "")),
+        h("div", {}, "Desaparecen: ", (it.desaparecen || []).map(x => [enlaceTag(x.tid), " ", x.nombre, "; "])),
+        h("div", {}, "Aparecen: ", (it.aparecen || []).map(x => x.nombre).join("; ")),
+        h("div", { class: "suave" }, "Para confirmar un par, abra el tag nuevo en el Catálogo y use «Confirmar renombre»."));
+    return h("div", { style: "margin-bottom:4px" }, it.tid ? enlaceTag(it.tid) : null, " ", h("span", { class: "mono" }, it.nombre || ""),
+      it.antes ? [" (antes ", h("span", { class: "mono" }, it.antes), (it.como ? ", por " + it.como : "") + ")"] : null,
+      it.descripcion ? h("span", { class: "suave" }, " · " + it.descripcion) : null, it.nota && !it.tid ? h("span", {}, it.nota) : it.nota ? h("span", { class: "suave" }, " · " + it.nota) : null,
+      cambiosLista(it.cambios));
+  }), items.length > 300 ? h("div", { class: "suave" }, "… y " + (items.length - 300) + " más") : null,
+     a.estado === "revisada" ? h("div", { class: "suave", style: "margin-top:6px" }, "Revisada por " + (a.revisada_por || "") + " el " + fecha(a.revisada_en) + ": " + (a.comentario || "")) : null);
+  return h("tr", {},
+    h("td", {}, a.estado === "pendiente" ? h("input", { type: "checkbox", value: a.id }) : ""),
+    h("td", { class: "suave" }, fecha(a.creada)), h("td", {}, insignia(a.tipo, TIPOS[a.tipo] || a.tipo)),
+    h("td", {}, h("details", {}, h("summary", {}, a.titulo), det)), h("td", {}, a.cantidad), h("td", {}, insignia(a.estado)));
+}
+$("marcar").onclick = async () => {
+  const ids = [...document.querySelectorAll("#alertas input[type=checkbox]:checked")].map(c => Number(c.value));
+  if (!ids.length) return aviso("Seleccione al menos una alerta.");
+  if ($("comentario").value.trim().length < 3) return aviso("Escriba un comentario: es obligatorio.");
+  try {
+    const r = await api("/api/catalogo/alertas/revisar", { method: "POST", body: JSON.stringify({ ids, comentario: $("comentario").value }) });
+    aviso(r.revisadas + " alerta(s) marcadas como revisadas.", "ok"); $("comentario").value = ""; $("todas").checked = false; cargarAlertas(); cargarResumen();
+  } catch (e) { aviso(e.message); }
+};
+
+/* ---- Catálogo ---- */
+let pagina = 0, listas = null, tagAbierto = null;
+const enlaceTag = tid => h("a", { href: "#", class: "mono", onclick: ev => { ev.preventDefault(); mostrar("catalogo"); abrirTag(tid); } }, tid);
+let espera = null;
+$("q").oninput = () => { clearTimeout(espera); espera = setTimeout(() => { pagina = 0; cargarTags(); }, 300); };
+for (const id of ["fCentral", "fEstado", "fClasif"]) $(id).onchange = () => { pagina = 0; cargarTags(); };
+$("ant").onclick = () => { if (pagina > 0) { pagina--; cargarTags(); } };
+$("sig").onclick = () => { pagina++; cargarTags(); };
+async function cargarListas() {
+  if (listas) return listas;
+  listas = await api("/api/catalogo/listas");
+  for (const c of listas.CENTRAL || []) $("fCentral").append(h("option", { value: c.codigo }, c.codigo + " · " + (c.descripcion || "")));
+  return listas;
+}
+async function cargarTags() {
+  try {
+    await cargarListas();
+    const p = new URLSearchParams({ q: $("q").value, central: $("fCentral").value, estado: $("fEstado").value, clasif: $("fClasif").value, pagina, porPagina: 100 });
+    const r = await api("/api/catalogo/tags?" + p);
+    const paginas = Math.max(1, Math.ceil(r.total / r.porPagina)); if (pagina >= paginas && r.total) { pagina = paginas - 1; return cargarTags(); }
+    $("cuentaTags").textContent = r.total.toLocaleString("es-CR") + " tags"; $("pag").textContent = (pagina + 1) + " / " + paginas;
+    $("ant").disabled = pagina === 0; $("sig").disabled = pagina + 1 >= paginas;
+    poner($("tags"), ...r.tags.map(t => h("tr", { class: "clic", onclick: () => abrirTag(t.tid) },
+      h("td", { class: "mono" }, t.tid), h("td", {}, h("div", { class: "mono" }, t.nombre), t.descripcion ? h("div", { class: "suave" }, t.descripcion) : null),
+      h("td", {}, insignia(t.estado), t.es_sistema ? [" ", insignia("info", "Sys")] : null),
+      h("td", {}, [t.central, t.unidad, t.sistema].map(x => x || "—").join(" · "), " ", t.clasificacion ? insignia(t.clasificacion) : null))));
+  } catch (e) { aviso(e.message); }
+}
+async function abrirTag(tid) {
+  tagAbierto = tid;
+  try {
+    const [t, l] = await Promise.all([api("/api/catalogo/tags/" + encodeURIComponent(tid)), cargarListas()]);
+    const sel = (campo, valor) => h("select", { id: "c-" + campo.toLowerCase() }, h("option", { value: "" }, "—"),
+      (l[campo] || []).map(x => h("option", { value: x.codigo, selected: x.codigo === valor }, x.codigo + " · " + (x.descripcion || ""))));
+    const versiones = t.versiones || [];
+    poner($("ficha"), 
+      h("h2", {}, h("span", { class: "mono" }, t.tid), " ", insignia(t.estado || "sin revisar")),
+      h("div", { class: "mono", style: "font-size:14px;margin-bottom:8px" }, t.nombre || "(sin nombre)"),
+      h("dl", {},
+        h("dt", {}, "Ficha en el reporte"), h("dd", {}, t.ficha_coleccion ? t.ficha_coleccion + " / " + t.ficha_id : "no tiene (tag solo del Historian)"),
+        h("dt", {}, "Alta"), h("dd", {}, fecha(t.alta)), t.baja ? [h("dt", {}, "Baja"), h("dd", {}, fecha(t.baja))] : null,
+        t.nota ? [h("dt", {}, "Nota"), h("dd", {}, t.nota)] : null,
+        h("dt", {}, "Claves del Historian"), h("dd", { class: "mono" }, "wwTagKey " + (t.ww_tag_key ?? "—") + " · TagId " + (t.tag_id ?? "—"))),
+      h("h2", { style: "margin-top:14px" }, "Clasificación ", t.clasificacion ? insignia(t.clasificacion) : null),
+      h("div", { class: "suave", style: "margin-bottom:6px" }, t.regla || "", t.clasificacion_por ? " · " + t.clasificacion_por + ", " + fecha(t.clasificacion_fecha) : ""),
+      h("div", { class: "fila" }, sel("CENTRAL", t.central), sel("UNIDAD", t.unidad), sel("SISTEMA", t.sistema),
+        h("input", { id: "c-equipo", placeholder: "Equipo", value: t.equipo || "", style: "width:120px" }),
+        h("button", { class: "b primario", onclick: () => guardarClasificacion(tid) }, "Guardar corrección"),
+        t.clasificacion === "manual" ? h("button", { class: "b", onclick: () => quitarManual(tid) }, "Quitar corrección") : null),
+      t.estado === "vigente" && !t.ficha_coleccion ? h("details", { style: "margin:8px 0" }, h("summary", {}, "Confirmar renombre (este tag es el mismo que uno dado de baja)"),
+        h("div", { class: "fila", style: "margin-top:6px" }, h("input", { id: "f-baja", placeholder: "TG- del tag de baja", style: "width:160px" }),
+          h("input", { id: "f-com", placeholder: "Comentario (obligatorio)", style: "min-width:220px" }),
+          h("button", { class: "b", onclick: () => fusionar(tid) }, "Confirmar"))) : null,
+      h("h2", { style: "margin-top:14px" }, "Historia (" + versiones.length + " versiones)"),
+      versiones.map(v => h("details", { class: "detalle" },
+        h("summary", {}, fecha(v.desde), " → ", v.hasta ? fecha(v.hasta) : "vigente", " ", insignia(v.origen === "taghistory" ? "info" : "ficha", v.origen === "taghistory" ? "historia del Historian" : "revisión"),
+          v.nombre !== t.nombre ? h("span", { class: "mono" }, " " + v.nombre) : null),
+        v.cambios ? h("div", {}, h("b", {}, "Cambios: "), cambiosLista(v.cambios)) : null,
+        h("table", {}, h("tbody", {}, Object.entries(v.atributos || {}).map(([k, x]) => h("tr", {}, h("td", { class: "mono suave" }, k), h("td", { class: "mono" }, x ?? ""))))))),
+      (t.alertas || []).length ? [h("h2", { style: "margin-top:14px" }, "Alertas"), t.alertas.map(a => h("div", {}, fecha(a.creada), " ", insignia(a.tipo, TIPOS[a.tipo]), " ", a.titulo, " ", insignia(a.estado)))] : null);
+  } catch (e) { aviso(e.message); }
+}
+async function guardarClasificacion(tid) {
+  const v = id => $(id).value || null;
+  try { await api("/api/catalogo/tags/" + tid + "/clasificacion", { method: "PUT", body: JSON.stringify({ central: v("c-central"), unidad: v("c-unidad"), sistema: v("c-sistema"), equipo: v("c-equipo") }) });
+    aviso("Corrección guardada. Las revisiones siguientes la respetan.", "ok"); abrirTag(tid); cargarTags(); } catch (e) { aviso(e.message); }
+}
+async function quitarManual(tid) {
+  try { await api("/api/catalogo/tags/" + tid + "/clasificacion", { method: "DELETE" }); aviso("Corrección quitada: la próxima revisión lo vuelve a clasificar.", "ok"); abrirTag(tid); cargarTags(); }
+  catch (e) { aviso(e.message); }
+}
+async function fusionar(tid) {
+  try { await api("/api/catalogo/fusionar", { method: "POST", body: JSON.stringify({ baja: $("f-baja").value, alta: tid, comentario: $("f-com").value }) });
+    aviso("Renombre confirmado.", "ok"); abrirTag($("f-baja").value.trim().toUpperCase()); cargarTags(); } catch (e) { aviso(e.message); }
+}
+
+/* ---- Bitácora ---- */
+async function cargarConsultas() {
+  try {
+    const c = await api("/api/catalogo/consultas?limite=200");
+    poner($("consultas"), ...c.map(x => h("tr", {}, h("td", { class: "suave" }, fecha(x.inicio)), h("td", { class: "mono" }, x.plantilla), h("td", {}, x.origen),
+      h("td", { class: "suave" }, x.detalle || ""), h("td", {}, x.filas ?? ""), h("td", {}, x.duracion_ms), h("td", {}, insignia(x.resultado), x.error ? h("div", { class: "suave" }, x.error) : null))));
+    if (!c.length) $("consultas").append(h("tr", {}, h("td", { colspan: 7, class: "suave" }, "Todavía no hay consultas.")));
+  } catch (e) { aviso(e.message); }
+}
+
+const inicial = location.hash.replace("#", "");
+mostrar(["alertas", "catalogo", "bitacora"].includes(inicial) ? inicial : "resumen");
+if (pestana !== "resumen") cargarResumen();
+</script>
+</body>
+</html>

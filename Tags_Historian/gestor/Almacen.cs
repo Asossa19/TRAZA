@@ -34,14 +34,19 @@ public sealed record TagApi(string Id, string Tag, string? NombrePropuesto, stri
 public sealed record FilaDoc(string Col, string Id, long Seq, DateTime At, string? By, string Data);
 public sealed record FilaCambio(long Seq, string Col, string Id, string Tipo, DateTime At, string? By);
 public sealed record FilaUsuario(string Uid, string Cuenta, string? Correo, string? Nombre, DateTime? Primera, DateTime? Ultima);
-public sealed record FilaTag(int Num, string Tid, string Col, string Doc, DateTime Asignado);
+/* Col/Doc vacíos: tag que solo existe en el Historian (etapa 2), sin ficha en la página. */
+public sealed record FilaTag(int Num, string Tid, string? Col, string? Doc, DateTime Asignado);
+/* Una tabla del catálogo vivo (etapa 2) tal como está en la base: nombres de columnas y filas con valores JSON. */
+public sealed record TablaExtra(string Nombre, string[] Columnas, List<JsonArray> Filas);
 public sealed class Contenido
 {
     public List<FilaDoc> Docs { get; } = new();
     public List<FilaCambio> Cambios { get; } = new();
     public List<FilaUsuario> Usuarios { get; } = new();
     public List<FilaTag> Tags { get; } = new();
-    public string Resumen() => $"{Docs.Count} documentos, {Cambios.Count} cambios, {Usuarios.Count} usuarios, {Tags.Count} IDs de tag";
+    public List<TablaExtra> Tablas { get; } = new();
+    public string Resumen() => $"{Docs.Count} documentos, {Cambios.Count} cambios, {Usuarios.Count} usuarios, {Tags.Count} IDs de tag" +
+        (Tablas.Count > 0 ? ", catálogo vivo: " + string.Join(", ", Tablas.Select(t => $"{t.Nombre} {t.Filas.Count}")) : "");
 }
 
 /* Reglas de los tags compartidas por los dos motores, para que la API v1 responda exactamente igual. */
@@ -98,7 +103,7 @@ public static class Respaldo
     {
         using var w = new Utf8JsonWriter(s);
         w.WriteStartObject();
-        w.WriteString("formato", Formato); w.WriteNumber("version", 1);
+        w.WriteString("formato", Formato); w.WriteNumber("version", c.Tablas.Count > 0 ? 2 : 1);   // 2: trae el catálogo vivo
         w.WriteString("generado", Fecha.Texto(DateTime.UtcNow)); w.WriteString("motor", motor);
         w.WriteStartArray("docs");
         foreach (var d in c.Docs)
@@ -137,6 +142,19 @@ public static class Respaldo
             w.WriteEndObject();
         }
         w.WriteEndArray();
+        if (c.Tablas.Count > 0)
+        {
+            w.WriteStartArray("tablas");
+            foreach (var t in c.Tablas)
+            {
+                w.WriteStartObject();
+                w.WriteString("nombre", t.Nombre);
+                w.WriteStartArray("columnas"); foreach (var col in t.Columnas) w.WriteStringValue(col); w.WriteEndArray();
+                w.WriteStartArray("filas"); foreach (var f in t.Filas) f.WriteTo(w); w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
         w.WriteEndObject();
     }
 
@@ -157,7 +175,11 @@ public static class Respaldo
         foreach (var e in r.GetProperty("usuarios").EnumerateArray())
             c.Usuarios.Add(new FilaUsuario(T(e, "uid")!, T(e, "cuenta") ?? "", T(e, "correo"), T(e, "nombre"), Fecha.Leer(T(e, "primera")), Fecha.Leer(T(e, "ultima"))));
         foreach (var e in r.GetProperty("tags").EnumerateArray())
-            c.Tags.Add(new FilaTag(e.GetProperty("num").GetInt32(), T(e, "tid")!, T(e, "col")!, T(e, "doc")!, D(e, "asignado")));
+            c.Tags.Add(new FilaTag(e.GetProperty("num").GetInt32(), T(e, "tid")!, T(e, "col"), T(e, "doc"), D(e, "asignado")));
+        if (r.TryGetProperty("tablas", out var tablas))
+            foreach (var e in tablas.EnumerateArray())
+                c.Tablas.Add(new TablaExtra(T(e, "nombre")!, e.GetProperty("columnas").EnumerateArray().Select(x => x.GetString()!).ToArray(),
+                    e.GetProperty("filas").EnumerateArray().Select(x => (JsonArray)JsonNode.Parse(x.GetRawText())!).ToList()));
         return c;
     }
 
@@ -197,6 +219,12 @@ public static class Verificacion
         Ver("usuarios", a.Usuarios.Select(U).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(b.Usuarios.Select(U).OrderBy(x => x, StringComparer.Ordinal)));
         string T(FilaTag x) => $"{x.Num}\u0001{x.Tid}\u0001{x.Col}\u0001{x.Doc}";
         Ver("IDs de tag (TG-)", a.Tags.Select(T).SequenceEqual(b.Tags.Select(T)), b.Tags.Count == 0 ? "" : $"{b.Tags[0].Tid} … {b.Tags[^1].Tid}");
+        foreach (var ta in a.Tablas)
+        {
+            var tb = b.Tablas.FirstOrDefault(x => x.Nombre == ta.Nombre);
+            string J(TablaExtra t) => string.Join(",", t.Columnas) + "\n" + string.Join("\n", t.Filas.Select(f => f.ToJsonString()));
+            Ver($"catálogo vivo: {ta.Nombre}", tb != null && J(ta) == J(tb), $"{ta.Filas.Count} filas");
+        }
         if (apiA != null && apiB != null)
         {
             var o = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
