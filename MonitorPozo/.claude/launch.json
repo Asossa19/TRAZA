@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "monitor-pozo",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--no-launch-profile", "--project", "C:\\Users\\asossa\\Documents\\Proyectos\\MonitorPozo\\MonitorPozo.csproj"],
+      "port": 5081
+    }
+  ]
+}
