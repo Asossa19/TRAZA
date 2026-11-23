@@ -1,0 +1,4 @@
+﻿"objeto","column_id","columna","tipo","max_length","puede_leer"
+"Message","1","MessageKey","int","4","1"
+"Message","2","Message0","nvarchar","128","1"
+"Message","3","Message1","nvarchar","128","1"
