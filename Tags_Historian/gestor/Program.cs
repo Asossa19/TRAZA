@@ -1,0 +1,555 @@
+// Gestor de Tags · servidor interno (reemplaza los servicios de claude.ai: base de datos, usuario y avisos en tiempo real).
+// - Base de datos propia, según Gestor:Motor: "SQLite" (archivo Gestor:BaseDatos, la original) o "SqlServer"
+//   (Gestor:ConexionSql, etapa 1 de la arquitectura nueva). NUNCA se conecta a HISTORIAN03.
+// - Usuario: cuenta de Windows (Negotiate/NTLM/Kerberos). En modo "Desarrollo" un usuario fijo, solo desde esta PC.
+// - La página es el mismo HTML del reporte; al entregarla se le agrega /claude-local.js, que imita window.claude.use().
+using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Threading.Channels;
+using Microsoft.AspNetCore.Authentication.Negotiate;
+using Microsoft.Data.Sqlite;
+
+var builder = WebApplication.CreateBuilder(args);
+var cfg = builder.Configuration.GetSection("Gestor").Get<Config>() ?? new Config();
+var root = builder.Environment.ContentRootPath;
+string Abs(string p) => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(root, p));
+
+bool EsSqlServer() => string.Equals(cfg.Motor, "SqlServer", StringComparison.OrdinalIgnoreCase);
+IAlmacen AbrirAlmacen() => EsSqlServer() ? new AlmacenSqlServer(cfg.ConexionSql) : new AlmacenSqlite(Abs(cfg.BaseDatos));
+
+/* ---- Comandos (no levantan la web) ----
+   importar <carpeta> [--reemplazar]                      carpeta exportada de claude.ai → base configurada
+   migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  SQLite (solo lectura) → SQL Server, y verifica que la API responda igual
+   exportar <archivo.json[.gz]>                           respaldo portátil de la base configurada
+   importar-respaldo <archivo> [--reemplazar]             carga un respaldo portátil en SQL Server (mudanza a otra instancia) */
+if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo")
+{
+    string? Arg(string nombre) { var i = Array.IndexOf(args, nombre); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+    var reemplazar = args.Contains("--reemplazar");
+    try
+    {
+        switch (args[0])
+        {
+            case "importar":
+                {
+                    if (args.Length < 2) { Console.WriteLine("Uso: importar <carpeta> [--reemplazar]"); return; }
+                    var st = AbrirAlmacen();
+                    var n = st.Import(Path.GetFullPath(args[1]), reemplazar);
+                    Console.WriteLine($"Importados {n} documentos en {st.Descripcion}");
+                    break;
+                }
+            case "exportar":
+                {
+                    if (args.Length < 2) { Console.WriteLine("Uso: exportar <archivo.json[.gz]>"); return; }
+                    var st = AbrirAlmacen(); var c = st.Leer(); var f = Path.GetFullPath(args[1]);
+                    Respaldo.Escribir(c, f, EsSqlServer() ? "SqlServer" : "SQLite");
+                    Console.WriteLine($"Exportado de {st.Descripcion}: {c.Resumen()} → {f}");
+                    break;
+                }
+            case "importar-respaldo":
+                {
+                    if (args.Length < 2) { Console.WriteLine("Uso: importar-respaldo <archivo> [--reemplazar]"); return; }
+                    if (!EsSqlServer()) { Console.WriteLine("importar-respaldo carga en SQL Server: configure Gestor:Motor = SqlServer y Gestor:ConexionSql."); return; }
+                    var c = Respaldo.Leer(Path.GetFullPath(args[1]));
+                    var st = new AlmacenSqlServer(cfg.ConexionSql);
+                    st.Cargar(c, reemplazar);
+                    Console.WriteLine($"Cargado en {st.Descripcion}: {c.Resumen()}");
+                    var ok = Verificacion.Comparar(c, st.Leer(), Respaldo.Volcado(c.Docs.Select(d => (d.Col, d.Id, d.Data))), st.DumpJson(), null, null);
+                    if (!ok) Environment.ExitCode = 1;
+                    break;
+                }
+            case "migrar-sqlserver":
+                {
+                    var origen = new AlmacenSqlite(Abs(Arg("--desde") ?? cfg.BaseDatos), soloLectura: true);
+                    var destino = new AlmacenSqlServer(cfg.ConexionSql);
+                    var c = origen.Leer();
+                    Console.WriteLine($"Origen  {origen.Descripcion}: {c.Resumen()}");
+                    destino.Cargar(c, reemplazar);
+                    Console.WriteLine($"Destino {destino.Descripcion}: cargado.");
+                    var ok = Verificacion.Comparar(c, destino.Leer(), origen.DumpJson(), destino.DumpJson(), origen.TagsApi(null), destino.TagsApi(null));
+                    if (!ok) Environment.ExitCode = 1;
+                    break;
+                }
+        }
+    }
+    catch (Exception e) { Console.WriteLine("Error: " + e.Message); Environment.ExitCode = 1; }
+    return;
+}
+
+var store = AbrirAlmacen();
+
+var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);
+if (!dev)
+{
+    builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
+    builder.Services.AddAuthorization(o => o.FallbackPolicy = o.DefaultPolicy);
+}
+builder.Services.AddSingleton<IAlmacen>(store);
+builder.Services.AddSingleton<Hub>();
+builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
+
+var app = builder.Build();
+var hub = app.Services.GetRequiredService<Hub>();
+var users = new Users(cfg, store);
+var J = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+if (!dev) { app.UseAuthentication(); app.UseAuthorization(); }
+
+/* ---- Identidad de cada pedido ---- */
+app.Use(async (ctx, next) =>
+{
+    string? cuenta;
+    if (dev)
+    {
+        // Modo desarrollo: solo desde esta misma PC. ?usuario=xxx permite probar como otra persona.
+        var ip = ctx.Connection.RemoteIpAddress;
+        if (ip == null || !IPAddress.IsLoopback(ip)) { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Modo desarrollo: solo desde esta PC."); return; }
+        var q = ctx.Request.Query["usuario"].ToString();
+        if (!string.IsNullOrWhiteSpace(q)) ctx.Response.Cookies.Append("gestor_dev_user", q, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict });
+        cuenta = !string.IsNullOrWhiteSpace(q) ? q : ctx.Request.Cookies["gestor_dev_user"] ?? cfg.UsuarioDesarrollo;
+    }
+    else
+    {
+        if (ctx.User.Identity?.IsAuthenticated != true) { await next(); return; }   // la política de autorización responde 401/Negotiate
+        if (!string.IsNullOrWhiteSpace(cfg.GrupoPermitido) && !ctx.User.IsInRole(cfg.GrupoPermitido))
+        { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para el Gestor de Tags."); return; }
+        cuenta = ctx.User.Identity!.Name;
+    }
+    ctx.Items["u"] = users.Get(cuenta ?? "");
+    await next();
+});
+
+Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
+IResult Err(int status, string code, string msg) => Results.Json(new { code, message = msg }, statusCode: status);
+
+/* ---- Página y adaptador ---- */
+string? pageCache = null; DateTime pageTime = default;
+app.MapGet("/", (HttpContext ctx) =>
+{
+    var file = Abs(cfg.Pagina);
+    if (!File.Exists(file)) return Results.Text("No se encuentra la página: " + file, statusCode: 500);
+    var t = File.GetLastWriteTimeUtc(file);
+    if (pageCache == null || t != pageTime)
+    {
+        var html = File.ReadAllText(file, Encoding.UTF8);
+        var i = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
+        var tag = "<script src=\"/claude-local.js\"></script>";
+        pageCache = i >= 0 ? html.Insert(i + 6, tag) : tag + html; pageTime = t;
+    }
+    ctx.Response.Headers.CacheControl = "no-cache";
+    /* Solo en modo desarrollo: ?prueba=nombre agrega datos/pruebas/nombre.js para pruebas automáticas */
+    var pr = ctx.Request.Query["prueba"].ToString();
+    if (dev && Regex.IsMatch(pr, "^[a-z0-9_]{1,40}$") && File.Exists(Abs("datos/pruebas/" + pr + ".js")))
+        return Results.Content(pageCache.Replace("<script src=\"/claude-local.js\"></script>", "<script src=\"/claude-local.js\"></script><script src=\"/prueba/" + pr + ".js\"></script>"), "text/html; charset=utf-8");
+    return Results.Content(pageCache, "text/html; charset=utf-8");
+});
+if (dev) app.MapGet("/prueba/{n}.js", (string n) => Regex.IsMatch(n, "^[a-z0-9_]{1,40}$") && File.Exists(Abs("datos/pruebas/" + n + ".js")) ? Results.File(Abs("datos/pruebas/" + n + ".js"), "text/javascript; charset=utf-8") : Results.NotFound());
+app.MapGet("/claude-local.js", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return Results.File(Path.Combine(AppContext.BaseDirectory, "web", "claude-local.js"), "text/javascript; charset=utf-8");
+});
+
+/* ---- Usuario ---- */
+app.MapGet("/api/yo", (HttpContext ctx) => { var u = U(ctx); return Results.Json(new { id = u.Uid, email = u.Correo, name = u.Nombre, isOwner = u.Owner, canEdit = true }); });
+app.MapPost("/api/perfiles", async (HttpContext ctx) =>
+{
+    var body = await JsonNode.ParseAsync(ctx.Request.Body) as JsonObject;
+    var ids = (body?["ids"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").Where(x => x != "").Take(200).ToList() ?? new();
+    var r = new Dictionary<string, object>();
+    foreach (var id in ids) { var n = users.NameOf(id); if (n != null) r[id] = new { name = n }; }
+    return Results.Json(r);
+});
+
+/* ---- Base de datos ---- */
+app.MapGet("/api/col", (HttpContext ctx, string path) =>
+{
+    var u = U(ctx); path = Paths.Me(path, u);
+    if (!Paths.ValidCol(path)) return Err(400, "invalid_argument", "Ruta de colección no válida.");
+    if (!Rules.CanRead(u, path)) return Err(403, "invalid_argument", "Sin permiso de lectura.");
+    var (seq, docs) = store.List(path);
+    return Results.Content("{\"seq\":" + seq + ",\"docs\":[" + string.Join(",", docs.Select(d => "{\"id\":" + JsonSerializer.Serialize(d.Id) + ",\"seq\":" + d.Seq + ",\"data\":" + d.Data + "}")) + "]}", "application/json; charset=utf-8");
+});
+app.MapGet("/api/doc", (HttpContext ctx, string path, string id) =>
+{
+    var u = U(ctx); path = Paths.Me(path, u);
+    if (!Paths.ValidCol(path) || !Paths.ValidId(id)) return Err(400, "invalid_argument", "Ruta no válida.");
+    if (!Rules.CanRead(u, path)) return Err(403, "invalid_argument", "Sin permiso de lectura.");
+    var (seq, d) = store.Get(path, id);
+    return Results.Content(d == null ? "{\"exists\":false,\"seq\":" + seq + "}" : "{\"exists\":true,\"seq\":" + seq + ",\"docSeq\":" + d.Seq + ",\"data\":" + d.Data + "}", "application/json; charset=utf-8");
+});
+async Task<IResult> Write(HttpContext ctx, string path, string id, string op)
+{
+    var u = U(ctx); path = Paths.Me(path, u);
+    if (!Paths.ValidCol(path) || !Paths.ValidId(id)) return Err(400, "invalid_argument", "Ruta no válida.");
+    if (!Rules.CanWrite(u, path)) return Err(403, "invalid_argument", path.StartsWith("p3_config") ? "Solo el Owner puede modificar esta configuración." : "Sin permiso de escritura.");
+    JsonObject? body = null;
+    if (op != "delete")
+    {
+        if (ctx.Request.ContentLength > 1_000_000) return Err(413, "invalid_argument", "Documento demasiado grande (máx. 1 MB).");
+        try { body = await JsonNode.ParseAsync(ctx.Request.Body) as JsonObject; } catch { }
+        if (body == null) return Err(400, "invalid_argument", "El documento debe ser un objeto JSON.");
+    }
+    var ev = await store.Write(path, id, op, body, u.Uid);
+    if (ev == null) return op == "update" ? Err(404, "not_found", "El documento no existe.") : Results.NoContent();
+    hub.Publish(path, ev.Value.json);
+    return Results.Json(new { seq = ev.Value.seq });
+}
+app.MapPut("/api/doc", (HttpContext ctx, string path, string id) => Write(ctx, path, id, "set"));
+app.MapPatch("/api/doc", (HttpContext ctx, string path, string id) => Write(ctx, path, id, "update"));
+app.MapDelete("/api/doc", (HttpContext ctx, string path, string id) => Write(ctx, path, id, "delete"));
+
+/* ---- Avisos en tiempo real (Server-Sent Events) ---- */
+app.MapGet("/api/eventos", async (HttpContext ctx) =>
+{
+    var u = U(ctx);
+    ctx.Response.Headers.ContentType = "text/event-stream";
+    ctx.Response.Headers.CacheControl = "no-cache";
+    ctx.Response.Headers["X-Accel-Buffering"] = "no";
+    var ch = Channel.CreateUnbounded<string>();
+    var key = hub.Add(u, ch.Writer);
+    try
+    {
+        await ctx.Response.WriteAsync(": conectado\n\n"); await ctx.Response.Body.FlushAsync();
+        while (!ctx.RequestAborted.IsCancellationRequested)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(25));
+            try { var msg = await ch.Reader.ReadAsync(cts.Token); await ctx.Response.WriteAsync("data: " + msg + "\n\n"); }
+            catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested) { await ctx.Response.WriteAsync(": ping\n\n"); }
+            await ctx.Response.Body.FlushAsync();
+        }
+    }
+    catch (OperationCanceledException) { }
+    catch (IOException) { }
+    finally { hub.Remove(key); }
+});
+
+/* ---- Respaldo completo en JSON (solo Owner) ---- */
+app.MapGet("/api/respaldo", (HttpContext ctx) =>
+{
+    var u = U(ctx); if (!u.Owner) return Err(403, "invalid_argument", "Solo el Owner.");
+    var json = store.DumpJson();
+    return Results.File(Encoding.UTF8.GetBytes(json), "application/json", $"gestor_respaldo_{DateTime.Now:yyyyMMdd_HHmm}.json");
+});
+app.MapGet("/salud", () => Results.Text("ok"));
+
+/* ---- API de solo lectura para otras aplicaciones (p. ej. Gestor CT) ----
+   Cada tag tiene un ID estable (TG-000123) que no cambia aunque cambie el nombre. Ver ids_tag en Store. */
+app.MapGet("/api/v1/tags", (string? central, string? unidad, string? q, bool? incluirBajas) =>
+{
+    var r = store.TagsApi(null).Where(t => (incluirBajas ?? false) || !t.Baja);
+    if (!string.IsNullOrWhiteSpace(central)) r = r.Where(t => string.Equals(t.Central, central, StringComparison.OrdinalIgnoreCase));
+    if (!string.IsNullOrWhiteSpace(unidad)) r = r.Where(t => string.Equals(t.Unidad, unidad.Trim(), StringComparison.OrdinalIgnoreCase));
+    if (!string.IsNullOrWhiteSpace(q)) r = r.Where(t => (t.Tag + " " + t.NombrePropuesto + " " + t.Descripcion).Contains(q, StringComparison.OrdinalIgnoreCase));
+    var lista = r.ToList();
+    return Results.Json(new { version = 1, generado = DateTime.UtcNow.ToString("o"), total = lista.Count, tags = lista }, J);
+});
+app.MapGet("/api/v1/tags/{tid}", (string tid) =>
+{
+    var t = store.TagsApi(tid).FirstOrDefault();
+    return t == null ? Err(404, "not_found", "No existe un tag con ese ID.") : Results.Json(t, J);
+});
+
+app.Logger.LogInformation("Gestor de Tags · base {db} · autenticación {a}", store.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows");
+app.Run();
+
+/* ======================================================================== */
+public sealed class Config
+{
+    public string Autenticacion { get; set; } = "Windows";
+    public string UsuarioDesarrollo { get; set; } = "";
+    public string Pagina { get; set; } = "../reportes/Reporte_Situacion_Actual_Tags.html";
+    public string Motor { get; set; } = "SQLite";            // "SQLite" o "SqlServer"
+    public string BaseDatos { get; set; } = "datos/gestor.db";  // archivo SQLite (Motor = SQLite)
+    public string ConexionSql { get; set; } = "";              // cadena de conexión (Motor = SqlServer)
+    public string Respaldos { get; set; } = "datos/respaldos";
+    public int RespaldosConservar { get; set; } = 14;
+    public string DominioCorreo { get; set; } = "coopelesca.co.cr";
+    public string GrupoPermitido { get; set; } = "";
+    public List<string> Owners { get; set; } = new();
+    public Dictionary<string, UsuarioCfg> Usuarios { get; set; } = new();
+    public Dictionary<string, string> Nombres { get; set; } = new();   // uid → nombre (p. ej. personas que trabajaron en claude.ai)
+}
+public sealed class UsuarioCfg { public string Nombre { get; set; } = ""; public string Correo { get; set; } = ""; public string Uid { get; set; } = ""; }
+public sealed record Usuario(string Cuenta, string Uid, string Correo, string Nombre, bool Owner);
+
+/* Cuenta de Windows → usuario de la página. El uid es estable por cuenta; se puede fijar en la configuración
+   (Usuarios.<cuenta>.uid) para conservar el id que la persona tenía en claude.ai y así su bitácora y borradores. */
+public sealed class Users
+{
+    readonly Config cfg; readonly IAlmacen store; readonly ConcurrentDictionary<string, Usuario> cache = new();
+    public Users(Config c, IAlmacen s) { cfg = c; store = s; }
+    public static string Short(string cuenta) { var c = cuenta.Trim(); var i = c.LastIndexOf('\\'); if (i >= 0) c = c[(i + 1)..]; i = c.IndexOf('@'); if (i >= 0) c = c[..i]; return c.ToLowerInvariant(); }
+    public Usuario Get(string cuenta)
+    {
+        var acct = Short(cuenta);
+        return cache.GetOrAdd(acct, a =>
+        {
+            cfg.Usuarios.TryGetValue(a, out var uc);
+            var uid = !string.IsNullOrWhiteSpace(uc?.Uid) ? uc!.Uid : "u_" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes("gestor-tags:" + a))).Replace('+', '-').Replace('/', '_')[..22];
+            var correo = !string.IsNullOrWhiteSpace(uc?.Correo) ? uc!.Correo.ToLowerInvariant() : a + "@" + cfg.DominioCorreo;
+            var nombre = !string.IsNullOrWhiteSpace(uc?.Nombre) ? uc!.Nombre : a;
+            var u = new Usuario(a, uid, correo, nombre, cfg.Owners.Any(o => Short(o) == a));
+            store.TouchUser(u);
+            return u;
+        });
+    }
+    public string? NameOf(string uid) => cfg.Nombres.TryGetValue(uid, out var n) ? n : cache.Values.FirstOrDefault(x => x.Uid == uid)?.Nombre ?? store.UserName(uid);
+}
+
+public static class Paths
+{
+    static readonly Regex Seg = new(@"^[A-Za-z0-9_\-.~:@+]{1,200}$");
+    public static bool ValidId(string id) => id != null && Seg.IsMatch(id) && id != "." && id != "..";
+    public static bool ValidCol(string path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Length > 1000) return false;
+        var s = path.Split('/');
+        return s.Length % 2 == 1 && s.Length <= 15 && s.All(ValidId);
+    }
+    public static string Me(string path, Usuario u) => path == "data/users/me" || path.StartsWith("data/users/me/") ? "data/users/" + u.Uid + path["data/users/me".Length..] : path;
+}
+
+/* Reglas iguales a las de la página publicada: p3_config solo la escribe el Owner; data/users/<uid> es privado de cada persona. */
+public static class Rules
+{
+    static string? PrivOwner(string col) { var s = col.Split('/'); return s.Length >= 3 && s[0] == "data" && s[1] == "users" ? s[2] : null; }
+    public static bool CanRead(Usuario u, string col) { var o = PrivOwner(col); return o == null || o == u.Uid; }
+    public static bool CanWrite(Usuario u, string col)
+    {
+        var o = PrivOwner(col); if (o != null) return o == u.Uid;
+        if (col == "p3_config") return u.Owner;
+        return true;
+    }
+}
+
+/* Base SQLite: docs (estado actual) y cambios (bitácora de cada escritura, también da el orden "seq").
+   Con soloLectura = true no crea tablas ni escribe nada: se usa como origen de la migración a SQL Server. */
+public sealed class AlmacenSqlite : IAlmacen
+{
+    readonly string cs; readonly SemaphoreSlim wlock = new(1, 1);
+    public string Descripcion { get; }
+    public AlmacenSqlite(string file, bool soloLectura = false)
+    {
+        Descripcion = "SQLite " + file + (soloLectura ? " (solo lectura)" : "");
+        if (soloLectura)
+        {
+            if (!File.Exists(file)) throw new FileNotFoundException("No existe la base SQLite: " + file);
+            cs = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Private }.ToString();
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        cs = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Private }.ToString();
+        using var c = Open();
+        Exec(c, "PRAGMA journal_mode=WAL;");
+        Exec(c, @"CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, by TEXT, PRIMARY KEY (col, id));
+                  CREATE TABLE IF NOT EXISTS cambios (seq INTEGER PRIMARY KEY AUTOINCREMENT, col TEXT NOT NULL, id TEXT NOT NULL, tipo TEXT NOT NULL, at TEXT NOT NULL, by TEXT);
+                  CREATE TABLE IF NOT EXISTS usuarios (uid TEXT PRIMARY KEY, cuenta TEXT NOT NULL, correo TEXT, nombre TEXT, primera TEXT, ultima TEXT);
+                  CREATE TABLE IF NOT EXISTS ids_tag (num INTEGER PRIMARY KEY, tid TEXT NOT NULL UNIQUE, col TEXT NOT NULL, doc TEXT NOT NULL, asignado TEXT NOT NULL, UNIQUE (col, doc));");
+        AsignarIds();
+    }
+
+    /* ID estable de cada tag. Vive en su propia tabla: ninguna importación ni edición lo borra, y un número
+       nunca se reutiliza (si el tag se elimina, el ID queda reservado y la API lo muestra como baja). */
+    const string EsTag = "json_type(data,'$.tag')='text' AND json_type(data,'$.central')='text'";
+    public int AsignarIds()
+    {
+        using var c = Open(); using var t = c.BeginTransaction();
+        var n = AsignarIds(c, t, null, null); t.Commit(); return n;
+    }
+    static int AsignarIds(SqliteConnection c, SqliteTransaction t, string? col, string? id)
+    {
+        using var k = c.CreateCommand(); k.Transaction = t;
+        k.CommandText = $@"INSERT INTO ids_tag (num, tid, col, doc, asignado)
+            SELECT b.n + ROW_NUMBER() OVER (ORDER BY d.col, d.id), printf('TG-%06d', b.n + ROW_NUMBER() OVER (ORDER BY d.col, d.id)), d.col, d.id, $a
+            FROM docs d, (SELECT IFNULL(MAX(num),0) AS n FROM ids_tag) b
+            WHERE d.col LIKE 'p3\_%' ESCAPE '\' AND {EsTag}
+              AND NOT EXISTS (SELECT 1 FROM ids_tag i WHERE i.col=d.col AND i.doc=d.id)
+              {(col != null ? "AND d.col=$c AND d.id=$i" : "")}";
+        k.Parameters.AddWithValue("$a", DateTime.UtcNow.ToString("o"));
+        if (col != null) { k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); }
+        return k.ExecuteNonQuery();
+    }
+
+    public List<TagApi> TagsApi(string? tid)
+    {
+        using var c = Open(); using var k = c.CreateCommand();
+        k.CommandText = "SELECT i.tid, i.col, i.doc, d.data FROM ids_tag i LEFT JOIN docs d ON d.col=i.col AND d.id=i.doc" + (tid != null ? " WHERE i.tid=$t" : "") + " ORDER BY i.num";
+        if (tid != null) k.Parameters.AddWithValue("$t", tid);
+        var r = new List<TagApi>(); using var rd = k.ExecuteReader();
+        while (rd.Read()) r.Add(ReglasTag.Construir(rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3)));
+        return r;
+    }
+
+    public Contenido Leer()
+    {
+        var r = new Contenido();
+        using var c = Open(); using var t = c.BeginTransaction(deferred: true);   // una sola instantánea de todo el archivo
+        string? S(SqliteDataReader rd, int i) => rd.IsDBNull(i) ? null : rd.GetString(i);
+        DateTime F(SqliteDataReader rd, int i) => Fecha.Leer(S(rd, i)) ?? DateTime.UnixEpoch;
+        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT col, id, seq, at, by, data FROM docs ORDER BY col, id"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Docs.Add(new FilaDoc(rd.GetString(0), rd.GetString(1), rd.GetInt64(2), F(rd, 3), S(rd, 4), rd.GetString(5))); }
+        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT seq, col, id, tipo, at, by FROM cambios ORDER BY seq"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Cambios.Add(new FilaCambio(rd.GetInt64(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), F(rd, 4), S(rd, 5))); }
+        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT uid, cuenta, correo, nombre, primera, ultima FROM usuarios ORDER BY uid"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Usuarios.Add(new FilaUsuario(rd.GetString(0), rd.GetString(1), S(rd, 2), S(rd, 3), Fecha.Leer(S(rd, 4)), Fecha.Leer(S(rd, 5)))); }
+        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT num, tid, col, doc, asignado FROM ids_tag ORDER BY num"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Tags.Add(new FilaTag(rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), F(rd, 4))); }
+        return r;
+    }
+    public void Cargar(Contenido c, bool reemplazar) => throw new NotSupportedException("La carga de respaldos portátiles es solo para SQL Server.");
+    public string? Respaldar(string dir)
+    {
+        var f = Path.Combine(dir, $"gestor_{DateTime.Now:yyyyMMdd_HHmm}.db");
+        if (File.Exists(f)) return null;
+        Backup(f); return f;
+    }
+    SqliteConnection Open() { var c = new SqliteConnection(cs); c.Open(); Exec(c, "PRAGMA busy_timeout=5000;"); return c; }
+    static void Exec(SqliteConnection c, string sql) { using var k = c.CreateCommand(); k.CommandText = sql; k.ExecuteNonQuery(); }
+    static long MaxSeq(SqliteConnection c, SqliteTransaction? t = null) { using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "SELECT IFNULL(MAX(seq),0) FROM cambios"; return (long)k.ExecuteScalar()!; }
+
+    public (long seq, List<DocRow> docs) List(string col)
+    {
+        using var c = Open(); using var t = c.BeginTransaction(deferred: true);
+        var seq = MaxSeq(c, t); var r = new List<DocRow>();
+        using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "SELECT id, seq, data FROM docs WHERE col=$c"; k.Parameters.AddWithValue("$c", col);
+        using var rd = k.ExecuteReader(); while (rd.Read()) r.Add(new DocRow(rd.GetString(0), rd.GetInt64(1), rd.GetString(2)));
+        return (seq, r);
+    }
+    public (long seq, DocRow? doc) Get(string col, string id)
+    {
+        using var c = Open(); using var t = c.BeginTransaction(deferred: true);
+        var seq = MaxSeq(c, t);
+        using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "SELECT id, seq, data FROM docs WHERE col=$c AND id=$i"; k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id);
+        using var rd = k.ExecuteReader(); return (seq, rd.Read() ? new DocRow(rd.GetString(0), rd.GetInt64(1), rd.GetString(2)) : null);
+    }
+
+    /* Devuelve el aviso a publicar (null si no había nada que borrar o si update no encontró el documento). */
+    public async Task<(long seq, string json)?> Write(string col, string id, string op, JsonObject? body, string by)
+    {
+        await wlock.WaitAsync();
+        try
+        {
+            using var c = Open(); using var t = c.BeginTransaction();
+            string? prev = null;
+            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT data FROM docs WHERE col=$c AND id=$i"; k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); prev = k.ExecuteScalar() as string; }
+            if (op == "delete" && prev == null) return null;
+            if (op == "update" && prev == null) return null;
+            string? data = null;
+            if (op == "set") data = body!.ToJsonString();
+            else if (op == "update") { var o = (JsonNode.Parse(prev!) as JsonObject) ?? new JsonObject(); foreach (var kv in body!.ToList()) { body.Remove(kv.Key); o[kv.Key] = kv.Value; } data = o.ToJsonString(); }
+            var at = DateTime.UtcNow.ToString("o"); var tipo = op == "delete" ? "removed" : prev == null ? "added" : "modified";
+            long seq;
+            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "INSERT INTO cambios (col,id,tipo,at,by) VALUES ($c,$i,$t,$a,$b); SELECT last_insert_rowid();"; k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); k.Parameters.AddWithValue("$t", tipo); k.Parameters.AddWithValue("$a", at); k.Parameters.AddWithValue("$b", by); seq = (long)k.ExecuteScalar()!; }
+            using (var k = c.CreateCommand())
+            {
+                k.Transaction = t;
+                if (op == "delete") { k.CommandText = "DELETE FROM docs WHERE col=$c AND id=$i"; }
+                else { k.CommandText = "INSERT INTO docs (col,id,data,seq,at,by) VALUES ($c,$i,$d,$s,$a,$b) ON CONFLICT(col,id) DO UPDATE SET data=$d, seq=$s, at=$a, by=$b"; k.Parameters.AddWithValue("$d", data); k.Parameters.AddWithValue("$s", seq); k.Parameters.AddWithValue("$a", at); k.Parameters.AddWithValue("$b", by); }
+                k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); k.ExecuteNonQuery();
+            }
+            if (op != "delete") AsignarIds(c, t, col, id);   // un tag nuevo recibe su ID en la misma transacción
+            t.Commit();
+            var json = "{\"seq\":" + seq + ",\"col\":" + JsonSerializer.Serialize(col) + ",\"id\":" + JsonSerializer.Serialize(id) + ",\"type\":\"" + tipo + "\"" + (data != null ? ",\"data\":" + data : "") + "}";
+            return (seq, json);
+        }
+        finally { wlock.Release(); }
+    }
+
+    public void TouchUser(Usuario u)
+    {
+        using var c = Open(); using var k = c.CreateCommand();
+        var now = DateTime.UtcNow.ToString("o");
+        k.CommandText = "INSERT INTO usuarios (uid,cuenta,correo,nombre,primera,ultima) VALUES ($u,$c,$e,$n,$t,$t) ON CONFLICT(uid) DO UPDATE SET cuenta=$c, correo=$e, nombre=$n, ultima=$t";
+        k.Parameters.AddWithValue("$u", u.Uid); k.Parameters.AddWithValue("$c", u.Cuenta); k.Parameters.AddWithValue("$e", u.Correo); k.Parameters.AddWithValue("$n", u.Nombre); k.Parameters.AddWithValue("$t", now);
+        k.ExecuteNonQuery();
+    }
+    public string? UserName(string uid) { using var c = Open(); using var k = c.CreateCommand(); k.CommandText = "SELECT nombre FROM usuarios WHERE uid=$u"; k.Parameters.AddWithValue("$u", uid); return k.ExecuteScalar() as string; }
+
+    /* Importa una carpeta exportada: <carpeta>/<ruta de colección>/<id>.json (contenido = datos del documento,
+       o un objeto { data: {...} } como lo guarda la exportación de claude.ai). */
+    public int Import(string dir, bool replace)
+    {
+        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException(dir);
+        using var c = Open(); using var t = c.BeginTransaction();
+        long count; using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT COUNT(*) FROM docs"; count = (long)k.ExecuteScalar()!; }
+        if (count > 0 && !replace) throw new InvalidOperationException($"La base ya tiene {count} documentos. Use --reemplazar para borrarlos e importar.");
+        if (replace) { using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "DELETE FROM docs; INSERT INTO cambios (col,id,tipo,at,by) VALUES ('*','*','reemplazo',datetime('now'),'importar');"; k.ExecuteNonQuery(); }
+        int n = 0;
+        foreach (var f in Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(f); if (name.StartsWith('.')) continue;
+            var rel = Path.GetRelativePath(dir, Path.GetDirectoryName(f)!).Replace('\\', '/');
+            var id = Path.GetFileNameWithoutExtension(f).Replace('@', '~');   // la exportación de claude.ai escribe "~" como "@" en el nombre del archivo
+            if (!Paths.ValidCol(rel) || !Paths.ValidId(id)) { Console.WriteLine("  omitido (ruta no válida): " + f); continue; }
+            var node = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonObject;
+            if (node == null) { Console.WriteLine("  omitido (no es objeto JSON): " + f); continue; }
+            var data = node["data"] is JsonObject d && (node.ContainsKey("version") || node.ContainsKey("id")) ? d : node;
+            var at = DateTime.UtcNow.ToString("o"); long seq;
+            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "INSERT INTO cambios (col,id,tipo,at,by) VALUES ($c,$i,'importado',$a,'importar'); SELECT last_insert_rowid();"; k.Parameters.AddWithValue("$c", rel); k.Parameters.AddWithValue("$i", id); k.Parameters.AddWithValue("$a", at); seq = (long)k.ExecuteScalar()!; }
+            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "INSERT INTO docs (col,id,data,seq,at,by) VALUES ($c,$i,$d,$s,$a,'importar') ON CONFLICT(col,id) DO UPDATE SET data=$d, seq=$s, at=$a, by='importar'"; k.Parameters.AddWithValue("$c", rel); k.Parameters.AddWithValue("$i", id); k.Parameters.AddWithValue("$d", data.ToJsonString()); k.Parameters.AddWithValue("$s", seq); k.Parameters.AddWithValue("$a", at); k.ExecuteNonQuery(); }
+            n++;
+        }
+        t.Commit(); return n;
+    }
+
+    public string DumpJson()
+    {
+        using var c = Open(); using var k = c.CreateCommand(); k.CommandText = "SELECT col, id, data FROM docs ORDER BY col, id";
+        using var rd = k.ExecuteReader();
+        IEnumerable<(string, string, string)> Filas() { while (rd.Read()) yield return (rd.GetString(0), rd.GetString(1), rd.GetString(2)); }
+        return Respaldo.Volcado(Filas());
+    }
+
+    /* Copia consistente del archivo (VACUUM INTO): sirve para respaldo y para mover a otro servidor. */
+    public void Backup(string file) { using var c = Open(); using var k = c.CreateCommand(); k.CommandText = "VACUUM INTO $f"; k.Parameters.AddWithValue("$f", file); k.ExecuteNonQuery(); }
+}
+
+/* Reparte los avisos de cambios a las páginas abiertas; los documentos privados solo a su dueño. */
+public sealed class Hub
+{
+    readonly ConcurrentDictionary<Guid, (Usuario u, ChannelWriter<string> w)> conns = new();
+    public Guid Add(Usuario u, ChannelWriter<string> w) { var k = Guid.NewGuid(); conns[k] = (u, w); return k; }
+    public void Remove(Guid k) { if (conns.TryRemove(k, out var v)) v.w.TryComplete(); }
+    public void Publish(string col, string json) { foreach (var (_, v) in conns) if (Rules.CanRead(v.u, col)) v.w.TryWrite(json); }
+}
+
+/* Respaldo automático cuando el último tiene 24 h o más (hora real del archivo); conserva los N más recientes.
+   Se revisa al iniciar y cada 30 min. No se usa una espera fija de 24 h porque Task.Delay no cuenta el tiempo en
+   reposo de la PC (Modern Standby): con la PC dormida de noche, las 24 h casi nunca se completaban (20–22/11/2026). */
+public sealed class Respaldos : BackgroundService
+{
+    static readonly TimeSpan Cada = TimeSpan.FromHours(24), Revisar = TimeSpan.FromMinutes(30);
+    readonly IAlmacen store; readonly string dir; readonly int keep; readonly ILogger log;
+    public Respaldos(IAlmacen s, string d, int k, ILogger<Respaldos> l) { store = s; dir = d; keep = Math.Max(1, k); log = l; }
+    // SQLite: gestor_*.db · SQL Server: gestor_*.json.gz (portátil). Cuentan los dos: es "el último respaldo", sea del formato que sea.
+    IEnumerable<FileInfo> Archivos() => new DirectoryInfo(dir).GetFiles("gestor_*").Where(x => x.Name.EndsWith(".db") || x.Name.EndsWith(".json.gz"));
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        var primero = true;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var ahora = DateTime.UtcNow;
+                // Un archivo con fecha futura (hecho con el reloj adelantado) no cuenta: si contara, se respaldaría en cada revisión.
+                var ultimo = Archivos().Select(x => x.LastWriteTimeUtc).Where(t => t <= ahora.AddHours(1)).Select(t => (DateTime?)t).Max();
+                var edad = ultimo is null ? (TimeSpan?)null : ahora - ultimo.Value;
+                if (edad is null || edad >= Cada)
+                {
+                    var f = store.Respaldar(dir);
+                    if (f != null) log.LogInformation("Respaldo creado: {f}", f);
+                    foreach (var old in Archivos().OrderByDescending(x => x.Name).Skip(keep)) old.Delete();
+                }
+                else if (primero)
+                    log.LogInformation("Último respaldo hace {h:0.0} h; el próximo se hace cuando pasen 24 h (se revisa cada 30 min).", Math.Max(0, edad.Value.TotalHours));
+            }
+            catch (Exception e) { log.LogError(e, "No se pudo crear el respaldo"); }
+            primero = false;
+            try { await Task.Delay(Revisar, ct); } catch (OperationCanceledException) { }
+        }
+    }
+}

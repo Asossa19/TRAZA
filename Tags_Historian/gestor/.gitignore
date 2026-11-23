@@ -1,0 +1,8 @@
+bin/
+obj/
+publicar/
+*.user
+# datos\: bases, respaldos, importaciones y registros quedan fuera; solo se versionan los scripts de prueba.
+!datos/
+datos/*
+!datos/pruebas/

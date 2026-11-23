@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Gestor de Tags · servidor interno de Coopelesca (reemplaza la base de datos de claude.ai).
+       Base propia: archivo SQLite (carpeta "datos") o SQL Server Express (Gestor:Motor). Nunca se conecta a HISTORIAN03. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>GestorTags</RootNamespace>
+    <AssemblyName>GestorTags</AssemblyName>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="web\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Remove="datos\**" />
+    <None Remove="datos\**" />
+  </ItemGroup>
+
+</Project>
