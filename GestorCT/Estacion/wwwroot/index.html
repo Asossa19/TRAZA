@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestor CT · Estación</title>
+<link rel="stylesheet" href="estilos.css?v=ct21">
+</head>
+<body>
+<header class="barra">
+  <div class="marca">
+    <span class="logo">CT</span>
+    <div>
+      <h1>Gestor CT · Estación de prueba</h1>
+      <div class="sub" id="idn">Fluke 9143 Field Metrology Well · sin conexión</div>
+    </div>
+  </div>
+  <nav class="menu" id="menu" aria-label="Secciones de la Estación">
+    <a href="#/inicio">Inicio</a><a href="#/prueba">Prueba</a><a href="#/tags">Tags</a><a href="#/pruebas">Mis pruebas</a><a href="#/sensores">Sensores</a><a href="#/equipo">Equipo</a>
+  </nav>
+  <div class="estado-global">
+    <span class="pill" id="pillServidor" title="Usuario y servidor central del Gestor CT">Servidor…</span>
+    <button class="pill warn" id="pillPendientes" hidden title="Pruebas guardadas en esta PC que todavía no llegaron al servidor"></button>
+    <button class="pill err" id="pillRechazadas" hidden title="Pruebas que el ingeniero rechazó y que todavía no se repitieron"></button>
+    <span class="pill" id="pillConexion" hidden>Desconectado</span>
+    <span class="reloj" id="reloj">Sesión 00:00:00 · 0 muestras</span>
+  </div>
+</header>
+
+<!-- Prueba en curso: visible en las otras páginas (la prueba la ejecuta el motor; cambiar de página no la detiene). -->
+<a class="franja-prueba" id="franjaPrueba" href="#/prueba" hidden><span class="punto-vivo"></span><b>Prueba en curso</b> <span id="franjaTxt"></span><span class="crece"></span><span class="sub">Ver la prueba →</span></a>
+
+<!-- ===== Prueba: el tag ya viene preparado (Inicio → Preparar prueba → Prueba). Pasos: 1 Pozo → 2 Configurar e iniciar ===== -->
+<div class="pagina" data-pagina="prueba" hidden>
+
+<!-- Qué se va a probar: tag, sensor y ficha. Para cambiar de tag se vuelve a Inicio. La arma paginas.js (pintarFranjaTrabajo). -->
+<div class="franja-trabajo" id="franjaTrabajo"></div>
+
+<!-- Banda superior: configuración de Prueba, Pozo y Sensor. Durante una prueba se contrae a una barra de estado
+     y la configuración queda en solo lectura (fieldset deshabilitado). -->
+<section class="banda" id="banda" data-vista="abierta">
+  <div class="banda-cab">
+    <span class="banda-titulo" id="bandaTitulo">Configuración</span>
+    <div class="banda-resumen" id="bandaResumen" role="status" aria-live="polite">
+      <div class="br br-prueba"><span class="punto-vivo"></span><b id="brTitulo">Prueba en curso</b><span id="bannerTxt"></span><span id="bannerT" class="reloj"></span></div>
+      <div class="br br-pozo" id="brPozo"><span id="brPozoTxt"></span></div>
+      <div class="br" id="brSensor"></div>
+    </div>
+    <div class="banda-acciones">
+      <button id="btnDetener" class="peligro">Detener</button>
+      <button id="btnBanda" class="icono-txt" aria-expanded="true" aria-controls="bandaCfg">▴ Contraer</button>
+    </div>
+  </div>
+  <fieldset class="banda-cfg" id="bandaCfg">
+    <legend class="sr-only">Configuración de la prueba y del pozo</legend>
+
+    <!-- Cada tarjeta es un paso: su encabezado lleva el número, el título y el estado del paso (paginas.js · actualizarPasos).
+         El arranque es parte del paso 2 (botón "Iniciar prueba" al pie de su tarjeta). -->
+    <section class="bsec bsec-prueba" id="secBarrido">
+      <header class="bsec-cab"><div class="paso-cab" id="paso2"><span class="paso-n">2</span><span class="paso-t"><b>Configurar e iniciar</b><small id="paso2Txt">Puntos y registro</small></span></div>
+        <span class="nota-ro">solo lectura durante la prueba</span></header>
+      <div class="bsec-cuerpo">
+        <div class="campos-prueba">
+          <label>Modo<select id="bModo"><option value="lineal">Escalones lineales</option><option value="lista">Lista de puntos (1 punto = punto único)</option></select></label>
+          <div id="bLineal">
+            <label>Inicio (°C)<input id="bInicio" type="number" step="0.1" value="50"></label>
+            <label>Fin (°C)<input id="bFin" type="number" step="0.1" value="100"></label>
+            <label><span id="bPasoTxt">Paso (°C)</span><input id="bPaso" type="number" step="0.1" min="0.1" value="25"></label>
+          </div>
+          <label id="bListaL" class="ancho3" hidden>Puntos (°C, separados por ;)<input id="bLista" type="text" placeholder="50; 75; 100; 150"></label>
+          <label><span id="bRegistroTxt">Registro estable (s)</span><input id="bRegistro" type="number" min="10" max="3600" value="120"></label>
+          <label id="bVelL" hidden>Velocidad (°C/min)<input id="bVel" type="number" step="0.1" min="0.1" max="20" value="1"></label>
+          <label class="check ancho2"><input id="bIdaVuelta" type="checkbox"> Ida y vuelta (histéresis)</label>
+        </div>
+        <details class="mas" id="bMas">
+          <summary>Más opciones <span class="sub" id="bMasRes"></span></summary>
+          <div class="mas-grid">
+            <div>
+              <div class="subtitulo">Estabilidad</div>
+              <label>Criterio del bloque<select id="bCriterio">
+                <option value="ambos">Equipo y criterio propio</option>
+                <option value="equipo">Indicador del equipo</option>
+                <option value="propio">Criterio propio (p-p)</option></select></label>
+              <div class="fila2" id="bPropio">
+                <label>Bloque p-p ≤ (°C)<input id="aCriterio" type="number" step="0.001" min="0.001" max="5"></label>
+                <label>Durante (s)<input id="aTiempoEst" type="number" min="5" max="3600"></label>
+              </div>
+            </div>
+            <div>
+              <div class="subtitulo">Sensor</div>
+              <label class="check"><input id="bEsperarSensor" type="checkbox" checked> Esperar también al sensor (error estable)</label>
+              <label id="bCritSensorL">Error estable dentro de ± (°C)<input id="aCritSensor" type="number" step="0.001" min="0.001" max="5"></label>
+            </div>
+            <div>
+              <div class="subtitulo">Límite y final</div>
+              <label>Timeout/punto (min)<input id="bTimeout" type="number" min="1" max="240" value="30"></label>
+              <label>Al terminar<select id="bAlTerminar">
+                <option value="mantener">Mantener última consigna</option>
+                <option value="apagar">Apagar calentamiento</option>
+                <option value="consigna">Ir a consigna final</option></select></label>
+              <label id="bFinalL" hidden>Consigna final (°C)<input id="bFinal" type="number" step="0.1" value="30"></label>
+            </div>
+          </div>
+        </details>
+      </div>
+      <footer class="bsec-pie">
+        <button id="btnBarrido" class="primario">Iniciar prueba</button>
+        <span class="nota" id="bResumen"></span>
+      </footer>
+    </section>
+
+    <section class="bsec" id="secPozo">
+      <!-- Indicador del pozo: vive aquí con la banda abierta y pasa a la barra de estado cuando se contrae (ver vistaBanda). -->
+      <header class="bsec-cab"><div class="paso-cab" id="paso1"><span class="paso-n">1</span><span class="paso-t"><b>Pozo</b><small id="paso1Txt">Conecte el equipo</small></span></div><span id="ranuraPozo"><button id="btnPozo" class="chip-pozo" data-estado="off" aria-controls="banda">
+        <span class="pozo-nombre"><i class="led" aria-hidden="true"></i><span class="pozo-txt">Pozo</span><span id="pozoFuente" class="pozo-fuente"></span></span><span id="pozoSp" class="pozo-sp"></span><span class="pill" id="pillEstable">Estabilidad —</span></button></span></header>
+      <div class="bsec-cuerpo">
+        <div class="fila-fuente">
+          <select id="selFuente" class="sel-fuente" aria-label="Fuente de datos">
+            <option value="equipo">Equipo 9143 · RS-232</option>
+            <option value="sim" id="optSim">Simulador (modo avanzado)</option>
+          </select>
+          <button id="btnConfigFuente" class="icono" aria-label="Configurar el pozo">⚙</button>
+          <button id="btnOrigenConectar" class="primario">Conectar</button>
+        </div>
+        <span hidden><button id="mEquipo" aria-selected="true"></button><button id="mSim" aria-selected="false"></button></span>
+        <div class="linea-estado"><span class="estado-mini" id="estadoCon" data-estado="off" role="status" aria-live="polite"><i class="led" aria-hidden="true"></i><span id="ecTitulo">Desconectado</span></span><span class="fuente-resumen" id="fuenteResumen"></span></div>
+        <div class="fila-mando">
+          <label>Consigna (°C)<input id="sConsigna" type="number" step="0.01"></label>
+          <button id="btnConsigna" class="primario">Aplicar</button>
+          <div class="mando-calor">
+            <span class="sw-etiqueta">Calentamiento</span>
+            <button id="swCalor" class="interruptor" role="switch" aria-checked="false" aria-label="Calentamiento del pozo"><span class="sw-txt">OFF</span><span class="sw-perilla"></span></button>
+          </div>
+        </div>
+        <div class="msg-campo" id="sConsignaMsg" role="alert" hidden></div>
+      </div>
+      <footer class="bsec-pie pie-nota">
+        <span class="pill" id="pozoEstadoTxt">—</span>
+        <span class="nota" id="notaLimites"></span><span class="nota" id="notaCortes"></span>
+        <span class="nota" id="sCanalesBanda"></span>
+      </footer>
+    </section>
+  </fieldset>
+</section>
+
+<main class="vivo">
+  <div class="col-graf" id="colGraf">
+  <!-- KPIs en vivo: una sola franja compacta sobre la gráfica (bloque | sensor). El detalle va en la ayuda flotante y en el panel derecho. -->
+  <div class="kpis-barra">
+    <div class="kpi principal"><span>Bloque</span><b id="kTemp">—</b><small id="kTempSub">°C</small></div>
+    <div class="kpi"><span>Consigna</span><b id="kSp">—</b><small>°C</small></div>
+    <div class="kpi"><span>Error bloque</span><b id="kError">—</b><small id="kErrorSub">°C</small></div>
+    <div class="kpi"><span>Velocidad</span><b id="kVel">—</b><small>°C/min</small></div>
+    <div class="kpi sensor sep" hidden><span>Referencia CH1</span><b id="kRef">—</b><small id="kRefSub">°C</small></div>
+    <div class="kpi sensor" hidden><span>PT100 CH2</span><b id="kUut">—</b><small id="kUutSub">°C</small></div>
+    <div class="kpi sensor" hidden><span>Error PT100</span><b id="kErrUut">—</b><small id="kErrUutSub">°C</small></div>
+  </div>
+  <div class="tarjeta" id="tarjetaGraficas">
+    <div class="tarjeta-cab">
+      <h2>Temperatura en tiempo real</h2>
+      <div class="controles">
+        <label>Ventana
+          <select id="gVentana"><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="900" selected>15 min</option>
+            <option value="1200">20 min</option><option value="1500">25 min</option><option value="1800">30 min</option><option value="2700">45 min</option>
+            <option value="3600">1 h</option><option value="7200">2 h</option><option value="0">Todo</option><option value="-1">Personalizada…</option></select>
+        </label>
+        <label id="gVentanaPerL" hidden><input id="gVentanaPer" type="number" min="1" max="1440" step="1" value="40" style="width:70px"> min</label>
+        <label class="check"><input id="gBanda" type="checkbox" checked> Banda ± exactitud</label>
+        <label class="check"><input id="gAuto" type="checkbox" checked> Eje Y automático</label>
+        <button id="btnPausa">Pausar</button>
+        <button id="btnCopiarImg">Copiar imagen</button>
+        <button id="btnPng">PNG</button>
+        <button id="btnHistorial">Historial</button>
+        <button id="btnLimpiar" class="peligro">Limpiar</button>
+      </div>
+    </div>
+    <div class="leyenda">
+      <span><i class="l-temp"></i>Temperatura del bloque</span>
+      <span><i class="l-sp"></i>Consigna</span>
+      <span><i class="l-banda"></i>Consigna ± exactitud</span>
+      <span><i class="l-est"></i>Estable (equipo)</span>
+      <span class="sensor" hidden><i class="l-ref"></i>Referencia CH1</span>
+      <span class="sensor" hidden><i class="l-uut"></i>PT100 CH2</span>
+    </div>
+    <div class="zoom-barra" id="gZoom"><span class="zoom-txt"></span>
+      <button data-z="izq" title="Mover el tramo hacia atrás (medio tramo)">‹</button><button data-z="der" title="Mover el tramo hacia adelante (medio tramo)">›</button>
+      <button data-z="alejar" title="Alejar: duplica el tramo visible">−</button><button data-z="reset" class="primario" title="Volver a la ventana en vivo (también: doble clic sobre la gráfica)">Restablecer</button></div>
+    <div class="grafica" id="cajaTemp"><canvas id="gTemp" role="img" aria-label="Temperatura del bloque y consigna en el tiempo"></canvas></div>
+    <div class="grafica error sensor" id="cajaErr" hidden><canvas id="gErrUut" role="img" aria-label="Error del PT100 contra la referencia en el tiempo"></canvas></div>
+  </div>
+  </div>
+
+  <aside class="panel-vivo" id="panelVivo">
+    <div class="pv-sec" id="pvGradas">
+      <div class="pv-cab"><b>Gradas de la prueba</b><span class="pill" id="pillBarrido">Inactivo</span></div>
+      <div id="bProgreso" class="progreso"></div>
+      <ul class="gradas" id="pGradas"></ul>
+    </div>
+
+    <details class="pv-sec sensor" hidden id="pvSensor" open>
+      <summary class="pv-cab"><b>Detalle del sensor</b><span class="sub" id="sCanales"></span></summary>
+      <table class="tabla compacta" id="tSensor"><tbody></tbody></table>
+      <div class="nota">Error por diferencias simultáneas e<sub>i</sub> = CH2 − CH1. u<sub>c</sub> = √(u<sub>A</sub>² + u<sub>ref</sub>² + u<sub>res</sub>²), con u<sub>ref</sub> = U<sub>cert</sub>/2. Tolerancias IEC 60751 evaluadas a la temperatura de referencia. No incluye la falta de uniformidad axial y radial del bloque ni el error por inmersión.</div>
+    </details>
+    <details class="pv-sec" id="pvPozo">
+      <summary class="pv-cab"><b>Detalle del pozo</b><span class="sub" id="eVentana"></span></summary>
+      <table class="tabla compacta" id="tEst"><tbody></tbody></table>
+      <div class="nota">Incertidumbre sobre la indicación del 9143 (sin referencia externa): tipo A de la media, exactitud del equipo, resolución y estabilidad en la ventana, en cuadratura (GUM).</div>
+    </details>
+  </aside>
+</main>
+</div><!-- /página Prueba -->
+
+<!-- ===== Inicio: la ronda en curso del técnico (por central) ===== -->
+<div class="pagina pagina-doc" data-pagina="inicio" id="pgInicio" hidden></div>
+
+<!-- ===== Tags: los de la ronda; otros tags en una entrada secundaria (fuera de ronda) ===== -->
+<div class="pagina pagina-doc" data-pagina="tags" id="pgTags" hidden></div>
+
+<!-- ===== Preparar prueba: ficha obligatoria del sensor (datos técnicos, revisión visual, fotos y observaciones) antes de probar ===== -->
+<div class="pagina pagina-doc" data-pagina="preparar" id="pgPreparar" hidden></div>
+
+<!-- ===== Mis pruebas: lo guardado en esta PC, su envío y la revisión del ingeniero ===== -->
+<div class="pagina pagina-doc" data-pagina="pruebas" hidden>
+  <div class="pg-cab"><h2>Mis pruebas</h2>
+    <label class="filtro-inline">Mostrar<select id="regFiltro">
+      <option value="activas" selected>Sin descartadas</option><option value="">Todas</option><option value="sin_enviar">Sin enviar</option><option value="pendiente">Pendientes de envío</option>
+      <option value="rechazada_ing">Rechazadas por el ingeniero</option><option value="recibida">Enviadas</option><option value="descartada">Descartadas</option></select></label></div>
+  <p class="nota">Cada prueba se guarda en esta PC (JSON + Excel) y se envía al servidor cuando usted lo decide. Se conservan 12 meses.
+    Una prueba que no se va a enviar se <b>descarta</b> con su motivo: no se borra, y el ingeniero ve el aviso.</p>
+  <div class="tarjeta">
+    <div class="tabla-scroll sin-limite"><table class="tabla compacta" id="tRegistro">
+      <thead><tr><th>Fecha</th><th>Tag</th><th>Sensor</th><th>Tipo</th><th>Resultado</th><th>Envío al servidor</th><th>Revisión del ingeniero</th><th></th></tr></thead>
+      <tbody></tbody></table></div>
+  </div>
+</div>
+
+<!-- ===== Sensores: tipos, fichas, registro y edición ===== -->
+<div class="pagina pagina-doc" data-pagina="sensores" id="pgSensores" hidden></div>
+
+<!-- ===== Equipo: lo técnico del pozo (conexión, metrología, simulador, historial, eventos) ===== -->
+<div class="pagina pagina-doc" data-pagina="equipo" hidden>
+  <div class="pg-cab"><h2>Equipo</h2></div>
+  <div class="rejilla-eq">
+    <div class="tarjeta">
+      <div class="tarjeta-cab"><h2>Pozo Fluke 9143</h2></div>
+      <p class="nota" id="eqIdn"></p>
+      <div class="botones">
+        <button id="btnEqConfig">Comunicación y metrología…</button>
+        <button id="btnEqHistorial">Historial de sesiones…</button>
+      </div>
+      <p class="nota">Comunicación: puerto, velocidad y terminador. Metrología: exactitud, resolución, factor k, U de la referencia, muestreo, ventana y límites de consigna.</p>
+    </div>
+    <div class="tarjeta">
+      <div class="tarjeta-cab"><h2>Modo avanzado</h2></div>
+      <label class="check"><input type="checkbox" id="eqAvanzado"> Mostrar el <b>simulador</b> del pozo (práctica y capacitación)</label>
+      <p class="nota">Con el modo avanzado apagado, en Prueba solo aparece el equipo real. Las pruebas hechas con el simulador quedan marcadas como simuladas.</p>
+    </div>
+    <div class="tarjeta">
+      <div class="tarjeta-cab"><h2>Calibración del pozo</h2><span class="pill" id="eqCalEstado">Verificación</span></div>
+      <p class="nota">Verificación y caracterización del bloque del 9143 con la sonda de referencia, según el procedimiento de Fluke y EURAMET cg-13: exactitud, estabilidad, gradiente axial, histéresis e incertidumbre. No modifica las constantes del equipo.</p>
+      <div class="botones"><a class="boton primario" href="#/calibracion">Abrir calibración del pozo</a></div>
+    </div>
+  </div>
+  <div class="tarjeta">
+    <div class="tarjeta-cab"><h2>Sesión y eventos</h2>
+      <div class="controles"><a class="boton" href="/api/sesion.csv">Exportar sesión CSV</a><button id="btnNuevaSesion">Nueva sesión</button></div></div>
+    <div class="nota" id="archivoSesion"></div>
+    <ul id="eventos" class="eventos"></ul>
+  </div>
+</div>
+
+<!-- ===== Calibración del pozo (desde Equipo): patrón, constantes, asistente y registro. La arma calibracion.js ===== -->
+<div class="pagina pagina-doc" data-pagina="calibracion" id="pgCalibracion" hidden></div>
+
+<dialog id="dlgOrigen" class="modal modal-config" aria-labelledby="dlgOrigenTitulo">
+  <div class="tarjeta-cab"><h2 id="dlgOrigenTitulo">Configuración · Equipo 9143</h2><button id="btnOrigenCerrar">Cerrar</button></div>
+      <div id="panelCom" class="cfg-panel">
+        <p class="nota" style="margin:0 0 10px">Parámetros del puerto serie. Deben coincidir con SETUP › COMM del 9143 (probado: COM6, 9600 8N1, CR+LF). Se aplican al <b>Conectar</b>; si ya está conectado, desconecte y vuelva a conectar.</p>
+      <div class="form">
+        <label>Puerto<select id="cPuerto"></select></label>
+        <label>Velocidad (bps)<select id="cBaudios"><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option><option>38400</option></select></label>
+        <label>Paridad<select id="cParidad"><option>None</option><option>Even</option><option>Odd</option></select></label>
+        <label>Bits de datos<select id="cBitsDatos"><option>8</option><option>7</option></select></label>
+        <label>Bits de parada<select id="cBitsParada"><option>One</option><option>Two</option></select></label>
+        <label>Terminador<select id="cTerminador"><option value="CRLF">CR+LF</option><option value="CR">CR</option><option value="LF">LF</option></select></label>
+        <label>Timeout (ms)<input id="cTimeout" type="number" min="200" max="10000" step="100" value="1500"></label>
+        <input id="cSimulado" type="checkbox" hidden>
+      </div>
+      <div class="botones">
+        <button id="btnConectar" hidden>Conectar</button>
+        <button id="btnDesconectar" hidden>Desconectar</button>
+        <button id="btnPuertos">↻ Actualizar puertos</button>
+      </div>
+      </div>
+      <div id="panelSim" class="cfg-panel" hidden>
+        <p class="nota" style="margin:0 0 10px">Modelo del pozo, la referencia (CH1) y el PT100 bajo prueba (CH2). Los cambios se aplican en vivo con <b>Aplicar</b>.</p>
+      <div class="form">
+        <label>Escenario<select id="sPreset">
+          <option value="real">Como el equipo real (16/11)</option>
+          <option value="ideal">Ideal (sin error)</option>
+          <option value="claseA">PT100 clase A</option>
+          <option value="claseB">PT100 clase B</option>
+          <option value="fuera">PT100 fuera de clase</option>
+          <option value="pozo">Pozo con errores (practicar la calibración)</option>
+          <option value="personalizado">Personalizado</option></select></label>
+        <div class="fila2">
+          <label>Aceleración térmica<select id="sAce"><option value="1">×1 (tiempo real)</option><option value="5">×5</option><option value="10">×10</option><option value="30">×30</option><option value="60">×60</option></select></label>
+          <label>Ambiente (°C)<input id="sAmb" type="number" step="0.5"></label>
+        </div>
+        <div class="subtitulo">Pozo</div>
+        <div class="fila3">
+          <label>Calent. máx (°C/min)<input id="sCal" type="number" step="1"></label>
+          <label>Enfriam. (°C/min/°C)<input id="sEnf" type="number" step="0.005"></label>
+          <label>Ruido σ (°C)<input id="sRuB" type="number" step="0.0005"></label>
+        </div>
+        <div class="subtitulo">Referencia · CH1</div>
+        <div class="fila3">
+          <label>Offset (°C)<input id="sRefOff" type="number" step="0.01"></label>
+          <label>Inmersión (%)<input id="sRefInm" type="number" step="0.1"></label>
+          <label>τ (s)<input id="sRefTau" type="number" step="1"></label>
+        </div>
+        <div class="subtitulo">PT100 bajo prueba · CH2</div>
+        <div class="fila3">
+          <label>R0 (Ω)<input id="sR0" type="number" step="0.01"></label>
+          <label>Desv. α (%)<input id="sAlfa" type="number" step="0.1"></label>
+          <label>R cable (Ω)<input id="sRCab" type="number" step="0.01"></label>
+        </div>
+        <div class="fila3">
+          <label>τ (s)<input id="sUTau" type="number" step="1"></label>
+          <label>Histéresis (°C)<input id="sHist" type="number" step="0.01"></label>
+          <label>Inmersión (%)<input id="sUInm" type="number" step="0.1"></label>
+        </div>
+        <div class="subtitulo">Fallas</div>
+        <label class="check"><input id="sFallaAbierto" type="checkbox"> PT100 desconectado (circuito abierto)</label>
+        <label class="check"><input id="sFallaCom" type="checkbox"> Sin comunicación con el pozo</label>
+      </div>
+      <div class="botones">
+        <button id="btnSimAplicar" class="primario">Aplicar</button>
+        <button id="btnSimReiniciar">Reiniciar a ambiente</button>
+      </div>
+      <div class="aviso-aplicar" id="sEstadoAplicar" hidden></div>
+      <div class="nota" id="sNota"></div>
+      </div>
+      <div id="panelMetro" class="cfg-panel">
+        <div class="subtitulo">Medición y metrología</div>
+        <p class="nota" style="margin:0 0 10px">Datos del pozo y de la referencia que entran en la estadística y la incertidumbre (GUM). Valen para todas las pruebas. No se pueden cambiar con una prueba en curso.</p>
+        <div class="form">
+          <div class="fila3">
+            <label>Exactitud (± °C)<input id="aExactitud" type="number" step="0.001"></label>
+            <label>Resolución (°C)<input id="aResolucion" type="number" step="0.0001"></label>
+            <label>Factor k<input id="aK" type="number" step="0.01"></label>
+          </div>
+          <label>Referencia CH1 · U (± °C, k = 2) de su certificado<input id="aURef" type="number" step="0.001" min="0"></label>
+          <div class="fila2">
+            <label>Periodo de muestreo (ms)<input id="aPeriodo" type="number" min="500" max="60000" step="100"></label>
+            <label>Ventana estadística (s)<input id="aVentana" type="number" min="10" max="3600"></label>
+          </div>
+          <div class="fila2">
+            <label>Consigna mín. (°C)<input id="aMin" type="number" step="1"></label>
+            <label>Consigna máx. (°C)<input id="aMax" type="number" step="1"></label>
+          </div>
+        </div>
+        <div class="botones"><button id="btnAjustes" class="primario">Guardar</button></div>
+      </div>
+</dialog>
+
+<!-- Diálogo genérico del Gestor CT (sensor nuevo / cambio de sensor / asociar prueba libre). Lo arma app.js. -->
+<dialog id="dlgCT" class="modal modal-config"><form method="dialog" id="dlgCTForm"></form></dialog>
+
+<dialog id="dlgHist" class="modal">
+  <div class="tarjeta-cab"><h2>Historial de datos colectados</h2><button id="btnHistCerrar">Cerrar</button></div>
+  <div class="nota" style="margin-top:0">Una sesión es todo lo que midió el pozo desde que se conectó hasta que se desconectó (<code>datos\sesiones</code>). Las pruebas hechas en la sesión se listan debajo, con su tag, sensor y técnico.</div>
+  <div class="controles" style="margin:10px 0">
+    <label>Sesión <select id="hSesion" style="min-width:420px"></select></label>
+    <a id="hDescargar" class="boton" href="#">Descargar CSV</a>
+  </div>
+  <div class="sub" id="hResumen"></div>
+  <div class="hist-pruebas" id="hPruebas"></div>
+  <div class="zoom-barra" id="hZoom"><span class="zoom-txt"></span>
+    <button data-z="izq" title="Mover el tramo hacia atrás (medio tramo)">‹</button><button data-z="der" title="Mover el tramo hacia adelante (medio tramo)">›</button>
+    <button data-z="alejar" title="Alejar: duplica el tramo visible">−</button><button data-z="reset" class="primario" title="Ver la sesión completa (también: doble clic sobre la gráfica)">Restablecer</button></div>
+  <div class="grafica" style="height:340px"><canvas id="hTemp" role="img" aria-label="Temperaturas de la sesión guardada"></canvas></div>
+  <div class="grafica error"><canvas id="hErr" role="img" aria-label="Error del PT100 de la sesión guardada"></canvas></div>
+</dialog>
+
+<div id="ayuda" class="ayuda" role="tooltip" hidden></div>
+<div id="avisos" class="avisos" aria-live="polite"></div>
+
+<!-- Informe de la prueba: el mismo formato que en el servidor (comun/informe.js). Debajo, la decisión del técnico:
+     observaciones, Enviar al servidor, Descartar, Descargar. -->
+<dialog id="dlgFin" class="modal modal-informe">
+  <div class="inf-barra">
+    <h2 id="infTitulo">Informe de la prueba</h2><span class="pill" id="infEstado"></span><span class="crece"></span>
+    <button id="btnSilenciar" class="btn-icono" title="Silenciar la alarma" aria-label="Silenciar la alarma" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 5 6m0-6-5 6"/></svg></button>
+    <button id="btnInfCerrar" class="btn-icono" title="Cerrar el informe" aria-label="Cerrar el informe">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div id="infCuerpo"></div>
+  <div class="envio" id="infEnvio"></div>
+</dialog>
+
+<!-- Confirmación al cerrar un informe que todavía no se envió (evita salir por error). -->
+<dialog id="dlgSalir" class="modal modal-confirmar" aria-labelledby="dlgSalirTitulo">
+  <h2 id="dlgSalirTitulo">¿Salir sin enviar el informe?</h2>
+  <p>La prueba <b>todavía no se envió al servidor</b>. Queda guardada en esta PC como “Sin enviar”: podrá enviarla después desde <b>Pruebas guardadas en esta PC</b> o con el aviso del encabezado.</p>
+  <div class="botones"><button id="btnSalirVolver" class="primario">Volver al informe</button><button id="btnSalirConfirmar">Salir sin enviar</button></div>
+</dialog>
+
+<!-- Prueba detenida o interrumpida: incompleta, no se envía ni se aprueba; solo se avisa (sin informe). -->
+<dialog id="dlgDetenida" class="modal modal-confirmar" aria-labelledby="detTitulo">
+  <h2 id="detTitulo">Prueba detenida</h2>
+  <p id="detTexto"></p>
+  <p class="nota" id="detDatos"></p>
+  <div class="botones"><button id="btnDetOk" class="primario">Entendido</button></div>
+</dialog>
+
+<!-- Confirmación de Detener: evita cortar una prueba por un clic accidental. -->
+<dialog id="dlgDetener" class="modal modal-confirmar" aria-labelledby="dtnTitulo">
+  <h2 id="dtnTitulo">¿Detener la prueba?</h2>
+  <p id="dtnTexto"></p>
+  <div class="botones"><button id="btnDtnSeguir" class="primario">Seguir con la prueba</button><button id="btnDtnConfirmar">Detener</button></div>
+</dialog>
+
+<!-- Informe de una prueba del historial (guardada en el servidor), con el mismo formato común. Solo lectura. -->
+<dialog id="dlgInfServ" class="modal modal-informe">
+  <div class="inf-barra"><h2 id="isTitulo">Informe</h2><span class="crece"></span>
+    <button id="btnIsPdf">Descargar PDF</button>
+    <button id="btnIsCerrar" class="btn-icono" title="Cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div id="isCuerpo" style="padding:14px 16px"></div>
+</dialog>
+
+<!-- Informe de una calibración del pozo guardada en esta PC: revisión y envío al servidor. -->
+<dialog id="dlgCal" class="modal modal-informe">
+  <div class="inf-barra"><h2 id="calTitulo">Calibración del pozo</h2><span class="crece"></span>
+    <button id="btnCalEnviar" class="primario">Enviar al servidor</button>
+    <button id="btnCalPdf">Descargar PDF</button>
+    <button id="btnCalCerrar" class="btn-icono" title="Cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div id="calEnvio" class="envio" hidden></div>
+  <div id="calCuerpo" style="padding:14px 16px"></div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="comun/informe.js?v=10"></script>
+<script src="app.js?v=ct21"></script>
+<!-- Cámara de la PC para la foto del sensor (Preparar prueba). -->
+<dialog id="dlgCamara" class="modal modal-camara" aria-labelledby="camTitulo">
+  <div class="tarjeta-cab"><h2 id="camTitulo">Foto del sensor</h2></div>
+  <video id="camVideo" autoplay playsinline muted></video>
+  <p class="nota" id="camMsg"></p>
+  <div class="botones"><button id="btnCamCancelar">Cancelar</button><button id="btnCamCapturar" class="primario">Tomar foto</button></div>
+</dialog>
+<script src="paginas.js?v=12"></script>
+<script src="calibracion.js?v=1"></script>
+<script src="preparar.js?v=2"></script>
+</body>
+</html>

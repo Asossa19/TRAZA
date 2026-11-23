@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestor CT</title>
+<link rel="stylesheet" href="estilos.css?v=10">
+</head>
+<body>
+<header class="barra">
+  <div class="marca">
+    <span class="logo">CT</span>
+    <div>
+      <h1>Gestor de Calibraciones de Temperatura</h1>
+      <div class="sub" id="sincro">Coopelesca · Generación</div>
+    </div>
+  </div>
+  <nav class="menu" id="menu" aria-label="Secciones">
+    <a href="#/">Inicio</a>
+    <a href="#/tags">Tags</a>
+    <a href="#/sensores">Sensores</a>
+    <a href="#/pruebas">Pruebas</a>
+    <a href="#/equipo">Equipo</a>
+    <a href="#/calendario" data-admin hidden>Calendario</a>
+    <a href="#/usuarios" data-admin hidden>Usuarios</a>
+  </nav>
+  <div class="yo" id="yo"></div>
+</header>
+<main id="vista" aria-live="polite"><div class="vacio">Cargando…</div></main>
+<dialog class="modal" id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="comun/informe.js?v=10"></script>
+<script src="app.js?v=22"></script>
+</body>
+</html>

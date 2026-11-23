@@ -1,0 +1,294 @@
+'use strict';
+/* Gestor CT · Estación · "Preparar prueba" y franja del trabajo en la página Prueba.
+   Flujo: Inicio / Tags → Preparar prueba (#/preparar/TID, o #/preparar/libre[/ID] para una prueba libre) → Prueba.
+   Antes de probar es obligatoria la ficha del sensor:
+     1. Datos técnicos (se revisan y corrigen; la serie solo se cambia si es genérica GEN-…; si es otro sensor físico, es un cambio de sensor).
+     2. Inspección: 1 a 3 fotos, revisión visual (vaina, cabezal, cable) y observaciones. (Sin as-found / as-left: el elemento no se ajusta.)
+     3. Confirmaciones: la serie del sensor físico coincide y las dimensiones corresponden.
+   Al guardar se fija el trabajo en el motor (POST /api/trabajo con la ficha). La ficha viaja dentro del JSON de la prueba (fotos incluidas,
+   cubiertas por la huella SHA-256) y el servidor la vuelve a validar. Lo escrito se guarda como borrador en esta PC hasta terminar. */
+
+const REVISION_VISUAL = [
+  ['vaina', 'Vaina / funda', 'Sin golpes, dobleces ni corrosión'],
+  ['cabezal', 'Cabezal y borneras', 'Tapa, borneras y prensaestopas en buen estado'],
+  ['cable', 'Cable y conexión', 'Aislamiento sin cortes; conexión firme']];
+const OPC_REVISION = [['bien', 'Bien'], ['danado', 'Con daño'], ['na', 'No aplica']];
+const MAX_FOTOS = 3, LADO_FOTO = 1600, CALIDAD_FOTO = 0.85;
+const esGenerica = s => /^GEN-/i.test(s?.serie || '');
+let prep = null;   // { tid, libre, tag, sensor, asig, libres, fotos: [dataURL] }
+
+/* ---------- Borrador local (por tag, o por sensor en prueba libre) ---------- */
+const claveBorrador = () => prep && ('ct.ficha.' + (prep.libre ? 'libre.' + (prep.sensor?.id || '') : prep.tid));
+function leerFormFicha() {
+  const fm = $('ppForm'); if (!fm) return null;
+  const val = n => fm.querySelector(`[name="${n}"]`);
+  return {
+    revision: Object.fromEntries(REVISION_VISUAL.map(([k]) => [k, fm.querySelector(`[name="rev_${k}"]:checked`)?.value || ''])),
+    observaciones: val('observaciones')?.value || '', motivo: val('motivo')?.value || '',
+    serieOk: !!val('serieOk')?.checked, dimOk: !!val('dimOk')?.checked
+  };
+}
+function guardarBorrador() {
+  const k = claveBorrador(), d = leerFormFicha(); if (!k || !d) return;
+  const datos = { ...d, fotos: prep.fotos, t: Date.now() };
+  try { localStorage.setItem(k, JSON.stringify(datos)); }
+  catch { try { localStorage.setItem(k, JSON.stringify({ ...datos, fotos: [] })); } catch { } }   // sin espacio: se guarda sin las fotos
+}
+function leerBorrador() {
+  try { const d = JSON.parse(localStorage.getItem(claveBorrador()) || 'null'); return d && Date.now() - d.t < 7 * 864e5 ? d : null; } catch { return null; }
+}
+function borrarBorrador() { try { localStorage.removeItem(claveBorrador()); } catch { } }
+
+/* ---------- Página ---------- */
+async function pintarPreparar(resto) {
+  const v = $('pgPreparar');
+  const migas = '<div class="migas"><a href="#/inicio">← Inicio</a></div>';
+  if (!YO || ctError) { v.innerHTML = `${migas}<div class="tarjeta"><p class="${ctError ? 'no' : 'nota'}">${esc(ctError || 'Conectando con el servidor del Gestor CT…')}</p></div>`; return; }
+  if (estado?.barrido?.activo) {
+    v.innerHTML = `${migas}<div class="tarjeta"><p><b>Hay una prueba en curso.</b> Termine o detenga esa prueba antes de preparar otro tag.</p><div class="botones"><a class="boton primario" href="#/prueba">Ver la prueba</a></div></div>`;
+    return;
+  }
+  const libre = resto[0] === 'libre';
+  v.innerHTML = `${migas}<p class="nota">Cargando…</p>`;
+  try {
+    prep = { libre, tid: libre ? null : resto[0], tag: null, sensor: null, asig: null, libres: [], fotos: [] };
+    if (libre) {
+      prep.libres = await ct('sensores?libres=true');
+      const sid = resto[1] || '';
+      if (sid) prep.sensor = (await ct('sensores/' + sid)).sensor;
+    } else {
+      const [d, asig] = await Promise.all([ct('tags/' + enc(prep.tid)), ct('tags/' + enc(prep.tid) + '/asignacion')]);
+      prep.tag = d.tag; prep.asig = asig;
+      const act = d.instalaciones.find(i => !i.hasta);
+      if (act) prep.sensor = (await ct('sensores/' + act.sensor_id)).sensor;
+    }
+  } catch (e) { v.innerHTML = `${migas}<div class="tarjeta"><p class="no">${esc(e.message)}</p></div>`; return; }
+  const b = leerBorrador(); if (b?.fotos?.length) prep.fotos = b.fotos.slice(0, MAX_FOTOS);
+  pintarFormPreparar(b);
+}
+
+function pintarFormPreparar(b) {
+  const v = $('pgPreparar'), s = prep.sensor, t = prep.tag, tr = estado?.trabajo;
+  const fuera = !prep.libre && !prep.asig?.en_ronda;
+  const vigente = tr?.ficha && (prep.libre ? tr.libre && tr.sensorId === s?.id : !tr.libre && tr.tid === prep.tid);
+  const titulo = prep.libre ? 'Prueba libre (sensor sin tag)' : `<span class="mono">${esc(t.tag)}</span>`;
+  v.innerHTML = `<div class="migas"><a href="#/inicio">← Inicio</a></div>
+    <div class="pg-cab"><h2>Preparar prueba · ${titulo}</h2>
+      ${prep.libre ? '' : fuera ? '<span class="pill warn">Fuera de ronda</span>' : `<span class="pill ok">Ronda ${esc(prep.asig.ronda?.nombre || '')}</span>`}</div>
+    <p class="nota">${prep.libre ? '' : `${esc(t.central)}${t.descripcion ? ' · ' + esc(t.descripcion) : ''} · `}Antes de probar, complete la <b>ficha del sensor</b> que va a poner en el pozo. Sin la ficha no se puede iniciar la prueba.</p>
+    ${vigente ? `<div class="aviso-ok">✔ Este ${prep.libre ? 'sensor' : 'tag'} ya tiene la ficha lista (guardada a las ${new Date(tr.ficha.preparada).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).
+      <a class="boton primario" href="#/prueba">Ir a la prueba →</a> <span class="nota">Si algo cambió, corrija la ficha abajo y vuelva a guardarla.</span></div>` : ''}
+    <form id="ppForm" class="prep" novalidate>
+      ${fuera ? `<div class="aviso-fuera"><b>⚠ Este tag no está en una ronda en curso asignada a usted.</b> La prueba quedará marcada como <b>fuera de ronda</b>.
+        <label class="obligatorio bloque">Motivo<textarea name="motivo" maxlength="500" placeholder="Reemplazo del sensor por falla, solicitud de operación…">${esc(b?.motivo || (tr?.tid === prep.tid ? tr?.motivoFueraRonda || '' : ''))}</textarea></label></div>` : ''}
+      <div class="prep-rejilla">
+        <section class="tarjeta">
+          <div class="cabecera-tarjeta"><h3><span class="paso-mini">1</span>Datos técnicos del sensor</h3>
+            ${prep.libre ? '<button type="button" id="ppNuevo">Nuevo sensor…</button>' : `<button type="button" id="ppCambio">${s ? 'Es otro sensor (cambio)…' : 'Registrar sensor…'}</button>`}</div>
+          ${prep.libre ? `<label class="bloque">Sensor libre (sin tag)<select id="ppLibre"><option value="">— Elija el sensor —</option>
+            ${prep.libres.map(x => `<option value="${x.id}" ${x.id === s?.id ? 'selected' : ''}>${esc(x.fabricante)} ${esc(x.modelo)} · ${esc(x.serie)}</option>`).join('')}</select></label>` : ''}
+          ${s ? camposSensorPreparar(s) : `<p class="no">${prep.libre ? 'Elija el sensor o registre uno nuevo.' : 'Este tag no tiene sensor registrado. Use “Registrar sensor…”.'}</p>`}
+        </section>
+        <section class="tarjeta">
+          <h3><span class="paso-mini">2</span>Inspección del sensor</h3>
+          <div class="subtitulo">Fotos del sensor <span class="nota">(1 a ${MAX_FOTOS}; obligatoria al menos una)</span></div>
+          <div class="fotos" id="ppFotos"></div>
+          <div class="botones"><button type="button" id="ppFotoArchivo">Agregar foto…</button><button type="button" id="ppFotoCamara">Tomar con la cámara</button>
+            <input type="file" id="ppArchivo" accept="image/*" multiple hidden></div>
+          <div class="subtitulo">Revisión visual</div>
+          <table class="tabla compacta revision"><tbody>${REVISION_VISUAL.map(([k, et, ay]) => `<tr><td><b>${et}</b><div class="nota">${ay}</div></td>
+            <td class="opciones">${OPC_REVISION.map(([vv, tt]) => `<label class="opcion ${vv}"><input type="radio" name="rev_${k}" value="${vv}" ${b?.revision?.[k] === vv ? 'checked' : ''}>${tt}</label>`).join('')}</td></tr>`).join('')}</tbody></table>
+          <label class="bloque obligatorio">Observaciones del sensor
+            <textarea name="observaciones" maxlength="2000" placeholder="Estado general, marcas, daños, lo que vio al sacarlo…">${esc(b?.observaciones || '')}</textarea></label>
+          <div class="botones"><button type="button" id="ppSinObs">Sin observaciones</button></div>
+        </section>
+      </div>
+      <div class="tarjeta prep-pie">
+        <div id="ppFaltan" class="faltan"></div>
+        <button type="submit" class="primario" id="ppListo">Guardar ficha e ir a la prueba</button>
+      </div>
+    </form>`;
+  const fm = $('ppForm');
+  if (s && b) { fm.serieOk.checked = !!b.serieOk; fm.dimOk.checked = !!b.dimOk; }
+  pintarFotos(); actualizarFaltan();
+  fm.oninput = fm.onchange = () => { actualizarFaltan(); guardarBorrador(); };
+  fm.onsubmit = ev => { ev.preventDefault(); guardarFicha(); };
+  $('ppSinObs').onclick = () => { fm.observaciones.value = 'Sin observaciones.'; fm.dispatchEvent(new Event('input')); };
+  $('ppFotoArchivo').onclick = () => $('ppArchivo').click();
+  $('ppArchivo').onchange = async ev => { for (const a of [...ev.target.files]) await agregarFoto(a); ev.target.value = ''; };
+  $('ppFotoCamara').onclick = abrirCamara;
+  const sl = $('ppLibre'); if (sl) sl.onchange = () => irA('#/preparar/libre' + (sl.value ? '/' + sl.value : ''));
+  const bn = $('ppNuevo'); if (bn) bn.onclick = () => formSensor(null, r => irA('#/preparar/libre/' + r.id));
+  const bc = $('ppCambio'); if (bc) bc.onclick = cambiarSensorTag;
+  const se = fm.querySelector('[name=serie]'); if (se) se.oninput = () => { $('ppSerieTxt').textContent = se.value.trim() || '—'; };
+}
+
+/* Datos técnicos dentro de la página (los mismos campos del formulario del sensor). La serie solo se edita si es genérica. */
+function camposSensorPreparar(s) {
+  const gen = esGenerica(s);
+  const grupos = CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => {
+    let h = campoSensor(c, s);
+    if (c[0] === 'serie' && !gen) h = h.replace('<input ', '<input readonly title="Para otro sensor físico use “Es otro sensor (cambio)”" ');
+    return h;
+  }).join('')}</fieldset>`).join('');
+  return `${gen ? `<div class="aviso-fuera"><b>Sensor genérico (${esc(s.serie)}).</b> Es un registro provisional: escriba los datos reales del sensor físico
+      (fabricante, modelo, <b>serie</b> y dimensiones) antes de probarlo.</div>` : ''}
+    <div class="ct-form">${grupos}<label class="ancho">Notas del sensor<textarea name="notas" maxlength="1000">${esc(s.notas || '')}</textarea></label></div>
+    <div class="confirmaciones">
+      <label class="check"><input type="checkbox" name="serieOk"> Verifiqué en el sensor físico que su serie es <b class="mono" id="ppSerieTxt">${esc(s.serie)}</b></label>
+      <label class="check"><input type="checkbox" name="dimOk"> Las dimensiones de arriba corresponden al sensor (las medí o las corregí)</label>
+    </div>`;
+}
+
+/* ---------- Fotos: archivo o cámara de la PC; se reducen a 1600 px (JPEG) antes de guardarlas ---------- */
+function pintarFotos() {
+  const box = $('ppFotos'); if (!box) return;
+  box.innerHTML = prep.fotos.length ? prep.fotos.map((u, i) => `<figure><img src="${u}" alt="Foto ${i + 1} del sensor"><button type="button" class="btn-icono" data-quitar="${i}" title="Quitar la foto" aria-label="Quitar la foto ${i + 1}">✕</button></figure>`).join('')
+    : '<p class="nota">Sin fotos todavía.</p>';
+  box.querySelectorAll('[data-quitar]').forEach(x => x.onclick = () => { prep.fotos.splice(+x.dataset.quitar, 1); pintarFotos(); actualizarFaltan(); guardarBorrador(); });
+  $('ppFotoArchivo').disabled = $('ppFotoCamara').disabled = prep.fotos.length >= MAX_FOTOS;
+}
+function reducir(fuente, w, h) {
+  const k = Math.min(1, LADO_FOTO / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(fuente, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', CALIDAD_FOTO);
+}
+async function agregarFoto(archivo) {
+  if (prep.fotos.length >= MAX_FOTOS) { aviso('warn', `Máximo ${MAX_FOTOS} fotos.`); return; }
+  if (!archivo.type.startsWith('image/')) { aviso('error', 'Ese archivo no es una imagen.'); return; }
+  try {
+    const bmp = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+    prep.fotos.push(reducir(bmp, bmp.width, bmp.height)); bmp.close();
+  } catch (e) { aviso('error', 'No se pudo leer la imagen: ' + e.message); return; }
+  pintarFotos(); actualizarFaltan(); guardarBorrador();
+}
+let camStream = null;
+async function abrirCamara() {
+  const d = $('dlgCamara'); $('camMsg').textContent = 'Abriendo la cámara…'; d.showModal();
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    $('camVideo').srcObject = camStream; $('camMsg').textContent = 'Encuadre el sensor completo, con su placa o serie visible.';
+  } catch (e) { $('camMsg').textContent = 'No se pudo abrir la cámara (' + e.message + '). Use “Agregar foto…” con un archivo.'; }
+}
+function cerrarCamara() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('camVideo').srcObject = null; if ($('dlgCamara').open) $('dlgCamara').close(); }
+$('btnCamCancelar').onclick = cerrarCamara;
+$('dlgCamara').addEventListener('close', () => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; });
+$('btnCamCapturar').onclick = () => {
+  const vd = $('camVideo'); if (!camStream || !vd.videoWidth) return;
+  prep.fotos.push(reducir(vd, vd.videoWidth, vd.videoHeight)); cerrarCamara(); pintarFotos(); actualizarFaltan(); guardarBorrador();
+};
+
+/* ---------- Validación (en vivo) y guardado ---------- */
+function leerSensorForm() {
+  const fm = $('ppForm'), o = {};
+  for (const [, cs] of CAMPOS_SENSOR) for (const [k] of cs) o[k] = String(fm.querySelector(`[name="${k}"]`)?.value ?? '').trim();
+  o.notas = String(fm.querySelector('[name=notas]')?.value ?? '').trim();
+  for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'diametro_mm', 'longitud_mm', 'insercion_mm', 'rango_min', 'rango_max']) o[k] = o[k] === '' ? null : Number(o[k].replace(',', '.'));
+  return o;
+}
+function faltantesFicha() {
+  const s = prep.sensor, fm = $('ppForm'), d = leerFormFicha(), fa = [];
+  if (!s) return [prep.libre ? 'Elija el sensor' : 'Registre el sensor del tag'];
+  const o = leerSensorForm();
+  if (!o.fabricante || !o.modelo || !o.serie) fa.push('Fabricante, modelo y serie del sensor');
+  if (/^GEN-/i.test(o.serie)) fa.push('La serie real del sensor (no la genérica GEN-…)');
+  if (o.tipo !== 'RTD') fa.push('Tipo RTD (por ahora la Estación solo prueba RTD)');
+  if (o.tipo === 'RTD' && (o.r0 == null || o.hilos == null || !o.clase)) fa.push('R0, hilos y clase IEC 60751');
+  if (!d.serieOk) fa.push('Confirmar la serie del sensor físico');
+  if (!d.dimOk) fa.push('Confirmar las dimensiones');
+  if (!prep.fotos.length) fa.push('Al menos una foto del sensor');
+  const sinRev = REVISION_VISUAL.filter(([k]) => !d.revision[k]).map(([, t]) => t.toLowerCase());
+  if (sinRev.length) fa.push('Revisión visual: ' + sinRev.join(', '));
+  const obs = d.observaciones.trim();
+  if (obs.length < 3) fa.push('Observaciones (o “Sin observaciones”)');
+  else if (Object.values(d.revision).includes('danado') && obs.length < 10) fa.push('Describir el daño en las observaciones');
+  if (fm.motivo && d.motivo.trim().length < 3) fa.push('Motivo de la prueba fuera de ronda');
+  return fa;
+}
+function actualizarFaltan() {
+  const fa = faltantesFicha(), box = $('ppFaltan'); if (!box) return;
+  box.innerHTML = fa.length ? `<b>Falta para poder probar (${fa.length}):</b><ul>${fa.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<b class="ok-txt">✔ Ficha completa.</b>';
+}
+const CAMPOS_EDITABLES = () => [...CAMPOS_SENSOR.flatMap(([, cs]) => cs.map(c => c[0])), 'notas'];
+async function guardarFicha() {
+  const fa = faltantesFicha();
+  if (fa.length) { actualizarFaltan(); $('ppFaltan').scrollIntoView({ block: 'center', behavior: 'smooth' }); aviso('warn', 'La ficha está incompleta: ' + fa[0] + (fa.length > 1 ? ` (y ${fa.length - 1} más)` : '') + '.'); return; }
+  const btn = $('ppListo'); btn.disabled = true; btn.textContent = 'Guardando…';
+  try {
+    // 1) Datos técnicos: si se corrigieron, se actualizan en el servidor (queda en la bitácora del sensor).
+    const o = leerSensorForm(), s = prep.sensor;
+    const cambio = CAMPOS_EDITABLES().some(k => String(o[k] ?? '') !== String(s[k] ?? ''));
+    if (cambio) prep.sensor = await ct('sensores/' + s.id, { method: 'PUT', json: { ...s, ...o } });
+    // 2) Trabajo con la ficha: el motor lo valida (y el servidor otra vez al recibir la prueba).
+    const d = leerFormFicha();
+    await api('/api/trabajo', {
+      tid: prep.libre ? null : prep.tid, libre: prep.libre, sensorId: prep.sensor.id, momento: '', motivoFueraRonda: $('ppForm').motivo ? d.motivo.trim() : null,
+      ficha: { observaciones: d.observaciones.trim(), revision: d.revision, serieConfirmada: d.serieOk, dimensionesConfirmadas: d.dimOk, fotos: prep.fotos.map(u => ({ datos: u })) }
+    });
+    borrarBorrador();
+    aviso('ok', '✓ Ficha guardada. Ahora conecte el pozo y configure la prueba.', 4000);
+    irA('#/prueba');
+  } catch (e) { aviso('error', e.message, 9000); }
+  finally { btn.disabled = false; btn.textContent = 'Guardar ficha e ir a la prueba'; }
+}
+
+/* Cambio (o alta) del sensor instalado en el tag: un sensor libre o uno nuevo. Queda en el historial del tag. */
+async function cambiarSensorTag() {
+  const t = prep.tag, s = prep.sensor;
+  const libres = await ct('sensores?libres=true').catch(() => []);
+  dialogoCT(`${s ? 'Cambiar' : 'Registrar'} el sensor de ${t.tag}`, `
+    <p class="nota" style="margin:0 0 10px">${s ? `Sensor actual: ${esc(s.fabricante)} ${esc(s.modelo)} · ${esc(s.serie)}. Use esto solo si el sensor físico es <b>otro</b>: el actual queda en el historial del tag.` : 'Este tag todavía no tiene sensor en el Gestor CT.'}</p>
+    <div class="ct-form"><label class="ancho">Sensor<select name="sensor"><option value="">— Registrar un sensor nuevo —</option>
+      ${libres.map(x => `<option value="${x.id}">${esc(x.fabricante)} ${esc(x.modelo)} · ${esc(x.serie)} (libre)</option>`).join('')}</select></label>
+    <label class="ancho">Motivo<input name="motivo" maxlength="200" placeholder="${s ? 'Reemplazo por falla, cambio de modelo…' : 'Alta inicial'}"></label></div>`, {
+    ok: 'Continuar', alGuardar: async fd => {
+      const sid = fd.get('sensor'), motivo = String(fd.get('motivo') || '').trim() || (s ? 'Cambio de sensor' : 'Alta inicial');
+      const instalar = async id => { await ct('instalaciones', { json: { tid: t.tid, sensor_id: Number(id), motivo } }); aviso('ok', 'Sensor registrado en el tag.', 3500); mostrarPagina(); };
+      if (sid) { await instalar(sid); return; }
+      $('dlgCT').close();
+      formSensor(null, r => instalar(r.id));
+      return false;
+    }
+  });
+}
+
+/* ---------- Página Prueba: franja con lo que se va a probar (← Inicio para cambiar de tag) ---------- */
+function pintarFranjaTrabajo() {
+  const box = $('franjaTrabajo'); if (!box) return;
+  const on = !!estado?.barrido?.activo, t = on ? estado.barrido.trabajo : estado?.trabajo;
+  const clave = JSON.stringify([on, t?.tid, t?.sensorId, t?.ficha?.preparada, t?.momento, t?.perfil?.serie]);
+  if (box.dataset.clave === clave) return; box.dataset.clave = clave;
+  const volver = `<a class="volver" href="#/inicio" title="${on ? 'Volver a Inicio (la prueba sigue)' : 'Para cambiar de tag, vuelva a Inicio'}">← Inicio</a>`;
+  if (!t) {
+    box.className = 'franja-trabajo vacia';
+    box.innerHTML = `${volver}<span><b>No hay un tag preparado.</b> Elija el tag en Inicio y complete la ficha del sensor; después vuelva aquí para probar.</span>`;
+    return;
+  }
+  box.className = 'franja-trabajo';
+  const fi = t.ficha;
+  box.innerHTML = `${volver}
+    <span class="ft-tag"><b class="mono">${t.libre ? 'Prueba libre' : esc(t.tag)}</b>${t.central ? ` · ${esc(t.central)}` : ''}</span>
+    <span>${esc(t.perfil?.nombre || '')} · serie <b class="mono">${esc(t.perfil?.serie || '')}</b>${t.momento ? ' · ' + MOMENTO[t.momento] : ''}</span>
+    ${t.fueraRonda ? `<span class="pill warn" title="${esc(t.motivoFueraRonda || '')}">Fuera de ronda</span>` : ''}
+    ${fi ? `<button type="button" class="pill ok" id="ftVerFicha" title="Ver la ficha del sensor">✔ Ficha ${new Date(fi.preparada).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${fi.fotos.length} foto${fi.fotos.length === 1 ? '' : 's'}</button>` : '<span class="pill err">Sin ficha</span>'}
+    <span class="crece"></span>
+    ${on ? '' : `<a href="#/preparar/${t.libre ? 'libre/' + t.sensorId : enc(t.tid)}">Editar la ficha</a>`}`;
+  const bv = $('ftVerFicha'); if (bv) bv.onclick = verFichaActual;
+}
+function verFichaActual() {
+  const t = estado?.barrido?.activo ? estado.barrido.trabajo : estado?.trabajo, fi = t?.ficha; if (!fi) return;
+  const et = Object.fromEntries(REVISION_VISUAL.map(([k, x]) => [k, x])), op = Object.fromEntries(OPC_REVISION);
+  dialogoCT(`Ficha del sensor · ${t.libre ? 'prueba libre' : t.tag}`, `
+    <div class="fotos">${fi.fotos.map(x => `<figure><a href="/api/trabajo/fotos/${x.n}" target="_blank" rel="noopener"><img src="/api/trabajo/fotos/${x.n}" alt="Foto ${x.n}"></a></figure>`).join('')}</div>
+    <dl class="kv"><dt>Sensor</dt><dd>${esc(t.perfil?.nombre || '')} · serie <span class="mono">${esc(t.perfil?.serie || '')}</span></dd>
+      ${Object.entries(fi.revision).map(([k, x]) => `<dt>${et[k] || k}</dt><dd>${op[x] || x}</dd>`).join('')}
+      <dt>Observaciones</dt><dd>${esc(fi.observaciones)}</dd><dt>Guardada</dt><dd>${new Date(fi.preparada).toLocaleString()}</dd></dl>`, { ok: 'Cerrar', alGuardar: () => { } });
+}
+
+/* Inicio: recordatorio del tag ya preparado (si lo hay y no hay prueba en curso). */
+function trabajoPreparadoHtml() {
+  const t = estado?.trabajo; if (!t?.ficha || estado?.barrido?.activo) return '';
+  return `<div class="aviso-ok">✔ Tiene preparado <b class="mono">${t.libre ? 'una prueba libre' : esc(t.tag)}</b> (ficha de las ${new Date(t.ficha.preparada).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).
+    <a class="boton primario" href="#/prueba">Ir a la prueba →</a></div>`;
+}
