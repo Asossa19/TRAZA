@@ -52,6 +52,7 @@ Las dos cosas requieren autorización de TI.
 | `Historian:RevisarCadaMin` | Cada cuántos minutos se revisa si toca la revisión diaria (15) |
 | `Historian:ZonaHoraria` | Zona de las fechas `DateCreated` del Historian, que vienen en hora local (`Central America Standard Time`, UTC−6) |
 | `Historian:SaludPlazoHoras` | Horas sin cambios para que un analógico cuente como "sin actualizar" (24) |
+| `Historian:CacheMaxFilas` | Tope de la caché de gráficas, en filas (100 millones ≈ 3 GB). Al pasarlo se borran los tramos usados hace más tiempo |
 
 ## Reglas de acceso (iguales a claude.ai)
 
@@ -286,6 +287,53 @@ Kepware tiene 106 de sus 564 tags con problemas.
   - una tercera corrida igual no generó nada.
 - **En la página:** las excepciones y "Revisar salud ahora" funcionan.
 - **Mudanza** de ida y vuelta: idéntica, con las tablas nuevas.
+
+## Gráficas (etapa 4)
+
+La página es **http://localhost:5080/graficas**, solo para administradores. Desde la ficha de un tag en `/catalogo` se llega con «Graficar». La dirección guarda los tags y el rango, así que el enlace se puede compartir.
+
+- **Hasta 8 tags y 24 h por gráfica**, con un valor por minuto:
+  - analógicos: promedio, con una banda de mínimo y máximo;
+  - discretos: escalones, con el valor de cada minuto.
+- Un eje por unidad. Líneas de MinEU y MaxEU, y sombreado de los minutos con datos malos o sin datos.
+- Los rangos de más de 24 h quedan para la cola nocturna (etapa 5).
+- La biblioteca de gráficas (ECharts 5.6.1, licencia Apache 2.0) se sirve desde el propio Gestor (`web\echarts.min.js`), sin internet.
+
+### Historia a demanda y caché
+
+Lo ya consultado queda en `series.valor_cache`: una fila por tag y minuto, con compresión de página. `series.tramo_cache` dice qué tramos están completos.
+
+- Cada gráfica pide a HISTORIAN03 **solo el tramo que falta**: una consulta para los analógicos (`AnalogSummaryHistory`) y otra para los discretos (`History` cíclico).
+- Los últimos 10 minutos no se dan por guardados, porque pueden llegar datos atrasados.
+- Si HISTORIAN03 no responde, se muestra lo guardado con un aviso.
+- La caché no entra al respaldo portátil, porque se puede reconstruir.
+- Cada 15 min, si pasa de `CacheMaxFilas`, se borran los tramos usados hace más tiempo.
+
+### Tiempo real
+
+- El servidor hace **una sola consulta a `Live` cada 5 s** con la unión de los tags que todos están mirando, con 50 como máximo.
+- Se detiene si nadie pidió datos en los últimos 15 s. La página deja de pedir cuando la pestaña queda oculta.
+- En la bitácora queda un resumen cada 10 minutos: cuántas consultas, cuántos tags y cuántas personas. Los errores quedan uno por uno.
+
+### Consultas (aprobadas por el usuario el 23-11-2026)
+
+Plantillas `historia_analogica`, `historia_discreta` y `vivo_tags` en `Historian.cs`:
+- `TOP 80000` en la historia y `TOP 60` en el tiempo real;
+- `wwRetrievalMode = 'Cyclic'`, `wwResolution = 60000` y `wwTimeZone = 'UTC'`.
+
+Los nombres de los tags (del catálogo, con la comilla escapada) y las fechas (formato fijo, 24 h como máximo) se validan en el gobernador antes de entrar al texto, porque el Historian no acepta variables en estas vistas.
+
+**Primera prueba** (consulta 18, por `ejecutar_consulta.ps1`): 1 h de 2 tags de CUBU_U1, con 60 y 61 filas. Tardó 2,4 s con la conexión.
+
+### Pruebas (23-11-2026, `GestorTags_prueba` con HISTORIAN03 real)
+
+| Prueba | Resultado |
+|---|---|
+| 6 h de 3 tags (2 analógicos y 1 discreto) | 2 consultas, de 41 y 161 ms |
+| La misma gráfica otra vez | Sin consultas: todo salió de la caché |
+| Rango guardado en parte | Solo se pidieron las 2 h que faltaban |
+| Tres personas en tiempo real con tags que se cruzan | 9 consultas a `Live` en 41 s (una cada 5 s, no tres), con la unión de 4 tags |
+| Nadie mirando | 0 consultas |
 
 ## Pasar al servidor de la empresa
 

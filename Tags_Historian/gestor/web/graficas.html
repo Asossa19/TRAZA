@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gráficas · Gestor de Tags</title>
+<style>
+  :root {
+    --fondo: #f5f6f8; --panel: #ffffff; --texto: #1c2430; --suave: #5b6675; --borde: #dde1e7; --acento: #0b6e4f; --acento-suave: #e3f2ec;
+    --alerta: #b4232c; --alerta-suave: #fbe9ea; --aviso: #9a6700; --aviso-suave: #fff4d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
+      --alerta: #ff7b84; --alerta-suave: #3a1c20; --aviso: #e8b64a; --aviso-suave: #352a12; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--borde); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; } header nav { margin-left: auto; display: flex; gap: 14px; } a { color: var(--acento); }
+  main { padding: 14px 20px 30px; max-width: 1500px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--borde); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, select, input { font: inherit; color: var(--texto); background: var(--panel); border: 1px solid var(--borde); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button.activo { background: var(--acento); color: #fff; border-color: var(--acento); } button:disabled { opacity: .5; cursor: default; }
+  .buscador { position: relative; } #resultados { position: absolute; z-index: 10; top: 100%; left: 0; width: 560px; max-width: 90vw; max-height: 340px; overflow: auto;
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+  #resultados div { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid var(--borde); } #resultados div:hover { background: var(--acento-suave); }
+  .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; } .suave { color: var(--suave); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--borde); border-radius: 14px; background: var(--fondo); }
+  .chip .punto { width: 10px; height: 10px; border-radius: 50%; } .chip button { border: 0; padding: 0 2px; background: none; color: var(--suave); }
+  #grafica { width: 100%; height: 62vh; min-height: 380px; }
+  .msg { padding: 7px 12px; border-radius: 6px; margin: 6px 0; } .msg.error { background: var(--alerta-suave); color: var(--alerta); } .msg.aviso { background: var(--aviso-suave); color: var(--aviso); }
+  .vivo { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--suave); } .vivo.on { background: #2fbf71; animation: latido 1.2s infinite; }
+  @keyframes latido { 50% { opacity: .35; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gráficas</h1>
+  <span class="suave">HISTORIAN03 · solo lectura · 1 valor por minuto (promedio, mínimo y máximo)</span>
+  <nav><a href="/catalogo">Catálogo</a><a href="/">Reporte</a></nav>
+</header>
+<main>
+  <div class="panel">
+    <div class="fila">
+      <div class="buscador"><input id="buscar" placeholder="Agregar tag: nombre, TG- o descripción" style="width:340px" autocomplete="off"><div id="resultados" hidden></div></div>
+      <span id="elegidos" class="fila"></span>
+    </div>
+    <div class="fila" style="margin-top:10px">
+      <button data-rango="1">1 h</button><button data-rango="6">6 h</button><button data-rango="24">24 h</button>
+      <span class="suave">Desde</span><input type="datetime-local" id="desde"><span class="suave">hasta</span><input type="datetime-local" id="hasta">
+      <button id="aplicar">Aplicar</button>
+      <button id="btnVivo" title="Una consulta a Live cada 5 s, compartida por todos los que miran"><span id="luz" class="vivo"></span> Tiempo real</button>
+      <span id="estado" class="suave" style="margin-left:auto"></span>
+    </div>
+  </div>
+  <div id="avisos"></div>
+  <div class="panel"><div id="grafica"></div></div>
+</main>
+<script src="/graficas/echarts.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COLORES = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2"];
+const oscuro = matchMedia("(prefers-color-scheme: dark)").matches;
+const grafica = echarts.init($("grafica"), oscuro ? "dark" : null);
+addEventListener("resize", () => grafica.resize());
+const cliente = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
+let tids = [], datos = null, rango = { horas: 6 }, vivo = false, ultimoVivo = 0, sondeo = null;
+
+function aviso(textos, tipo = "aviso") { $("avisos").replaceChildren(...[].concat(textos).filter(Boolean).map(t => Object.assign(document.createElement("div"), { className: "msg " + tipo, textContent: t }))); }
+async function api(url) {
+  const r = await fetch(url, { credentials: "same-origin" }); const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch { }
+  if (!r.ok) throw new Error((j && j.message) || t || r.statusText); return j;
+}
+const aLocal = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+
+/* ---- Estado en la dirección (para compartir el enlace) ---- */
+function guardarUrl() {
+  const p = new URLSearchParams(); if (tids.length) p.set("tids", tids.join(","));
+  if (vivo) p.set("vivo", "1"); else if (rango.horas) p.set("rango", rango.horas); else { p.set("desde", rango.desde); p.set("hasta", rango.hasta); }
+  history.replaceState(null, "", "?" + p);
+}
+function leerUrl() {
+  const p = new URLSearchParams(location.search);
+  tids = (p.get("tids") || "").split(",").map(x => x.trim().toUpperCase()).filter(x => /^TG-\d{6}$/.test(x)).slice(0, 8);
+  if (p.get("desde") && p.get("hasta")) rango = { desde: +p.get("desde"), hasta: +p.get("hasta") };
+  else if (p.get("rango")) rango = { horas: Math.min(24, Math.max(1, +p.get("rango") || 6)) };
+  vivo = p.get("vivo") === "1";
+}
+
+/* ---- Selección de tags ---- */
+let espera = null;
+$("buscar").oninput = () => { clearTimeout(espera); espera = setTimeout(buscar, 250); };
+$("buscar").onfocus = () => { if ($("resultados").children.length) $("resultados").hidden = false; };
+document.addEventListener("click", e => { if (!e.target.closest(".buscador")) $("resultados").hidden = true; });
+async function buscar() {
+  const q = $("buscar").value.trim(); if (q.length < 2) { $("resultados").hidden = true; return; }
+  try {
+    const r = await api("/api/catalogo/tags?" + new URLSearchParams({ q, estado: "vigente", porPagina: 25 }));
+    $("resultados").replaceChildren(...r.tags.map(t => {
+      const d = document.createElement("div");
+      d.innerHTML = `<span class="mono"></span> <b class="mono"></b><div class="suave"></div>`;
+      d.children[0].textContent = t.tid; d.children[1].textContent = t.nombre;
+      d.children[2].textContent = [t.descripcion, t.unidad_ing].filter(Boolean).join(" · ");
+      d.onclick = () => { agregar(t.tid); $("resultados").hidden = true; $("buscar").value = ""; };
+      return d;
+    }));
+    $("resultados").hidden = r.tags.length === 0;
+  } catch (e) { aviso(e.message, "error"); }
+}
+function agregar(tid) {
+  if (tids.includes(tid)) return; if (tids.length >= 8) return aviso("Máximo 8 tags por gráfica.");
+  tids.push(tid); cargar();
+}
+function quitar(tid) { tids = tids.filter(x => x !== tid); cargar(); }
+function pintarChips() {
+  $("elegidos").replaceChildren(...tids.map((tid, i) => {
+    const s = datos && datos.series.find(x => x.tid === tid);
+    const c = document.createElement("span"); c.className = "chip";
+    c.innerHTML = `<span class="punto"></span><span class="mono"></span><span></span><button title="Quitar">×</button>`;
+    c.children[0].style.background = COLORES[i % 8]; c.children[1].textContent = tid;
+    c.children[2].textContent = s ? s.nombre + (s.unidad ? " (" + s.unidad + ")" : "") : "";
+    c.children[3].onclick = () => quitar(tid);
+    return c;
+  }));
+}
+
+/* ---- Rango ---- */
+document.querySelectorAll("[data-rango]").forEach(b => b.onclick = () => { vivo = false; rango = { horas: +b.dataset.rango }; cargar(); });
+$("aplicar").onclick = () => {
+  const d = new Date($("desde").value).getTime(), h = new Date($("hasta").value).getTime();
+  if (!(d < h)) return aviso("El inicio debe ser anterior al fin.");
+  if (h - d > 24 * 3600e3) return aviso("El rango máximo es de 24 h. Los rangos más largos irán a la cola nocturna (etapa 5).");
+  vivo = false; rango = { desde: d, hasta: h }; cargar();
+};
+$("btnVivo").onclick = () => { vivo = !vivo; if (vivo) rango = { horas: 1 }; cargar(); };
+function limites() {
+  const h = rango.horas ? Date.now() : rango.hasta; const d = rango.horas ? h - rango.horas * 3600e3 : rango.desde;
+  return { d, h };
+}
+function marcarBotones() {
+  document.querySelectorAll("[data-rango]").forEach(b => b.classList.toggle("activo", !vivo && rango.horas === +b.dataset.rango));
+  $("btnVivo").classList.toggle("activo", vivo); $("luz").classList.toggle("on", vivo && !document.hidden);
+  const { d, h } = limites(); $("desde").value = aLocal(d); $("hasta").value = aLocal(h);
+}
+
+/* ---- Carga y dibujo ---- */
+async function cargar() {
+  guardarUrl(); marcarBotones(); detenerVivo();
+  if (!tids.length) { datos = null; pintarChips(); grafica.clear(); $("estado").textContent = "Agregue uno o más tags."; aviso([]); return; }
+  const { d, h } = limites();
+  $("estado").textContent = "Cargando…";
+  try {
+    datos = await api("/api/graficas/serie?" + new URLSearchParams({ tids: tids.join(","), desde: Math.round(d), hasta: Math.round(h) }));
+    const notas = datos.series.filter(s => s.nota).map(s => s.tid + ": " + s.nota);
+    aviso([...(datos.avisos || []), ...notas]);
+    $("estado").textContent = datos.consultasHistorian.length ? "Se pidió a HISTORIAN03 lo que faltaba (" + datos.consultasHistorian.length + " consulta" + (datos.consultasHistorian.length > 1 ? "s" : "") + ")" : "Todo salió de lo ya guardado";
+    pintarChips(); dibujar();
+    ultimoVivo = Math.max(0, ...datos.series.flatMap(s => s.puntos.map(p => p[0])));
+    if (vivo) iniciarVivo();
+  } catch (e) { aviso(e.message, "error"); $("estado").textContent = ""; }
+}
+
+function tramosMalos(puntos) {
+  // Minutos con datos malos (menos de 100 % bueno) o huecos de más de 2 minutos.
+  const r = []; let ini = null, prev = null;
+  for (const p of puntos) {
+    const malo = p[4] != null && p[4] < 100;
+    if (prev && p[0] - prev[0] > 120000) r.push([{ xAxis: prev[0] }, { xAxis: p[0] }]);
+    if (malo && ini == null) ini = p[0];
+    if (!malo && ini != null) { r.push([{ xAxis: ini }, { xAxis: p[0] }]); ini = null; }
+    prev = p;
+  }
+  if (ini != null && prev) r.push([{ xAxis: ini }, { xAxis: prev[0] + 60000 }]);
+  return r;
+}
+
+function dibujar() {
+  if (!datos) return;
+  const ejes = []; const ejeDe = {};
+  const series = [];
+  datos.series.forEach((s, i) => {
+    if (s.tipo === "otro") return;
+    const clave = s.tipo === "discreto" ? "estado (0/1)" : (s.unidad || "sin unidad");
+    if (!(clave in ejeDe)) { ejeDe[clave] = ejes.length; ejes.push(clave); }
+    const eje = ejeDe[clave], color = COLORES[i % 8], nombre = s.nombre;
+    const lineas = [];
+    if (s.minEU != null) lineas.push({ yAxis: s.minEU, name: "MinEU", label: { formatter: "MinEU " + s.minEU } });
+    if (s.maxEU != null) lineas.push({ yAxis: s.maxEU, name: "MaxEU", label: { formatter: "MaxEU " + s.maxEU } });
+    const malos = tramosMalos(s.puntos);
+    series.push({
+      name: nombre, id: s.tid, type: "line", yAxisIndex: eje, showSymbol: false, color, step: s.tipo === "discreto" ? "end" : false,
+      data: s.puntos.map(p => [p[0], p[1]]), connectNulls: false, lineStyle: { width: 1.8 },
+      markLine: lineas.length ? { symbol: "none", silent: true, lineStyle: { type: "dashed", color, opacity: .7 }, data: lineas, label: { position: "insideEndTop", color } } : undefined,
+      markArea: malos.length ? { silent: true, itemStyle: { color: "rgba(214,39,40,0.10)" }, data: malos } : undefined,
+    });
+    if (s.tipo === "analogico") {   // banda mínimo–máximo de cada minuto
+      series.push({ name: nombre, id: s.tid + "-min", type: "line", yAxisIndex: eje, stack: "banda" + i, showSymbol: false, silent: true, tooltip: { show: false },
+        lineStyle: { opacity: 0 }, data: s.puntos.map(p => [p[0], p[2]]) });
+      series.push({ name: nombre, id: s.tid + "-max", type: "line", yAxisIndex: eje, stack: "banda" + i, showSymbol: false, silent: true, tooltip: { show: false },
+        lineStyle: { opacity: 0 }, areaStyle: { color, opacity: .13 }, data: s.puntos.map(p => [p[0], p[3] != null && p[2] != null ? p[3] - p[2] : null]) });
+    }
+  });
+  const { d, h } = limites();
+  grafica.setOption({
+    backgroundColor: "transparent", animation: false,
+    tooltip: { trigger: "axis", axisPointer: { type: "cross" }, valueFormatter: v => v == null ? "—" : (+v).toLocaleString("es-CR", { maximumFractionDigits: 3 }) },
+    legend: { type: "scroll", top: 0, data: datos.series.filter(s => s.tipo !== "otro").map(s => s.nombre) },
+    grid: { left: 20 + 60 * Math.ceil(ejes.length / 2), right: 20 + 60 * Math.floor(ejes.length / 2), top: 40, bottom: 70 },
+    xAxis: { type: "time", min: d, max: h },
+    yAxis: ejes.map((nombre, k) => ({ type: "value", name: nombre, scale: true, position: k % 2 ? "right" : "left", offset: Math.floor(k / 2) * 60,
+      axisLine: { show: true }, splitLine: { show: k === 0 } })),
+    dataZoom: [{ type: "inside" }, { type: "slider", height: 22, bottom: 12 }],
+    series,
+  }, true);
+}
+
+/* ---- Tiempo real: el servidor hace una sola consulta a Live cada 5 s para todos; la página pide lo nuevo cada 5 s ---- */
+function iniciarVivo() { detenerVivo(); if (!document.hidden) sondeo = setInterval(pedirVivo, 5000); marcarBotones(); }
+function detenerVivo() { clearInterval(sondeo); sondeo = null; $("luz").classList.remove("on"); }
+document.addEventListener("visibilitychange", () => { if (!vivo) return; if (document.hidden) detenerVivo(); else { cargar(); } });
+async function pedirVivo() {
+  if (!vivo || !datos) return;
+  try {
+    const r = await api("/api/graficas/vivo?" + new URLSearchParams({ tids: tids.join(","), cliente, desde: ultimoVivo }));
+    let nuevos = 0;
+    for (const s of r.series) {
+      const d = datos.series.find(x => x.tid === s.tid); if (!d) continue;
+      for (const p of s.puntos) { d.puntos.push([p[0], p[1], p[1], p[1], p[2]]); ultimoVivo = Math.max(ultimoVivo, p[0]); nuevos++; }
+      const corte = Date.now() - 3600e3; d.puntos = d.puntos.filter(p => p[0] >= corte);
+    }
+    dibujar();
+    $("estado").textContent = "Tiempo real · " + r.personas + (r.personas === 1 ? " persona mirando" : " personas mirando") + " · " + r.tagsLeidos + " tags por consulta"
+      + (r.ultimaLectura ? " · última lectura " + new Date(r.ultimaLectura).toLocaleTimeString("es-CR") : "") + (r.error ? " · error: " + r.error : "");
+  } catch (e) { $("estado").textContent = "Tiempo real: " + e.message; }
+}
+
+leerUrl(); cargar();
+</script>
+</body>
+</html>

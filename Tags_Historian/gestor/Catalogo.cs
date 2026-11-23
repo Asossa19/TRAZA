@@ -812,7 +812,7 @@ public sealed class RevisionCatalogo
 /* Tarea de fondo: cada 15 min revisa si la revisión de configuración o la de salud tienen más de 24 h (hora real, no cuenta
    el reposo de la PC) y si HISTORIAN03 responde (VPN). Si toca, corre primero la de configuración y después la de salud.
    Sin reintentos en ciclo: la siguiente ventana es en 15 min. */
-public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, Gobernador gob, HistorianCfg cfg, ILogger<TareasCatalogo> log) : BackgroundService
+public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, ServicioSeries series, Gobernador gob, HistorianCfg cfg, ILogger<TareasCatalogo> log) : BackgroundService
 {
     static bool Toca(DateTime? ultimo) => ultimo == null || DateTime.UtcNow - ultimo.Value >= TimeSpan.FromHours(24);
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -840,6 +840,9 @@ public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, Go
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) { log.LogWarning("Revisión diaria: {m}", e.Message); }
+            // Etapa 4: tope de la caché de gráficas (no consulta HISTORIAN03).
+            try { var b = series.Limpiar(cfg.CacheMaxFilas); if (b > 0) log.LogInformation("Caché de gráficas: se borraron {n} filas de los tramos menos usados.", b); }
+            catch (Exception e) { log.LogWarning("Caché de gráficas: {m}", e.Message); }
             try { await Task.Delay(TimeSpan.FromMinutes(Math.Max(5, cfg.RevisarCadaMin)), ct); } catch (OperationCanceledException) { return; }
         }
     }

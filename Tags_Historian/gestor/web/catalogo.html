@@ -61,7 +61,8 @@
 <header>
   <h1>Catálogo vivo</h1>
   <span class="sub" id="origen">HISTORIAN03 · solo lectura</span>
-  <a href="/">Volver al reporte</a>
+  <a href="/graficas" style="margin-left:auto">Gráficas</a>
+  <a href="/" style="margin-left:0">Volver al reporte</a>
 </header>
 <nav id="pestanas">
   <button data-p="resumen" class="activo">Resumen</button>
@@ -309,7 +310,8 @@ async function abrirTag(tid) {
       (l[campo] || []).map(x => h("option", { value: x.codigo, selected: x.codigo === valor }, x.codigo + " · " + (x.descripcion || ""))));
     const versiones = t.versiones || [];
     poner($("ficha"), 
-      h("h2", {}, h("span", { class: "mono" }, t.tid), " ", insignia(t.estado || "sin revisar")),
+      h("h2", {}, h("span", { class: "mono" }, t.tid), " ", insignia(t.estado || "sin revisar"),
+        t.nombre ? h("a", { href: "/graficas?tids=" + t.tid + "&rango=6", style: "margin-left:10px;font-size:13px;font-weight:normal" }, "Graficar") : null),
       h("div", { class: "mono", style: "font-size:14px;margin-bottom:8px" }, t.nombre || "(sin nombre)"),
       h("dl", {},
         h("dt", {}, "Ficha en el reporte"), h("dd", {}, t.ficha_coleccion ? t.ficha_coleccion + " / " + t.ficha_id : "no tiene (tag solo del Historian)"),

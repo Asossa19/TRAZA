@@ -191,6 +191,27 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 4)
+        {
+            // Etapa 4: caché de las gráficas a demanda (1 fila por tag y minuto) y qué tramos ya están guardados.
+            // Es reconstruible desde HISTORIAN03: no entra al respaldo portátil.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE series.valor_cache (
+                    num int NOT NULL, minuto datetime2(0) NOT NULL,
+                    prom float NULL, minimo float NULL, maximo float NULL,
+                    buena tinyint NULL,                          -- % de datos buenos en el minuto (discretos: 100 o 0)
+                    CONSTRAINT PK_valor_cache PRIMARY KEY CLUSTERED (num, minuto)) WITH (DATA_COMPRESSION = PAGE)",
+                @"CREATE TABLE series.tramo_cache (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_tramo_cache PRIMARY KEY,
+                    num int NOT NULL, desde datetime2(0) NOT NULL, hasta datetime2(0) NOT NULL,
+                    cargado datetime2(3) NOT NULL, usado datetime2(3) NOT NULL)",
+                "CREATE INDEX IX_tramo_cache ON series.tramo_cache (num, desde)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (4, N'Etapa 4: caché de gráficas')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */

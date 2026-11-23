@@ -27,6 +27,8 @@ public sealed class HistorianCfg
     // Etapa 3: plazo sin cambios para los analógicos (TagType 1 y 7). Los discretos y textos solo se revisan por calidad,
     // salvo que una excepción del tag les ponga un plazo (decisión del usuario, 23-11-2026).
     public int SaludPlazoHoras { get; set; } = 24;
+    // Etapa 4: tope de la caché de gráficas (arquitectura: 3 GB). Con compresión de página, ~100 millones de filas.
+    public long CacheMaxFilas { get; set; } = 100_000_000;
 }
 
 /* Misma lista prohibida que sql\ejecutar_consulta.ps1: se revisa el texto sin comentarios ni literales. */
@@ -83,6 +85,25 @@ public static class Plantillas
                      WHERE l.TagName IN (SELECT TagName FROM Tag WHERE TopicKey IN ({topics}))
                        AND l.wwTimeZone = 'UTC'",
     };
+    /* Etapa 4 (gráficas), aprobadas por el usuario el 23-11-2026: historia a demanda (≤ 8 tags y ≤ 24 h por gráfica, 1 valor por minuto)
+       y tiempo real (Live cada 5 s, una sola consulta compartida, ≤ 50 tags). {tags} = nombres del catálogo entre comillas (escapadas),
+       {desde}/{hasta} = fechas UTC con formato fijo. */
+    public static readonly Dictionary<string, string> ConTags = new()
+    {
+        ["historia_analogica"] = @"SELECT TOP 80000 TagName, StartDateTime, Average, Minimum, Maximum, PercentGood
+                     FROM AnalogSummaryHistory
+                     WHERE TagName IN ({tags})
+                       AND StartDateTime >= '{desde}' AND EndDateTime <= '{hasta}'
+                       AND wwRetrievalMode = 'Cyclic' AND wwResolution = 60000 AND wwTimeZone = 'UTC'",
+        ["historia_discreta"] = @"SELECT TOP 80000 TagName, DateTime, Value, QualityDetail, OPCQuality
+                     FROM History
+                     WHERE TagName IN ({tags})
+                       AND DateTime >= '{desde}' AND DateTime <= '{hasta}'
+                       AND wwRetrievalMode = 'Cyclic' AND wwResolution = 60000 AND wwTimeZone = 'UTC'",
+        ["vivo_tags"] = @"SELECT TOP 60 TagName, DateTime, Value, Quality, QualityDetail
+                     FROM Live
+                     WHERE TagName IN ({tags}) AND wwTimeZone = 'UTC'",
+    };
     public static readonly Dictionary<string, string> Calidades = new()
     {
         ["calidades"] = "SELECT TOP 2000 QualityDetail AS codigo, QualityString AS texto FROM QualityMap WHERE QualityDetail < 1024 ORDER BY QualityDetail",
@@ -91,7 +112,7 @@ public static class Plantillas
     static Plantillas()
     {
         var todas = (Dictionary<string, string>)Sql;
-        foreach (var (k, v) in ConTopics.Concat(Calidades)) todas[k] = v;
+        foreach (var (k, v) in ConTopics.Concat(Calidades).Concat(ConTags)) todas[k] = v;
     }
 }
 
@@ -128,6 +149,7 @@ public sealed class Gobernador
     public Action<RegistroConsulta>? Bitacora { get; set; }
     public string Origen { get; }
     public bool Simulado => carpetaSim != null;
+    public bool Activo { get; }
     public TimeZoneInfo Zona { get; }
     /* Fecha del Historian (hora local del servidor) → UTC. */
     public DateTime? Utc(string? s) =>
@@ -135,11 +157,12 @@ public sealed class Gobernador
 
     public Gobernador(HistorianCfg c, string raiz)
     {
+        Activo = c.Activo;
         try { Zona = TimeZoneInfo.FindSystemTimeZoneById(c.ZonaHoraria); }
         catch (TimeZoneNotFoundException) { Zona = TimeZoneInfo.CreateCustomTimeZone("UTC-6", TimeSpan.FromHours(-6), "UTC-6", "UTC-6"); }
         foreach (var (n, sql) in Plantillas.Sql)
         {
-            var g = Guardia.Revisar(sql.Replace("{topics}", "0"));
+            var g = Guardia.Revisar(sql.Replace("{topics}", "0").Replace("{tags}", "'X'").Replace("{desde}", "2000-01-01 00:00:00").Replace("{hasta}", "2000-01-01 00:00:00"));
             if (g != null) throw new InvalidOperationException($"La plantilla '{n}' no pasa la guardia de solo lectura: {g}");
         }
         if (!string.IsNullOrWhiteSpace(c.Simulacion))
@@ -162,16 +185,36 @@ public sealed class Gobernador
     /* Autofreno: si el tiempo medio de las últimas 10 consultas pasa de 5 s, las tareas alargan sus pausas. */
     public bool Lento { get { lock (lk) return ultimos.Count >= 3 && ultimos.Average() > 5000; } }
 
-    public async Task<DataTable> Consultar(string plantilla, string origen, string? detalle = null, CancellationToken ct = default, IReadOnlyCollection<int>? topics = null)
+    static readonly Regex NombreValido = new(@"^[^\x00-\x1F\x7F]{1,256}$");
+
+    /* Los datos variables que entran al texto de una consulta (el Historian no acepta variables en Live ni en las vistas de historial):
+       TopicKey enteros, nombres de tags del catálogo (entre comillas, con ' escapada) y fechas UTC con formato fijo. Todo se valida aquí. */
+    public async Task<DataTable> Consultar(string plantilla, string origen, string? detalle = null, CancellationToken ct = default,
+        IReadOnlyCollection<int>? topics = null, IReadOnlyCollection<string>? tags = null, DateTime? desde = null, DateTime? hasta = null, bool registrar = true)
     {
         if (!Plantillas.Sql.TryGetValue(plantilla, out var sql)) throw new ArgumentException("Plantilla desconocida: " + plantilla);
-        // El único dato variable que entra al texto de una consulta: TopicKey enteros del catálogo (el Historian no acepta variables en Live).
-        if (sql.Contains("{topics}"))
+        if (sql.Contains("{topics}") != (topics != null)) throw new ArgumentException($"La plantilla {plantilla} {(topics == null ? "necesita" : "no lleva")} topics.");
+        if (topics != null)
         {
-            if (topics == null || topics.Count == 0 || topics.Count > 200) throw new ArgumentException($"La plantilla {plantilla} necesita entre 1 y 200 topics.");
+            if (topics.Count == 0 || topics.Count > 200) throw new ArgumentException($"La plantilla {plantilla} necesita entre 1 y 200 topics.");
             sql = sql.Replace("{topics}", string.Join(",", topics.Select(t => t.ToString(CultureInfo.InvariantCulture))));
         }
-        else if (topics != null) throw new ArgumentException($"La plantilla {plantilla} no lleva topics.");
+        if (sql.Contains("{tags}") != (tags != null)) throw new ArgumentException($"La plantilla {plantilla} {(tags == null ? "necesita" : "no lleva")} tags.");
+        if (tags != null)
+        {
+            var maximo = plantilla == "vivo_tags" ? 50 : 8;   // aprobado: 50 en tiempo real, 8 por gráfica
+            if (tags.Count == 0 || tags.Count > maximo) throw new ArgumentException($"La plantilla {plantilla} admite entre 1 y {maximo} tags.");
+            if (tags.Any(t => !NombreValido.IsMatch(t))) throw new ArgumentException("Nombre de tag no válido.");
+            sql = sql.Replace("{tags}", string.Join(", ", tags.Select(t => "'" + t.Replace("'", "''") + "'")));
+        }
+        if (sql.Contains("{desde}") != (desde != null) || sql.Contains("{hasta}") != (hasta != null))
+            throw new ArgumentException($"La plantilla {plantilla} necesita desde y hasta.");
+        if (desde != null && hasta != null)
+        {
+            if (hasta <= desde || hasta - desde > TimeSpan.FromHours(24) + TimeSpan.FromMinutes(1)) throw new ArgumentException("El rango debe ser de 24 h como máximo.");
+            sql = sql.Replace("{desde}", desde.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))
+                     .Replace("{hasta}", hasta.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+        }
         var g = Guardia.Revisar(sql);
         if (g != null) throw new InvalidOperationException("Guardia de solo lectura: " + g);
         if (PausaHasta is { } h) throw new GobernadorPausado(h);
@@ -193,8 +236,10 @@ public sealed class Gobernador
         {
             sw.Stop(); cupos.Release();
             lock (lk) { ultimos.Enqueue((int)sw.ElapsedMilliseconds); while (ultimos.Count > 10) ultimos.Dequeue(); }
-            try { Bitacora?.Invoke(new RegistroConsulta(inicio, (int)sw.ElapsedMilliseconds, plantilla, origen, detalle, dt?.Rows.Count, error == null ? "ok" : "error", error)); }
-            catch { /* la bitácora nunca tumba una consulta */ }
+            // El tiempo real (cada 5 s) se resume aparte; sus errores sí quedan uno por uno.
+            if (registrar || error != null)
+                try { Bitacora?.Invoke(new RegistroConsulta(inicio, (int)sw.ElapsedMilliseconds, plantilla, origen, detalle, dt?.Rows.Count, error == null ? "ok" : "error", error)); }
+                catch { /* la bitácora nunca tumba una consulta */ }
         }
     }
 

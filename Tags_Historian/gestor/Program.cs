@@ -4,6 +4,7 @@
 // - Etapa 2 (solo con SqlServer): catálogo vivo. Lee la configuración de HISTORIAN03 una vez al día, SOLO con SELECT
 //   y siempre a través del gobernador (Historian.cs). Página /catalogo para administradores.
 // - Etapa 3: salud de los datos (Salud.cs). Lee Live por lotes una vez por noche (aprobado el 23-11-2026), con excepciones por tag.
+// - Etapa 4: gráficas (Graficas.cs, /graficas). Historia a demanda ≤ 8 tags y ≤ 24 h con caché; tiempo real: una consulta a Live cada 5 s compartida.
 // - Usuario: cuenta de Windows (Negotiate/NTLM/Kerberos). En modo "Desarrollo" un usuario fijo, solo desde esta PC.
 // - La página es el mismo HTML del reporte; al entregarla se le agrega /claude-local.js, que imita window.claude.use().
 using System.Collections.Concurrent;
@@ -159,14 +160,18 @@ builder.Services.AddSingleton<Hub>();
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
 // Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
-CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null; RevisionSalud? revSalud = null;
+CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null; RevisionSalud? revSalud = null; ServicioSeries? series = null;
 if (store is AlmacenSqlServer sqlStore)
 {
     catDatos = new CatalogoDatos(sqlStore.Conexion);
     gobernador = new Gobernador(hcfg, root) { Bitacora = catDatos.RegistrarConsulta };
     revision = new RevisionCatalogo(sqlStore.Conexion, gobernador, null);
     revSalud = new RevisionSalud(sqlStore.Conexion, gobernador, hcfg);   // etapa 3
-    builder.Services.AddHostedService(sp => new TareasCatalogo(revision, revSalud, gobernador, hcfg, sp.GetRequiredService<ILogger<TareasCatalogo>>()));
+    series = new ServicioSeries(sqlStore.Conexion, gobernador);          // etapa 4
+    builder.Services.AddHostedService(sp => new TareasCatalogo(revision, revSalud, series, gobernador, hcfg, sp.GetRequiredService<ILogger<TareasCatalogo>>()));
+    var datosBitacora = catDatos;
+    builder.Services.AddSingleton(sp => new LectorVivo(gobernador, hcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<LectorVivo>>()));
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<LectorVivo>());
 }
 
 var app = builder.Build();
@@ -426,6 +431,33 @@ cat.MapPost("/fusionar", async (HttpContext ctx) =>
 cat.MapGet("/consultas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Consultas(limite ?? 100))));
 cat.MapGet("/corridas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Corridas(limite ?? 30))));
 cat.MapGet("/listas", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Listas())));
+
+/* ---- Etapa 4: gráficas (solo administradores) ---- */
+var lector = series != null ? app.Services.GetRequiredService<LectorVivo>() : null;
+List<InfoTag> Tids(string? tids, int maximo) => series!.Info((tids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(maximo));
+app.MapGet("/graficas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "graficas.html"), "text/html; charset=utf-8"));
+app.MapGet("/graficas/echarts.min.js", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "echarts.min.js"), "text/javascript; charset=utf-8"));
+var gra = app.MapGroup("/api/graficas");
+gra.MapGet("/serie", async (HttpContext ctx, string? tids, long? desde, long? hasta) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (series == null) return SinCatalogo();
+    var tags = Tids(tids, ServicioSeries.MaxTags);
+    if (tags.Count == 0) return Err(400, "invalid_argument", "Indique entre 1 y 8 tags (TG-).");
+    var h = hasta is { } hm ? DateTime.UnixEpoch.AddMilliseconds(hm) : DateTime.UtcNow;
+    var d = desde is { } dm ? DateTime.UnixEpoch.AddMilliseconds(dm) : h.AddHours(-6);
+    if (h <= d) return Err(400, "invalid_argument", "El inicio debe ser anterior al fin.");
+    if (h - d > ServicioSeries.MaxRango + TimeSpan.FromMinutes(1)) return Err(400, "invalid_argument", "El rango máximo es de 24 h. Los rangos más largos irán a la cola nocturna (etapa 5).");
+    return Results.Json(await series.Serie(tags, d, h, Quien(ctx), ctx.RequestAborted));
+});
+gra.MapGet("/vivo", (HttpContext ctx, string? tids, string? cliente, long? desde) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (series == null || lector == null) return SinCatalogo();
+    if (cliente == null || !Regex.IsMatch(cliente, "^[A-Za-z0-9-]{8,64}$")) return Err(400, "invalid_argument", "Falta el identificador de la pestaña.");
+    return Results.Json(lector.Pedir(cliente, Tids(tids, ServicioSeries.MaxTags), desde ?? 0, Quien(ctx)));
+});
+gra.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? (lector == null ? SinCatalogo() : Results.Json(lector.Estado())));
 
 if (revision != null) revision.Log = app.Logger;
 if (revSalud != null) revSalud.Log = app.Logger;
