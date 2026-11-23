@@ -1,0 +1,30 @@
+# Repositorio de proyectos (Coopelesca · generación). Se versiona el código, los scripts y la documentación propia.
+# No se versionan: material de referencia, compilados, bases de datos, respaldos ni registros.
+
+# ---- Material de referencia (PDF y manuales de terceros, ~830 MB) ----
+/Aveva Documentación/
+/Directrices Coopelesca/
+/Libros Corporativos/
+
+# ---- Compilados de .NET y archivos del IDE ----
+bin/
+obj/
+publicar/
+.vs/
+*.user
+
+# ---- Datos de las aplicaciones (bases, respaldos, sesiones del pozo, registros) ----
+# Excepción: Tags_Historian/gestor/.gitignore deja entrar gestor/datos/pruebas/ (scripts de prueba).
+datos/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# ---- Tags_Historian: exportaciones y respaldos grandes (los CSV de consultas y el LEEME sí se versionan) ----
+/Tags_Historian/datos_sql/_p3/
+/Tags_Historian/datos_sql/respaldo_gestor_*/
+
+# ---- Claude Code: configuración local de cada PC ----
+.claude/settings.local.json
+.claude/worktrees/
