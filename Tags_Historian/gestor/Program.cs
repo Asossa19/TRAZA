@@ -5,6 +5,7 @@
 //   y siempre a través del gobernador (Historian.cs). Página /catalogo para administradores.
 // - Etapa 3: salud de los datos (Salud.cs). Lee Live por lotes una vez por noche (aprobado el 23-11-2026), con excepciones por tag.
 // - Etapa 4: gráficas (Graficas.cs, /graficas). Historia a demanda ≤ 8 tags y ≤ 24 h con caché; tiempo real: una consulta a Live cada 5 s compartida.
+// - Etapa 5: seguimiento de hasta 100 tags (Seguimiento.cs): copia diaria por minuto, 1 año; cola de rangos largos.
 // - Usuario: cuenta de Windows (Negotiate/NTLM/Kerberos). En modo "Desarrollo" un usuario fijo, solo desde esta PC.
 // - La página es el mismo HTML del reporte; al entregarla se le agrega /claude-local.js, que imita window.claude.use().
 using System.Collections.Concurrent;
@@ -37,7 +38,10 @@ var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg
    exportar-foto <carpeta>                                guarda la foto de configuración de HISTORIAN03 como JSON (para simulaciones)
    revisar-salud [--simulacion <carpeta>]                 una revisión de salud de los datos (Live), ahora
    exportar-vivo <carpeta>                                guarda Live de todos los tags del catálogo (por lotes) como JSON (calibración y simulaciones) */
-if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto" or "revisar-salud" or "exportar-vivo")
+/* copiar-seguimiento                                    copia de la lista de seguimiento, ahora (días que falten)
+   procesar-cola                                         procesa los pedidos de rangos largos, ahora */
+if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto" or "revisar-salud" or "exportar-vivo"
+    or "copiar-seguimiento" or "procesar-cola")
 {
     string? Arg(string nombre) { var i = Array.IndexOf(args, nombre); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
     var reemplazar = args.Contains("--reemplazar");
@@ -67,6 +71,15 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
                     var r = await new RevisionSalud(st.Conexion, gob, hcfg).Ejecutar("comando revisar-salud", CancellationToken.None);
                     Console.WriteLine($"Corrida {r.Corrida}: {RevisionSalud.Texto(r.Resumen)}");
                     foreach (var a in r.Alertas) Console.WriteLine("  alerta: " + a);
+                    break;
+                }
+            case "copiar-seguimiento" or "procesar-cola":
+                {
+                    if (!EsSqlServer()) { Console.WriteLine("Necesita Gestor:Motor = SqlServer."); return; }
+                    var st = new AlmacenSqlServer(cfg.ConexionSql); var datos = new CatalogoDatos(st.Conexion);
+                    var gob = new Gobernador(hcfg, root) { Bitacora = r => { datos.RegistrarConsulta(r); Console.WriteLine($"  {r.Plantilla} · {r.Detalle}: {r.Resultado}, {r.Filas} filas, {r.DuracionMs} ms {r.Error}"); } };
+                    var seg = new Seguimiento(st.Conexion, gob, new ServicioSeries(st.Conexion, gob));
+                    Console.WriteLine(args[0] == "copiar-seguimiento" ? await seg.Copiar("comando copiar-seguimiento", CancellationToken.None) : await seg.ProcesarCola(CancellationToken.None));
                     break;
                 }
             case "exportar-vivo":
@@ -160,7 +173,7 @@ builder.Services.AddSingleton<Hub>();
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
 // Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
-CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null; RevisionSalud? revSalud = null; ServicioSeries? series = null;
+CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null; RevisionSalud? revSalud = null; ServicioSeries? series = null; Seguimiento? seguimiento = null;
 if (store is AlmacenSqlServer sqlStore)
 {
     catDatos = new CatalogoDatos(sqlStore.Conexion);
@@ -168,7 +181,9 @@ if (store is AlmacenSqlServer sqlStore)
     revision = new RevisionCatalogo(sqlStore.Conexion, gobernador, null);
     revSalud = new RevisionSalud(sqlStore.Conexion, gobernador, hcfg);   // etapa 3
     series = new ServicioSeries(sqlStore.Conexion, gobernador);          // etapa 4
-    builder.Services.AddHostedService(sp => new TareasCatalogo(revision, revSalud, series, gobernador, hcfg, sp.GetRequiredService<ILogger<TareasCatalogo>>()));
+    seguimiento = new Seguimiento(sqlStore.Conexion, gobernador, series);  // etapa 5
+    var seg5 = seguimiento;
+    builder.Services.AddHostedService(sp => new TareasCatalogo(revision, revSalud, series, seg5, gobernador, hcfg, sp.GetRequiredService<ILogger<TareasCatalogo>>()));
     var datosBitacora = catDatos;
     builder.Services.AddSingleton(sp => new LectorVivo(gobernador, hcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<LectorVivo>>()));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<LectorVivo>());
@@ -447,8 +462,50 @@ gra.MapGet("/serie", async (HttpContext ctx, string? tids, long? desde, long? ha
     var h = hasta is { } hm ? DateTime.UnixEpoch.AddMilliseconds(hm) : DateTime.UtcNow;
     var d = desde is { } dm ? DateTime.UnixEpoch.AddMilliseconds(dm) : h.AddHours(-6);
     if (h <= d) return Err(400, "invalid_argument", "El inicio debe ser anterior al fin.");
-    if (h - d > ServicioSeries.MaxRango + TimeSpan.FromMinutes(1)) return Err(400, "invalid_argument", "El rango máximo es de 24 h. Los rangos más largos irán a la cola nocturna (etapa 5).");
+    if (h - d > TimeSpan.FromDays(366)) return Err(400, "invalid_argument", "El rango máximo es de 1 año.");
+    // Etapa 5: más de 24 h sale solo de lo guardado (seguimiento y caché); lo que falte se pide a la cola.
+    if (h - d > ServicioSeries.MaxRango + TimeSpan.FromMinutes(1))
+    {
+        // Las últimas 24 h del rango se completan con la consulta normal de gráficas (≤ 8 tags, ≤ 24 h); lo más viejo, a la cola.
+        var ahora = DateTime.UtcNow;
+        if (h > ahora - ServicioSeries.MaxRango) await series.Serie(tags, d > ahora - ServicioSeries.MaxRango ? d : ahora - ServicioSeries.MaxRango, h < ahora ? h : ahora, Quien(ctx), ctx.RequestAborted);
+        return Results.Json(series.SerieLarga(tags, d, h));
+    }
     return Results.Json(await series.Serie(tags, d, h, Quien(ctx), ctx.RequestAborted));
+});
+gra.MapPost("/pedido", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (seguimiento == null) return SinCatalogo();
+    var b = await Cuerpo(ctx);
+    long L(string k) => (b?[k] as JsonValue)?.TryGetValue<long>(out var v) == true ? v : 0;
+    var tidsP = (b?["tids"] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : "";
+    var (id, error) = seguimiento.Pedir(tidsP, DateTime.UnixEpoch.AddMilliseconds(L("desde")), DateTime.UnixEpoch.AddMilliseconds(L("hasta")), Quien(ctx));
+    return error == null ? Results.Json(new { id }) : Err(400, "invalid_argument", error);
+});
+gra.MapGet("/pedidos", (HttpContext ctx) => NoAdmin(ctx) ?? (seguimiento == null ? SinCatalogo() : Results.Json(seguimiento.Pedidos(30))));
+var segApi = app.MapGroup("/api/seguimiento");
+segApi.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? (seguimiento == null ? SinCatalogo() : Results.Json(seguimiento.Lista())));
+segApi.MapPut("/{tid}", async (HttpContext ctx, string tid) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (seguimiento == null) return SinCatalogo();
+    var b = await Cuerpo(ctx);
+    var error = seguimiento.Agregar(tid, (b?["motivo"] as JsonValue)?.TryGetValue<string>(out var m) == true ? m : null, Quien(ctx));
+    return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
+});
+segApi.MapDelete("/{tid}", (HttpContext ctx, string tid) =>
+    NoAdmin(ctx) ?? (seguimiento == null ? SinCatalogo() : seguimiento.Quitar(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no está en la lista.")));
+segApi.MapPost("/copiar", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (seguimiento == null || gobernador == null) return SinCatalogo();
+    if (!hcfg.Activo) return Err(409, "failed_precondition", "La lectura de HISTORIAN03 está desactivada.");
+    if (seguimiento.EnCurso) return Err(409, "failed_precondition", "Ya hay una copia en curso.");
+    if (!await RevisionCatalogo.Responde(hcfg, gobernador, ctx.RequestAborted)) return Err(503, "unavailable", "HISTORIAN03 no responde. ¿Está conectada la VPN?");
+    var por = Quien(ctx);
+    _ = Task.Run(async () => { try { await seguimiento.Copiar(por, CancellationToken.None); } catch (Exception e) { app.Logger.LogWarning("Copia pedida por {p}: {m}", por, e.Message); } });
+    return Results.Accepted();
 });
 gra.MapGet("/vivo", (HttpContext ctx, string? tids, string? cliente, long? desde) =>
 {
@@ -461,6 +518,7 @@ gra.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? (lector == null ? Sin
 
 if (revision != null) revision.Log = app.Logger;
 if (revSalud != null) revSalud.Log = app.Logger;
+if (seguimiento != null) seguimiento.Log = app.Logger;
 app.Logger.LogInformation("Gestor de Tags · base {db} · autenticación {a}", store.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows");
 if (gobernador != null)
     app.Logger.LogInformation("Catálogo vivo: Historian {h}{a} · revisión diaria cada 24 h (se revisa cada {m} min)", gobernador.Origen, hcfg.Activo ? "" : " (DESACTIVADO)", hcfg.RevisarCadaMin);

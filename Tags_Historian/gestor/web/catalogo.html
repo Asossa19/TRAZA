@@ -68,6 +68,7 @@
   <button data-p="resumen" class="activo">Resumen</button>
   <button data-p="alertas">Alertas <span id="nAlertas" class="insignia i-pendiente oculto"></span></button>
   <button data-p="catalogo">Catálogo</button>
+  <button data-p="seguimiento">Seguimiento</button>
   <button data-p="bitacora">Bitácora de consultas</button>
 </nav>
 <main>
@@ -123,6 +124,18 @@
     </div>
   </section>
 
+  <section id="p-seguimiento" class="oculto">
+    <div class="panel">
+      <div class="fila"><h2 style="margin:0">Lista de seguimiento</h2>
+        <button class="b primario" id="copiarSeg" style="margin-left:auto">Copiar ahora</button></div>
+      <p class="suave" style="margin:4px 0 8px">Hasta 100 tags. Cada día se copia el día anterior completo, 1 valor por minuto, y se conserva 1 año. Al agregar un tag se copian sus últimos 7 días.
+        Los tags se agregan desde su ficha en el Catálogo («Agregar a seguimiento»).</p>
+      <dl id="tareaSeg"></dl>
+    </div>
+    <div class="tabla"><table><thead><tr><th>ID</th><th>Nombre</th><th>Desde</th><th>Días copiados</th><th>Faltan</th><th>Último día</th><th></th></tr></thead>
+      <tbody id="segLista"></tbody></table></div>
+  </section>
+
   <section id="p-bitacora" class="oculto">
     <p class="suave">Cada consulta que el Gestor hizo a HISTORIAN03, a través del gobernador (solo SELECT, 2 a la vez como máximo, 30 s de límite).</p>
     <div class="tabla"><table><thead><tr><th>Inicio</th><th>Plantilla</th><th>Origen</th><th>Detalle</th><th>Filas</th><th>ms</th><th>Resultado</th></tr></thead>
@@ -163,8 +176,8 @@ document.querySelectorAll("#pestanas button").forEach(b => b.onclick = () => mos
 function mostrar(p) {
   pestana = p;
   document.querySelectorAll("#pestanas button").forEach(b => b.classList.toggle("activo", b.dataset.p === p));
-  for (const s of ["resumen", "alertas", "catalogo", "bitacora"]) $("p-" + s).classList.toggle("oculto", s !== p);
-  ({ resumen: cargarResumen, alertas: cargarAlertas, catalogo: cargarTags, bitacora: cargarConsultas })[p]();
+  for (const s of ["resumen", "alertas", "catalogo", "seguimiento", "bitacora"]) $("p-" + s).classList.toggle("oculto", s !== p);
+  ({ resumen: cargarResumen, alertas: cargarAlertas, catalogo: cargarTags, seguimiento: cargarSeguimiento, bitacora: cargarConsultas })[p]();
 }
 
 /* ---- Resumen ---- */
@@ -311,7 +324,9 @@ async function abrirTag(tid) {
     const versiones = t.versiones || [];
     poner($("ficha"), 
       h("h2", {}, h("span", { class: "mono" }, t.tid), " ", insignia(t.estado || "sin revisar"),
-        t.nombre ? h("a", { href: "/graficas?tids=" + t.tid + "&rango=6", style: "margin-left:10px;font-size:13px;font-weight:normal" }, "Graficar") : null),
+        t.nombre ? h("a", { href: "/graficas?tids=" + t.tid + "&rango=6", style: "margin-left:10px;font-size:13px;font-weight:normal" }, "Graficar") : null,
+        t.estado === "vigente" && (t.tag_type === 1 || t.tag_type === 2 || t.tag_type === 7)
+          ? h("button", { class: "b", style: "margin-left:10px;font-size:12px", onclick: () => cambiarSeguimiento(t.tid, !t.en_seguimiento) }, t.en_seguimiento ? "Quitar de seguimiento" : "Agregar a seguimiento") : null),
       h("div", { class: "mono", style: "font-size:14px;margin-bottom:8px" }, t.nombre || "(sin nombre)"),
       h("dl", {},
         h("dt", {}, "Ficha en el reporte"), h("dd", {}, t.ficha_coleccion ? t.ficha_coleccion + " / " + t.ficha_id : "no tiene (tag solo del Historian)"),
@@ -364,6 +379,33 @@ async function quitarManual(tid) {
   try { await api("/api/catalogo/tags/" + tid + "/clasificacion", { method: "DELETE" }); aviso("Corrección quitada: la próxima revisión lo vuelve a clasificar.", "ok"); abrirTag(tid); cargarTags(); }
   catch (e) { aviso(e.message); }
 }
+/* ---- Seguimiento (etapa 5) ---- */
+async function cambiarSeguimiento(tid, agregar) {
+  try {
+    await api("/api/seguimiento/" + tid, { method: agregar ? "PUT" : "DELETE", body: agregar ? JSON.stringify({}) : undefined });
+    aviso(agregar ? "Agregado a seguimiento: sus últimos 7 días se copian con la próxima copia (o con «Copiar ahora»)." : "Quitado de seguimiento. Lo ya copiado se conserva hasta cumplir el año.", "ok");
+    if (pestana === "seguimiento") cargarSeguimiento(); else abrirTag(tid);
+  } catch (e) { aviso(e.message); }
+}
+async function cargarSeguimiento() {
+  try {
+    const [l, e] = await Promise.all([api("/api/seguimiento"), api("/api/catalogo/estado")]);
+    const ts = e.tareaSeguimiento || {};
+    poner($("tareaSeg"), h("dt", {}, "Tags en la lista"), h("dd", {}, l.tags.length + " de " + l.maximo),
+      h("dt", {}, "Última copia correcta"), h("dd", {}, fecha(ts.ultimo_ok)), h("dt", {}, "Resultado"), h("dd", {}, ts.mensaje || "—"),
+      e.totales.pedidos_pendientes ? [h("dt", {}, "Cola de rangos largos"), h("dd", {}, e.totales.pedidos_pendientes + " pedidos esperan la próxima revisión diaria")] : null);
+    poner($("segLista"), ...l.tags.map(t => h("tr", {},
+      h("td", {}, enlaceTag(t.tid)), h("td", {}, h("div", { class: "mono" }, t.nombre), t.descripcion ? h("div", { class: "suave" }, t.descripcion) : null),
+      h("td", {}, t.desdeDia), h("td", {}, t.diasCopiados), h("td", {}, t.diasFaltantes ? insignia("pendiente", t.diasFaltantes + " días") : insignia("ok", "al día")),
+      h("td", {}, t.ultimoDia || "—"),
+      h("td", {}, h("a", { href: "/graficas?tids=" + t.tid + "&rango=168" }, "Graficar 7 días"), " ", h("button", { class: "b", onclick: () => cambiarSeguimiento(t.tid, false) }, "Quitar")))));
+    if (!l.tags.length) $("segLista").append(h("tr", {}, h("td", { colspan: 7, class: "suave" }, "La lista está vacía. Agregue tags desde su ficha en el Catálogo.")));
+  } catch (e) { aviso(e.message); }
+}
+$("copiarSeg").onclick = async () => {
+  try { await api("/api/seguimiento/copiar", { method: "POST" }); aviso("Copia iniciada: un día por consulta con 10 s de pausa.", "ok"); setTimeout(cargarSeguimiento, 3000); }
+  catch (e) { aviso(e.message); }
+};
 async function guardarExcepcion(tid) {
   const modo = $("e-modo").value, plazo = Number($("e-plazo").value);
   try { await api("/api/catalogo/tags/" + tid + "/excepcion", { method: "PUT", body: JSON.stringify({ modo, plazoHoras: modo === "plazo" ? plazo : null, motivo: $("e-motivo").value }) });
@@ -389,7 +431,7 @@ async function cargarConsultas() {
 }
 
 const inicial = location.hash.replace("#", "");
-mostrar(["alertas", "catalogo", "bitacora"].includes(inicial) ? inicial : "resumen");
+mostrar(["alertas", "catalogo", "seguimiento", "bitacora"].includes(inicial) ? inicial : "resumen");
 if (pestana !== "resumen") cargarResumen();
 </script>
 </body>

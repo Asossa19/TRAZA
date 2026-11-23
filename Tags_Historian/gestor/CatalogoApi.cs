@@ -53,7 +53,7 @@ public sealed class CatalogoDatos(string cs)
                 ["revisarCadaMin"] = cfg.RevisarCadaMin, ["plazoHoras"] = cfg.SaludPlazoHoras,
             },
         };
-        foreach (var (clave, tarea) in new[] { ("tarea", RevisionCatalogo.Tarea), ("tareaSalud", RevisionSalud.Tarea) })
+        foreach (var (clave, tarea) in new[] { ("tarea", RevisionCatalogo.Tarea), ("tareaSalud", RevisionSalud.Tarea), ("tareaSeguimiento", Seguimiento.Tarea) })
             using (var k = new SqlCommand("SELECT nombre, ultimo_inicio, ultimo_fin, ultimo_ok, resultado, mensaje FROM operacion.tarea WHERE nombre = @n", c))
             { k.Parameters.Add("@n", SqlDbType.VarChar, 40).Value = tarea; var a = Filas(k); o[clave] = a.Count > 0 ? a[0]!.DeepClone() : null; }
         using (var k = new SqlCommand("SELECT TOP 1 id, inicio, fin, resultado, linea_base, origen, por, resumen, mensaje FROM ingesta.corrida ORDER BY id DESC", c))
@@ -68,7 +68,9 @@ public sealed class CatalogoDatos(string cs)
                 WHERE h.estado = 'vigente' AND h.sistema = 0 AND (c.central IS NULL OR c.unidad IS NULL OR c.sistema IS NULL)
             UNION ALL SELECT 'salud_' + estado, COUNT(*) FROM catalogo.salud GROUP BY estado
             UNION ALL SELECT 'excepciones', COUNT(*) FROM catalogo.excepcion_salud
-            UNION ALL SELECT 'alertas_normalizadas', COUNT(*) FROM gestion.alerta WHERE estado = 'pendiente' AND normalizada IS NOT NULL", c))
+            UNION ALL SELECT 'alertas_normalizadas', COUNT(*) FROM gestion.alerta WHERE estado = 'pendiente' AND normalizada IS NOT NULL
+            UNION ALL SELECT 'seguimiento', COUNT(*) FROM series.seguimiento
+            UNION ALL SELECT 'pedidos_pendientes', COUNT(*) FROM series.pedido WHERE estado IN ('pendiente', 'en_proceso')", c))
         using (var rd = k.ExecuteReader()) while (rd.Read()) t[rd.GetString(0)] = rd.GetInt32(1);
         o["totales"] = t;
         return o;
@@ -148,7 +150,9 @@ public sealed class CatalogoDatos(string cs)
                 c.central, c.unidad, c.sistema, c.equipo, c.origen AS clasificacion, c.regla, c.actualizado AS clasificacion_fecha, c.por AS clasificacion_por,
                 s.estado AS salud, s.desde AS salud_desde, s.ultimo_valor, s.texto AS salud_texto, s.regla AS salud_regla, s.revisado AS salud_revisado,
                 s.quality, s.quality_detail, s.opc_quality,
-                e.modo AS excepcion, e.plazo_horas AS excepcion_plazo, e.motivo AS excepcion_motivo, e.por AS excepcion_por, e.fecha AS excepcion_fecha
+                e.modo AS excepcion, e.plazo_horas AS excepcion_plazo, e.motivo AS excepcion_motivo, e.por AS excepcion_por, e.fecha AS excepcion_fecha,
+                CAST(CASE WHEN EXISTS (SELECT 1 FROM series.seguimiento q WHERE q.num = g.num) THEN 1 ELSE 0 END AS bit) AS en_seguimiento,
+                TRY_CAST(JSON_VALUE((SELECT TOP 1 x.atributos FROM catalogo.tag_version x WHERE x.num = g.num ORDER BY CASE WHEN x.hasta IS NULL THEN 0 ELSE 1 END, x.desde DESC), '$.TagType') AS int) AS tag_type
             FROM catalogo.tag g LEFT JOIN catalogo.tag_historian h ON h.num = g.num LEFT JOIN catalogo.clasificacion c ON c.num = g.num
             LEFT JOIN catalogo.salud s ON s.num = g.num LEFT JOIN catalogo.excepcion_salud e ON e.num = g.num WHERE g.tid = @t", c))
         {

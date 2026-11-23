@@ -66,21 +66,39 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
         if (r.Count == 0) return r;
         using var k = new SqlCommand($"SELECT num, desde, hasta FROM series.tramo_cache WHERE num IN ({string.Join(",", r.Keys)}) AND hasta >= @d AND desde <= @h", c);
         k.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; k.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta;
-        using var rd = k.ExecuteReader(); while (rd.Read()) r[rd.GetInt32(0)].Add((rd.GetDateTime(1), rd.GetDateTime(2)));
+        using (var rd = k.ExecuteReader()) while (rd.Read()) r[rd.GetInt32(0)].Add((rd.GetDateTime(1), rd.GetDateTime(2)));
+        // Etapa 5: los días completos de la copia de seguimiento también cuentan como guardados.
+        var z = gob.Zona;
+        using var s = new SqlCommand($"SELECT num, dia FROM series.dia_seguimiento WHERE num IN ({string.Join(",", r.Keys)}) AND dia >= @d1 AND dia <= @d2", c);
+        s.Parameters.Add("@d1", SqlDbType.Date).Value = TimeZoneInfo.ConvertTimeFromUtc(desde, z).Date.AddDays(-1);
+        s.Parameters.Add("@d2", SqlDbType.Date).Value = TimeZoneInfo.ConvertTimeFromUtc(hasta, z).Date.AddDays(1);
+        using (var rd = s.ExecuteReader())
+            while (rd.Read())
+            {
+                var ini = InicioDia(rd.GetDateTime(1), z);
+                r[rd.GetInt32(0)].Add((ini, ini.AddDays(1).AddMinutes(-1)));
+            }
         return r;
     }
-    /* Primer y último minuto que faltan en [desde, hasta] (se pide el tramo que los abarca). */
+    public static DateTime InicioDia(DateTime diaLocal, TimeZoneInfo z) => DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(diaLocal.Date, DateTimeKind.Unspecified), z), DateTimeKind.Utc);
+
+    /* Primer y último minuto que faltan en [desde, hasta] (minutos inclusivos; se pide el tramo que los abarca). */
     static (DateTime d, DateTime h)? Falta(List<(DateTime d, DateTime h)> tramos, DateTime desde, DateTime hasta)
     {
-        DateTime? ini = null, fin = null; var t = desde;
+        DateTime? ini = null, fin = null; var n = desde;   // n = siguiente minuto que hace falta
         foreach (var (d, h) in tramos.OrderBy(x => x.d))
         {
-            if (d > t) { ini ??= t; fin = d < hasta ? d : hasta; }
-            if (h > t) t = h;
-            if (t >= hasta) break;
+            if (n > hasta) break;
+            if (d > n) { ini ??= n; fin = d.AddMinutes(-1) < hasta ? d.AddMinutes(-1) : hasta; }
+            if (h.AddMinutes(1) > n) n = h.AddMinutes(1);
         }
-        if (t < hasta) { ini ??= t; fin = hasta; }
+        if (n <= hasta) { ini ??= n; fin = hasta; }
         return ini == null ? null : (ini.Value, fin!.Value);
+    }
+    public List<(InfoTag t, DateTime d, DateTime h)> Faltantes(IReadOnlyList<InfoTag> tags, DateTime desde, DateTime hasta)
+    {
+        using var c = Abrir(); var tr = Tramos(c, tags.Select(t => t.Num), desde, hasta);
+        return tags.Select(t => (t, f: Falta(tr[t.Num], desde, t.Analogico ? hasta.AddMinutes(-1) : hasta))).Where(x => x.f != null).Select(x => (x.t, x.f!.Value.d, x.f.Value.h)).ToList();
     }
 
     public async Task<JsonObject> Serie(IReadOnlyList<InfoTag> tags, DateTime desde, DateTime hasta, string quien, CancellationToken ct)
@@ -117,7 +135,27 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                 }
             }
         }
-        // Lectura desde la caché (y marca de uso para la limpieza).
+        return Respuesta(tags, desde, hasta, 1, consultas, avisos, null);
+    }
+
+    /* Etapa 5: rangos de más de 24 h. No consulta HISTORIAN03: sale de la copia de seguimiento y de la caché, agrupado
+       en intervalos más grandes. Lo que falte se informa para pedirlo a la cola (se procesa con las tareas diarias). */
+    public JsonObject SerieLarga(IReadOnlyList<InfoTag> tags, DateTime desde, DateTime hasta)
+    {
+        desde = Piso(desde); hasta = Piso(hasta);
+        var fin = hasta > Piso(DateTime.UtcNow) ? Piso(DateTime.UtcNow) : hasta;
+        var dias = (hasta - desde).TotalDays;
+        var bucket = dias <= 7 ? 5 : dias <= 31 ? 15 : dias <= 92 ? 60 : 240;
+        // Los últimos minutos siempre "faltan" a propósito (pueden llegar atrasados): no se ofrecen a la cola.
+        var finFaltan = fin < Piso(DateTime.UtcNow) - TimeSpan.FromMinutes(15) ? fin : Piso(DateTime.UtcNow) - TimeSpan.FromMinutes(15);
+        var faltan = finFaltan > desde ? Faltantes(tags.Where(t => t.Graficable).ToList(), desde, finFaltan) : new();
+        return Respuesta(tags, desde, hasta, bucket, new(), new(), faltan);
+    }
+
+    /* Lee la copia de seguimiento y la caché (la copia manda si están las dos), agrupado de a "bucket" minutos. */
+    JsonObject Respuesta(IReadOnlyList<InfoTag> tags, DateTime desde, DateTime hasta, int bucket, List<string> consultas, List<string> avisos, List<(InfoTag t, DateTime d, DateTime h)>? faltan)
+    {
+        var graficables = tags.Where(t => t.Graficable).ToList();
         var series = new JsonArray();
         using (var c = Abrir())
         {
@@ -127,8 +165,15 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                 var nums = string.Join(",", graficables.Select(t => t.Num));
                 using (var u = new SqlCommand($"UPDATE series.tramo_cache SET usado = SYSUTCDATETIME() WHERE num IN ({nums}) AND hasta >= @d AND desde <= @h", c))
                 { u.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; u.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta; u.ExecuteNonQuery(); }
-                using var k = new SqlCommand($"SELECT num, minuto, prom, minimo, maximo, buena FROM series.valor_cache WHERE num IN ({nums}) AND minuto >= @d AND minuto <= @h ORDER BY num, minuto", c);
-                k.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; k.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta;
+                using var k = new SqlCommand($@"
+                    WITH v AS (
+                      SELECT num, minuto, prom, minimo, maximo, buena FROM series.valor_seguimiento WHERE num IN ({nums}) AND minuto >= @d AND minuto <= @h
+                      UNION ALL
+                      SELECT c.num, c.minuto, c.prom, c.minimo, c.maximo, c.buena FROM series.valor_cache c WHERE c.num IN ({nums}) AND c.minuto >= @d AND c.minuto <= @h
+                        AND NOT EXISTS (SELECT 1 FROM series.valor_seguimiento s WHERE s.num = c.num AND s.minuto = c.minuto))
+                    SELECT num, DATEADD(minute, (DATEDIFF(minute, @d, minuto) / @b) * @b, @d) AS t, AVG(prom), MIN(minimo), MAX(maximo), MIN(buena)
+                    FROM v GROUP BY num, DATEADD(minute, (DATEDIFF(minute, @d, minuto) / @b) * @b, @d) ORDER BY num, t", c) { CommandTimeout = 120 };
+                k.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; k.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta; k.Parameters.Add("@b", SqlDbType.Int).Value = bucket;
                 using var rd = k.ExecuteReader();
                 while (rd.Read())
                 {
@@ -145,15 +190,26 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                 series.Add(o);
             }
         }
-        return new JsonObject
+        var r = new JsonObject
         {
-            ["desde"] = Ms(desde), ["hasta"] = Ms(hasta), ["consultasHistorian"] = new JsonArray(consultas.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+            ["desde"] = Ms(desde), ["hasta"] = Ms(hasta), ["minutosPorPunto"] = bucket,
+            ["consultasHistorian"] = new JsonArray(consultas.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
             ["avisos"] = new JsonArray(avisos.Distinct().Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
             ["series"] = series,
         };
+        if (faltan != null)
+            r["faltan"] = new JsonArray(faltan.Select(x => (JsonNode)new JsonObject { ["tid"] = x.t.Tid, ["desde"] = Ms(x.d), ["hasta"] = Ms(x.h) }).ToArray());
+        return r;
     }
 
     void Guardar(List<InfoTag> tags, DataTable dt, bool analogico, DateTime d, DateTime h, DateTime ahora)
+    {
+        var tabla = Filas(tags, dt, analogico, null);
+        GuardarCache(tags, tabla, analogico, d, h, ahora);
+    }
+
+    /* Resultado del Historian → filas (num, minuto, prom, minimo, maximo, buena). "antesDe" descarta los minutos desde ese instante. */
+    public static DataTable Filas(List<InfoTag> tags, DataTable dt, bool analogico, DateTime? antesDe)
     {
         var porNombre = tags.ToDictionary(t => t.Nombre, StringComparer.OrdinalIgnoreCase);
         var tabla = new DataTable();
@@ -164,7 +220,7 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
         {
             if (!porNombre.TryGetValue(Canon.Texto(r["TagName"]) ?? "", out var t)) continue;
             var minuto = Fecha(Canon.Texto(r[analogico ? "StartDateTime" : "DateTime"])); if (minuto == null) continue;
-            var m = Piso(minuto.Value); if (!vistos.Add((t.Num, m))) continue;
+            var m = Piso(minuto.Value); if (antesDe != null && m >= antesDe) continue; if (!vistos.Add((t.Num, m))) continue;
             object V(string col) => Num(Canon.Texto(r[col])) is { } x ? x : DBNull.Value;
             if (analogico)
             {
@@ -177,6 +233,11 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                 tabla.Rows.Add(t.Num, m, v, v, v, (byte)(opc is >= 192 ? 100 : 0));
             }
         }
+        return tabla;
+    }
+
+    void GuardarCache(List<InfoTag> tags, DataTable tabla, bool analogico, DateTime d, DateTime h, DateTime ahora)
+    {
         // Analógicos: el último minuto pedido no viene (su intervalo termina después de "hasta"); el tramo guardado termina un minuto antes.
         var ultimo = analogico ? h.AddMinutes(-1) : h;
         var marcaHasta = ultimo < ahora - Borde ? ultimo : Piso(ahora - Borde);

@@ -202,7 +202,8 @@ public sealed class Gobernador
         if (sql.Contains("{tags}") != (tags != null)) throw new ArgumentException($"La plantilla {plantilla} {(tags == null ? "necesita" : "no lleva")} tags.");
         if (tags != null)
         {
-            var maximo = plantilla == "vivo_tags" ? 50 : 8;   // aprobado: 50 en tiempo real, 8 por gráfica
+            // Aprobado: 50 en tiempo real y 50 por consulta de historial (copia de seguimiento, etapa 5). Las gráficas limitan a 8 por su cuenta.
+            const int maximo = 50;
             if (tags.Count == 0 || tags.Count > maximo) throw new ArgumentException($"La plantilla {plantilla} admite entre 1 y {maximo} tags.");
             if (tags.Any(t => !NombreValido.IsMatch(t))) throw new ArgumentException("Nombre de tag no válido.");
             sql = sql.Replace("{tags}", string.Join(", ", tags.Select(t => "'" + t.Replace("'", "''") + "'")));

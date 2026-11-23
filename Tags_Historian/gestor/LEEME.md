@@ -339,6 +339,45 @@ Los nombres de los tags (del catálogo, con la comilla escapada) y las fechas (f
 | Tres personas en tiempo real con tags que se cruzan | 9 consultas a `Live` en 41 s (una cada 5 s, no tres), con la unión de 4 tags |
 | Nadie mirando | 0 consultas |
 
+## Seguimiento y rangos largos (etapa 5)
+
+Decidido y aprobado por el usuario el 23-11-2026.
+
+### Lista de seguimiento
+
+- **Hasta 100 tags**, analógicos o discretos vigentes. Los administradores los agregan desde la ficha del tag en `/catalogo` («Agregar a seguimiento»).
+- La pestaña **Seguimiento** muestra, por tag, los días copiados, los que faltan y el último día.
+- **Copia diaria**, con las tareas diarias: cada día local completo que falte, de uno en uno, con un valor por minuto. Usa las mismas plantillas de historial de las gráficas, en lotes de **hasta 50 tags × 24 h** y con 10 s de pausa.
+- Al agregar un tag se copian sus **últimos 7 días**. Se copian como máximo 40 días por corrida; lo que falte sigue en la siguiente.
+- Se conserva **1 año** (`series.valor_seguimiento`). Quitar un tag de la lista detiene la copia; lo ya copiado se conserva hasta cumplir el año.
+- También se lanza con **Copiar ahora** o con el comando `copiar-seguimiento`.
+- La copia por minuto **no entra al respaldo portátil**: puede ocupar GB y se reconstruye desde HISTORIAN03. Sí entran la lista y los pedidos.
+
+### Gráficas de más de 24 h
+
+- `/graficas` acepta rangos de **hasta 1 año** (botones de 7 y 30 días, o personalizado).
+- Esos rangos salen de lo guardado (copia de seguimiento y caché), agrupados de a 5, 15, 60 o 240 minutos según el largo. No se consulta a HISTORIAN03, salvo las últimas 24 h del rango, que se completan con la consulta normal de gráficas.
+- Si falta algo, la página ofrece **Pedir a la cola**: hasta 8 tags y 31 días por pedido.
+
+### Cola
+
+- Se procesa **con las tareas diarias**, después de la copia, o con el comando `procesar-cola`.
+- Recorre el pedido día por día a través de la caché de gráficas: solo consulta lo que falta, una consulta por día y tipo de tag, con 10 s de pausa.
+- La lista «Pedidos a la cola» de `/graficas` muestra cada pedido y su avance, y el enlace «Ver» cuando está listo.
+
+### Tablas (esquema v5)
+
+`series.seguimiento`, `series.valor_seguimiento` (con compresión de página), `series.dia_seguimiento` y `series.pedido`.
+
+### Pruebas (23-11-2026, `GestorTags_prueba` con HISTORIAN03 real)
+
+| Prueba | Resultado |
+|---|---|
+| Copia automática de 3 tags de CUBU_U1 | 7 días copiados con 14 consultas (87 a 235 ms) y 30.240 filas (3 × 7 × 1.440) |
+| Gráfica de 7 días | Salió de lo guardado, sin faltantes, con 1 punto cada 5 min |
+| Rango de 3 días de un tag que no está en seguimiento | Ofreció la cola; el pedido quedó listo con 3 consultas de 24 h (210 a 272 ms) y luego la gráfica salió completa |
+| Lista | Rechaza un tag repetido |
+
 ## Pasar al servidor de la empresa
 
 1. Publicar:

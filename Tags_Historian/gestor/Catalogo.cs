@@ -812,7 +812,7 @@ public sealed class RevisionCatalogo
 /* Tarea de fondo: cada 15 min revisa si la revisión de configuración o la de salud tienen más de 24 h (hora real, no cuenta
    el reposo de la PC) y si HISTORIAN03 responde (VPN). Si toca, corre primero la de configuración y después la de salud.
    Sin reintentos en ciclo: la siguiente ventana es en 15 min. */
-public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, ServicioSeries series, Gobernador gob, HistorianCfg cfg, ILogger<TareasCatalogo> log) : BackgroundService
+public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, ServicioSeries series, Seguimiento seg, Gobernador gob, HistorianCfg cfg, ILogger<TareasCatalogo> log) : BackgroundService
 {
     static bool Toca(DateTime? ultimo) => ultimo == null || DateTime.UtcNow - ultimo.Value >= TimeSpan.FromHours(24);
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -825,7 +825,8 @@ public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, Se
             {
                 var tocaConfig = !rev.EnCurso && Toca(rev.UltimoOk());
                 var tocaSalud = !salud.EnCurso && Toca(salud.UltimoOk());
-                if (cfg.Activo && gob.PausaHasta == null && (tocaConfig || tocaSalud))
+                var tocaCopia = !seg.EnCurso && Toca(seg.UltimoOk());   // etapa 5: copia de seguimiento y cola de rangos largos
+                if (cfg.Activo && gob.PausaHasta == null && (tocaConfig || tocaSalud || tocaCopia))
                 {
                     var responde = await RevisionCatalogo.Responde(cfg, gob, ct);
                     if (responde != respondia) log.LogInformation(responde ? "HISTORIAN03 responde: se lanzan las revisiones diarias pendientes." : "HISTORIAN03 no responde (¿VPN apagada?): se vuelve a probar cada {m} min.", cfg.RevisarCadaMin);
@@ -835,6 +836,11 @@ public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, Se
                         if (tocaConfig) await rev.Ejecutar("revisión automática", ct);
                         // La salud usa el catálogo que acaba de quedar al día.
                         if (tocaSalud && rev.UltimoOk() != null) await salud.Ejecutar("revisión automática", ct);
+                        if (tocaCopia)
+                        {
+                            await seg.Copiar("revisión automática", ct);
+                            if (seg.PedidosPendientes() > 0) log.LogInformation("Cola de rangos largos: {m}", await seg.ProcesarCola(ct));
+                        }
                     }
                 }
             }

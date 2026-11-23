@@ -47,7 +47,7 @@
       <span id="elegidos" class="fila"></span>
     </div>
     <div class="fila" style="margin-top:10px">
-      <button data-rango="1">1 h</button><button data-rango="6">6 h</button><button data-rango="24">24 h</button>
+      <button data-rango="1">1 h</button><button data-rango="6">6 h</button><button data-rango="24">24 h</button><button data-rango="168">7 d</button><button data-rango="720">30 d</button>
       <span class="suave">Desde</span><input type="datetime-local" id="desde"><span class="suave">hasta</span><input type="datetime-local" id="hasta">
       <button id="aplicar">Aplicar</button>
       <button id="btnVivo" title="Una consulta a Live cada 5 s, compartida por todos los que miran"><span id="luz" class="vivo"></span> Tiempo real</button>
@@ -56,6 +56,8 @@
   </div>
   <div id="avisos"></div>
   <div class="panel"><div id="grafica"></div></div>
+  <div class="panel"><b>Pedidos a la cola</b> <span class="suave">(rangos de más de 24 h que no estaban guardados; se procesan con la revisión diaria)</span>
+    <div id="pedidos" class="suave" style="margin-top:6px">—</div></div>
 </main>
 <script src="/graficas/echarts.min.js"></script>
 <script>
@@ -85,7 +87,7 @@ function leerUrl() {
   const p = new URLSearchParams(location.search);
   tids = (p.get("tids") || "").split(",").map(x => x.trim().toUpperCase()).filter(x => /^TG-\d{6}$/.test(x)).slice(0, 8);
   if (p.get("desde") && p.get("hasta")) rango = { desde: +p.get("desde"), hasta: +p.get("hasta") };
-  else if (p.get("rango")) rango = { horas: Math.min(24, Math.max(1, +p.get("rango") || 6)) };
+  else if (p.get("rango")) rango = { horas: Math.min(8784, Math.max(1, +p.get("rango") || 6)) };
   vivo = p.get("vivo") === "1";
 }
 
@@ -131,10 +133,36 @@ document.querySelectorAll("[data-rango]").forEach(b => b.onclick = () => { vivo 
 $("aplicar").onclick = () => {
   const d = new Date($("desde").value).getTime(), h = new Date($("hasta").value).getTime();
   if (!(d < h)) return aviso("El inicio debe ser anterior al fin.");
-  if (h - d > 24 * 3600e3) return aviso("El rango máximo es de 24 h. Los rangos más largos irán a la cola nocturna (etapa 5).");
+  if (h - d > 366 * 24 * 3600e3) return aviso("El rango máximo es de 1 año.");
   vivo = false; rango = { desde: d, hasta: h }; cargar();
 };
 $("btnVivo").onclick = () => { vivo = !vivo; if (vivo) rango = { horas: 1 }; cargar(); };
+
+/* ---- Cola de rangos largos (etapa 5) ---- */
+async function pedirCola(d, h) {
+  try {
+    const r = await fetch("/api/graficas/pedido", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tids: tids.join(","), desde: Math.round(d), hasta: Math.round(h) }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.message);
+    aviso("Pedido " + j.id + " en la cola: queda listo con la próxima revisión diaria. Aparece abajo en «Pedidos a la cola».");
+    cargarPedidos();
+  } catch (e) { aviso(e.message, "error"); }
+}
+async function cargarPedidos() {
+  try {
+    const l = await api("/api/graficas/pedidos");
+    const cont = $("pedidos"); cont.replaceChildren();
+    if (!l.length) { cont.textContent = "No hay pedidos."; return; }
+    for (const p of l.slice(0, 10)) {
+      const div = document.createElement("div");
+      const txt = `N.º ${p.id} · ${p.tids} · ${new Date(p.desde).toLocaleDateString("es-CR")} a ${new Date(p.hasta).toLocaleDateString("es-CR")} · ${p.estado}` +
+        (p.estado === "en_proceso" ? ` (${p.avance} de ${p.dias} días)` : "") + (p.mensaje ? " · " + p.mensaje : "");
+      div.append(txt);
+      if (p.estado === "listo") { const a = document.createElement("a"); a.href = `?tids=${p.tids}&desde=${p.desde}&hasta=${p.hasta}`; a.textContent = " Ver"; div.append(a); }
+      cont.append(div);
+    }
+  } catch { }
+}
 function limites() {
   const h = rango.horas ? Date.now() : rango.hasta; const d = rango.horas ? h - rango.horas * 3600e3 : rango.desde;
   return { d, h };
@@ -155,7 +183,18 @@ async function cargar() {
     datos = await api("/api/graficas/serie?" + new URLSearchParams({ tids: tids.join(","), desde: Math.round(d), hasta: Math.round(h) }));
     const notas = datos.series.filter(s => s.nota).map(s => s.tid + ": " + s.nota);
     aviso([...(datos.avisos || []), ...notas]);
-    $("estado").textContent = datos.consultasHistorian.length ? "Se pidió a HISTORIAN03 lo que faltaba (" + datos.consultasHistorian.length + " consulta" + (datos.consultasHistorian.length > 1 ? "s" : "") + ")" : "Todo salió de lo ya guardado";
+    $("estado").textContent = (datos.consultasHistorian.length ? "Se pidió a HISTORIAN03 lo que faltaba (" + datos.consultasHistorian.length + " consulta" + (datos.consultasHistorian.length > 1 ? "s" : "") + ")" : "Todo salió de lo ya guardado")
+      + (datos.minutosPorPunto > 1 ? " · 1 punto cada " + datos.minutosPorPunto + " min" : "");
+    if (datos.faltan && datos.faltan.length) {
+      // Rango largo con partes sin guardar: se ofrece pedirlas a la cola.
+      const fd = Math.min(...datos.faltan.map(f => f.desde)), fh = Math.max(...datos.faltan.map(f => f.hasta));
+      const dias = (fh - fd) / 864e5;
+      const caja = document.createElement("div"); caja.className = "msg aviso";
+      caja.append(`Faltan datos guardados de ${datos.faltan.length} tag(s) entre ${new Date(fd).toLocaleString("es-CR")} y ${new Date(fh).toLocaleString("es-CR")}. `);
+      if (dias <= 31) { const b = document.createElement("button"); b.textContent = "Pedir a la cola"; b.onclick = () => pedirCola(fd, fh); caja.append(b); }
+      else caja.append("Cada pedido puede cubrir hasta 31 días: elija un rango más corto o agregue los tags a seguimiento.");
+      $("avisos").append(caja);
+    }
     pintarChips(); dibujar();
     ultimoVivo = Math.max(0, ...datos.series.flatMap(s => s.puntos.map(p => p[0])));
     if (vivo) iniciarVivo();
@@ -236,7 +275,7 @@ async function pedirVivo() {
   } catch (e) { $("estado").textContent = "Tiempo real: " + e.message; }
 }
 
-leerUrl(); cargar();
+leerUrl(); cargar(); cargarPedidos();
 </script>
 </body>
 </html>

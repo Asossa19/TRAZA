@@ -212,12 +212,41 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 5)
+        {
+            // Etapa 5: lista de seguimiento (hasta 100 tags), su copia por minuto (1 año), los días ya copiados y la cola de rangos largos.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE series.seguimiento (
+                    num int NOT NULL CONSTRAINT PK_seguimiento PRIMARY KEY,
+                    desde_dia date NOT NULL,                     -- primer día (hora local) que se copia: 7 días antes de agregarlo
+                    agregado datetime2(3) NOT NULL, por nvarchar(200) NULL, motivo nvarchar(400) NULL)",
+                @"CREATE TABLE series.valor_seguimiento (
+                    num int NOT NULL, minuto datetime2(0) NOT NULL,
+                    prom float NULL, minimo float NULL, maximo float NULL, buena tinyint NULL,
+                    CONSTRAINT PK_valor_seguimiento PRIMARY KEY CLUSTERED (num, minuto)) WITH (DATA_COMPRESSION = PAGE)",
+                @"CREATE TABLE series.dia_seguimiento (
+                    num int NOT NULL, dia date NOT NULL, filas int NOT NULL, cargado datetime2(3) NOT NULL,
+                    CONSTRAINT PK_dia_seguimiento PRIMARY KEY (num, dia))",
+                @"CREATE TABLE series.pedido (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_pedido PRIMARY KEY,
+                    tids varchar(200) NOT NULL, desde datetime2(0) NOT NULL, hasta datetime2(0) NOT NULL,
+                    quien nvarchar(200) NULL, creado datetime2(3) NOT NULL,
+                    estado varchar(20) NOT NULL,                 -- pendiente | en_proceso | listo | error
+                    dias int NOT NULL, avance int NOT NULL CONSTRAINT DF_pedido_avance DEFAULT 0,
+                    mensaje nvarchar(1000) NULL, terminado datetime2(3) NULL)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (5, N'Etapa 5: seguimiento y cola de rangos largos')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
     public static readonly string[] TablasCatalogo =
         { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta",
-          "catalogo.salud", "catalogo.excepcion_salud" };
+          "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido" };
+    // La copia por minuto (series.valor_seguimiento) no entra: puede ocupar GB y se reconstruye desde HISTORIAN03.
     public string Conexion => cs;
 
     SqlConnection Open() { var c = new SqlConnection(cs); c.Open(); return c; }
