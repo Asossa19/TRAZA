@@ -133,6 +133,11 @@ $env:Gestor__Motor='SqlServer'; $env:Gestor__ConexionSql='Server=localhost;Datab
 
 Solo funciona con `Motor = SqlServer`. La página es **http://localhost:5080/catalogo**, y solo entran los administradores: el Owner y las cuentas de `p3_config/admins`.
 
+**En el Gestor real desde el 23-11-2026, 10:13.**
+- La línea base corrió sola al minuto de iniciar, con la VPN conectada. Hizo 9 consultas, la más lenta de 711 ms, y dio las mismas cifras que la prueba.
+- La API v1 y `/api/respaldo` siguen idénticas a las de antes del despliegue.
+- El Gestor CT sincronizó sus 261 tags.
+
 ### Qué hace
 
 Una vez al día lee la **configuración** de HISTORIAN03, la compara con el catálogo y:
