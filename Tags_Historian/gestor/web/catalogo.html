@@ -79,6 +79,13 @@
       <dl id="tarea"></dl>
     </div>
     <div class="tarjetas" id="totales"></div>
+    <div class="panel">
+      <div class="fila"><h2 style="margin:0">Salud de los datos</h2>
+        <button class="b primario" id="revisarSalud" style="margin-left:auto">Revisar salud ahora</button></div>
+      <p class="suave" id="reglaSalud" style="margin:4px 0 8px"></p>
+      <dl id="tareaSalud"></dl>
+    </div>
+    <div class="tarjetas" id="totalesSalud"></div>
     <div class="panel"><h2>Últimas revisiones</h2><div id="corridas"></div></div>
   </section>
 
@@ -102,12 +109,15 @@
         <option value="no_encontrado">Fichas sin tag</option><option value="duplicado">Fichas duplicadas</option><option value="fusionado">Fusionados</option></select>
       <select id="fClasif"><option value="">Toda clasificación</option><option value="ficha">De la ficha</option><option value="auto">Automática</option>
         <option value="manual">Manual</option><option value="sistema">Sistema</option><option value="incompleta">Incompleta</option></select>
+      <select id="fSalud"><option value="">Toda salud</option><option value="problema">Con problema</option><option value="calidad_mala">Calidad mala</option>
+        <option value="sin_actualizar">Sin actualizar</option><option value="sin_dato">Sin dato</option><option value="ok">Bien</option>
+        <option value="excepcion">Con excepción</option><option value="excluido">Excluidos</option></select>
       <span class="suave" id="cuentaTags"></span>
       <span style="margin-left:auto"></span>
       <button class="b" id="ant">‹</button><span id="pag" class="suave"></span><button class="b" id="sig">›</button>
     </div>
     <div class="dos">
-      <div class="tabla"><table><thead><tr><th>ID</th><th>Nombre</th><th>Estado</th><th>Central · unidad · sistema</th></tr></thead><tbody id="tags"></tbody></table></div>
+      <div class="tabla"><table><thead><tr><th>ID</th><th>Nombre</th><th>Estado</th><th>Salud</th><th>Central · unidad · sistema</th></tr></thead><tbody id="tags"></tbody></table></div>
       <div id="ficha" class="panel"><p class="suave">Elija un tag de la lista para ver su historia y su clasificación.</p></div>
     </div>
   </section>
@@ -134,7 +144,9 @@ function h(tag, props, ...hijos) {
 const poner = (el, ...hijos) => el.replaceChildren(...hijos.flat(Infinity).filter(x => x != null && x !== false));
 const fecha = s => s ? new Date(s).toLocaleString("es-CR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const insignia = (t, txt) => h("span", { class: "insignia i-" + t }, txt ?? t.replace("_", " "));
-const TIPOS = { alta: "Alta", baja: "Baja", renombre: "Renombre", posible_renombre: "Posible renombre", configuracion: "Configuración", adquisicion: "Adquisición" };
+const TIPOS = { alta: "Alta", baja: "Baja", renombre: "Renombre", posible_renombre: "Posible renombre", configuracion: "Configuración", adquisicion: "Adquisición", salud: "Salud" };
+const SALUD = { ok: "bien", calidad_mala: "calidad mala", sin_actualizar: "sin actualizar", sin_dato: "sin dato", excluido: "excluido" };
+const insigniaSalud = s => s ? insignia(s === "ok" ? "ok" : s === "excluido" ? "sistema" : "baja", SALUD[s] || s) : null;
 function aviso(texto, tipo = "error") { const a = $("aviso"); a.replaceChildren(texto ? h("div", { class: "msg " + tipo }, texto) : ""); if (texto && tipo === "ok") setTimeout(() => aviso(""), 6000); }
 async function api(url, opciones) {
   const r = await fetch(url, Object.assign({ credentials: "same-origin", headers: { "Content-Type": "application/json" } }, opciones));
@@ -180,14 +192,32 @@ async function cargarResumen() {
       tarjeta(pendientes, "alertas pendientes"), tarjeta(t.clasif_ficha, "clasificados por su ficha"),
       tarjeta(t.clasif_auto, "clasificados automáticamente"), tarjeta(t.clasif_manual, "con corrección manual"),
       tarjeta(t.clasif_incompleta, "vigentes con clasificación incompleta"), t.sin_revisar ? tarjeta(t.sin_revisar, "TG- todavía sin revisar") : null);
+    // Salud de los datos (etapa 3)
+    const ts = e.tareaSalud || {};
+    $("reglaSalud").textContent = "Regla: analógicos, calidad y " + hi.plazoHoras + " h sin cambios; discretos y textos, solo calidad. Las excepciones por tag cambian el plazo o excluyen el tag.";
+    poner($("tareaSalud"),
+      h("dt", {}, "Estado"), h("dd", {}, hi.saludEnCurso ? insignia("pendiente", "en curso…") : ts.resultado ? insignia(ts.resultado) : "nunca se ha corrido"),
+      h("dt", {}, "Última revisión correcta"), h("dd", {}, fecha(ts.ultimo_ok)),
+      h("dt", {}, "Resultado"), h("dd", {}, ts.mensaje || "—"));
+    $("revisarSalud").disabled = hi.saludEnCurso || hi.revisionEnCurso || !hi.activo;
+    const tarjetaSalud = (n, txt, filtro) => { const x = tarjeta(n, txt); if (filtro) { x.style.cursor = "pointer"; x.onclick = () => { $("fSalud").value = filtro; pagina = 0; mostrar("catalogo"); }; } return x; };
+    poner($("totalesSalud"),
+      tarjetaSalud(t.salud_ok, "tags con datos bien", "ok"), tarjetaSalud(t.salud_calidad_mala, "con calidad mala", "calidad_mala"),
+      tarjetaSalud(t.salud_sin_actualizar, "analógicos sin actualizar", "sin_actualizar"), tarjetaSalud(t.salud_sin_dato, "sin dato en Live", "sin_dato"),
+      tarjetaSalud(t.excepciones, "tags con excepción", "excepcion"), t.alertas_normalizadas ? tarjeta(t.alertas_normalizadas, "alertas de salud normalizadas, por revisar") : null);
     const c = await api("/api/catalogo/corridas?limite=15");
-    poner($("corridas"), c.length ? h("table", {}, h("thead", {}, h("tr", {}, ["N.º", "Inicio", "Duración", "Resultado", "Pedida por", "Detalle"].map(x => h("th", {}, x)))),
-      h("tbody", {}, c.map(x => h("tr", {}, h("td", {}, x.id), h("td", {}, fecha(x.inicio)),
+    poner($("corridas"), c.length ? h("table", {}, h("thead", {}, h("tr", {}, ["N.º", "Tarea", "Inicio", "Duración", "Resultado", "Pedida por", "Detalle"].map(x => h("th", {}, x)))),
+      h("tbody", {}, c.map(x => h("tr", {}, h("td", {}, x.id), h("td", { class: "suave" }, x.tarea === "salud_datos" ? "salud" : "configuración"), h("td", {}, fecha(x.inicio)),
         h("td", {}, x.fin ? Math.round((new Date(x.fin) - new Date(x.inicio)) / 1000) + " s" : "—"),
         h("td", {}, insignia(x.resultado), x.linea_base ? [" ", insignia("info", "línea base")] : null), h("td", { class: "suave" }, x.por || ""), h("td", {}, x.mensaje || ""))))) : h("p", { class: "suave" }, "Todavía no hay revisiones."));
-    clearTimeout(sondeo); if (hi.revisionEnCurso && pestana === "resumen") sondeo = setTimeout(cargarResumen, 5000);
+    clearTimeout(sondeo); if ((hi.revisionEnCurso || hi.saludEnCurso) && pestana === "resumen") sondeo = setTimeout(cargarResumen, 5000);
   } catch (e) { aviso(e.message); }
 }
+$("revisarSalud").onclick = async () => {
+  $("revisarSalud").disabled = true;
+  try { await api("/api/catalogo/salud", { method: "POST" }); aviso("Revisión de salud iniciada. Toma unos 2 minutos (lotes con pausa).", "ok"); setTimeout(cargarResumen, 1500); }
+  catch (e) { aviso(e.message); $("revisarSalud").disabled = false; }
+};
 $("revisar").onclick = async () => {
   $("revisar").disabled = true;
   try { await api("/api/catalogo/revision", { method: "POST" }); aviso("Revisión iniciada. Toma alrededor de un minuto.", "ok"); setTimeout(cargarResumen, 1500); }
@@ -220,13 +250,17 @@ function filaAlerta(a) {
     return h("div", { style: "margin-bottom:4px" }, it.tid ? enlaceTag(it.tid) : null, " ", h("span", { class: "mono" }, it.nombre || ""),
       it.antes ? [" (antes ", h("span", { class: "mono" }, it.antes), (it.como ? ", por " + it.como : "") + ")"] : null,
       it.descripcion ? h("span", { class: "suave" }, " · " + it.descripcion) : null, it.nota && !it.tid ? h("span", {}, it.nota) : it.nota ? h("span", { class: "suave" }, " · " + it.nota) : null,
+      it.problema ? [" ", insigniaSalud(it.problema)] : null, it.texto ? h("span", { class: "suave" }, " · " + it.texto) : null,
+      it.ultimo ? h("span", { class: "suave" }, " · último valor " + fecha(it.ultimo)) : null,
+      it.normalizado ? [" ", insignia("ok", "normalizado " + fecha(it.normalizado))] : null,
       cambiosLista(it.cambios));
   }), items.length > 300 ? h("div", { class: "suave" }, "… y " + (items.length - 300) + " más") : null,
      a.estado === "revisada" ? h("div", { class: "suave", style: "margin-top:6px" }, "Revisada por " + (a.revisada_por || "") + " el " + fecha(a.revisada_en) + ": " + (a.comentario || "")) : null);
   return h("tr", {},
     h("td", {}, a.estado === "pendiente" ? h("input", { type: "checkbox", value: a.id }) : ""),
     h("td", { class: "suave" }, fecha(a.creada)), h("td", {}, insignia(a.tipo, TIPOS[a.tipo] || a.tipo)),
-    h("td", {}, h("details", {}, h("summary", {}, a.titulo), det)), h("td", {}, a.cantidad), h("td", {}, insignia(a.estado)));
+    h("td", {}, h("details", {}, h("summary", {}, a.titulo), det)), h("td", {}, a.cantidad),
+    h("td", {}, insignia(a.estado), a.normalizada && a.estado === "pendiente" ? [" ", insignia("ok", "normalizada")] : null));
 }
 $("marcar").onclick = async () => {
   const ids = [...document.querySelectorAll("#alertas input[type=checkbox]:checked")].map(c => Number(c.value));
@@ -243,7 +277,7 @@ let pagina = 0, listas = null, tagAbierto = null;
 const enlaceTag = tid => h("a", { href: "#", class: "mono", onclick: ev => { ev.preventDefault(); mostrar("catalogo"); abrirTag(tid); } }, tid);
 let espera = null;
 $("q").oninput = () => { clearTimeout(espera); espera = setTimeout(() => { pagina = 0; cargarTags(); }, 300); };
-for (const id of ["fCentral", "fEstado", "fClasif"]) $(id).onchange = () => { pagina = 0; cargarTags(); };
+for (const id of ["fCentral", "fEstado", "fClasif", "fSalud"]) $(id).onchange = () => { pagina = 0; cargarTags(); };
 $("ant").onclick = () => { if (pagina > 0) { pagina--; cargarTags(); } };
 $("sig").onclick = () => { pagina++; cargarTags(); };
 async function cargarListas() {
@@ -255,7 +289,7 @@ async function cargarListas() {
 async function cargarTags() {
   try {
     await cargarListas();
-    const p = new URLSearchParams({ q: $("q").value, central: $("fCentral").value, estado: $("fEstado").value, clasif: $("fClasif").value, pagina, porPagina: 100 });
+    const p = new URLSearchParams({ q: $("q").value, central: $("fCentral").value, estado: $("fEstado").value, clasif: $("fClasif").value, salud: $("fSalud").value, pagina, porPagina: 100 });
     const r = await api("/api/catalogo/tags?" + p);
     const paginas = Math.max(1, Math.ceil(r.total / r.porPagina)); if (pagina >= paginas && r.total) { pagina = paginas - 1; return cargarTags(); }
     $("cuentaTags").textContent = r.total.toLocaleString("es-CR") + " tags"; $("pag").textContent = (pagina + 1) + " / " + paginas;
@@ -263,6 +297,7 @@ async function cargarTags() {
     poner($("tags"), ...r.tags.map(t => h("tr", { class: "clic", onclick: () => abrirTag(t.tid) },
       h("td", { class: "mono" }, t.tid), h("td", {}, h("div", { class: "mono" }, t.nombre), t.descripcion ? h("div", { class: "suave" }, t.descripcion) : null),
       h("td", {}, insignia(t.estado), t.es_sistema ? [" ", insignia("info", "Sys")] : null),
+      h("td", { title: t.salud_texto || "" }, insigniaSalud(t.salud), t.excepcion ? [" ", insignia("info", "excepción")] : null),
       h("td", {}, [t.central, t.unidad, t.sistema].map(x => x || "—").join(" · "), " ", t.clasificacion ? insignia(t.clasificacion) : null))));
   } catch (e) { aviso(e.message); }
 }
@@ -287,6 +322,24 @@ async function abrirTag(tid) {
         h("input", { id: "c-equipo", placeholder: "Equipo", value: t.equipo || "", style: "width:120px" }),
         h("button", { class: "b primario", onclick: () => guardarClasificacion(tid) }, "Guardar corrección"),
         t.clasificacion === "manual" ? h("button", { class: "b", onclick: () => quitarManual(tid) }, "Quitar corrección") : null),
+      t.estado === "vigente" && !t.es_sistema ? [
+        h("h2", { style: "margin-top:14px" }, "Salud de los datos ", insigniaSalud(t.salud)),
+        t.salud ? h("dl", {},
+          h("dt", {}, "Último valor"), h("dd", {}, fecha(t.ultimo_valor)),
+          t.salud_texto ? [h("dt", {}, "Detalle"), h("dd", {}, t.salud_texto)] : null,
+          h("dt", {}, "Desde"), h("dd", {}, fecha(t.salud_desde)),
+          h("dt", {}, "Regla"), h("dd", {}, t.salud_regla || "—"),
+          h("dt", {}, "Revisado"), h("dd", {}, fecha(t.salud_revisado))) : h("p", { class: "suave" }, "Todavía no tiene revisión de salud."),
+        h("details", { style: "margin:8px 0", open: !!t.excepcion }, h("summary", {}, t.excepcion ? "Excepción: " + ({ plazo: "plazo de " + t.excepcion_plazo + " h", quieto: "puede quedarse quieto", ignorar: "no se revisa" })[t.excepcion] : "Agregar una excepción de salud"),
+          t.excepcion ? h("div", { class: "suave" }, (t.excepcion_motivo || "") + " · " + (t.excepcion_por || "") + ", " + fecha(t.excepcion_fecha)) : null,
+          h("div", { class: "fila", style: "margin-top:6px" },
+            h("select", { id: "e-modo" }, [["plazo", "Otro plazo (horas)"], ["quieto", "Puede quedarse quieto (solo calidad)"], ["ignorar", "No revisar este tag"]]
+              .map(([v, txt]) => h("option", { value: v, selected: (t.excepcion || "plazo") === v }, txt))),
+            h("input", { id: "e-plazo", type: "number", min: 1, placeholder: "horas", value: t.excepcion_plazo ?? "", style: "width:90px" }),
+            h("input", { id: "e-motivo", placeholder: "Motivo (obligatorio)", value: t.excepcion_motivo || "", style: "min-width:220px" }),
+            h("button", { class: "b primario", onclick: () => guardarExcepcion(tid) }, "Guardar"),
+            t.excepcion ? h("button", { class: "b", onclick: () => quitarExcepcion(tid) }, "Quitar") : null),
+          h("div", { class: "suave" }, "Se aplica en la próxima revisión de salud."))] : null,
       t.estado === "vigente" && !t.ficha_coleccion ? h("details", { style: "margin:8px 0" }, h("summary", {}, "Confirmar renombre (este tag es el mismo que uno dado de baja)"),
         h("div", { class: "fila", style: "margin-top:6px" }, h("input", { id: "f-baja", placeholder: "TG- del tag de baja", style: "width:160px" }),
           h("input", { id: "f-com", placeholder: "Comentario (obligatorio)", style: "min-width:220px" }),
@@ -307,6 +360,15 @@ async function guardarClasificacion(tid) {
 }
 async function quitarManual(tid) {
   try { await api("/api/catalogo/tags/" + tid + "/clasificacion", { method: "DELETE" }); aviso("Corrección quitada: la próxima revisión lo vuelve a clasificar.", "ok"); abrirTag(tid); cargarTags(); }
+  catch (e) { aviso(e.message); }
+}
+async function guardarExcepcion(tid) {
+  const modo = $("e-modo").value, plazo = Number($("e-plazo").value);
+  try { await api("/api/catalogo/tags/" + tid + "/excepcion", { method: "PUT", body: JSON.stringify({ modo, plazoHoras: modo === "plazo" ? plazo : null, motivo: $("e-motivo").value }) });
+    aviso("Excepción guardada. Se aplica en la próxima revisión de salud.", "ok"); abrirTag(tid); cargarTags(); } catch (e) { aviso(e.message); }
+}
+async function quitarExcepcion(tid) {
+  try { await api("/api/catalogo/tags/" + tid + "/excepcion", { method: "DELETE" }); aviso("Excepción quitada.", "ok"); abrirTag(tid); cargarTags(); }
   catch (e) { aviso(e.message); }
 }
 async function fusionar(tid) {

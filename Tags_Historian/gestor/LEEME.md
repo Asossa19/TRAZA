@@ -51,6 +51,7 @@ Las dos cosas requieren autorización de TI.
 | `Historian:Simulacion` | Carpeta con una foto JSON que reemplaza al Historian (solo para pruebas). Vacío = el Historian real |
 | `Historian:RevisarCadaMin` | Cada cuántos minutos se revisa si toca la revisión diaria (15) |
 | `Historian:ZonaHoraria` | Zona de las fechas `DateCreated` del Historian, que vienen en hora local (`Central America Standard Time`, UTC−6) |
+| `Historian:SaludPlazoHoras` | Horas sin cambios para que un analógico cuente como "sin actualizar" (24) |
 
 ## Reglas de acceso (iguales a claude.ai)
 
@@ -209,6 +210,77 @@ Prueba del 23-11-2026, sobre `GestorTags_prueba` con la foto real y una copia mo
 - una segunda corrida con la misma foto no generó cambios;
 - funcionaron la confirmación de renombre, la corrección manual, el reconocimiento de alertas y el bloqueo para quien no es administrador (403);
 - el respaldo portátil incluye el catálogo vivo, y la mudanza de ida y vuelta salió idéntica.
+
+## Salud de los datos (etapa 3)
+
+Revisa una vez por noche el último valor y la calidad de cada tag en `Live`. Corre después de la revisión de configuración, con la misma regla de 24 h de hora real y VPN. También se lanza con el botón **Revisar salud ahora** de `/catalogo` o con el comando `revisar-salud`.
+
+### Regla (decidida por el usuario el 23-11-2026)
+
+| Tag | Se marca con problema si… |
+|---|---|
+| Analógico (`TagType` 1, y 7 = resúmenes) | la calidad es mala (`Quality` ≠ 0), **o** el último valor tiene más de 24 h |
+| Discreto o texto | la calidad es mala. No cambian si no hay eventos: la mayoría tiene la fecha de la última reconexión (10-09-2026) con calidad buena |
+| Cualquiera que no aparezca en `Live` | "sin dato" |
+
+**Excepciones por tag**, en la ficha del tag en `/catalogo`, con motivo obligatorio:
+- **otro plazo en horas**, que también sirve para poner plazo a un discreto, por ejemplo una señal de vida;
+- **puede quedarse quieto**: solo se revisa la calidad;
+- **no revisar**.
+
+Se aplican en la siguiente revisión de salud.
+
+### Alertas
+
+- Una alerta por topic con los tags que **pasaron** a tener problema en esa revisión. Si siguen igual al día siguiente, no se repite.
+- Si todos los tags de un topic están mal, el título lo dice: "todo el topic sin datos válidos".
+- Cuando un tag se recupera solo, queda marcado como **normalizado** dentro de su alerta. Si se recuperan todos, la alerta queda **normalizada**, pero sigue pendiente hasta que alguien la revise.
+- La primera revisión alerta todo lo que ya estaba mal: es la lista inicial para revisar y crear excepciones.
+
+### Consulta a HISTORIAN03 (aprobada por el usuario el 23-11-2026)
+
+`Live` por lotes de topics completos, con unos 500 tags y `TOP 600` por consulta, y 10 s de pausa entre lotes. Pide la hora en UTC (`wwTimeZone = 'UTC'`).
+
+- El único dato variable en el texto de la consulta son los `TopicKey` enteros del catálogo, porque el Historian no acepta variables en `Live`.
+- Antes de los lotes se leen los textos de calidad (`QualityMap` y `OPCQualityMap`).
+- **Medido el 23-11-2026** (comando `exportar-vivo`, lectura de calibración): 12 lotes de 72 a 564 tags, de 0,4 a 1 s cada uno, 4.952 tags en `Live`, ningún lote al tope.
+
+### Primera foto (23-11-2026, 4.957 tags sin `Sys*`)
+
+| Estado | Analógicos | Discretos y textos |
+|---|---|---|
+| Bien | 1.323 | 2.859 |
+| Calidad mala | 226 | 275 |
+| Sin actualizar (más de 24 h) | 269 | — |
+
+Topics completos sin datos válidos:
+- `CHDJ_U1_old` y `CHDJ_U2_old` (149 tags, parecen reemplazados por los topics PLG);
+- los DECS200, SR489 e ION7550 de Doña Julia;
+- `SOLAR_SR_ION8650`;
+- los DECS200 de Platanar y Cubujuquí;
+- `CHPL_ION7650`, con sus 23 tags sin actualizar.
+
+Kepware tiene 106 de sus 564 tags con problemas.
+
+### Tablas (esquema v3)
+
+| Tabla | Contenido |
+|---|---|
+| `catalogo.salud` | Estado actual de cada tag: `ok`, `calidad_mala`, `sin_actualizar`, `sin_dato` o `excluido`. Además: desde cuándo, último valor, códigos de calidad, texto, regla y alerta |
+| `catalogo.excepcion_salud` | Excepciones por tag: modo, plazo, motivo, quién y cuándo |
+| `gestion.alerta.normalizada` | Fecha en que todos los tags de una alerta de salud se recuperaron solos |
+| `ingesta.foto` | Además de la configuración, la foto cruda de `Live` de cada revisión (tipo `vivo`, 90 días) |
+
+### Pruebas (23-11-2026, `GestorTags_prueba`)
+
+- **Con la lectura real de `Live` como simulación:** 50 alertas, una por topic, con los totales esperados.
+- **Con una copia modificada:**
+  - 5 problemas nuevos dieron 2 alertas;
+  - la alerta de un topic que se recuperó completo quedó normalizada;
+  - las recuperaciones parciales y las excepciones (quieto e ignorar) quedaron marcadas en su alerta;
+  - una tercera corrida igual no generó nada.
+- **En la página:** las excepciones y "Revisar salud ahora" funcionan.
+- **Mudanza** de ida y vuelta: idéntica, con las tablas nuevas.
 
 ## Pasar al servidor de la empresa
 

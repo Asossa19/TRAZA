@@ -41,7 +41,7 @@ public sealed class CatalogoDatos(string cs)
         k.ExecuteNonQuery();
     }
 
-    public JsonObject Estado(RevisionCatalogo rev, Gobernador gob, HistorianCfg cfg)
+    public JsonObject Estado(RevisionCatalogo rev, RevisionSalud salud, Gobernador gob, HistorianCfg cfg)
     {
         using var c = Abrir();
         var o = new JsonObject
@@ -49,11 +49,13 @@ public sealed class CatalogoDatos(string cs)
             ["historian"] = new JsonObject
             {
                 ["origen"] = gob.Origen, ["activo"] = cfg.Activo, ["simulado"] = gob.Simulado, ["lento"] = gob.Lento,
-                ["pausaHasta"] = gob.PausaHasta is { } p ? Fecha.Texto(p) : null, ["revisionEnCurso"] = rev.EnCurso, ["revisarCadaMin"] = cfg.RevisarCadaMin,
+                ["pausaHasta"] = gob.PausaHasta is { } p ? Fecha.Texto(p) : null, ["revisionEnCurso"] = rev.EnCurso, ["saludEnCurso"] = salud.EnCurso,
+                ["revisarCadaMin"] = cfg.RevisarCadaMin, ["plazoHoras"] = cfg.SaludPlazoHoras,
             },
         };
-        using (var k = new SqlCommand("SELECT nombre, ultimo_inicio, ultimo_fin, ultimo_ok, resultado, mensaje FROM operacion.tarea WHERE nombre = @n", c))
-        { k.Parameters.Add("@n", SqlDbType.VarChar, 40).Value = RevisionCatalogo.Tarea; var a = Filas(k); o["tarea"] = a.Count > 0 ? a[0]!.DeepClone() : null; }
+        foreach (var (clave, tarea) in new[] { ("tarea", RevisionCatalogo.Tarea), ("tareaSalud", RevisionSalud.Tarea) })
+            using (var k = new SqlCommand("SELECT nombre, ultimo_inicio, ultimo_fin, ultimo_ok, resultado, mensaje FROM operacion.tarea WHERE nombre = @n", c))
+            { k.Parameters.Add("@n", SqlDbType.VarChar, 40).Value = tarea; var a = Filas(k); o[clave] = a.Count > 0 ? a[0]!.DeepClone() : null; }
         using (var k = new SqlCommand("SELECT TOP 1 id, inicio, fin, resultado, linea_base, origen, por, resumen, mensaje FROM ingesta.corrida ORDER BY id DESC", c))
         { var a = Filas(k); o["ultimaCorrida"] = a.Count > 0 ? a[0]!.DeepClone() : null; }
         var t = new JsonObject();
@@ -63,7 +65,10 @@ public sealed class CatalogoDatos(string cs)
             UNION ALL SELECT 'alertas_pendientes', COUNT(*) FROM gestion.alerta WHERE estado = 'pendiente'
             UNION ALL SELECT 'clasif_' + origen, COUNT(*) FROM catalogo.clasificacion GROUP BY origen
             UNION ALL SELECT 'clasif_incompleta', COUNT(*) FROM catalogo.clasificacion c JOIN catalogo.tag_historian h ON h.num = c.num
-                WHERE h.estado = 'vigente' AND h.sistema = 0 AND (c.central IS NULL OR c.unidad IS NULL OR c.sistema IS NULL)", c))
+                WHERE h.estado = 'vigente' AND h.sistema = 0 AND (c.central IS NULL OR c.unidad IS NULL OR c.sistema IS NULL)
+            UNION ALL SELECT 'salud_' + estado, COUNT(*) FROM catalogo.salud GROUP BY estado
+            UNION ALL SELECT 'excepciones', COUNT(*) FROM catalogo.excepcion_salud
+            UNION ALL SELECT 'alertas_normalizadas', COUNT(*) FROM gestion.alerta WHERE estado = 'pendiente' AND normalizada IS NOT NULL", c))
         using (var rd = k.ExecuteReader()) while (rd.Read()) t[rd.GetString(0)] = rd.GetInt32(1);
         o["totales"] = t;
         return o;
@@ -72,7 +77,7 @@ public sealed class CatalogoDatos(string cs)
     public JsonArray Alertas(string estado, int limite)
     {
         using var c = Abrir();
-        using var k = new SqlCommand($@"SELECT TOP (@n) id, creada, corrida, tipo, grupo, titulo, cantidad, detalle, estado, revisada_por, revisada_en, comentario
+        using var k = new SqlCommand($@"SELECT TOP (@n) id, creada, corrida, tipo, grupo, titulo, cantidad, detalle, estado, revisada_por, revisada_en, comentario, normalizada
             FROM gestion.alerta {(estado == "todas" ? "" : "WHERE estado = @e")} ORDER BY id DESC", c);
         k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 1000); k.Parameters.Add("@e", SqlDbType.VarChar, 20).Value = estado;
         return Filas(k);
@@ -95,10 +100,12 @@ public sealed class CatalogoDatos(string cs)
         FROM catalogo.tag g
         JOIN catalogo.tag_historian h ON h.num = g.num
         LEFT JOIN catalogo.clasificacion c ON c.num = g.num
+        LEFT JOIN catalogo.salud s ON s.num = g.num
+        LEFT JOIN catalogo.excepcion_salud e ON e.num = g.num
         OUTER APPLY (SELECT TOP 1 x.atributos, x.desde FROM catalogo.tag_version x WHERE x.num = g.num
                      ORDER BY CASE WHEN x.hasta IS NULL THEN 0 ELSE 1 END, x.desde DESC, x.id DESC) v";
 
-    public JsonObject Tags(string? q, string? central, string? estado, string? clasif, int pagina, int porPagina)
+    public JsonObject Tags(string? q, string? central, string? estado, string? clasif, string? salud, string? topic, int pagina, int porPagina)
     {
         using var c = Abrir();
         var donde = new List<string>();
@@ -107,8 +114,12 @@ public sealed class CatalogoDatos(string cs)
         if (!string.IsNullOrWhiteSpace(estado)) donde.Add("h.estado = @estado");
         if (clasif == "incompleta") donde.Add("h.sistema = 0 AND (c.num IS NULL OR c.central IS NULL OR c.unidad IS NULL OR c.sistema IS NULL)");
         else if (!string.IsNullOrWhiteSpace(clasif)) donde.Add("c.origen = @clasif");
+        if (salud == "problema") donde.Add("s.estado IN ('calidad_mala', 'sin_actualizar', 'sin_dato')");
+        else if (salud == "excepcion") donde.Add("e.num IS NOT NULL");
+        else if (!string.IsNullOrWhiteSpace(salud)) donde.Add("s.estado = @salud");
+        if (int.TryParse(topic, out _)) donde.Add("JSON_VALUE(v.atributos, '$.TopicKey') = @topic");
         using var k = new SqlCommand($@"SELECT g.tid, g.col AS ficha, h.nombre, h.estado, h.sistema AS es_sistema, h.alta, h.baja,
-                c.central, c.unidad, c.sistema, c.origen AS clasificacion,
+                c.central, c.unidad, c.sistema, c.origen AS clasificacion, s.estado AS salud, s.texto AS salud_texto, s.ultimo_valor, e.modo AS excepcion,
                 JSON_VALUE(v.atributos, '$.Description') AS descripcion, JSON_VALUE(v.atributos, '$.Unit') AS unidad_ing, v.desde AS version_desde,
                 COUNT(*) OVER () AS total
             {ConsultaTags} {(donde.Count > 0 ? "WHERE " + string.Join(" AND ", donde) : "")}
@@ -118,6 +129,8 @@ public sealed class CatalogoDatos(string cs)
         k.Parameters.Add("@central", SqlDbType.VarChar, 20).Value = central ?? "";
         k.Parameters.Add("@estado", SqlDbType.VarChar, 20).Value = estado ?? "";
         k.Parameters.Add("@clasif", SqlDbType.VarChar, 20).Value = clasif ?? "";
+        k.Parameters.Add("@salud", SqlDbType.VarChar, 20).Value = salud ?? "";
+        k.Parameters.Add("@topic", SqlDbType.NVarChar, 20).Value = topic ?? "";
         porPagina = Math.Clamp(porPagina, 10, 500);
         k.Parameters.Add("@off", SqlDbType.Int).Value = Math.Max(0, pagina) * porPagina; k.Parameters.Add("@n", SqlDbType.Int).Value = porPagina;
         var filas = Filas(k);
@@ -132,8 +145,12 @@ public sealed class CatalogoDatos(string cs)
         JsonObject o;
         using (var k = new SqlCommand(@"SELECT g.num, g.tid, g.col AS ficha_coleccion, g.doc AS ficha_id, g.asignado, h.nombre, h.estado, h.sistema AS es_sistema, h.origen,
                 h.alta, h.baja, h.ww_tag_key, h.tag_id, h.fusionado_en, h.nota,
-                c.central, c.unidad, c.sistema, c.equipo, c.origen AS clasificacion, c.regla, c.actualizado AS clasificacion_fecha, c.por AS clasificacion_por
-            FROM catalogo.tag g LEFT JOIN catalogo.tag_historian h ON h.num = g.num LEFT JOIN catalogo.clasificacion c ON c.num = g.num WHERE g.tid = @t", c))
+                c.central, c.unidad, c.sistema, c.equipo, c.origen AS clasificacion, c.regla, c.actualizado AS clasificacion_fecha, c.por AS clasificacion_por,
+                s.estado AS salud, s.desde AS salud_desde, s.ultimo_valor, s.texto AS salud_texto, s.regla AS salud_regla, s.revisado AS salud_revisado,
+                s.quality, s.quality_detail, s.opc_quality,
+                e.modo AS excepcion, e.plazo_horas AS excepcion_plazo, e.motivo AS excepcion_motivo, e.por AS excepcion_por, e.fecha AS excepcion_fecha
+            FROM catalogo.tag g LEFT JOIN catalogo.tag_historian h ON h.num = g.num LEFT JOIN catalogo.clasificacion c ON c.num = g.num
+            LEFT JOIN catalogo.salud s ON s.num = g.num LEFT JOIN catalogo.excepcion_salud e ON e.num = g.num WHERE g.tid = @t", c))
         {
             k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
             var a = Filas(k); if (a.Count == 0) return null; o = a[0]!.AsObject(); a.RemoveAt(0);
@@ -191,6 +208,32 @@ public sealed class CatalogoDatos(string cs)
         return (int)k.ExecuteScalar()! == 1 ? null : "No existe un tag con ese ID.";
     }
 
+    /* Excepción de salud de un tag (etapa 3): "plazo" (otro plazo en horas, también para discretos), "quieto" (solo calidad)
+       o "ignorar" (no se revisa). Se aplica en la próxima revisión de salud. */
+    public string? Excepcion(string tid, string modo, int? plazoHoras, string motivo, string por)
+    {
+        if (modo is not ("plazo" or "quieto" or "ignorar")) return "Modo no válido: use plazo, quieto o ignorar.";
+        if (modo == "plazo" && plazoHoras is not (>= 1 and <= 24 * 365)) return "El plazo debe estar entre 1 hora y 1 año (8760 h).";
+        if (motivo.Trim().Length < 3) return "El motivo es obligatorio.";
+        using var c = Abrir();
+        using var k = new SqlCommand(@"DECLARE @n int = (SELECT num FROM catalogo.tag WHERE tid = @t);
+            IF @n IS NULL BEGIN SELECT 0; RETURN; END
+            UPDATE catalogo.excepcion_salud SET modo = @m, plazo_horas = @h, motivo = @mo, por = @p, fecha = SYSUTCDATETIME() WHERE num = @n;
+            IF @@ROWCOUNT = 0 INSERT INTO catalogo.excepcion_salud (num, modo, plazo_horas, motivo, por, fecha) VALUES (@n, @m, @h, @mo, @p, SYSUTCDATETIME());
+            SELECT 1;", c);
+        k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid; k.Parameters.Add("@m", SqlDbType.VarChar, 20).Value = modo;
+        k.Parameters.Add("@h", SqlDbType.Int).Value = modo == "plazo" ? plazoHoras!.Value : DBNull.Value;
+        k.Parameters.Add("@mo", SqlDbType.NVarChar, 400).Value = motivo.Trim().Length > 400 ? motivo.Trim()[..400] : motivo.Trim();
+        k.Parameters.Add("@p", SqlDbType.NVarChar, 200).Value = por;
+        return (int)k.ExecuteScalar()! == 1 ? null : "No existe un tag con ese ID.";
+    }
+    public bool QuitarExcepcion(string tid)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand("DELETE x FROM catalogo.excepcion_salud x JOIN catalogo.tag g ON g.num = x.num WHERE g.tid = @t", c);
+        k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid; return k.ExecuteNonQuery() > 0;
+    }
+
     /* Quita la corrección manual: la próxima revisión vuelve a clasificarlo (ficha o deducción). */
     public bool QuitarManual(string tid)
     {
@@ -246,7 +289,7 @@ public sealed class CatalogoDatos(string cs)
     public JsonArray Corridas(int limite)
     {
         using var c = Abrir();
-        using var k = new SqlCommand("SELECT TOP (@n) id, inicio, fin, resultado, linea_base, origen, por, mensaje FROM ingesta.corrida ORDER BY id DESC", c);
+        using var k = new SqlCommand("SELECT TOP (@n) id, tarea, inicio, fin, resultado, linea_base, origen, por, mensaje FROM ingesta.corrida ORDER BY id DESC", c);
         k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 500); return Filas(k);
     }
 }

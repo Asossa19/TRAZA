@@ -168,11 +168,35 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 3)
+        {
+            // Etapa 3: salud de los datos (último valor y calidad de cada tag en Live) y excepciones por tag.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE catalogo.salud (
+                    num int NOT NULL CONSTRAINT PK_salud PRIMARY KEY,
+                    estado varchar(20) NOT NULL,                 -- ok | calidad_mala | sin_actualizar | sin_dato | excluido
+                    desde datetime2(3) NOT NULL,                 -- desde cuándo está en este estado (primera revisión que lo vio)
+                    ultimo_valor datetime2(3) NULL,              -- hora (UTC) del último valor en Live
+                    quality int NULL, quality_detail int NULL, opc_quality int NULL,
+                    texto nvarchar(300) NULL, regla nvarchar(100) NULL,
+                    revisado datetime2(3) NOT NULL, corrida int NULL, alerta bigint NULL)",
+                @"CREATE TABLE catalogo.excepcion_salud (
+                    num int NOT NULL CONSTRAINT PK_excepcion_salud PRIMARY KEY,
+                    modo varchar(20) NOT NULL,                   -- plazo | quieto | ignorar
+                    plazo_horas int NULL, motivo nvarchar(400) NOT NULL, por nvarchar(200) NULL, fecha datetime2(3) NOT NULL)",
+                "ALTER TABLE gestion.alerta ADD normalizada datetime2(3) NULL",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (3, N'Etapa 3: salud de los datos y excepciones por tag')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
     public static readonly string[] TablasCatalogo =
-        { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta" };
+        { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta",
+          "catalogo.salud", "catalogo.excepcion_salud" };
     public string Conexion => cs;
 
     SqlConnection Open() { var c = new SqlConnection(cs); c.Open(); return c; }

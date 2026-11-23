@@ -24,6 +24,9 @@ public sealed class HistorianCfg
     // DateCreated de Tag y TagHistory viene en hora local del servidor (UTC−6, comprobado el 23-11-2026: las altas
     // se concentran entre 7 y 17 h). El Gestor guarda todo en UTC.
     public string ZonaHoraria { get; set; } = "Central America Standard Time";
+    // Etapa 3: plazo sin cambios para los analógicos (TagType 1 y 7). Los discretos y textos solo se revisan por calidad,
+    // salvo que una excepción del tag les ponga un plazo (decisión del usuario, 23-11-2026).
+    public int SaludPlazoHoras { get; set; } = 24;
 }
 
 /* Misma lista prohibida que sql\ejecutar_consulta.ps1: se revisa el texto sin comentarios ni literales. */
@@ -70,6 +73,26 @@ public static class Plantillas
     };
     /* Las que forman la foto diaria de configuración, en el orden en que se piden. */
     public static readonly string[] Foto = { "ioservers", "iodrivers", "topics", "unidades", "tags", "analogicos", "discretos", "textos" };
+
+    /* Etapa 3 (salud de los datos), aprobada por el usuario el 23-11-2026: Live por lotes de topics, ~500 tags y TOP 600 por consulta,
+       10 s de pausa entre lotes, una vez por noche. {topics} solo admite enteros (TopicKey del catálogo). */
+    public static readonly Dictionary<string, string> ConTopics = new()
+    {
+        ["vivo"] = @"SELECT TOP 600 l.TagName, l.DateTime, l.Quality, l.QualityDetail, l.OPCQuality
+                     FROM Live l
+                     WHERE l.TagName IN (SELECT TagName FROM Tag WHERE TopicKey IN ({topics}))
+                       AND l.wwTimeZone = 'UTC'",
+    };
+    public static readonly Dictionary<string, string> Calidades = new()
+    {
+        ["calidades"] = "SELECT TOP 2000 QualityDetail AS codigo, QualityString AS texto FROM QualityMap WHERE QualityDetail < 1024 ORDER BY QualityDetail",
+        ["calidades_opc"] = "SELECT TOP 300 OPCQuality AS codigo, Description AS texto FROM OPCQualityMap ORDER BY OPCQuality",
+    };
+    static Plantillas()
+    {
+        var todas = (Dictionary<string, string>)Sql;
+        foreach (var (k, v) in ConTopics.Concat(Calidades)) todas[k] = v;
+    }
 }
 
 /* Valor de una celda como texto canónico: así la foto real y la simulada se comparan igual. */
@@ -116,7 +139,7 @@ public sealed class Gobernador
         catch (TimeZoneNotFoundException) { Zona = TimeZoneInfo.CreateCustomTimeZone("UTC-6", TimeSpan.FromHours(-6), "UTC-6", "UTC-6"); }
         foreach (var (n, sql) in Plantillas.Sql)
         {
-            var g = Guardia.Revisar(sql);
+            var g = Guardia.Revisar(sql.Replace("{topics}", "0"));
             if (g != null) throw new InvalidOperationException($"La plantilla '{n}' no pasa la guardia de solo lectura: {g}");
         }
         if (!string.IsNullOrWhiteSpace(c.Simulacion))
@@ -139,9 +162,16 @@ public sealed class Gobernador
     /* Autofreno: si el tiempo medio de las últimas 10 consultas pasa de 5 s, las tareas alargan sus pausas. */
     public bool Lento { get { lock (lk) return ultimos.Count >= 3 && ultimos.Average() > 5000; } }
 
-    public async Task<DataTable> Consultar(string plantilla, string origen, string? detalle = null, CancellationToken ct = default)
+    public async Task<DataTable> Consultar(string plantilla, string origen, string? detalle = null, CancellationToken ct = default, IReadOnlyCollection<int>? topics = null)
     {
         if (!Plantillas.Sql.TryGetValue(plantilla, out var sql)) throw new ArgumentException("Plantilla desconocida: " + plantilla);
+        // El único dato variable que entra al texto de una consulta: TopicKey enteros del catálogo (el Historian no acepta variables en Live).
+        if (sql.Contains("{topics}"))
+        {
+            if (topics == null || topics.Count == 0 || topics.Count > 200) throw new ArgumentException($"La plantilla {plantilla} necesita entre 1 y 200 topics.");
+            sql = sql.Replace("{topics}", string.Join(",", topics.Select(t => t.ToString(CultureInfo.InvariantCulture))));
+        }
+        else if (topics != null) throw new ArgumentException($"La plantilla {plantilla} no lleva topics.");
         var g = Guardia.Revisar(sql);
         if (g != null) throw new InvalidOperationException("Guardia de solo lectura: " + g);
         if (PausaHasta is { } h) throw new GobernadorPausado(h);

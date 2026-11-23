@@ -809,10 +809,12 @@ public sealed class RevisionCatalogo
     }
 }
 
-/* Tarea de fondo: cada 15 min revisa si la revisión diaria tiene más de 24 h (hora real, no cuenta el reposo de la PC)
-   y si HISTORIAN03 responde (VPN). Si ambas se cumplen, la lanza. Sin reintentos en ciclo: la siguiente ventana es en 15 min. */
-public sealed class TareasCatalogo(RevisionCatalogo rev, Gobernador gob, HistorianCfg cfg, ILogger<TareasCatalogo> log) : BackgroundService
+/* Tarea de fondo: cada 15 min revisa si la revisión de configuración o la de salud tienen más de 24 h (hora real, no cuenta
+   el reposo de la PC) y si HISTORIAN03 responde (VPN). Si toca, corre primero la de configuración y después la de salud.
+   Sin reintentos en ciclo: la siguiente ventana es en 15 min. */
+public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, Gobernador gob, HistorianCfg cfg, ILogger<TareasCatalogo> log) : BackgroundService
 {
+    static bool Toca(DateTime? ultimo) => ultimo == null || DateTime.UtcNow - ultimo.Value >= TimeSpan.FromHours(24);
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         try { await Task.Delay(TimeSpan.FromMinutes(1), ct); } catch (OperationCanceledException) { return; }
@@ -821,13 +823,19 @@ public sealed class TareasCatalogo(RevisionCatalogo rev, Gobernador gob, Histori
         {
             try
             {
-                var ultimo = rev.UltimoOk();
-                if (cfg.Activo && !rev.EnCurso && gob.PausaHasta == null && (ultimo == null || DateTime.UtcNow - ultimo.Value >= TimeSpan.FromHours(24)))
+                var tocaConfig = !rev.EnCurso && Toca(rev.UltimoOk());
+                var tocaSalud = !salud.EnCurso && Toca(salud.UltimoOk());
+                if (cfg.Activo && gob.PausaHasta == null && (tocaConfig || tocaSalud))
                 {
                     var responde = await RevisionCatalogo.Responde(cfg, gob, ct);
-                    if (responde != respondia) log.LogInformation(responde ? "HISTORIAN03 responde: se lanza la revisión diaria." : "HISTORIAN03 no responde (¿VPN apagada?): se vuelve a probar cada {m} min.", cfg.RevisarCadaMin);
+                    if (responde != respondia) log.LogInformation(responde ? "HISTORIAN03 responde: se lanzan las revisiones diarias pendientes." : "HISTORIAN03 no responde (¿VPN apagada?): se vuelve a probar cada {m} min.", cfg.RevisarCadaMin);
                     respondia = responde;
-                    if (responde) await rev.Ejecutar("revisión automática", ct);
+                    if (responde)
+                    {
+                        if (tocaConfig) await rev.Ejecutar("revisión automática", ct);
+                        // La salud usa el catálogo que acaba de quedar al día.
+                        if (tocaSalud && rev.UltimoOk() != null) await salud.Ejecutar("revisión automática", ct);
+                    }
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
