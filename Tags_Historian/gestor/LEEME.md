@@ -290,6 +290,10 @@ Kepware tiene 106 de sus 564 tags con problemas.
 
 ## Gráficas (etapa 4)
 
+**En el Gestor real desde el 23-11-2026, 14:25.**
+- La API v1 y `/api/respaldo` siguen idénticas, y el Gestor CT sincronizó normal.
+- Primera gráfica real: 6 h de CUBU_U1_CEG_TEMP_ACEITE en 191 ms. Al repetirla, solo se pidieron los últimos 10 minutos.
+
 La página es **http://localhost:5080/graficas**, solo para administradores. Desde la ficha de un tag en `/catalogo` se llega con «Graficar». La dirección guarda los tags y el rango, así que el enlace se puede compartir.
 
 - **Hasta 8 tags y 24 h por gráfica**, con un valor por minuto:
