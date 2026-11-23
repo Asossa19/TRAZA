@@ -213,6 +213,11 @@ Prueba del 23-11-2026, sobre `GestorTags_prueba` con la foto real y una copia mo
 
 ## Salud de los datos (etapa 3)
 
+**En el Gestor real desde el 23-11-2026, 10:42.**
+- La primera revisión corrió sola: 4.956 tags en 12 lotes; 4.165 bien, 522 con calidad mala y 269 sin actualizar; 50 alertas.
+- Hizo 14 consultas, la más lenta de 2,5 s.
+- La API v1 sigue idéntica y el Gestor CT sincronizó sus 261 tags.
+
 Revisa una vez por noche el último valor y la calidad de cada tag en `Live`. Corre después de la revisión de configuración, con la misma regla de 24 h de hora real y VPN. También se lanza con el botón **Revisar salud ahora** de `/catalogo` o con el comando `revisar-salud`.
 
 ### Regla (decidida por el usuario el 23-11-2026)
