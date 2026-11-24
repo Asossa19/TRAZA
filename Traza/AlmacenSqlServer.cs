@@ -277,12 +277,41 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 8)
+        {
+            // TRAZA T3: Arquitectura. Registro común de equipos y sensores, cargado a mano, colgado de un topic o de otro equipo,
+            // y de qué equipo o sensor sale cada tag. Son datos propios: entran al respaldo portátil.
+            // Sin claves foráneas, para que la restauración no dependa del orden de las filas; las reglas las aplica Arquitectura.cs.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "IF SCHEMA_ID('arquitectura') IS NULL EXEC('CREATE SCHEMA arquitectura')",
+                @"CREATE TABLE arquitectura.equipo (
+                    id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_equipo PRIMARY KEY,
+                    clase varchar(10) NOT NULL,                  -- equipo | sensor
+                    tipo nvarchar(60) NOT NULL, nombre nvarchar(120) NOT NULL,
+                    topic int NULL,                              -- TopicKey del Historian, si cuelga directo del topic
+                    padre int NULL,                              -- otro equipo, si cuelga de él
+                    marca nvarchar(80) NULL, modelo nvarchar(80) NULL, serie nvarchar(80) NULL,
+                    ubicacion nvarchar(200) NULL, direccion nvarchar(120) NULL, notas nvarchar(1000) NULL,
+                    creado datetime2(3) NOT NULL, creado_por nvarchar(200) NULL, modificado datetime2(3) NOT NULL, modificado_por nvarchar(200) NULL)",
+                "CREATE INDEX IX_equipo_topic ON arquitectura.equipo (topic)",
+                "CREATE INDEX IX_equipo_padre ON arquitectura.equipo (padre)",
+                @"CREATE TABLE arquitectura.tag_equipo (
+                    num int NOT NULL CONSTRAINT PK_tag_equipo PRIMARY KEY, equipo int NOT NULL,
+                    asignado datetime2(3) NOT NULL, por nvarchar(200) NULL)",
+                "CREATE INDEX IX_tag_equipo_equipo ON arquitectura.tag_equipo (equipo)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (8, N'TRAZA T3: arquitectura (equipos, sensores y tags)')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
     public static readonly string[] TablasCatalogo =
         { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta",
-          "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido", "gestion.vista" };
+          "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido", "gestion.vista",
+          "arquitectura.equipo", "arquitectura.tag_equipo" };   // TRAZA T3: equipos y sensores cargados a mano
     // La copia por minuto (series.valor_seguimiento) no entra: puede ocupar GB y se reconstruye desde HISTORIAN03.
     public string Conexion => cs;
 

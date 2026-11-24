@@ -329,6 +329,10 @@ public sealed class Situacion(string cs)
         using (var k = Cmd(c, @"SELECT COUNT(*) FROM catalogo.tag_historian h LEFT JOIN catalogo.clasificacion cl ON cl.num = h.num
                                 WHERE h.estado = 'vigente' AND h.sistema = 0 AND (cl.central IS NULL OR cl.sistema IS NULL)"))
             ord["sinClasificar"] = (int)k.ExecuteScalar()!;
+        // T3: tags sin camino hasta el equipo o el sensor (sin asignación en Arquitectura).
+        using (var k = Cmd(c, @"SELECT COUNT(*) FROM catalogo.tag_historian h WHERE h.estado = 'vigente' AND h.sistema = 0
+                                AND NOT EXISTS (SELECT 1 FROM arquitectura.tag_equipo te WHERE te.num = h.num)"))
+            ord["sinCamino"] = (int)k.ExecuteScalar()!;
         o["ordenar"] = ord;
         return o;
     }
@@ -446,38 +450,5 @@ public sealed class Situacion(string cs)
             }
         o["total"] = total; o["tags"] = a;
         return o;
-    }
-
-    /* Camino del dato según el catálogo: nodo IDAS (IODriver) → IOServer → topic → ítem. Base de la Arquitectura (T3). */
-    public JsonObject? Origen(string tid)
-    {
-        using var c = Abrir();
-        string? topicKey, ioKey, item;
-        using (var k = Cmd(c, @"SELECT JSON_VALUE(v.atributos, '$.TopicKey'), JSON_VALUE(v.atributos, '$.IOServerKey'), JSON_VALUE(v.atributos, '$.ItemName')
-                                FROM catalogo.tag t JOIN catalogo.tag_version v ON v.num = t.num AND v.hasta IS NULL WHERE t.tid = @tid"))
-        {
-            k.Parameters.Add("@tid", SqlDbType.VarChar, 12).Value = tid;
-            using var rd = k.ExecuteReader();
-            if (!rd.Read()) return null;
-            topicKey = rd.IsDBNull(0) ? null : rd.GetString(0); ioKey = rd.IsDBNull(1) ? null : rd.GetString(1); item = rd.IsDBNull(2) ? null : rd.GetString(2);
-        }
-        (string nombre, JsonObject a)? Infra(string tipo, string? clave)
-        {
-            if (Int(clave) is not int n) return null;
-            using var k = Cmd(c, "SELECT nombre, atributos FROM catalogo.infra_version WHERE tipo = @t AND clave = @c AND hasta IS NULL");
-            k.Parameters.Add("@t", SqlDbType.VarChar, 20).Value = tipo; k.Parameters.Add("@c", SqlDbType.Int).Value = n;
-            using var rd = k.ExecuteReader();
-            return rd.Read() ? (rd.GetString(0), JsonNode.Parse(rd.GetString(1)) as JsonObject ?? new JsonObject()) : null;
-        }
-        string? S(JsonObject? o, string k) => o?[k] is JsonValue v && v.TryGetValue<string>(out var s) && s != "" ? s : null;
-        var topic = Infra("topic", topicKey);
-        var io = Infra("ioserver", ioKey ?? S(topic?.a, "IOServerKey"));
-        var drv = Infra("iodriver", S(io?.a, "IODriverKey"));
-        return new JsonObject
-        {
-            ["idas"] = drv == null ? null : new JsonObject { ["nombre"] = drv.Value.nombre, ["equipo"] = S(drv.Value.a, "ComputerName") },
-            ["ioserver"] = io == null ? null : new JsonObject { ["nombre"] = io.Value.nombre, ["aplicacion"] = S(io.Value.a, "ApplicationName"), ["equipo"] = S(io.Value.a, "ComputerName") },
-            ["topic"] = topic?.nombre, ["item"] = item,
-        };
     }
 }

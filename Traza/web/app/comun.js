@@ -26,7 +26,7 @@ export async function api(url, { metodo = "GET", cuerpo } = {}) {
   } catch { throw new Error("Sin conexión con el servidor de TRAZA."); }
   if (r.status === 202 || r.status === 204) return null;
   let j = null; try { j = await r.json(); } catch { }
-  if (!r.ok) throw new Error((j && j.message) || `Error ${r.status}`);
+  if (!r.ok) { const e = new Error((j && j.message) || `Error ${r.status}`); e.status = r.status; throw e; }
   return j;
 }
 export const GRAVEDAD = {
@@ -62,6 +62,21 @@ export async function listasClasificacion() { return listas ??= await api("/api/
 
 /* Navegación entre áreas: #/area?param=valor */
 export function ir(id, params) { location.hash = "#/" + id + (params && [...new URLSearchParams(params)].length ? "?" + new URLSearchParams(params) : ""); }
+
+/* ECharts (servido por TRAZA, sin internet), cargado una sola vez y solo cuando hace falta. */
+let echartsListo = null;
+export function cargarEcharts() {
+  return echartsListo ??= new Promise((ok, mal) => {
+    if (window.echarts) return ok(window.echarts);
+    const s = document.createElement("script"); s.src = "/graficas/echarts.min.js";
+    s.onload = () => ok(window.echarts); s.onerror = () => { echartsListo = null; mal(new Error("No se pudo cargar la biblioteca de gráficas.")); };
+    document.head.append(s);
+  });
+}
+
+/* Estado de calibración (Gestor CT) como pastilla. */
+const CAL = { al_dia: ["Al día", "bien"], por_vencer: ["Por vencer", "g-media"], vencido: ["Vencida", "g-critica"], sin_prueba: ["Sin calibrar", "g-alta"], no_aplica: ["No aplica", ""] };
+export const chipCal = e => e ? `<span class="chip ${(CAL[e] || ["", ""])[1]}">${esc((CAL[e] || [e])[0])}</span>` : "";
 
 /* Lista de cambios de atributos: campo: antes → después. */
 export const cambiosHtml = cambios => (cambios || []).map(c =>

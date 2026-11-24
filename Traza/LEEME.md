@@ -33,6 +33,23 @@
 > - **Administración** (`vistas\admin.js`): estado de la conexión a HISTORIAN03, las tres tareas diarias con «Revisar ahora», las últimas revisiones, la lista de seguimiento (pasa a Gráficas en T4) y la bitácora de consultas.
 > - **Se retiró `/catalogo`:** redirige a `/#/tags`. Se borraron `web\catalogo.html`, `web\pestanas.html` y `web\integracion.js`, y el Taller ya no lleva dentro las pestañas «Catálogo vivo» y «Gráficas». La API `/api/catalogo/*` no cambió.
 > - Frontend en módulos: `comun.js` (utilidades y avisos), `ficha.js`, `traza.js` (cascarón) y `vistas\*.js`.
+>
+> **Etapa T3 (24-11-2026): Arquitectura.**
+> - **Vista Arquitectura** (`web\app\vistas\arquitectura.js`): árbol por central HISTORIAN03 → nodo IDAS → IOServer → topic → equipos y sensores, con filtro de texto; a la derecha, el detalle del nodo con su cadena de pasos.
+>   - Hasta el topic, el árbol sale solo del catálogo vivo. Cada topic muestra sus tags, los que tienen problemas de datos y cuántos tienen camino.
+>   - **Equipos y sensores, cargados a mano** (registro común, `Senales\Arquitectura.cs`, esquema v8: `arquitectura.equipo` y `arquitectura.tag_equipo`):
+>     - se cuelgan de un topic o de otro equipo; un sensor no tiene nada debajo;
+>     - llevan tipo, nombre, marca, modelo, serie, dirección, ubicación y notas, con quién y cuándo;
+>     - se mueven y editan sin formar ciclos, y no se borran si tienen algo debajo.
+>   - Desde el topic se indica de qué equipo o sensor sale cada tag (varios a la vez). Un tag sin equipo asignado no tiene «camino»: Situación los cuenta en «Ordenar en TRAZA».
+>   - Estas tablas **entran al respaldo portátil**. Probado de ida y vuelta (exportar → importar en una base temporal): copia idéntica.
+> - **Calibraciones desde el Gestor CT** (`Senales\Calibraciones.cs`), **solo lectura por su API**, con la cuenta de Windows del proceso:
+>   - estado de los 261 tags de temperatura (caché de 5 min): `GET /api/calibraciones/tags`;
+>   - detalle de un tag: `GET /api/calibraciones/tag/{tid}`;
+>   - una prueba con sus puntos y muestras: `GET /api/calibraciones/prueba/{id}`.
+>   - **Para producción:** la cuenta de servicio de TRAZA necesita acceso de administrador en el Gestor CT hasta T6.
+> - **Ficha:** el origen muestra el camino completo hasta el equipo y el sensor, con el enlace «Ver en Arquitectura». La sección Calibración muestra el sensor instalado, el estado, la última aprobada y el vencimiento, y las pruebas. Cada prueba abre su gráfica (referencia del pozo, sensor y consigna en el tiempo) y su tabla de puntos.
+> - API (solo administradores): `GET /api/arquitectura`, `/api/arquitectura/topic/{clave}/tags`, `/api/arquitectura/equipos/{id}/tags`, `/api/arquitectura/camino/{tid}`; `POST /api/arquitectura/equipos`, `PUT` y `DELETE /api/arquitectura/equipos/{id}`, `PUT /api/arquitectura/equipos/{id}/tags`, `DELETE /api/arquitectura/tags/{tid}`. Se retiró `/api/situacion/origen` (lo reemplaza `camino`).
 > - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.

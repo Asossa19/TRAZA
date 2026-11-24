@@ -10,7 +10,7 @@ const AREAS = [
   { id: "situacion", titulo: "Situación", sub: "Qué hay que corregir hoy en HISTORIAN03", icono: "situacion", vista: () => import("./vistas/situacion.js") },
   { id: "tags", titulo: "Tags", sub: "Catálogo vivo de HISTORIAN03: todos los tags, con su historia y su clasificación", icono: "tags", vista: () => import("./vistas/tags.js") },
   { id: "alertas", titulo: "Cambios y alertas", sub: "Altas, bajas, renombres, configuración y salud de los datos", icono: "alertas", vista: () => import("./vistas/alertas.js") },
-  { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor", icono: "arquitectura", proximo: "T3" },
+  { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor: nodos IDAS, IOServers, topics, equipos y sensores", icono: "arquitectura", vista: () => import("./vistas/arquitectura.js") },
   { id: "graficas", titulo: "Gráficas", sub: "Historia, tiempo real, rangos largos y vistas guardadas", icono: "graficas", marco: "/graficas" },
   { rotulo: "Herramientas" },
   { id: "calibraciones", titulo: "Calibraciones", sub: "Gestor CT · sensores, pruebas y rondas (se une a TRAZA en T6)", icono: "calibraciones", externo: true },

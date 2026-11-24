@@ -1,7 +1,7 @@
 // TRAZA · ficha del tag (panel lateral). La misma desde cualquier área: hallazgos, salud y excepción, configuración,
 // clasificación (con corrección manual), origen del dato, historia, alertas, renombre y seguimiento.
 // Al guardar algo avisa con el evento «traza-tag» para que la vista de atrás se actualice.
-import { $, esc, fmt, fecha, hace, api, icono, GRAVEDAD, chipSalud, chipEstado, TIPO_ALERTA, CLASIF, avisar, listasClasificacion, cambiosHtml } from "./comun.js";
+import { $, esc, fmt, fecha, hace, api, icono, GRAVEDAD, chipSalud, chipEstado, chipCal, TIPO_ALERTA, CLASIF, avisar, listasClasificacion, cambiosHtml, cargarEcharts } from "./comun.js";
 
 const TIPO = { 1: "Analógico", 2: "Discreto", 3: "Texto", 7: "Resumen analógico" };
 const EXC = { plazo: h => `Otro plazo: ${h} h`, quieto: () => "Puede quedarse quieto (solo calidad)", ignorar: () => "No se revisa" };
@@ -16,9 +16,10 @@ export async function abrirFicha(tid) {
   f.querySelector("[data-cerrar]")?.addEventListener("click", cerrarFicha);
   try {
     const [t, hallazgos, origen] = await Promise.all([api("/api/catalogo/tags/" + encodeURIComponent(tid)),
-      api("/api/situacion/tag/" + encodeURIComponent(tid)).catch(() => []), api("/api/situacion/origen/" + encodeURIComponent(tid)).catch(() => null)]);
+      api("/api/situacion/tag/" + encodeURIComponent(tid)).catch(() => []), api("/api/arquitectura/camino/" + encodeURIComponent(tid)).catch(() => null)]);
     if (actual !== tid) return;
     pintar(f, t, hallazgos || [], origen);
+    calibracion(f, t);
   } catch (e) {
     f.innerHTML = `<header><div class="tid">${esc(tid)}<button class="boton-icono" data-cerrar aria-label="Cerrar la ficha">${icono("cerrar")}</button></div></header><div class="cuerpo"><div class="aviso">${esc(e.message)}</div></div>`;
     f.querySelector("[data-cerrar]").onclick = cerrarFicha;
@@ -91,12 +92,15 @@ function pintar(f, t, hallazgos, origen) {
         <details class="editar" id="c-det"><summary>Corregir la clasificación</summary><div class="form" id="c-form"><span class="tenue">Cargando las listas…</span></div></details>
       </section>
 
-      <section><h3>Origen del dato</h3>
+      <section><h3>Origen del dato ${origen?.topic ? `<a class="enlace-h3" href="#/arquitectura?n=${(origen.equipos || []).length ? "equipo:" + origen.equipos.at(-1).id : "topic:" + origen.topic.clave}" data-salir>Ver en Arquitectura</a>` : ""}</h3>
         <div class="camino"><div>HISTORIAN03</div>
           ${origen?.idas ? `<div>Nodo IDAS <b>${esc(origen.idas.equipo || origen.idas.nombre)}</b></div>` : ""}
           ${origen?.ioserver ? `<div>IOServer <b>${esc(origen.ioserver.aplicacion || origen.ioserver.nombre)}</b>${origen.ioserver.equipo ? ` <span class="tenue">en ${esc(origen.ioserver.equipo)}</span>` : ""}</div>` : ""}
-          <div>Topic <b>${esc(origen?.topic || at.TopicKey || "?")}</b></div><div class="mono">${esc(at.ItemName || "—")}</div></div>
-        <div class="proximo" style="margin-top:10px">El camino hasta el equipo y el sensor, y la calibración del sensor, llegan con Arquitectura (etapa T3).</div></section>
+          <div>Topic <b>${esc(origen?.topic?.nombre || at.TopicKey || "?")}</b></div>
+          ${(origen?.equipos || []).map(e => `<div class="${e.clase === "sensor" ? "es-sensor" : "es-equipo"}">${e.clase === "sensor" ? "Sensor" : "Equipo"} <b>${esc(e.nombre)}</b> <span class="tenue">${esc(e.tipo)}${e.serie ? " · " + esc(e.serie) : ""}</span></div>`).join("")}
+          <div class="mono">${esc(at.ItemName || "—")}</div></div>
+        ${vigente && !t.es_sistema && !(origen?.equipos || []).length ? `<div class="proximo" style="margin-top:10px">Sin camino todavía: indique en Arquitectura de qué equipo o sensor sale este tag.</div>` : ""}</section>
+      <section id="sec-cal"><h3>Calibración</h3><div class="cargando">Consultando el Gestor CT…</div></section>
 
       <section><h3>Historia <span class="chip">${fmt(versiones.length)} versiones</span></h3>
         ${versiones.map(x => `<details class="version"><summary>${fecha(x.desde, false)} → ${x.hasta ? fecha(x.hasta, false) : "<b>vigente</b>"}
@@ -204,5 +208,77 @@ function pintar(f, t, hallazgos, origen) {
     } catch (e) { sg.disabled = false; avisar(e.message, "error"); }
   };
 }
+
+/* ---------------- Calibración (Gestor CT, solo lectura) ---------------- */
+const RES = { cumple: ["Cumple", "bien"], no_cumple: ["No cumple", "g-critica"] };
+const chipRes = r => r ? `<span class="chip ${(RES[r] || ["", ""])[1]}">${esc((RES[r] || [r])[0])}</span>` : "";
+async function calibracion(f, t) {
+  const sec = $("#sec-cal", f); if (!sec) return;
+  let c;
+  try { c = await api("/api/calibraciones/tag/" + encodeURIComponent(t.tid)); }
+  catch (e) {
+    if (actual !== t.tid) return;
+    sec.innerHTML = `<h3>Calibración</h3>${e.status === 404 ? '<span class="tenue">El Gestor CT no lleva este tag (hoy lleva los sensores de temperatura).</span>' : `<div class="aviso">${esc(e.message)}</div>`}`;
+    return;
+  }
+  if (actual !== t.tid) return;
+  const g = c.tag || {}, inst = (c.instalaciones || []).find(i => !i.hasta) || null, pr = c.pruebas || [];
+  sec.innerHTML = `<h3>Calibración ${chipCal(g.estado_cal)}<a class="enlace-h3" href="${esc(c.url)}" target="_blank" rel="noopener">Gestor CT ${icono("externo")}</a></h3>
+    <dl>
+      <dt>Sensor</dt><dd>${inst ? `${esc(inst.tipo || "")} ${esc(inst.elemento || "")} · serie <span class="mono">${esc(inst.serie)}</span><br><span class="tenue">${esc([inst.fabricante, inst.modelo].filter(Boolean).join(" · "))}${inst.clase ? " · clase " + esc(inst.clase) : ""}</span>` : '<span class="tenue">Sin sensor instalado</span>'}</dd>
+      ${inst ? `<dt>Instalado</dt><dd>${fecha(inst.desde, false)} <span class="tenue">${esc(inst.motivo || "")}</span></dd>` : ""}
+      <dt>Última aprobada</dt><dd>${fecha(g.ultima_aprobada, false)}</dd>
+      ${g.vence ? `<dt>Vence</dt><dd>${esc(g.vence)} <span class="tenue">${g.dias_para_vencer != null ? (g.dias_para_vencer < 0 ? `hace ${fmt(-g.dias_para_vencer)} días` : `en ${fmt(g.dias_para_vencer)} días`) : ""}</span></dd>` : ""}
+    </dl>
+    ${pr.length ? `<div class="pruebas">${pr.slice(0, 6).map(p => `<button type="button" class="prueba" data-prueba="${esc(p.id)}">
+        <span>${fecha(p.inicio)}</span>${chipRes(p.resultado)}<span class="chip ${p.estado === "aprobada" ? "bien" : "g-media"}">${esc(p.estado)}</span>
+        ${p.simulada ? '<span class="chip">simulada</span>' : ""}<span class="tenue">${esc(p.tecnico_nombre || "")}</span>${icono("graficas")}</button>`).join("")}
+        ${pr.length > 6 ? `<span class="tenue">y ${fmt(pr.length - 6)} pruebas más en el Gestor CT</span>` : ""}</div>`
+      : '<p class="tenue">Todavía no tiene pruebas.</p>'}`;
+  sec.querySelectorAll("[data-prueba]").forEach(b => b.onclick = () => abrirPrueba(b.dataset.prueba));
+}
+
+/* Detalle de una prueba: gráfica de la referencia y el sensor en el tiempo, y la tabla de puntos. */
+async function abrirPrueba(id) {
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<div class="caja-modal" role="dialog" aria-label="Prueba de calibración"><header><b>Prueba de calibración</b><button class="boton-icono" data-x aria-label="Cerrar">${icono("cerrar")}</button></header>
+    <div class="cuerpo-modal"><div class="cargando">Cargando la prueba…</div></div></div>`;
+  document.body.append(m);
+  const cerrar = () => { m.remove(); removeEventListener("keydown", esc_, true); };
+  const esc_ = e => { if (e.key === "Escape") { e.stopImmediatePropagation(); cerrar(); } };
+  addEventListener("keydown", esc_, true);
+  m.querySelector("[data-x]").onclick = cerrar; m.addEventListener("mousedown", e => { if (e.target === m) cerrar(); });
+  const cuerpo = m.querySelector(".cuerpo-modal");
+  try {
+    const d = await api("/api/calibraciones/prueba/" + encodeURIComponent(id)), p = d.prueba || {}, s = d.sensor || {};
+    cuerpo.innerHTML = `
+      <div class="cab-prueba"><div><div class="mono">${esc(p.tag_nombre || "")}</div><div class="tenue">${fecha(p.inicio)} · ${esc(p.tecnico_nombre || "")}${p.revisor_nombre ? " · revisó " + esc(p.revisor_nombre) : ""}${p.ronda_nombre ? " · " + esc(p.ronda_nombre) : ""}</div></div>
+        <div class="chips">${chipRes(p.resultado)}<span class="chip">clase ${esc(p.clase_objetivo || "—")}</span><span class="chip">${esc(p.estado || "")}</span>${p.simulada ? '<span class="chip g-media">simulada</span>' : ""}</div></div>
+      <div class="tenue" style="margin:4px 0 10px">Sensor ${esc(s.tipo || "")} ${esc(s.elemento || "")} · serie <span class="mono">${esc(s.serie || "")}</span> · ${esc([s.fabricante, s.modelo].filter(Boolean).join(" · "))}</div>
+      <div id="graf-prueba" class="graf-prueba"></div>
+      <table class="tabla"><thead><tr><th>Punto</th><th>Consigna</th><th>Referencia</th><th>Sensor</th><th>Error</th><th>U (k=2)</th><th>Tolerancia</th><th></th></tr></thead><tbody>
+        ${(d.puntos || []).map(x => `<tr><td>${x.n}${x.sentido ? ` <span class="tenue">${esc(x.sentido)}</span>` : ""}</td><td>${num(x.consigna)} °C</td><td>${num(x.t_ref, 3)}</td><td>${num(x.t_sen, 3)}</td>
+          <td><b>${num(x.error, 3)}</b></td><td>±${num(x.u_exp, 3)}</td><td>±${num(x.tolerancia, 3)}</td><td>${x.cumple ? '<span class="chip bien">cumple</span>' : '<span class="chip g-critica">no cumple</span>'}</td></tr>`).join("")}</tbody></table>
+      ${p.observaciones ? `<p class="suave">Observaciones: ${esc(p.observaciones)}</p>` : ""}
+      <p><a class="boton" href="${esc(d.url)}" target="_blank" rel="noopener">${icono("externo")} Ver en el Gestor CT</a></p>`;
+    const muestras = d.muestras || [];
+    if (!muestras.length) { $("#graf-prueba", cuerpo).innerHTML = '<div class="vacio">La prueba no trae muestras.</div>'; return; }
+    const ec = await cargarEcharts(), oscuro = document.documentElement.dataset.tema === "oscuro";
+    const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const g = ec.init($("#graf-prueba", cuerpo), null, { renderer: "canvas" });
+    const serie = (k, nombre, color, extra = {}) => ({ name: nombre, type: "line", showSymbol: false, data: muestras.map(x => [x.t, x[k]]), lineStyle: { width: 2, color }, itemStyle: { color }, ...extra });
+    g.setOption({
+      backgroundColor: "transparent", animation: false, textStyle: { fontFamily: "Segoe UI, system-ui" },
+      tooltip: { trigger: "axis", valueFormatter: v => v == null ? "—" : (+v).toFixed(3) + " °C", backgroundColor: css("--panel"), borderColor: css("--linea"), textStyle: { color: css("--tinta") } },
+      legend: { top: 0, textStyle: { color: css("--tinta-2") } }, grid: { left: 50, right: 16, top: 34, bottom: 34 },
+      xAxis: { type: "value", name: "s", nameLocation: "end", axisLabel: { color: css("--tinta-3") }, axisLine: { lineStyle: { color: css("--linea-f") } }, splitLine: { show: false } },
+      yAxis: { type: "value", scale: true, name: "°C", axisLabel: { color: css("--tinta-3") }, splitLine: { lineStyle: { color: css("--linea"), type: "dashed" } } },
+      series: [serie("t_ref", "Referencia (pozo)", oscuro ? "#5fd3c2" : "#00766f"), serie("t_sen", "Sensor", oscuro ? "#ffb15c" : "#d0661a"),
+        serie("consigna", "Consigna", css("--tinta-3"), { lineStyle: { width: 1, type: "dashed", color: css("--tinta-3") } })],
+    });
+    new ResizeObserver(() => g.resize()).observe($("#graf-prueba", cuerpo));
+  } catch (e) { cuerpo.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
+}
+const num = (v, d = 1) => v == null ? "—" : (+v).toLocaleString("es-CR", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 $("#velo").addEventListener("click", cerrarFicha);

@@ -117,7 +117,7 @@ function pintarOrdenar() {
     <a href="#/alertas"><b>${fmt(o.alertasPendientes)}</b><small>alertas sin revisar</small></a>
     <a href="#/alertas"><b>${fmt(o.posiblesRenombres)}</b><small>posibles renombres por confirmar</small></a>
     <a href="#/tags"><b>${fmt(o.sinClasificar)}</b><small>tags sin central o sistema</small></a>
-    <div title="Llega con Arquitectura (T3)"><b class="tenue">—</b><small>tags sin camino hasta el sensor · etapa T3</small></div></div>`;
+    <a href="#/arquitectura"><b>${fmt(o.sinCamino)}</b><small>tags sin camino hasta el equipo o el sensor</small></a></div>`;
 }
 
 /* ---------------- Filtros y lista ---------------- */

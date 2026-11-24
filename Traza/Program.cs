@@ -502,8 +502,6 @@ sit.MapGet("/tag/{tid}", (HttpContext ctx, string tid) =>
     NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.DeTag(tid))));
 sit.MapGet("/buscar", (HttpContext ctx, string? q, int? max) =>
     NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Buscar(q ?? "", max ?? 12))));
-sit.MapGet("/origen/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : situacion.Origen(tid) is { } o ? Results.Json(o) : Err(404, "not_found", "No existe un tag con ese ID.")));
 sit.MapPost("/evaluar", (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
@@ -511,6 +509,59 @@ sit.MapPost("/evaluar", (HttpContext ctx) =>
     return Results.Json(situacion.Evaluar(Quien(ctx)));
 });
 static string? N(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+/* ---- TRAZA T3: Arquitectura (equipos y sensores cargados a mano) y calibraciones del Gestor CT (solo lectura) ---- */
+var arquitectura = store is AlmacenSqlServer stArq ? new Arquitectura(stArq.Conexion) : null;
+var calibraciones = new Calibraciones(cfg.Calibraciones);
+var arq = app.MapGroup("/api/arquitectura");
+arq.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : Results.Json(arquitectura.Mapa())));
+arq.MapGet("/topic/{clave:int}/tags", (HttpContext ctx, int clave) => NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : Results.Json(arquitectura.TagsDeTopic(clave))));
+arq.MapGet("/equipos/{id:int}/tags", (HttpContext ctx, int id) => NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : Results.Json(arquitectura.TagsDeEquipo(id))));
+arq.MapGet("/camino/{tid}", (HttpContext ctx, string tid) =>
+    NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : arquitectura.Camino(tid) is { } o ? Results.Json(o) : Err(404, "not_found", "No existe un tag con ese ID.")));
+arq.MapPost("/equipos", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (arquitectura == null) return SinCatalogo();
+    if (await Cuerpo(ctx) is not { } b) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
+    var (id, error) = arquitectura.Crear(b, Quien(ctx));
+    return error == null ? Results.Json(new { id }) : Err(400, "invalid_argument", error);
+});
+arq.MapPut("/equipos/{id:int}", async (HttpContext ctx, int id) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (arquitectura == null) return SinCatalogo();
+    if (await Cuerpo(ctx) is not { } b) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
+    return arquitectura.Modificar(id, b, Quien(ctx)) is { } error ? Err(400, "invalid_argument", error) : Results.NoContent();
+});
+arq.MapDelete("/equipos/{id:int}", (HttpContext ctx, int id) =>
+    NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : arquitectura.Borrar(id) is { } error ? Err(400, "invalid_argument", error) : Results.NoContent()));
+arq.MapPut("/equipos/{id:int}/tags", async (HttpContext ctx, int id) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (arquitectura == null) return SinCatalogo();
+    var tids = ((await Cuerpo(ctx))?["tids"] as JsonArray)?.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : "").ToList() ?? new();
+    var (n, error) = arquitectura.Asignar(id, tids, Quien(ctx));
+    return error == null ? Results.Json(new { asignados = n }) : Err(400, "invalid_argument", error);
+});
+arq.MapDelete("/tags/{tid}", (HttpContext ctx, string tid) =>
+    NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : arquitectura.Quitar(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene equipo asignado.")));
+
+async Task<IResult> DesdeCT(HttpContext ctx, Func<CancellationToken, Task<JsonObject?>> leer, string noExiste)
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    try { return await leer(ctx.RequestAborted) is { } o ? Results.Json(o) : Err(404, "not_found", noExiste); }
+    catch (Calibraciones.SinGestorCT e) { return Err(503, "unavailable", e.Message); }
+}
+var calApi = app.MapGroup("/api/calibraciones");
+calApi.MapGet("/tags", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    try { return Results.Content((await calibraciones.Estados(ctx.RequestAborted)).ToJsonString(), "application/json; charset=utf-8"); }
+    catch (Calibraciones.SinGestorCT e) { return Err(503, "unavailable", e.Message); }
+});
+calApi.MapGet("/tag/{tid}", (HttpContext ctx, string tid) => DesdeCT(ctx, ct => calibraciones.Tag(tid, ct), "El Gestor CT no lleva ese tag."));
+calApi.MapGet("/prueba/{id}", (HttpContext ctx, string id) => DesdeCT(ctx, ct => calibraciones.Prueba(id, ct), "El Gestor CT no tiene esa prueba."));
 if (situacion != null)
     app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
     {
