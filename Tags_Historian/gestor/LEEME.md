@@ -343,6 +343,11 @@ Los nombres de los tags (del catálogo, con la comilla escapada) y las fechas (f
 
 Decidido y aprobado por el usuario el 23-11-2026.
 
+**En el Gestor real desde el 23-11-2026, 18:45.**
+- La API v1 y `/api/respaldo` siguen idénticas, y el Gestor CT sincronizó normal.
+- La lista empieza vacía.
+- Al desplegar, la VPN estaba apagada, así que no se probó una copia real en el Gestor real. La copia se probó en `GestorTags_prueba`.
+
 ### Lista de seguimiento
 
 - **Hasta 100 tags**, analógicos o discretos vigentes. Los administradores los agregan desde la ficha del tag en `/catalogo` («Agregar a seguimiento»).
