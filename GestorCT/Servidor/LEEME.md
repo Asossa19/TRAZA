@@ -18,11 +18,10 @@ Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestr
 | Inicio | Todos | Admins: tablero por central (al día, por vencer, vencidos, sin prueba, por aprobar, ronda y avance) y bandeja de pruebas por aprobar. Técnicos: sus rondas con avance y sus últimas pruebas |
 | Tags | Todos | Lista por central con sensor, última aprobada, vencimiento y estado. Ficha del tag con historial cronológico de pruebas y de sensores |
 | Sensores | Todos | Lista y ficha (datos físicos, dónde estuvo instalado, pruebas) |
-| Pruebas | Todos | Lista con filtros **Estado · Central · Ronda** (una ronda o «Sin ronda»). Detalle: gráfica del error con la banda de tolerancia, puntos, patrón, huella SHA-256. Los admins aprueban o rechazan desde aquí |
-| Rondas | Admins | Todas las rondas (filtros central, año y estado) con su avance **aprobado**. Cada una abre su **informe general** (ver *Informe general por ronda*). Enlace al **Archivo del servidor**: las carpetas con las pruebas aprobadas, para abrir o descargar |
+| Pruebas | Todos | **Por rondas** (filtros central, año y estado de la ronda). Cada ronda muestra sus pruebas, cuántas esperan aprobación y el avance aprobado. Al hacer clic se despliega la lista de sus pruebas, y sigue abierta al volver de una prueba. Al final, «Sin ronda» (fuera de ronda y pruebas libres). Los admins tienen además el **Informe general** de cada ronda y el **Archivo del servidor**. «Ver como lista» abre la lista plana con filtros Estado · Central · Ronda. Detalle de una prueba: gráfica del error con la banda de tolerancia, puntos, patrón, huella SHA-256. Los admins aprueban o rechazan desde aquí. Desde el 24-11-2026 incluye la antigua pestaña «Rondas» |
 | Calendario | Admins | **Plan del año**: por central, la 1.ª ronda (enero–junio) y la 2.ª (julio–diciembre), que son completas, más **"Otras rondas"** con el botón **"+ Agregar ronda"** (completa o **puntual**). Calendario mensual de rondas y vencimientos |
 | Usuarios | Admins | Roles. Solo el owner asigna administradores |
-| Informe | Admins (y cada prueba) | Página imprimible: botón **Imprimir / Guardar PDF**. Hay informe por central (estado actual) y por prueba. El de una ronda es el informe general (Rondas) |
+| Informe | Admins (y cada prueba) | Página imprimible: botón **Imprimir / Guardar PDF**. Hay informe por central (estado actual) y por prueba. El de una ronda es el informe general (desde Pruebas) |
 
 ## API principal
 
@@ -77,7 +76,7 @@ Todas las respuestas usan **snake_case**.
 - Una prueba realizada que espera revisión no aparece en el informe general ni se guarda en el archivo del servidor. Tampoco una rechazada o una descartada.
 - Con `PermitirAprobarSimuladas` (modo práctica), las simuladas aprobadas también cuentan. Se marcan «Simulada» y su archivo va aparte, a `_practica\`.
 
-**Informe general** (Rondas → una ronda, o `#/ronda/<id>`), solo para admins. Contiene:
+**Informe general** (Pruebas → «Informe general» de una ronda, o `#/ronda/<id>`), solo para admins. Contiene:
 - datos de la ronda (central, tipo, fechas, estado y técnicos);
 - totales: tags de la ronda, con prueba aprobada, sin prueba aprobada, cumplen, no cumplen y avance aprobado;
 - por tag, cada prueba aprobada: sensor, fecha, tipo, técnico, resultado, |error| máximo, U máxima (k = 2), quién y cuándo la aprobó, y sus observaciones;

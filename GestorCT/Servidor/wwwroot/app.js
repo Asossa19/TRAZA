@@ -393,8 +393,61 @@ async function sensor(v, [id]) {
   clicFilas(v);
 }
 
-/* ================= Pruebas ================= */
+/* ================= Pruebas (por rondas) =================
+   La pestaña Pruebas muestra las rondas; cada ronda se despliega con sus pruebas. Al final, «Sin ronda» (fuera de ronda y libres).
+   La lista plana con filtros sigue en #/pruebas?vista=lista (y con ?estado= o ?ronda_id=). Las rondas desplegadas quedan en
+   la dirección (?abiertas=), así al volver de una prueba siguen abiertas. */
 async function pruebas(v, _, prm) {
+  if (prm.vista === 'lista' || prm.estado || prm.ronda_id) return pruebasLista(v, _, prm);
+  const [todas, centrales, sinRondaT] = await Promise.all([api('/api/rondas?cerradas=true'), api('/api/centrales'), api('/api/pruebas?ronda_id=0&simuladas=true&limite=2000')]);
+  const anios = [...new Set(todas.map(r => r.inicio.slice(0, 4)))].sort().reverse();
+  const lista = todas.filter(r => (!prm.central || r.central === prm.central) && (!prm.anio || r.inicio.startsWith(prm.anio)) && (!prm.er || r.estado === prm.er))
+    .sort((a, b) => b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
+  const sinRonda = sinRondaT.filter(p => !prm.central || p.central === prm.central);
+  const abiertas = new Set((prm.abiertas || '').split(',').filter(Boolean));
+  const col = YO.admin ? 8 : 7;
+  const fila = (clave, celdas) => `<tr class="clic grupo" data-grupo="${clave}"><td><span class="flecha-grupo">${abiertas.has(clave) ? '▾' : '▸'}</span></td>${celdas}</tr>
+    <tr class="detalle-grupo" data-detalle="${clave}" ${abiertas.has(clave) ? '' : 'hidden'}><td colspan="${col}"><div class="vacio">Cargando…</div></td></tr>`;
+  const pruebasTxt = (n, pend) => `<b>${n}</b>${pend ? ` ${chip('recibida', pend + ' por aprobar')}` : ''}`;
+  v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2><span style="flex:1"></span><a class="boton" href="#/pruebas?vista=lista">Ver como lista</a>
+      ${YO.admin ? '<a class="boton" href="#/archivo">Archivo del servidor</a>' : ''}</div>
+    <form class="filtros tarjeta" id="fR">
+      <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
+      <label>Año<select name="anio"><option value="">Todos</option>${anios.map(a => `<option ${a === prm.anio ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+      <label>Estado de la ronda<select name="er"><option value="">Todos</option>${Object.entries(EST_RONDA).map(([k, t]) => `<option value="${k}" ${k === prm.er ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <span class="sub">${lista.length} rondas · haga clic en una ronda para ver sus pruebas</span></form>
+    <section class="tarjeta tabla-env"><table><thead><tr><th></th><th>Ronda</th><th>Central</th><th>Fechas</th><th>Estado</th><th>Pruebas</th><th>Tags con prueba aprobada</th>${YO.admin ? '<th></th>' : ''}</tr></thead><tbody>
+      ${lista.map(r => fila(String(r.id), `<td><b>${esc(r.nombre)}</b><div class="sub">${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div></td>
+        <td>${esc(r.central)}</td><td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td>${pruebasTxt(r.n_pruebas, r.n_por_aprobar)}</td>
+        <td style="min-width:150px">${avanceAprobado(r)}</td>${YO.admin ? `<td><a href="#/ronda/${r.id}" onclick="event.stopPropagation()">Informe general</a></td>` : ''}`)).join('')}
+      ${!prm.er && !prm.anio && sinRonda.length ? fila('sin', `<td><b>Sin ronda</b><div class="sub">Fuera de ronda y pruebas libres</div></td><td>${esc(prm.central || '—')}</td><td>—</td><td></td>
+        <td>${pruebasTxt(sinRonda.length, sinRonda.filter(p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada')).length)}</td><td></td>${YO.admin ? '<td></td>' : ''}`) : ''}
+      ${lista.length || sinRonda.length ? '' : `<tr><td colspan="${col}" class="vacio">No hay rondas con ese filtro.</td></tr>`}
+    </tbody></table></section>`;
+  $('#fR').onchange = e => location.hash = '#/pruebas?' + new URLSearchParams([...new FormData(e.currentTarget)].filter(([, x]) => x));
+  const cargadas = new Set();
+  async function abrir(clave) {
+    const d = v.querySelector(`[data-detalle="${clave}"] > td`);
+    if (cargadas.has(clave)) return; cargadas.add(clave);
+    try {
+      const ps = clave === 'sin' ? sinRonda : await api(`/api/pruebas?ronda_id=${clave}&simuladas=true&limite=2000`);
+      d.innerHTML = ps.length ? tablaPruebas(ps, clave === 'sin') : '<div class="vacio">Esta ronda todavía no tiene pruebas.</div>';
+      clicFilas(d);
+    } catch (e) { d.innerHTML = `<div class="aviso err">${esc(e.message)}</div>`; cargadas.delete(clave); }
+  }
+  v.querySelectorAll('tr.grupo').forEach(tr => tr.onclick = () => {
+    const k = tr.dataset.grupo, d = v.querySelector(`[data-detalle="${k}"]`);
+    d.hidden = !d.hidden; tr.querySelector('.flecha-grupo').textContent = d.hidden ? '▸' : '▾';
+    if (d.hidden) abiertas.delete(k); else { abiertas.add(k); abrir(k); }
+    // Se recuerdan en la dirección (sin recargar) para volver a encontrarlas abiertas.
+    const q = new URLSearchParams(Object.entries({ ...prm, abiertas: [...abiertas].join(',') }).filter(([, x]) => x));
+    history.replaceState(null, '', '#/pruebas' + (q.toString() ? '?' + q : ''));
+    if (pila.length) pila[pila.length - 1].hash = location.hash;
+  });
+  abiertas.forEach(abrir);
+}
+/* Lista plana de pruebas con filtros (estado, central, ronda). */
+async function pruebasLista(v, _, prm) {
   // Las simuladas se muestran (con su etiqueta) salvo que se marque "Ocultar simuladas". Solo se mandan los filtros con valor.
   const ocultar = !!prm.ocultar_sim && prm.estado !== 'simulada';
   // Ronda: una ronda en particular, o "0" = pruebas que no cayeron en ninguna ronda (fuera de ronda o libres).
@@ -402,8 +455,8 @@ async function pruebas(v, _, prm) {
   const [lista, centrales, rondasT] = await Promise.all([api('/api/pruebas?' + new URLSearchParams(filtros)), api('/api/centrales'),
     api('/api/rondas?cerradas=true' + (prm.central ? '&central=' + encodeURIComponent(prm.central) : ''))]);
   rondasT.sort((a, b) => b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
-  v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2></div>
-    <form class="filtros tarjeta" id="fP">
+  v.innerHTML = `<div class="cabecera"><h2>Pruebas · lista</h2><span style="flex:1"></span><a class="boton" href="#/pruebas">Ver por rondas</a></div>
+    <form class="filtros tarjeta" id="fP"><input type="hidden" name="vista" value="lista">
       <label>Estado<select name="estado"><option value="">Todos</option>${Object.entries(EST_PR).map(([k, t]) => `<option value="${k}" ${k === prm.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
       <label>Ronda<select name="ronda_id"><option value="">Todas</option><option value="0" ${prm.ronda_id === '0' ? 'selected' : ''}>Sin ronda (fuera de ronda o libres)</option>
@@ -774,34 +827,15 @@ const avanceAprobado = r => {
   const t = r.tags_total || 0, a = r.tags_aprobados || 0;
   return `<div class="fila" title="${a} de ${t} tags con prueba aprobada"><div class="barra-avance" style="flex:1"><i style="width:${t ? 100 * a / t : 0}%"></i></div><span class="sub">${a}/${t}</span></div>`;
 };
-async function rondas(v, _, prm) {
-  if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
-  const [todas, centrales] = await Promise.all([api('/api/rondas?cerradas=true'), api('/api/centrales')]);
-  const anios = [...new Set(todas.map(r => r.inicio.slice(0, 4)))].sort().reverse();
-  const lista = todas.filter(r => (!prm.central || r.central === prm.central) && (!prm.anio || r.inicio.startsWith(prm.anio)) && (!prm.estado || r.estado === prm.estado))
-    .sort((a, b) => b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
-  v.innerHTML = `<div class="cabecera"><h2>Rondas</h2><span style="flex:1"></span><a class="boton" href="#/archivo">Archivo del servidor</a></div>
-    <p class="sub">Informe general de cada ronda: <b>solo cuenta las pruebas aprobadas</b>. Al aprobar una prueba, su informe se guarda en la carpeta de su ronda en el servidor;
-      al cerrar la ronda se guarda también el informe general.</p>
-    <form class="filtros tarjeta" id="fR">
-      <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
-      <label>Año<select name="anio"><option value="">Todos</option>${anios.map(a => `<option ${a === prm.anio ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
-      <label>Estado<select name="estado"><option value="">Todos</option>${Object.entries(EST_RONDA).map(([k, t]) => `<option value="${k}" ${k === prm.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <span class="sub">${lista.length} rondas</span></form>
-    <section class="tarjeta">${lista.length ? `<table><thead><tr><th>Central</th><th>Ronda</th><th>Fechas</th><th>Estado</th><th>Con prueba aprobada</th><th></th></tr></thead><tbody>
-      ${lista.map(r => `<tr class="clic" data-ir="#/ronda/${r.id}"><td>${esc(r.central)}</td><td><b>${esc(r.nombre)}</b><div class="sub">${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div></td>
-        <td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td style="min-width:160px">${avanceAprobado(r)}</td>
-        <td><a href="#/ronda/${r.id}">Informe general</a></td></tr>`).join('')}</tbody></table>` : '<div class="vacio">No hay rondas con ese filtro.</div>'}</section>`;
-  $('#fR').onchange = e => location.hash = '#/rondas?' + new URLSearchParams([...new FormData(e.currentTarget)].filter(([, x]) => x));
-  clicFilas(v);
-}
+// La antigua pestaña Rondas quedó dentro de Pruebas (por rondas).
+async function rondas() { location.replace('#/pruebas'); }
 async function ronda(v, [id]) {
   const d = await api(`/api/rondas/${id}/informe`);
   const r = d.ronda;
   tituloVista = `Ronda ${r.nombre}`;
   const archivos = d.archivos || [];
   const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
-  v.innerHTML = `${migas('#/rondas', 'Rondas')}
+  v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
       <a class="boton" href="#/pruebas?central=${encodeURIComponent(r.central)}&ronda_id=${r.id}">Ver todas las pruebas de la ronda</a>
       <button class="primario" onclick="print()">Imprimir / Guardar PDF</button></div>
@@ -818,7 +852,7 @@ async function archivo(v) {
   if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
   const lista = await api('/api/reportes');
   const carpetas = lista.reduce((m, a) => { const c = a.ruta.includes('/') ? a.ruta.slice(0, a.ruta.lastIndexOf('/')) : '(raíz)'; (m.get(c) || m.set(c, []).get(c)).push(a); return m; }, new Map());
-  v.innerHTML = `${migas('#/rondas', 'Rondas')}<div class="cabecera"><h2>Archivo del servidor</h2><span style="flex:1"></span><button id="btnAct">Actualizar archivo</button></div>
+  v.innerHTML = `${migas('#/pruebas', 'Pruebas')}<div class="cabecera"><h2>Archivo del servidor</h2><span style="flex:1"></span><button id="btnAct">Actualizar archivo</button></div>
     <p class="sub">Carpetas del servidor con las pruebas <b>aprobadas</b>, una carpeta por central y ronda (más «Fuera de ronda» y «Pruebas libres»; las simuladas del modo práctica van en «_practica»).
       Cada prueba tiene su informe (HTML, se abre sin el Gestor CT) y el JSON original con la huella del acuse. Las carpetas de la Estación son otras, en cada PC.</p>
     ${[...carpetas].map(([c, as]) => `<section class="tarjeta" style="margin-bottom:12px"><div class="cabecera-tarjeta"><h3>📁 ${esc(c)}</h3><span class="sub">${as.length} archivos</span></div>

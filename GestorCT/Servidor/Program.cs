@@ -1036,6 +1036,10 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                     FROM pruebas p WHERE p.tid IS NOT NULL AND p.ronda_id IS NOT NULL AND (p.simulada=0 OR @sim=1))
                 SELECT r.*, (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado IN ('recibida','aprobada','simulada')) AS tags_probados,
                 (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado='aprobada') AS tags_aprobados,
+                -- Pruebas de la ronda (todas, también simuladas: las que muestra la pestaña Pruebas al desplegar la ronda).
+                (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id) AS n_pruebas,
+                (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND (p.estado='recibida' OR (@sim=1 AND p.estado='simulada'))) AS n_por_aprobar,
+                (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND p.estado='aprobada') AS n_aprobadas,
                 (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1
                     AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total
                 FROM rondas r WHERE 1=1" + (central != null ? " AND r.central=@central" : "") + (id != null ? " AND r.id=@id" : "") + " ORDER BY r.inicio DESC",
@@ -1057,7 +1061,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         public Dictionary<string, object?>? InformeRonda(Config cfg, long id)
         {
             var r = Rondas(cfg, null, id).FirstOrDefault();
-            r?.Remove("tags_probados");   // cuenta también las realizadas sin aprobar: no va en este informe
+            foreach (var k in new[] { "tags_probados", "n_pruebas", "n_por_aprobar" }) r?.Remove(k);   // cuentan también las realizadas sin aprobar: no van en este informe
             if (r == null) return null;
             var tags = Q(@"SELECT t.tid, t.tag, t.nombre_propuesto, t.descripcion, t.aplica, t.motivo_no_aplica FROM tags t
                 WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
