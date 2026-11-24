@@ -238,7 +238,20 @@ app.MapGet("/", (HttpContext ctx) =>
         var html = File.ReadAllText(file, Encoding.UTF8);
         var i = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
         var tag = "<script src=\"/claude-local.js\"></script>";
-        pageCache = i >= 0 ? html.Insert(i + 6, tag) : tag + html; pageTime = t;
+        html = i >= 0 ? html.Insert(i + 6, tag) : tag + html;
+        // Catálogo vivo y Gráficas como pestañas de la misma página (solo administradores, data-adm). El archivo del reporte no se toca:
+        // se agregan al entregarlo, antes de </main>, y web/integracion.js las conecta (tema, saltos entre pestañas, pausa del tiempo real).
+        if (catDatos != null)
+        {
+            var fin = html.LastIndexOf("</main>", StringComparison.OrdinalIgnoreCase);
+            var cuerpo = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+            if (fin > 0 && cuerpo > fin)
+            {
+                html = html.Insert(cuerpo, "<script src=\"/integracion.js\"></script>");
+                html = html.Insert(fin, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "web", "pestanas.html"), Encoding.UTF8));
+            }
+        }
+        pageCache = html; pageTime = t;
     }
     ctx.Response.Headers.CacheControl = "no-cache";
     /* Solo en modo desarrollo: ?prueba=nombre agrega datos/pruebas/nombre.js para pruebas automáticas */
@@ -248,6 +261,11 @@ app.MapGet("/", (HttpContext ctx) =>
     return Results.Content(pageCache, "text/html; charset=utf-8");
 });
 if (dev) app.MapGet("/prueba/{n}.js", (string n) => Regex.IsMatch(n, "^[a-z0-9_]{1,40}$") && File.Exists(Abs("datos/pruebas/" + n + ".js")) ? Results.File(Abs("datos/pruebas/" + n + ".js"), "text/javascript; charset=utf-8") : Results.NotFound());
+app.MapGet("/integracion.js", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return Results.File(Path.Combine(AppContext.BaseDirectory, "web", "integracion.js"), "text/javascript; charset=utf-8");
+});
 app.MapGet("/claude-local.js", (HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-cache";

@@ -9,6 +9,20 @@ Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única
 - La página es `reportes\Reporte_Situacion_Actual_Tags.html` sin cambios. El servidor le agrega `web\claude-local.js`, que ofrece la misma interfaz que claude.ai: base de datos, usuario y avisos en tiempo real.
 - Cada persona entra con su **cuenta de Windows**. No hay contraseñas nuevas.
 
+## Una sola página
+
+Todo se usa desde **http://localhost:5080**, la página del Gestor de Tags. Para los administradores, el servidor le agrega dos pestañas al final:
+
+- **Catálogo vivo:** resumen de las revisiones, alertas, catálogo con historia y salud, lista de seguimiento y bitácora de consultas.
+- **Gráficas:** historia, tiempo real, rangos largos, exportar y vistas guardadas.
+
+Cómo funciona:
+- Se agregan al entregar la página: el archivo del reporte no se modifica. Llevan `data-adm`, así que solo las ven el Owner y los administradores.
+- Muestran `/catalogo` y `/graficas` sin su encabezado y con el tema claro u oscuro del reporte (`web/pestanas.html` y `web/integracion.js`).
+- «Graficar», desde una ficha del catálogo, salta a la pestaña Gráficas.
+- El tiempo real se pausa al cambiar a otra pestaña.
+- Las direcciones `/catalogo` y `/graficas` siguen funcionando solas, por ejemplo para abrirlas en otra ventana.
+
 ## Requisitos
 
 - .NET 10 (SDK para compilar; en el servidor alcanza el *ASP.NET Core Runtime 10*).

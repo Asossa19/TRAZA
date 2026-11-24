@@ -9,10 +9,12 @@
     --fondo: #f5f6f8; --panel: #ffffff; --texto: #1c2430; --suave: #5b6675; --borde: #dde1e7; --acento: #0b6e4f; --acento-suave: #e3f2ec;
     --alerta: #b4232c; --alerta-suave: #fbe9ea; --aviso: #9a6700; --aviso-suave: #fff4d6;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
+  /* Tema: el del sistema, salvo que el Gestor lo indique (data-tema = claro | oscuro, al estar integrado en la página del reporte). */
+  @media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
+      --alerta: #ff7b84; --alerta-suave: #3a1c20; --aviso: #e8b64a; --aviso-suave: #352a12; } }
+  :root[data-tema="oscuro"] { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
       --alerta: #ff7b84; --alerta-suave: #3a1c20; --aviso: #e8b64a; --aviso-suave: #352a12; }
-  }
+  .embebido body > header { display: none; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
   header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--borde); flex-wrap: wrap; }
@@ -33,6 +35,7 @@
   .vivo { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--suave); } .vivo.on { background: #2fbf71; animation: latido 1.2s infinite; }
   @keyframes latido { 50% { opacity: .35; } }
 </style>
+<script>/* Integrado en la página del Gestor: sin encabezado propio y con el tema del reporte. */ (() => { const p = new URLSearchParams(location.search); if (p.get("embebido") === "1") document.documentElement.classList.add("embebido"); if (p.get("tema")) document.documentElement.dataset.tema = p.get("tema"); })();</script>
 </head>
 <body>
 <header>
@@ -71,9 +74,24 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const COLORES = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2"];
-const oscuro = matchMedia("(prefers-color-scheme: dark)").matches;
-const grafica = echarts.init($("grafica"), oscuro ? "dark" : null);
+const esOscuro = () => document.documentElement.dataset.tema ? document.documentElement.dataset.tema === "oscuro" : matchMedia("(prefers-color-scheme: dark)").matches;
+let oscuro = esOscuro();
+let grafica = echarts.init($("grafica"), oscuro ? "dark" : null);
 addEventListener("resize", () => grafica.resize());
+const embebido = document.documentElement.classList.contains("embebido");
+let pestanaVisible = true;
+/* Integrada en la página del Gestor: tema del reporte y pausa del tiempo real al cambiar de pestaña. */
+addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data || !e.data.gestor) return;
+  if (e.data.tipo === "tema") {
+    document.documentElement.dataset.tema = e.data.tema; oscuro = esOscuro();
+    grafica.dispose(); grafica = echarts.init($("grafica"), oscuro ? "dark" : null); dibujar();
+  }
+  if (e.data.tipo === "visible" && e.data.visible !== pestanaVisible) {
+    pestanaVisible = e.data.visible;
+    if (!pestanaVisible) detenerVivo(); else { grafica.resize(); if (vivo) cargar(); }
+  }
+});
 const cliente = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
 let tids = [], datos = null, rango = { horas: 6 }, vivo = false, ultimoVivo = 0, sondeo = null;
 
@@ -88,6 +106,7 @@ const aLocal = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() 
 function guardarUrl() {
   const p = new URLSearchParams(); if (tids.length) p.set("tids", tids.join(","));
   if (vivo) p.set("vivo", "1"); else if (rango.horas) p.set("rango", rango.horas); else { p.set("desde", rango.desde); p.set("hasta", rango.hasta); }
+  if (embebido) { p.set("embebido", "1"); if (document.documentElement.dataset.tema) p.set("tema", document.documentElement.dataset.tema); }
   history.replaceState(null, "", "?" + p);
 }
 function leerUrl() {
@@ -165,7 +184,7 @@ async function cargarPedidos() {
       const txt = `N.º ${p.id} · ${p.tids} · ${new Date(p.desde).toLocaleDateString("es-CR")} a ${new Date(p.hasta).toLocaleDateString("es-CR")} · ${p.estado}` +
         (p.estado === "en_proceso" ? ` (${p.avance} de ${p.dias} días)` : "") + (p.mensaje ? " · " + p.mensaje : "");
       div.append(txt);
-      if (p.estado === "listo") { const a = document.createElement("a"); a.href = `?tids=${p.tids}&desde=${p.desde}&hasta=${p.hasta}`; a.textContent = " Ver"; div.append(a); }
+      if (p.estado === "listo") { const a = document.createElement("a"); a.href = `?tids=${p.tids}&desde=${p.desde}&hasta=${p.hasta}` + (embebido ? "&embebido=1&tema=" + (document.documentElement.dataset.tema || "") : ""); a.textContent = " Ver"; div.append(a); }
       cont.append(div);
     }
   } catch { }
@@ -263,7 +282,7 @@ function dibujar() {
 }
 
 /* ---- Tiempo real: el servidor hace una sola consulta a Live cada 5 s para todos; la página pide lo nuevo cada 5 s ---- */
-function iniciarVivo() { detenerVivo(); if (!document.hidden) sondeo = setInterval(pedirVivo, 5000); marcarBotones(); }
+function iniciarVivo() { detenerVivo(); if (!document.hidden && pestanaVisible) sondeo = setInterval(pedirVivo, 5000); marcarBotones(); }
 function detenerVivo() { clearInterval(sondeo); sondeo = null; $("luz").classList.remove("on"); }
 document.addEventListener("visibilitychange", () => { if (!vivo) return; if (document.hidden) detenerVivo(); else { cargar(); } });
 async function pedirVivo() {

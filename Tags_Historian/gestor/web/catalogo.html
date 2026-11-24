@@ -9,10 +9,12 @@
     --fondo: #f5f6f8; --panel: #ffffff; --texto: #1c2430; --suave: #5b6675; --borde: #dde1e7; --acento: #0b6e4f; --acento-suave: #e3f2ec;
     --alerta: #b4232c; --alerta-suave: #fbe9ea; --aviso: #9a6700; --aviso-suave: #fff4d6; --info: #1f5fbf; --info-suave: #e7effb;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
+  /* Tema: el del sistema, salvo que el Gestor lo indique (data-tema = claro | oscuro, al estar integrado en la página del reporte). */
+  @media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
+      --alerta: #ff7b84; --alerta-suave: #3a1c20; --aviso: #e8b64a; --aviso-suave: #352a12; --info: #7aa8ff; --info-suave: #1a2740; } }
+  :root[data-tema="oscuro"] { --fondo: #12161c; --panel: #1b212a; --texto: #e6e9ee; --suave: #9aa5b4; --borde: #2c3441; --acento: #4cc49a; --acento-suave: #173328;
       --alerta: #ff7b84; --alerta-suave: #3a1c20; --aviso: #e8b64a; --aviso-suave: #352a12; --info: #7aa8ff; --info-suave: #1a2740; }
-  }
+  .embebido body > header { display: none; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--fondo); color: var(--texto); }
   header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--borde); flex-wrap: wrap; }
@@ -56,6 +58,7 @@
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; } dt { color: var(--suave); }
   .oculto { display: none; }
 </style>
+<script>/* Integrado en la página del Gestor: sin encabezado propio y con el tema del reporte. */ (() => { const p = new URLSearchParams(location.search); if (p.get("embebido") === "1") document.documentElement.classList.add("embebido"); if (p.get("tema")) document.documentElement.dataset.tema = p.get("tema"); })();</script>
 </head>
 <body>
 <header>
@@ -144,6 +147,17 @@
 </main>
 <script>
 "use strict";
+/* Integrado en la página del Gestor: tema del reporte, y los enlaces a /graficas abren la pestaña Gráficas de la misma página. */
+if (document.documentElement.classList.contains("embebido")) {
+  addEventListener("message", e => {
+    if (e.origin === location.origin && e.data && e.data.gestor && e.data.tipo === "tema") document.documentElement.dataset.tema = e.data.tema;
+  });
+  document.addEventListener("click", e => {
+    const a = e.target.closest("a[href^='/graficas']"); if (!a) return;
+    e.preventDefault();
+    parent.postMessage({ gestor: true, tipo: "ir", pestana: "graficas", url: a.getAttribute("href") }, location.origin);
+  });
+}
 const $ = id => document.getElementById(id);
 function h(tag, props, ...hijos) {
   const e = document.createElement(tag);

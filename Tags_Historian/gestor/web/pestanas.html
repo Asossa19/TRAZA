@@ -1,0 +1,16 @@
+
+  <!-- ============ Pestañas del Gestor (las agrega el servidor; solo administradores) ============ -->
+  <section class="tab" id="catalogo-vivo" data-adm="1" data-tab="Catálogo vivo" data-title="Catálogo vivo de HISTORIAN03"
+    data-sub="Revisión diaria de la configuración, alertas de cambios y de salud de los datos, catálogo con historia, lista de seguimiento y bitácora de consultas. Solo lectura del Historian.">
+    <div class="tab-body gestor-embebido"><iframe data-src="/catalogo?embebido=1" title="Catálogo vivo"></iframe></div>
+  </section>
+  <section class="tab" id="graficas" data-adm="1" data-tab="Gráficas" data-title="Gráficas"
+    data-sub="Cualquier tag: hasta 24 h al momento, rangos largos desde lo guardado, tiempo real cada 5 s, exportar y vistas guardadas.">
+    <div class="tab-body gestor-embebido"><iframe data-src="/graficas?embebido=1" title="Gráficas"></iframe></div>
+  </section>
+  <style>
+    .gestor-embebido { padding: 0 !important; max-width: none !important; }
+    .gestor-embebido iframe { display: block; width: 100%; height: calc(100vh - 110px); min-height: 620px; border: 0; background: transparent; }
+    #catalogo-vivo .pager, #graficas .pager { display: none; }
+    @media print { .gestor-embebido { display: none; } }
+  </style>
