@@ -162,7 +162,7 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
 }
 
 // Etapa 6: si se registra como servicio de Windows (sc.exe create), corre como tal; en consola o IIS no cambia nada.
-builder.Host.UseWindowsService(o => o.ServiceName = "GestorTags");
+builder.Host.UseWindowsService(o => o.ServiceName = "TRAZA");
 var store = AbrirAlmacen();
 
 var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);
@@ -228,7 +228,11 @@ IResult Err(int status, string code, string msg) => Results.Json(new { code, mes
 
 /* ---- Página y adaptador ---- */
 string? pageCache = null; DateTime pageTime = default;
-app.MapGet("/", (HttpContext ctx) =>
+// TRAZA T0: la página actual se entrega en "/" (igual que antes) y en "/taller", la dirección propia del Taller de nombres.
+// En T1 "/" pasa a ser el cascarón de TRAZA, y en T5 el Taller queda solo con lo suyo.
+app.MapGet("/", (HttpContext ctx) => PaginaTaller(ctx));
+app.MapGet("/taller", (HttpContext ctx) => PaginaTaller(ctx));
+IResult PaginaTaller(HttpContext ctx)
 {
     var file = Abs(cfg.Pagina);
     if (!File.Exists(file)) return Results.Text("No se encuentra la página: " + file, statusCode: 500);
@@ -259,7 +263,7 @@ app.MapGet("/", (HttpContext ctx) =>
     if (dev && Regex.IsMatch(pr, "^[a-z0-9_]{1,40}$") && File.Exists(Abs("datos/pruebas/" + pr + ".js")))
         return Results.Content(pageCache.Replace("<script src=\"/claude-local.js\"></script>", "<script src=\"/claude-local.js\"></script><script src=\"/prueba/" + pr + ".js\"></script>"), "text/html; charset=utf-8");
     return Results.Content(pageCache, "text/html; charset=utf-8");
-});
+}
 if (dev) app.MapGet("/prueba/{n}.js", (string n) => Regex.IsMatch(n, "^[a-z0-9_]{1,40}$") && File.Exists(Abs("datos/pruebas/" + n + ".js")) ? Results.File(Abs("datos/pruebas/" + n + ".js"), "text/javascript; charset=utf-8") : Results.NotFound());
 app.MapGet("/integracion.js", (HttpContext ctx) =>
 {
@@ -607,7 +611,7 @@ app.MapGet("/api/v1/alertas", (string? estado) =>
 if (revision != null) revision.Log = app.Logger;
 if (revSalud != null) revSalud.Log = app.Logger;
 if (seguimiento != null) seguimiento.Log = app.Logger;
-app.Logger.LogInformation("Gestor de Tags · base {db} · autenticación {a}", store.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows");
+app.Logger.LogInformation("TRAZA · base {db} · autenticación {a}", store.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows");
 if (gobernador != null)
     app.Logger.LogInformation("Catálogo vivo: Historian {h}{a} · revisión diaria cada 24 h (se revisa cada {m} min)", gobernador.Origen, hcfg.Activo ? "" : " (DESACTIVADO)", hcfg.RevisarCadaMin);
 app.Run();
@@ -617,7 +621,7 @@ public sealed class Config
 {
     public string Autenticacion { get; set; } = "Windows";
     public string UsuarioDesarrollo { get; set; } = "";
-    public string Pagina { get; set; } = "../reportes/Reporte_Situacion_Actual_Tags.html";
+    public string Pagina { get; set; } = "web/taller/Reporte_Situacion_Actual_Tags.html";
     public string Motor { get; set; } = "SQLite";            // "SQLite" o "SqlServer"
     public string BaseDatos { get; set; } = "datos/gestor.db";  // archivo SQLite (Motor = SQLite)
     public string ConexionSql { get; set; } = "";              // cadena de conexión (Motor = SqlServer)

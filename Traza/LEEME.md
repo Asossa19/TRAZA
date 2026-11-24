@@ -1,4 +1,13 @@
-# Gestor de Tags · servidor interno
+# TRAZA · servidor (antes: Gestor de Tags)
+
+> **Rama `portal` (desde el 24-11-2026).** El Gestor de Tags se convierte en **TRAZA**, el portal de las señales de automatización de generación. El diseño está en [`..\docs\DISENO_TRAZA.md`](../docs/DISENO_TRAZA.md).
+>
+> **Etapa T0 (24-11-2026):**
+> - El código se mudó de `Tags_Historian\gestor\` a `Traza\`, con su historia.
+> - El proyecto se llama `Traza.csproj` y el ejecutable `Traza.exe`. El servicio de Windows y el nombre de las conexiones SQL (`Application Name`) son `TRAZA`.
+> - La página del Taller de nombres es una copia propia: `web\taller\Reporte_Situacion_Actual_Tags.html`. Se entrega en `/` y en `/taller`. El reporte de `Tags_Historian\reportes\` queda como documento del 29-10.
+> - **`appsettings.json` trae valores seguros de desarrollo:** puerto 5070, base `GestorTags_prueba`, `Historian:Activo = false` y respaldos en `datos\respaldos_prueba`. Así no se toca el Gestor real (5080), que sigue corriendo desde la rama `main`. Los valores de producción se ponen al publicar (`publicar.ps1` los recuerda).
+> - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.
 
@@ -35,8 +44,9 @@ Cómo funciona:
 
 | Comando | Qué hace |
 |---|---|
-| `powershell -File gestor\iniciar.ps1` | Inicia con la base real (`GestorTags` en SQL Server) y entrada con la cuenta de Windows. Abrir http://localhost:5080 |
-| `powershell -File gestor\iniciar.ps1 -Desarrollo` | Inicia con la base de **prueba** (`GestorTags_prueba`; con `Motor = SQLite`, `datos\prueba.db`) y un usuario fijo (solo desde esta PC). Con `?usuario=otro` se prueba como otra persona |
+| `powershell -File Traza\iniciar.ps1` | Rama `portal`: inicia TRAZA en http://localhost:5070 con la base de **prueba** (`GestorTags_prueba`), sin consultas a HISTORIAN03 y con entrada por la cuenta de Windows |
+| `powershell -File Traza\iniciar.ps1 -Desarrollo` | Igual, con un usuario fijo (solo desde esta PC). Con `?usuario=otro` se prueba como otra persona |
+| `powershell -File Tags_Historian\gestor\iniciar.ps1` | Rama `main`: el Gestor de Tags real (5080, base `GestorTags`) |
 
 Por defecto el servidor escucha **solo en esta PC** (`localhost`). Para que entren otras personas por la VPN hay que:
 

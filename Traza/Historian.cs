@@ -174,7 +174,7 @@ public sealed class Gobernador
         var b = new SqlConnectionStringBuilder
         {
             DataSource = c.Servidor, InitialCatalog = c.Base, IntegratedSecurity = true,
-            ApplicationIntent = ApplicationIntent.ReadOnly, ApplicationName = "GestorTags",   // así TI la reconoce en sus monitores
+            ApplicationIntent = ApplicationIntent.ReadOnly, ApplicationName = "TRAZA",   // así TI la reconoce en sus monitores
             ConnectTimeout = 10, Encrypt = SqlConnectionEncryptOption.Optional, TrustServerCertificate = true, MaxPoolSize = CuposMax,
         };
         cs = b.ConnectionString;

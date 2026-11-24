@@ -27,7 +27,7 @@ public sealed class AlmacenSqlServer : IAlmacen
             throw new InvalidOperationException("La base del Gestor no puede estar en un servidor del Historian: " + b.DataSource);
         if (!Regex.IsMatch(db ?? "", "^[A-Za-z][A-Za-z0-9_]{0,63}$") || new[] { "master", "model", "msdb", "tempdb", "Runtime", "Holding" }.Contains(db, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("Nombre de base no válido para el Gestor: '" + db + "'.");
-        if (string.IsNullOrEmpty(b.ApplicationName) || b.ApplicationName.StartsWith("Core Microsoft SqlClient", StringComparison.Ordinal)) b.ApplicationName = "GestorTags";
+        if (string.IsNullOrEmpty(b.ApplicationName) || b.ApplicationName.StartsWith("Core Microsoft SqlClient", StringComparison.Ordinal)) b.ApplicationName = "TRAZA";
         cs = b.ConnectionString;
         Descripcion = $"SQL Server {b.DataSource} / {db}";
         CrearBase(b, db!);
