@@ -385,6 +385,10 @@ Decidido y aprobado por el usuario el 23-11-2026.
 
 ## Exportar y vistas guardadas (etapa 6)
 
+**En el Gestor real desde el 23-11-2026, 19:20.**
+- La API v1 y `/api/respaldo` siguen idénticas, y el Gestor CT sincronizó normal.
+- Las rutas nuevas responden, con 404 para un tag que no existe.
+
 En `/graficas`:
 
 - **Exportar CSV:** los datos de la gráfica, pensados para Excel en español: separador `;`, coma decimal, hora local y marca UTF-8. Lleva una columna por dato (promedio, mínimo, máximo y % bueno de los analógicos; valor y % bueno de los discretos).
