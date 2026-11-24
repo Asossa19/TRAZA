@@ -28,3 +28,7 @@ datos/
 # ---- Claude Code: configuración local de cada PC ----
 .claude/settings.local.json
 .claude/worktrees/
+
+# ---- Archivos temporales de Office (bloqueo y guardado automático de Word/Excel) ----
+~$*
+~WRL*.tmp
