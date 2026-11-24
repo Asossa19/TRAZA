@@ -32,3 +32,6 @@ datos/
 # ---- Archivos temporales de Office (bloqueo y guardado automático de Word/Excel) ----
 ~$*
 ~WRL*.tmp
+
+# ---- Documentos de trabajo que no se versionan (decisión del usuario, 24-11-2026) ----
+/Planteamiento_Proyecto_Metrologia.docx
