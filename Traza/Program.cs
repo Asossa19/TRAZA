@@ -261,18 +261,8 @@ IResult PaginaTaller(HttpContext ctx)
         var i = html.IndexOf("<head>", StringComparison.OrdinalIgnoreCase);
         var tag = "<script src=\"/claude-local.js\"></script>";
         html = i >= 0 ? html.Insert(i + 6, tag) : tag + html;
-        // Catálogo vivo y Gráficas como pestañas de la misma página (solo administradores, data-adm). El archivo del reporte no se toca:
-        // se agregan al entregarlo, antes de </main>, y web/integracion.js las conecta (tema, saltos entre pestañas, pausa del tiempo real).
-        if (catDatos != null)
-        {
-            var fin = html.LastIndexOf("</main>", StringComparison.OrdinalIgnoreCase);
-            var cuerpo = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
-            if (fin > 0 && cuerpo > fin)
-            {
-                html = html.Insert(cuerpo, "<script src=\"/integracion.js\"></script>");
-                html = html.Insert(fin, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "web", "pestanas.html"), Encoding.UTF8));
-            }
-        }
+        // TRAZA T2: el Taller ya no lleva dentro las pestañas «Catálogo vivo» y «Gráficas» (web/pestanas.html e integracion.js
+        // se retiraron): todo eso vive en el portal.
         pageCache = html; pageTime = t;
     }
     ctx.Response.Headers.CacheControl = "no-cache";
@@ -283,11 +273,6 @@ IResult PaginaTaller(HttpContext ctx)
     return Results.Content(pageCache, "text/html; charset=utf-8");
 }
 if (dev) app.MapGet("/prueba/{n}.js", (string n) => Regex.IsMatch(n, "^[a-z0-9_]{1,40}$") && File.Exists(Abs("datos/pruebas/" + n + ".js")) ? Results.File(Abs("datos/pruebas/" + n + ".js"), "text/javascript; charset=utf-8") : Results.NotFound());
-app.MapGet("/integracion.js", (HttpContext ctx) =>
-{
-    ctx.Response.Headers.CacheControl = "no-cache";
-    return Results.File(Path.Combine(AppContext.BaseDirectory, "web", "integracion.js"), "text/javascript; charset=utf-8");
-});
 app.MapGet("/claude-local.js", (HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-cache";
@@ -409,7 +394,8 @@ IResult? NoAdmin(HttpContext ctx) => EsAdmin(U(ctx)) ? null : Err(403, "permissi
 IResult SinCatalogo() => Err(503, "unavailable", "El catálogo vivo necesita Gestor:Motor = SqlServer.");
 async Task<JsonObject?> Cuerpo(HttpContext ctx) { try { return await JsonNode.ParseAsync(ctx.Request.Body) as JsonObject; } catch { return null; } }
 
-app.MapGet("/catalogo", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "catalogo.html"), "text/html; charset=utf-8"));
+// TRAZA T2: la página /catalogo se retiró; su contenido está en el portal (Tags, Cambios y alertas, Administración).
+app.MapGet("/catalogo", () => Results.Redirect("/#/tags"));
 var cat = app.MapGroup("/api/catalogo");
 cat.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Estado(revision!, revSalud!, gobernador!, hcfg))));
 cat.MapPost("/salud", async (HttpContext ctx) =>

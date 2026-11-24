@@ -1,6 +1,7 @@
 // TRAZA · vista Situación (T1): qué hay que corregir hoy en HISTORIAN03.
 // Resumen por gravedad, por regla y por central; salud de los datos; lo que hay que ordenar en TRAZA, y la lista de hallazgos.
-import { $, esc, fmt, fecha, hace, api, icono, GRAVEDAD, abrirFicha, actualizarCuentas } from "../traza.js";
+import { $, esc, fmt, fecha, hace, api, icono, GRAVEDAD, actualizarCuentas, avisar } from "../comun.js";
+import { abrirFicha } from "../ficha.js";
 
 const GRUPOS = { datos: "Datos", configuracion: "Configuración", nombre: "Nombre · se resuelve en el Taller" };
 const SALUD = [["ok", "Bien", "var(--bien)"], ["calidad_mala", "Calidad mala", "var(--alta)"], ["sin_actualizar", "Sin actualizar", "var(--media)"],
@@ -174,6 +175,6 @@ function pintarLista() {
 
 async function evaluar() {
   const b = $("#evaluar", raiz); b.disabled = true; b.innerHTML = `${icono("refrescar")} Evaluando…`;
-  try { await api("/api/situacion/evaluar", { method: "POST" }); await cargarResumen(); }
-  catch (e) { b.disabled = false; b.textContent = "Evaluar ahora"; alert(e.message); }
+  try { await api("/api/situacion/evaluar", { metodo: "POST" }); avisar("Situación evaluada de nuevo."); await cargarResumen(); }
+  catch (e) { b.disabled = false; b.textContent = "Evaluar ahora"; avisar(e.message, "error"); }
 }

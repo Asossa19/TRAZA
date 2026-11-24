@@ -164,7 +164,7 @@ Cada etapa termina con:
 
 | Etapa | Contenido | Cierre |
 |---|---|---|
-| Estado | **T0 hecha (24-11-2026, commit 60aa765). T1 hecha (24-11-2026):** cascarón y Situación en la instancia de desarrollo; falta la revisión manual de una central por el responsable | |
+| Estado | **T0 hecha (24-11-2026, commit 60aa765). T1 hecha (24-11-2026, e509a92):** cascarón y Situación; falta la revisión manual de una central por el responsable. **T2 hecha (24-11-2026):** Tags, ficha con acciones, Cambios y alertas y Administración nativos; `/catalogo` retirado | |
 | T0 | Mover el Gestor a `Traza/`, instancia de desarrollo (puerto 5070, bases de prueba). El Taller sale del reporte a su propia dirección, sin cambios | Todo funciona igual que en 5080 |
 | T1 | **Cascarón** (menú, búsqueda Ctrl+K, ficha lateral, tema) + **Situación** con las reglas de la sección 3 | Las cifras coinciden con una revisión manual de una central |
 | T2 | Tags y Cambios y alertas dentro del cascarón (se retira `/catalogo` como página suelta) | Todo lo de `/catalogo` está en el portal |

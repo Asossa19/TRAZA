@@ -19,6 +19,20 @@
 >   - API (solo administradores): `GET /api/situacion`, `/api/situacion/hallazgos?regla=&gravedad=a,b&central=&q=&pagina=`, `/api/situacion/tag/{tid}`, `/api/situacion/origen/{tid}`, `/api/situacion/buscar?q=`, `POST /api/situacion/evaluar`, y `GET /api/portal`.
 >   - Primera evaluación (base de prueba, revisiones del 23-11): 4.957 tags, 1.852 con algo que corregir; 390 críticos, 1.722 altos, 500 medios y 0 bajos, más 372 de nombre (Taller).
 >   - Cotejo con el análisis del 29-10: rango 0 a 1 = 853 (igual); unidades = 484 (217 «t/h» + 94 «units/s» + 173 «None», igual); descripción vacía 249 (247); dirección repetida 93 y topics «old» 149 (iguales al LEEME). Las descripciones dañadas dan 0: el daño era de la exportación, no del Historian. «Tag de prueba» solo busca «test», porque «PRUEBA» aparece en señales reales de Doña Julia.
+>
+> **Etapa T2 (24-11-2026): Tags, Cambios y alertas y Administración son vistas propias del portal.**
+> - **Tags** (`web\app\vistas\tags.js`): todo el catálogo con filtros (texto, central, estado, clasificación, salud), páginas de 100 y accesos rápidos (vigentes, Sys*, de baja, fichas sin tag, clasificación incompleta, corrección manual, excepciones).
+> - **Ficha** (`web\app\ficha.js`), la misma en todo el portal:
+>   - corregir o quitar la clasificación manual;
+>   - agregar, cambiar o quitar la excepción de salud;
+>   - confirmar un renombre;
+>   - agregar o quitar de seguimiento;
+>   - ver la historia completa (versiones con sus cambios y atributos) y las alertas del tag.
+>   - Cada formulario valida antes de enviar.
+> - **Cambios y alertas** (`vistas\alertas.js`): pendientes, revisadas o todas; filtro por tipo y texto; detalle desplegable con enlaces a la ficha de cada tag; selección de varias y «Marcar como revisadas» con comentario obligatorio.
+> - **Administración** (`vistas\admin.js`): estado de la conexión a HISTORIAN03, las tres tareas diarias con «Revisar ahora», las últimas revisiones, la lista de seguimiento (pasa a Gráficas en T4) y la bitácora de consultas.
+> - **Se retiró `/catalogo`:** redirige a `/#/tags`. Se borraron `web\catalogo.html`, `web\pestanas.html` y `web\integracion.js`, y el Taller ya no lleva dentro las pestañas «Catálogo vivo» y «Gráficas». La API `/api/catalogo/*` no cambió.
+> - Frontend en módulos: `comun.js` (utilidades y avisos), `ficha.js`, `traza.js` (cascarón) y `vistas\*.js`.
 > - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.
