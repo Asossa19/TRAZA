@@ -393,58 +393,83 @@ async function sensor(v, [id]) {
   clicFilas(v);
 }
 
-/* ================= Pruebas (por rondas) =================
-   La pestaña Pruebas muestra las rondas; cada ronda se despliega con sus pruebas. Al final, «Sin ronda» (fuera de ronda y libres).
+/* ================= Pruebas (por año y por rondas) =================
+   La pestaña Pruebas agrupa por año (carpeta desplegable) y, dentro, por ronda; cada ronda se despliega con sus pruebas. «Sin ronda» por año.
    La lista plana con filtros sigue en #/pruebas?vista=lista (y con ?estado= o ?ronda_id=). Las rondas desplegadas quedan en
    la dirección (?abiertas=), así al volver de una prueba siguen abiertas. */
 async function pruebas(v, _, prm) {
   if (prm.vista === 'lista' || prm.estado || prm.ronda_id) return pruebasLista(v, _, prm);
   const [todas, centrales, sinRondaT] = await Promise.all([api('/api/rondas?cerradas=true'), api('/api/centrales'), api('/api/pruebas?ronda_id=0&simuladas=true&limite=2000')]);
-  const anios = [...new Set(todas.map(r => r.inicio.slice(0, 4)))].sort().reverse();
-  const lista = todas.filter(r => (!prm.central || r.central === prm.central) && (!prm.anio || r.inicio.startsWith(prm.anio)) && (!prm.er || r.estado === prm.er))
+  // Año de una ronda: el de su fecha de inicio (una ronda creada en el Calendario para 2027 aparece sola en la carpeta 2027).
+  const rondas = todas.filter(r => (!prm.central || r.central === prm.central) && (!prm.er || r.estado === prm.er))
     .sort((a, b) => b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
   const sinRonda = sinRondaT.filter(p => !prm.central || p.central === prm.central);
+  const anioP = p => String(new Date(p.inicio).getFullYear());
+  const anios = [...new Set([...rondas.map(r => r.inicio.slice(0, 4)), ...(prm.er ? [] : sinRonda.map(anioP))])].sort().reverse();
+  // Qué está abierto: en la dirección (?anios=…&abiertas=…) para volver igual desde una prueba. Por defecto, el año actual.
+  const hoyA = String(new Date().getFullYear());
+  const aniosAb = new Set(prm.anios !== undefined ? prm.anios.split(',').filter(Boolean) : [anios.includes(hoyA) ? hoyA : anios[0]].filter(Boolean));
   const abiertas = new Set((prm.abiertas || '').split(',').filter(Boolean));
   const col = YO.admin ? 8 : 7;
-  const fila = (clave, celdas) => `<tr class="clic grupo" data-grupo="${clave}"><td><span class="flecha-grupo">${abiertas.has(clave) ? '▾' : '▸'}</span></td>${celdas}</tr>
-    <tr class="detalle-grupo" data-detalle="${clave}" ${abiertas.has(clave) ? '' : 'hidden'}><td colspan="${col}"><div class="vacio">Cargando…</div></td></tr>`;
+  const porAprobar = ps => ps.filter(p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada')).length;
   const pruebasTxt = (n, pend) => `<b>${n}</b>${pend ? ` ${chip('recibida', pend + ' por aprobar')}` : ''}`;
+  const fila = (clave, anio, celdas) => `<tr class="clic grupo" data-grupo="${clave}" data-anio="${anio}" ${aniosAb.has(anio) ? '' : 'hidden'}>
+      <td style="padding-left:22px"><span class="flecha-grupo">${abiertas.has(clave) ? '▾' : '▸'}</span></td>${celdas}</tr>
+    <tr class="detalle-grupo" data-detalle="${clave}" data-anio="${anio}" ${aniosAb.has(anio) && abiertas.has(clave) ? '' : 'hidden'}><td colspan="${col}"><div class="vacio">Cargando…</div></td></tr>`;
+  const bloqueAnio = a => {
+    const rs = rondas.filter(r => r.inicio.startsWith(a)), sr = prm.er ? [] : sinRonda.filter(p => anioP(p) === a);
+    const n = rs.reduce((s, r) => s + r.n_pruebas, 0) + sr.length, pend = rs.reduce((s, r) => s + r.n_por_aprobar, 0) + porAprobar(sr);
+    const aprob = rs.reduce((s, r) => s + r.n_aprobadas, 0) + sr.filter(p => p.estado === 'aprobada').length;
+    return `<tr class="clic anio" data-anio-grupo="${a}"><td><span class="flecha-grupo">${aniosAb.has(a) ? '▾' : '▸'}</span></td>
+        <td colspan="${col - 1}"><b style="font-size:15px">📁 ${a}</b> <span class="sub">· ${rs.length} ronda${rs.length === 1 ? '' : 's'} · ${n} prueba${n === 1 ? '' : 's'}${aprob ? ` · ${aprob} aprobada${aprob === 1 ? '' : 's'}` : ''}</span>${pend ? ' ' + chip('recibida', pend + ' por aprobar') : ''}</td></tr>
+      ${rs.map(r => fila(String(r.id), a, `<td><b>${esc(r.nombre)}</b><div class="sub">${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div></td>
+        <td>${esc(r.central)}</td><td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td>${pruebasTxt(r.n_pruebas, r.n_por_aprobar)}</td>
+        <td style="min-width:150px">${avanceAprobado(r)}</td>${YO.admin ? `<td><a href="#/ronda/${r.id}" onclick="event.stopPropagation()">Informe general</a></td>` : ''}`)).join('')}
+      ${sr.length ? fila('sin' + a, a, `<td><b>Sin ronda</b><div class="sub">Fuera de ronda y pruebas libres de ${a}</div></td><td>${esc(prm.central || '—')}</td><td>—</td><td></td>
+        <td>${pruebasTxt(sr.length, porAprobar(sr))}</td><td></td>${YO.admin ? '<td></td>' : ''}`) : ''}
+      ${rs.length || sr.length ? '' : `<tr data-anio="${a}" ${aniosAb.has(a) ? '' : 'hidden'}><td colspan="${col}" class="vacio">Sin rondas.</td></tr>`}`;
+  };
   v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2><span style="flex:1"></span><a class="boton" href="#/pruebas?vista=lista">Ver como lista</a>
       ${YO.admin ? '<a class="boton" href="#/archivo">Archivo del servidor</a>' : ''}</div>
     <form class="filtros tarjeta" id="fR">
       <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
-      <label>Año<select name="anio"><option value="">Todos</option>${anios.map(a => `<option ${a === prm.anio ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
       <label>Estado de la ronda<select name="er"><option value="">Todos</option>${Object.entries(EST_RONDA).map(([k, t]) => `<option value="${k}" ${k === prm.er ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <span class="sub">${lista.length} rondas · haga clic en una ronda para ver sus pruebas</span></form>
+      <span class="sub">${rondas.length} rondas en ${anios.length} año${anios.length === 1 ? '' : 's'} · clic en un año para ver sus rondas, y en una ronda para ver sus pruebas</span></form>
     <section class="tarjeta tabla-env"><table><thead><tr><th></th><th>Ronda</th><th>Central</th><th>Fechas</th><th>Estado</th><th>Pruebas</th><th>Tags con prueba aprobada</th>${YO.admin ? '<th></th>' : ''}</tr></thead><tbody>
-      ${lista.map(r => fila(String(r.id), `<td><b>${esc(r.nombre)}</b><div class="sub">${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div></td>
-        <td>${esc(r.central)}</td><td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td>${pruebasTxt(r.n_pruebas, r.n_por_aprobar)}</td>
-        <td style="min-width:150px">${avanceAprobado(r)}</td>${YO.admin ? `<td><a href="#/ronda/${r.id}" onclick="event.stopPropagation()">Informe general</a></td>` : ''}`)).join('')}
-      ${!prm.er && !prm.anio && sinRonda.length ? fila('sin', `<td><b>Sin ronda</b><div class="sub">Fuera de ronda y pruebas libres</div></td><td>${esc(prm.central || '—')}</td><td>—</td><td></td>
-        <td>${pruebasTxt(sinRonda.length, sinRonda.filter(p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada')).length)}</td><td></td>${YO.admin ? '<td></td>' : ''}`) : ''}
-      ${lista.length || sinRonda.length ? '' : `<tr><td colspan="${col}" class="vacio">No hay rondas con ese filtro.</td></tr>`}
+      ${anios.map(bloqueAnio).join('') || `<tr><td colspan="${col}" class="vacio">No hay rondas con ese filtro.</td></tr>`}
     </tbody></table></section>`;
   $('#fR').onchange = e => location.hash = '#/pruebas?' + new URLSearchParams([...new FormData(e.currentTarget)].filter(([, x]) => x));
+  const recordar = () => {   // sin recargar: solo la dirección, para volver a encontrarlo igual
+    const q = new URLSearchParams(Object.entries({ ...prm, anios: [...aniosAb].join(','), abiertas: [...abiertas].join(',') }).filter(([k, x]) => x || k === 'anios'));
+    history.replaceState(null, '', '#/pruebas?' + q);
+    if (pila.length) pila[pila.length - 1].hash = location.hash;
+  };
   const cargadas = new Set();
   async function abrir(clave) {
     const d = v.querySelector(`[data-detalle="${clave}"] > td`);
-    if (cargadas.has(clave)) return; cargadas.add(clave);
+    if (!d || cargadas.has(clave)) return; cargadas.add(clave);
     try {
-      const ps = clave === 'sin' ? sinRonda : await api(`/api/pruebas?ronda_id=${clave}&simuladas=true&limite=2000`);
-      d.innerHTML = ps.length ? tablaPruebas(ps, clave === 'sin') : '<div class="vacio">Esta ronda todavía no tiene pruebas.</div>';
+      const sin = clave.startsWith('sin');
+      const ps = sin ? sinRonda.filter(p => anioP(p) === clave.slice(3)) : await api(`/api/pruebas?ronda_id=${clave}&simuladas=true&limite=2000`);
+      d.innerHTML = ps.length ? tablaPruebas(ps, sin) : '<div class="vacio">Esta ronda todavía no tiene pruebas.</div>';
       clicFilas(d);
     } catch (e) { d.innerHTML = `<div class="aviso err">${esc(e.message)}</div>`; cargadas.delete(clave); }
   }
+  v.querySelectorAll('tr.anio').forEach(tr => tr.onclick = () => {
+    const a = tr.dataset.anioGrupo, abrirA = !aniosAb.has(a);
+    if (abrirA) aniosAb.add(a); else aniosAb.delete(a);
+    tr.querySelector('.flecha-grupo').textContent = abrirA ? '▾' : '▸';
+    v.querySelectorAll(`tr[data-anio="${a}"]`).forEach(x => { x.hidden = !abrirA || (x.classList.contains('detalle-grupo') && !abiertas.has(x.dataset.detalle)); });
+    if (abrirA) [...abiertas].forEach(abrir);
+    recordar();
+  });
   v.querySelectorAll('tr.grupo').forEach(tr => tr.onclick = () => {
     const k = tr.dataset.grupo, d = v.querySelector(`[data-detalle="${k}"]`);
     d.hidden = !d.hidden; tr.querySelector('.flecha-grupo').textContent = d.hidden ? '▸' : '▾';
     if (d.hidden) abiertas.delete(k); else { abiertas.add(k); abrir(k); }
-    // Se recuerdan en la dirección (sin recargar) para volver a encontrarlas abiertas.
-    const q = new URLSearchParams(Object.entries({ ...prm, abiertas: [...abiertas].join(',') }).filter(([, x]) => x));
-    history.replaceState(null, '', '#/pruebas' + (q.toString() ? '?' + q : ''));
-    if (pila.length) pila[pila.length - 1].hash = location.hash;
+    recordar();
   });
-  abiertas.forEach(abrir);
+  [...abiertas].filter(k => !v.querySelector(`[data-detalle="${k}"]`)?.hidden).forEach(abrir);
 }
 /* Lista plana de pruebas con filtros (estado, central, ronda). */
 async function pruebasLista(v, _, prm) {
