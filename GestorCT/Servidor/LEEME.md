@@ -1,6 +1,6 @@
 # Gestor CT · servidor central
 
-Aplicación web con **base de datos propia** (SQLite, `datos\gestorct.db`). Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestras), las rondas, los usuarios y una bitácora. La visión general está en `..\LEEME.md`.
+Aplicación web con **base de datos propia**, según `GestorCT:Motor`: SQL Server Express (base `GestorCT`, ver *Base en SQL Server*) o el archivo SQLite original `datos\gestorct.db`. Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestras), las rondas, los usuarios y una bitácora. La visión general está en `..\LEEME.md`.
 
 - **Nunca abre la base del Gestor de Tags.** Lee su API `GET /api/v1/tags?unidad=°C` con la cuenta de servicio y guarda una copia de referencia en la tabla `tags`.
   - El Gestor CT agrega a esa copia datos propios: `aplica` y `motivo_no_aplica`, por ejemplo para un RTD de estator no extraíble.
@@ -53,15 +53,109 @@ Todas las respuestas usan **snake_case**.
 | Clave | Para qué |
 |---|---|
 | `Autenticacion` | `Windows` (normal) o `Desarrollo` (usuario fijo, solo localhost; la Estación puede mandar `X-Usuario-Dev`) |
-| `BaseDatos`, `Respaldos`, `RespaldosConservar` | Archivo SQLite y respaldos diarios con `VACUUM INTO` (se conservan 30) |
+| `Motor` | `SqlServer` o `SQLite` (el archivo original). Hoy: `SQLite`, hasta hacer el cambio (ver *Base en SQL Server*) |
+| `ConexionSql` | Cadena de conexión de SQL Server (con `Motor = SqlServer`): `Server=localhost;Database=GestorCT;Integrated Security=true;TrustServerCertificate=true;Encrypt=false`. Rechaza servidores del Historian y la base del Gestor de Tags |
+| `BaseDatos` | Archivo SQLite (con `Motor = SQLite`, o como origen de `migrar-sqlserver`) |
+| `Respaldos`, `RespaldosConservar` | Carpeta y cantidad de respaldos diarios que se conservan (30). Ver *Respaldos* |
 | `Owners`, `Nombres` | Cuentas owner y nombres visibles |
 | `GrupoPermitido` | Opcional: grupo de AD autorizado |
 | `GestorTags:Url`, `Unidad`, `SincronizarCadaMin` | De dónde se leen los tags y cada cuánto |
 | `IntervaloDias`, `AvisoDias` | Intervalo de calibración y aviso |
 
+## Respaldos
+
+- **Automáticos**, en `datos\respaldos\`, cada vez que el último tiene 24 h o más.
+  - Se revisa al iniciar y cada 30 min, según la hora real del archivo, así que funciona aunque la PC pase la noche en reposo. Desde el 24-11-2026. Antes se esperaban 24 h seguidas, que el reposo no contaba, y por eso no hubo respaldos del 20 al 24-11-2026. Es el mismo arreglo que el del Gestor de Tags.
+  - Formato según el motor:
+    - con SQLite: `gestorct_AAAAMMDD_HHMM.db`, una copia consistente hecha con `VACUUM INTO`;
+    - con SQL Server: `gestorct_AAAAMMDD_HHMM.json.gz`, un respaldo portátil con las 16 tablas, incluidas las fotos y los cuerpos de las pruebas. Pesa unos 0,6 MB con los datos de hoy y se restaura con `importar-respaldo` en cualquier SQL Server 2017 o posterior.
+  - Se conservan los `RespaldosConservar` (30) más recientes, contando los dos formatos.
+
+## Base en SQL Server
+
+La aplicación crea sola la base la primera vez y aplica las migraciones pendientes al iniciar. Cada versión queda anotada en `dbo.version_esquema` (hoy: versión 1). La base nueva:
+- usa la intercalación `Modern_Spanish_CI_AS`;
+- tiene nivel de compatibilidad 140 (SQL Server 2017), así se puede mudar a la instancia de TI (ficha #500001123);
+- usa recuperación simple, `AUTO_CLOSE` desactivado y lecturas sin bloqueo (`READ_COMMITTED_SNAPSHOT`), como el modo WAL de SQLite.
+
+Cada sistema tiene **su propia base**: `GestorCT` y `GestorCT_prueba` para el Gestor CT, `GestorTags` para el Gestor de Tags. El Gestor CT se niega a usar una base cuyo nombre empiece con `GestorTags` y cualquier servidor con "HISTORIAN" en el nombre.
+
+**Esquema (`dbo`).** Las mismas 16 tablas, columnas y orden de columnas que el archivo SQLite. Así la API responde **byte por byte igual** con los dos motores. Las decisiones:
+
+| Tema | En SQLite | En SQL Server | Por qué |
+|---|---|---|---|
+| Enteros y 0/1 | `INTEGER` | `bigint` | La API sigue devolviendo números (`"simulada":0`), no `true/false` |
+| Decimales | `REAL` | `float` | Mismo doble de 64 bits |
+| Fechas | Texto ISO-8601 | Texto ISO-8601, `nvarchar(40)` con intercalación binaria | Se guardan, comparan y devuelven igual: `AAAA-MM-DD` (rondas, certificados) o `AAAA-MM-DDTHH:MM:SS.fffZ` (UTC) |
+| Claves, códigos (`tid`, `central`, `estado`, cuentas) | Comparación exacta | `Latin1_General_100_BIN2` | Mismo orden y misma comparación exacta que SQLite |
+| Textos libres (nombres, notas, motivos) | — | Intercalación de la base | Sin distinguir mayúsculas. Reemplaza al `COLLATE NOCASE` de fabricante + serie (sensores) y serie (patrones) |
+| Id automático | `INTEGER PRIMARY KEY` | `bigint IDENTITY` | Se conservan los id al importar |
+| Muestras | `WITHOUT ROWID` | Clave agrupada `(prueba_id, i)` con compresión de página | Entran por carga masiva (`SqlBulkCopy`) en la misma transacción de la prueba |
+| Blobs | `BLOB` | `varbinary(max)` | — |
+
+**Consultas.** Son las mismas en los dos motores. Las que eran propias de SQLite se cambiaron así:
+- `INSERT OR IGNORE` se cambió por `INSERT … SELECT … WHERE NOT EXISTS`;
+- `ON CONFLICT … DO UPDATE` se cambió por `UPDATE` seguido de `INSERT … WHERE NOT EXISTS`;
+- estas cuatro cambian según el motor (`Db.Lim`, `Db.Insertar`, `Db.Nocase`):
+  - `LIMIT n` / `OFFSET 0 ROWS FETCH NEXT n ROWS ONLY`;
+  - `last_insert_rowid()` / `SCOPE_IDENTITY()`;
+  - `||` / `+`;
+  - `COLLATE NOCASE` / la intercalación de la columna.
+
+SQL Server no guarda NaN ni infinito. Por eso:
+- en los dos motores, un NaN o un infinito que llegue en puntos, descartes o tags queda como NULL (SQLite ya guardaba NaN como NULL);
+- sensores y patrones rechazan esos valores.
+
+**Comandos** (`dotnet run -- <comando>` o el ejecutable publicado; no levantan la web):
+
+| Comando | Qué hace |
+|---|---|
+| `migrar-sqlserver [--desde <archivo.db>] [--reemplazar]` | Copia el archivo SQLite a la base de `ConexionSql` y verifica, tabla por tabla, la cantidad de filas, una huella SHA-256 del contenido y los contadores de identidad. El archivo SQLite se abre **en solo lectura** |
+| `verificar [--desde <archivo.db>]` | Repite la comparación sin escribir nada |
+| `exportar <archivo.json.gz>` | Respaldo portátil de la base configurada (`Motor`) |
+| `importar-respaldo <archivo> [--reemplazar]` | Carga un respaldo portátil en la base de `ConexionSql` y lo verifica. Sirve para mudar la base a la instancia de TI |
+
+Sin `--reemplazar`, ninguna carga escribe en una base que ya tenga datos.
+
+**`pruebas\capturar_api.ps1`** guarda todas las respuestas GET de la API (unas 850) en una carpeta y compara dos capturas. Ignora `ultima` de cada usuario, que cambia en cada pedido, y la versión del servidor. Ejemplo:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File pruebas\capturar_api.ps1 -Url http://localhost:5082 -Carpeta datos\api_antes
+powershell -ExecutionPolicy Bypass -File pruebas\capturar_api.ps1 -Comparar datos\api_antes,datos\api_despues
+```
+
+**Pruebas del 24-11-2026** en `GestorCT_prueba`, con el servidor en 5092 y la Estación en 5091. No se tocaron las bases reales.
+1. Copia del respaldo del 20-11-2026 cargada con `migrar-sqlserver`: 2.762 filas, las 16 tablas iguales.
+2. La misma copia servida a la vez:
+   - con SQLite en 5093 y con SQL Server en 5092: **843 de 843 respuestas idénticas**;
+   - con 49 escrituras iguales en los dos (usuarios, sensores con mayúsculas distintas y NaN, instalaciones y traslados, rondas puntuales con choque de nombre y de fechas, patrones, pruebas con 3.000 muestras, repetidas y en conflicto, revisión, asociación, descartes, alcance, calibración del pozo): mismas respuestas, y después **850 de 850 respuestas iguales** sin contar las horas.
+3. `exportar` y luego `importar-respaldo --reemplazar`:
+   - sin `--reemplazar` se niega;
+   - con `--reemplazar` restaura las 5.864 filas, todas iguales.
+4. Estación en 5091 contra el servidor en 5092:
+   - reenvió sus 10 pruebas reales (acuse con huella verificada);
+   - envió 2 pruebas nuevas;
+   - el puente `/api/ct/…` responde;
+   - la sincronización con el Gestor de Tags trajo 261 tags.
+5. Ensayo del corte con los datos reales: `migrar-sqlserver --desde datos\gestorct.db` (solo lectura, con el servidor real corriendo) cargó **2.768 filas, las 16 tablas iguales**, y la API respondió sin errores (844 respuestas).
+   - Ojo: el WAL del archivo real cambia cada minuto, porque cada pedido de la Estación actualiza `usuarios.ultima`. El corte se hace con el servidor detenido.
+
+**Paso del Gestor CT real a SQL Server (pendiente, con autorización):**
+1. Detener el servidor (5082). La Estación guarda y reintenta sola sus envíos pendientes.
+2. Copiar `datos\gestorct.db` (y `-wal`/`-shm` si quedaron) a `datos\respaldos\antes_sqlserver_AAAAMMDD\`.
+3. `dotnet run -- migrar-sqlserver`. Tiene que decir "Verificación: todo coincide".
+4. Poner `"Motor": "SqlServer"` en `appsettings.json` e iniciar con `iniciar.ps1`.
+5. Comparar la API con `capturar_api.ps1`: una captura antes del paso 1 contra otra después del paso 4. Fijarse en la Estación (5081) y en la sincronización.
+
+`datos\gestorct.db` queda intacto. Para volver atrás, se pone `Motor = SQLite`, pero se pierde lo que se haya escrito en SQL Server desde el cambio.
+
+**Base de prueba:** `GestorCT_prueba` tiene hoy una copia de los datos reales al 24-11-2026. `iniciar.ps1 -Desarrollo` la usa sola.
+
 ## Pasar al servidor de la empresa
 
 Se hace igual que con el Gestor de Tags: IIS con el *ASP.NET Core Hosting Bundle 10*, **Autenticación de Windows habilitada y anónima deshabilitada**, grupo de aplicaciones *AlwaysRunning*, permiso de modificación sobre `datos\` y HTTPS.
+- Con `Motor = SqlServer`, la identidad del grupo de aplicaciones necesita además un login en la instancia de TI con `db_owner` sobre `GestorCT`, porque las migraciones crean tablas.
+- La base se muda con `exportar` + `importar-respaldo`.
 
 ```powershell
 dotnet publish -c Release -o publicar

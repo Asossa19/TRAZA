@@ -1,9 +1,13 @@
 // Gestor CT · Gestor de Calibraciones de Temperatura · servidor central.
-// - Base de datos propia (SQLite, GestorCT:BaseDatos): sensores, instalaciones, pruebas, rondas, usuarios y bitácora.
+// - Base de datos propia: sensores, instalaciones, pruebas, rondas, usuarios y bitácora. Según GestorCT:Motor, en
+//   SQL Server ("SqlServer", GestorCT:ConexionSql, base GestorCT; ver BaseSqlServer.cs) o en el archivo SQLite original
+//   ("SQLite", GestorCT:BaseDatos). Las consultas son las mismas; solo cambian LIMIT, el id nuevo, || y COLLATE NOCASE (Db.Lim, ...).
 // - Los tags (con su ID estable TG-000123) se copian de la API del Gestor de Tags (/api/v1/tags). Nunca se abre su base.
 // - Usuarios: cuenta de Windows (Negotiate). Roles: owner (configuración), admin y tecnico (asignados en la página).
 // - Las Estaciones (PC conectada al pozo) envían cada prueba completa; el servidor responde un acuse con la huella SHA-256
 //   de los bytes recibidos, y la Estación solo marca la prueba como "recibida" si la huella coincide con la suya.
+using System.Data;
+using System.Data.Common;
 using System.Globalization;
 using System.IO.Compression;
 using System.Net;
@@ -14,6 +18,7 @@ using System.Text.Json.Serialization;
 using Dapper;
 using GestorCT;
 using Microsoft.AspNetCore.Authentication.Negotiate;
+using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,7 +27,64 @@ var root = builder.Environment.ContentRootPath;
 string Abs(string p) => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(root, p));
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-var db = new Db(Abs(cfg.BaseDatos));
+/* ---- Comandos (no levantan la web) ----
+   migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  copia el archivo SQLite (abierto en solo lectura) a la base de ConexionSql
+                                                           y verifica tabla por tabla filas y contenido
+   verificar [--desde <archivo.db>]                       vuelve a comparar el archivo SQLite con la base de ConexionSql (no escribe)
+   exportar <archivo.json.gz>                             respaldo portátil de la base configurada (Motor)
+   importar-respaldo <archivo> [--reemplazar]             carga un respaldo portátil en la base de ConexionSql y lo verifica
+   Sin --reemplazar, ninguna carga escribe en una base que ya tenga datos. */
+if (args.Length > 0 && args[0] is "migrar-sqlserver" or "verificar" or "exportar" or "importar-respaldo")
+{
+    string? Arg(string nombre) { var i = Array.IndexOf(args, nombre); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+    var reemplazar = args.Contains("--reemplazar");
+    try
+    {
+        switch (args[0])
+        {
+            case "migrar-sqlserver":
+            case "verificar":
+                {
+                    var archivo = Abs(Arg("--desde") ?? cfg.BaseDatos);
+                    var cs = BaseSqlServer.Preparar(cfg.ConexionSql);
+                    var origen = Traspaso.LeerSqlite(archivo);
+                    Console.WriteLine($"Origen  SQLite {archivo} (solo lectura): {origen.Resumen()}");
+                    Console.WriteLine($"Destino {BaseSqlServer.Describir(cs)}");
+                    if (args[0] == "migrar-sqlserver")
+                    {
+                        foreach (var a in Traspaso.Cargar(cs, origen, reemplazar)) Console.WriteLine("  Aviso: " + a);
+                        Console.WriteLine("Cargado. Verificación:");
+                    }
+                    if (!Traspaso.Verificar(origen, cs, Console.Out)) Environment.ExitCode = 1;
+                    break;
+                }
+            case "exportar":
+                {
+                    if (args.Length < 2 || args[1].StartsWith("--")) { Console.WriteLine("Uso: exportar <archivo.json.gz>"); Environment.ExitCode = 1; return; }
+                    var sql = string.Equals(cfg.Motor, "SqlServer", StringComparison.OrdinalIgnoreCase);
+                    var v = sql ? Traspaso.LeerSqlServer(BaseSqlServer.Preparar(cfg.ConexionSql)) : Traspaso.LeerSqlite(Abs(cfg.BaseDatos));
+                    Traspaso.Escribir(v, Path.GetFullPath(args[1]));
+                    Console.WriteLine($"Respaldo de {v.Origen}: {v.Resumen()} → {Path.GetFullPath(args[1])} ({new FileInfo(Path.GetFullPath(args[1])).Length:N0} bytes)");
+                    break;
+                }
+            case "importar-respaldo":
+                {
+                    if (args.Length < 2 || args[1].StartsWith("--")) { Console.WriteLine("Uso: importar-respaldo <archivo> [--reemplazar]"); Environment.ExitCode = 1; return; }
+                    var cs = BaseSqlServer.Preparar(cfg.ConexionSql);
+                    var v = Traspaso.LeerArchivo(Path.GetFullPath(args[1]));
+                    Console.WriteLine($"Respaldo {args[1]} ({v.Motor}, {v.Generado}): {v.Resumen()}");
+                    foreach (var a in Traspaso.Cargar(cs, v, reemplazar)) Console.WriteLine("  Aviso: " + a);
+                    Console.WriteLine($"Cargado en {BaseSqlServer.Describir(cs)}. Verificación:");
+                    if (!Traspaso.Verificar(v, cs, Console.Out)) Environment.ExitCode = 1;
+                    break;
+                }
+        }
+    }
+    catch (Exception e) { Console.WriteLine("Error: " + e.Message); Environment.ExitCode = 1; }
+    return;
+}
+
+var db = Db.Abrir(cfg, Abs);
 var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);
 if (!dev)
 {
@@ -117,8 +179,8 @@ app.MapPut("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta, UsuarioDto
     var nombre = string.IsNullOrWhiteSpace(d.Nombre) ? null : d.Nombre.Trim();
     if (nombre?.Length > 80) return Err("El nombre puede tener hasta 80 caracteres.");
     var antes = db.Q("SELECT nombre, rol FROM usuarios WHERE cuenta=@c", new { c = cuenta }).FirstOrDefault();
-    db.X(@"INSERT INTO usuarios (cuenta, nombre, correo, rol, creado) VALUES (@c, COALESCE(@n,@c), @e, @r, @t)
-           ON CONFLICT(cuenta) DO UPDATE SET rol=@r, nombre=COALESCE(@n, nombre)", new { c = cuenta, n = nombre, e = cuenta + "@" + cfg.DominioCorreo, r = rol, t = Db.Ahora() });
+    db.X(@"UPDATE usuarios SET rol=@r, nombre=COALESCE(@n, nombre) WHERE cuenta=@c;
+           INSERT INTO usuarios (cuenta, nombre, correo, rol, creado) SELECT @c, COALESCE(@n,@c), @e, @r, @t WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE cuenta=@c)", new { c = cuenta, n = nombre, e = cuenta + "@" + cfg.DominioCorreo, r = rol, t = Db.Ahora() });
     db.Bitacora(u.Cuenta, antes == null ? "usuario.crear" : "usuario.editar", cuenta,
         $"rol {antes?["rol"] ?? "—"} → {rol}" + (nombre != null && nombre != (string?)antes?["nombre"] ? $"; nombre «{antes?["nombre"]}» → «{nombre}»" : ""));
     return Results.Json(db.Q("SELECT cuenta, nombre, correo, rol, creado, ultima FROM usuarios WHERE cuenta=@c", new { c = cuenta }).FirstOrDefault());
@@ -166,7 +228,7 @@ app.MapGet("/api/tags/{tid}", (string tid) =>
     if (t == null) return Err("No existe ese tag en el Gestor CT.", 404);
     var inst = db.Q(@"SELECT i.*, s.serie, s.tipo, s.elemento, s.fabricante, s.modelo, s.clase, u.nombre AS por_nombre FROM instalaciones i
         JOIN sensores s ON s.id=i.sensor_id LEFT JOIN usuarios u ON u.cuenta=i.por WHERE i.tid=@t ORDER BY i.desde DESC, i.id DESC", new { t = tid });
-    var pruebas = db.Q(Db.SqlPruebas + " WHERE p.tid=@t ORDER BY p.inicio DESC", new { t = tid });
+    var pruebas = db.Q(db.SqlPruebas + " WHERE p.tid=@t ORDER BY p.inicio DESC", new { t = tid });
     return Results.Json(new { tag = t, instalaciones = inst, pruebas });
 });
 // Asignación del técnico (opción C): si el tag está en una ronda en curso suya; si no, la prueba es "fuera de ronda" y pide motivo.
@@ -209,19 +271,19 @@ app.MapGet("/api/sensores/{id:long}", (long id) =>
         LEFT JOIN tags t ON t.tid=i.tid WHERE s.id=@id", new { id }).FirstOrDefault();
     if (s == null) return Err("No existe ese sensor.", 404);
     var inst = db.Q("SELECT i.*, t.tag, t.central FROM instalaciones i LEFT JOIN tags t ON t.tid=i.tid WHERE i.sensor_id=@id ORDER BY i.desde DESC, i.id DESC", new { id });
-    var pruebas = db.Q(Db.SqlPruebas + " WHERE p.sensor_id=@id ORDER BY p.inicio DESC", new { id });
+    var pruebas = db.Q(db.SqlPruebas + " WHERE p.sensor_id=@id ORDER BY p.inicio DESC", new { id });
     return Results.Json(new { sensor = s, instalaciones = inst, pruebas });
 });
 app.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
-    if (db.Q1<long?>("SELECT id FROM sensores WHERE fabricante=@f COLLATE NOCASE AND serie=@s COLLATE NOCASE", new { f = d.Fabricante, s = d.Serie }) is long ya)
+    if (db.Q1<long?>($"SELECT id FROM sensores WHERE fabricante=@f{db.Nocase} AND serie=@s{db.Nocase}", new { f = d.Fabricante, s = d.Serie }) is long ya)
         return Results.Json(new { error = $"Ya existe un sensor {d.Fabricante} con la serie {d.Serie}.", id = ya }, statusCode: 409);
-    var id = db.Q1<long>(@"INSERT INTO sensores (serie, tipo, elemento, fabricante, modelo, r0, hilos, clase, diametro_mm, longitud_mm, insercion_mm,
+    var id = db.Insertar(@"INSERT INTO sensores (serie, tipo, elemento, fabricante, modelo, r0, hilos, clase, diametro_mm, longitud_mm, insercion_mm,
         material_vaina, cabezal, cable_m, r_cable_ohm, rango_min, rango_max, notas, creado, creado_por, modificado, modificado_por)
         VALUES (@Serie,@Tipo,@Elemento,@Fabricante,@Modelo,@R0,@Hilos,@Clase,@DiametroMm,@LongitudMm,@InsercionMm,@MaterialVaina,@Cabezal,@CableM,@RCableOhm,
-        @RangoMin,@RangoMax,@Notas,@t,@u,@t,@u); SELECT last_insert_rowid();", d.Param(Db.Ahora(), u.Cuenta));
+        @RangoMin,@RangoMax,@Notas,@t,@u,@t,@u)", d.Param(Db.Ahora(), u.Cuenta));
     db.Bitacora(u.Cuenta, "sensor.crear", id.ToString(), $"{d.Fabricante} {d.Modelo} · {d.Serie}");
     return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
 });
@@ -229,7 +291,7 @@ app.MapPut("/api/sensores/{id:long}", (HttpContext ctx, long id, SensorDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
-    if (db.Q1<long?>("SELECT id FROM sensores WHERE fabricante=@f COLLATE NOCASE AND serie=@s COLLATE NOCASE AND id<>@id", new { f = d.Fabricante, s = d.Serie, id }) != null)
+    if (db.Q1<long?>($"SELECT id FROM sensores WHERE fabricante=@f{db.Nocase} AND serie=@s{db.Nocase} AND id<>@id", new { f = d.Fabricante, s = d.Serie, id }) != null)
         return Err($"Ya existe otro sensor {d.Fabricante} con la serie {d.Serie}.", 409);
     var antes = db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).FirstOrDefault();
     if (antes == null) return Err("No existe ese sensor.", 404);
@@ -289,11 +351,11 @@ app.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? 
     if (sensor_id != null) { w.Add("p.sensor_id=@sid"); prm.Add("sid", sensor_id); }
     if (simuladas != true) w.Add("p.simulada=0");
     prm.Add("lim", Math.Clamp(limite ?? 300, 1, 2000));
-    return Results.Json(db.Q(Db.SqlPruebas + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY p.inicio DESC LIMIT @lim", prm));
+    return Results.Json(db.Q(db.SqlPruebas + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY p.inicio DESC" + db.Lim("@lim"), prm));
 });
 app.MapGet("/api/pruebas/{id}", (string id, bool? muestras) =>
 {
-    var p = db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).FirstOrDefault();
+    var p = db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).FirstOrDefault();
     if (p == null) return Err("No existe esa prueba.", 404);
     var puntos = db.Q("SELECT * FROM puntos WHERE prueba_id=@id ORDER BY n", new { id });
     var sensor = db.Q("SELECT * FROM sensores WHERE id=@s", new { s = p["sensor_id"] }).FirstOrDefault();
@@ -315,11 +377,13 @@ app.MapPost("/api/descartes", (HttpContext ctx, DescarteEnvio d) =>
     var serie = d.SensorId == null ? null : db.Q1<string>("SELECT serie FROM sensores WHERE id=@s", new { s = d.SensorId });
     static string? Utc(string? s) => DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var x) ? x.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : null;
     d.Inicio = Utc(d.Inicio); d.Fin = Utc(d.Fin); d.Descartada = Utc(d.Descartada);
-    var n = db.X(@"INSERT OR IGNORE INTO descartes (prueba_id, tid, tag_nombre, central, sensor_id, sensor_serie, tecnico, estacion, inicio, fin, descartada, tipo, resultado,
+    // El mismo id se acepta una sola vez (sirve igual en SQLite y en SQL Server; las escrituras pasan de a una por Db.X).
+    var n = db.X(@"INSERT INTO descartes (prueba_id, tid, tag_nombre, central, sensor_id, sensor_serie, tecnico, estacion, inicio, fin, descartada, tipo, resultado,
           simulada, n_puntos, error_max, motivo, origen, hash, recibido)
-        VALUES (@id,@tid,@tag,@cen,@sid,@serie,@tec,@est,@ini,@fin,@des,@tipo,@res,@sim,@np,@em,@mot,@ori,@h,@t)",
+        SELECT @id,@tid,@tag,@cen,@sid,@serie,@tec,@est,@ini,@fin,@des,@tipo,@res,@sim,@np,@em,@mot,@ori,@h,@t
+        WHERE NOT EXISTS (SELECT 1 FROM descartes WHERE prueba_id=@id)",
         new { id, tid = tag?["tid"], tag = tag?["tag"], cen = tag?["central"], sid = d.SensorId, serie, tec = u.Cuenta, est = d.Estacion, ini = d.Inicio, fin = d.Fin, des = d.Descartada,
-            tipo = d.Tipo, res = d.Resultado, sim = d.Simulada ? 1 : 0, np = d.NPuntos, em = d.ErrorMax, mot = motivo.Length > 500 ? motivo[..500] : motivo, ori = d.Origen, h = d.Hash, t = Db.Ahora() });
+            tipo = d.Tipo, res = d.Resultado, sim = d.Simulada ? 1 : 0, np = d.NPuntos, em = Db.Finito(d.ErrorMax), mot = motivo.Length > 500 ? motivo[..500] : motivo, ori = d.Origen, h = d.Hash, t = Db.Ahora() });
     if (n > 0) db.Bitacora(u.Cuenta, "descarte.recibir", id, $"{tag?["tag"] ?? "prueba libre"} · {d.Origen} · {motivo}");
     return Results.Json(new { id, nuevo = n > 0 });
 });
@@ -338,7 +402,7 @@ app.MapGet("/api/descartes", (string? tid, long? sensor_id, string? central, str
     }
     prm.Add("lim", Math.Clamp(limite ?? 200, 1, 2000));
     return Results.Json(db.Q("SELECT d.*, u.nombre AS tecnico_nombre FROM descartes d LEFT JOIN usuarios u ON u.cuenta=d.tecnico"
-        + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY d.inicio DESC LIMIT @lim", prm));
+        + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY d.inicio DESC" + db.Lim("@lim"), prm));
 });
 // Fotos de la ficha del sensor (inmutables: quedan cubiertas por la huella del envío).
 app.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n) =>
@@ -355,15 +419,15 @@ app.MapGet("/api/patrones", (string? serie, string? fecha) =>
 {
     var f = DateOnly.TryParse(fecha, CultureInfo.InvariantCulture, out var d) ? d.ToString("yyyy-MM-dd") : DateTime.Today.ToString("yyyy-MM-dd");
     return Results.Json(db.Q("SELECT p.*, u.nombre AS creado_por_nombre FROM patrones p LEFT JOIN usuarios u ON u.cuenta=p.creado_por WHERE p.activo=1"
-        + (string.IsNullOrWhiteSpace(serie) ? "" : " AND p.serie=@s COLLATE NOCASE")
+        + (string.IsNullOrWhiteSpace(serie) ? "" : " AND p.serie=@s" + db.Nocase)
         + " ORDER BY CASE WHEN @f BETWEEN COALESCE(p.fecha_cal,'') AND COALESCE(p.vence,'') THEN 0 ELSE 1 END, p.fecha_cal DESC, p.id DESC", new { s = serie?.Trim(), f }));
 });
 app.MapPost("/api/patrones", (HttpContext ctx, PatronDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
-    var id = db.Q1<long>(@"INSERT INTO patrones (tipo, fabricante, modelo, serie, descripcion, certificado, laboratorio, fecha_cal, vence, u_k2, conversion, r0, alfa, delta, beta, notas, creado, creado_por, modificado, modificado_por)
-        VALUES ('sonda_referencia',@Fabricante,@Modelo,@Serie,@Descripcion,@Certificado,@Laboratorio,@FechaCal,@Vence,@UK2,@Conversion,@R0,@Alfa,@Delta,@Beta,@Notas,@t,@u,@t,@u); SELECT last_insert_rowid();",
+    var id = db.Insertar(@"INSERT INTO patrones (tipo, fabricante, modelo, serie, descripcion, certificado, laboratorio, fecha_cal, vence, u_k2, conversion, r0, alfa, delta, beta, notas, creado, creado_por, modificado, modificado_por)
+        VALUES ('sonda_referencia',@Fabricante,@Modelo,@Serie,@Descripcion,@Certificado,@Laboratorio,@FechaCal,@Vence,@UK2,@Conversion,@R0,@Alfa,@Delta,@Beta,@Notas,@t,@u,@t,@u)",
         new { d.Fabricante, d.Modelo, d.Serie, d.Descripcion, d.Certificado, d.Laboratorio, d.FechaCal, d.Vence, d.UK2, d.Conversion, d.R0, d.Alfa, d.Delta, d.Beta, d.Notas, t = Db.Ahora(), u = u.Cuenta });
     db.Bitacora(u.Cuenta, "patron.crear", id.ToString(), $"{d.Serie} · certificado {d.Certificado} · {d.FechaCal}…{d.Vence}");
     return Results.Json(db.Q("SELECT * FROM patrones WHERE id=@id", new { id }).First());
@@ -432,7 +496,7 @@ app.MapPost("/api/calibraciones-pozo", async (HttpContext ctx) =>
 const string SqlCalPozo = @"SELECT c.id, c.equipo_serie, c.equipo_idn, c.estacion, c.tecnico, ut.nombre AS tecnico_nombre, c.inicio, c.fin, c.terminacion, c.alcance, c.simulada,
     c.patron_id, c.conformidad, c.u_max, c.vence, c.hash, c.bytes, c.recibida, c.estado, c.revisor, ur.nombre AS revisor_nombre, c.revisada, c.observaciones
     FROM calibraciones_pozo c LEFT JOIN usuarios ut ON ut.cuenta=c.tecnico LEFT JOIN usuarios ur ON ur.cuenta=c.revisor";
-app.MapGet("/api/calibraciones-pozo", () => Results.Json(db.Q(SqlCalPozo + " ORDER BY c.inicio DESC LIMIT 200")));
+app.MapGet("/api/calibraciones-pozo", () => Results.Json(db.Q(SqlCalPozo + " ORDER BY c.inicio DESC" + db.Lim("200"))));
 app.MapGet("/api/calibraciones-pozo/{id}", (string id) =>
 {
     var c = db.Q(SqlCalPozo + " WHERE c.id=@id", new { id }).FirstOrDefault();
@@ -469,7 +533,7 @@ app.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto
     if (n == 0) return Err(cfg.PermitirAprobarSimuladas ? "La prueba no existe o ya fue revisada (una prueba revisada no se modifica)."
         : "La prueba no existe, es simulada o ya fue revisada (una prueba revisada no se modifica).", 409);
     db.Bitacora(u.Cuenta, "prueba." + est, id, obs);
-    return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+    return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 // Prueba libre (sensor sin tag): asociarla después a un tag. Queda como "prueba previa a la instalación".
 app.MapPost("/api/pruebas/{id}/asociar", (HttpContext ctx, string id, AsociarDto d) =>
@@ -484,7 +548,7 @@ app.MapPost("/api/pruebas/{id}/asociar", (HttpContext ctx, string id, AsociarDto
         new { t = d.Tid, n = t["tag"], c = t["central"], r = db.RondaPara((string?)t["central"], d.Tid, (string)p["inicio"]!), id });
     if (d.Instalar) { var r = db.Instalar(d.Tid!, Convert.ToInt64(p["sensor_id"]), "Instalado después de una prueba libre", u.Cuenta); if (r.error != null) return Err(r.error); }
     db.Bitacora(u.Cuenta, "prueba.asociar", id, d.Tid);
-    return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+    return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 
 /* ================= Rondas, calendario y tableros ================= */
@@ -494,8 +558,8 @@ app.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var e = d.Validar() ?? db.RondaChoca(d, null); if (e != null) return Err(e, 409);
-    var id = db.Q1<long>(@"INSERT INTO rondas (central, nombre, inicio, fin, tecnicos, notas, cerrada, tipo, creado, creado_por, modificado)
-        VALUES (@c,@n,@i,@f,@tec,@no,0,@tipo,@t,@u,@t); SELECT last_insert_rowid();",
+    var id = db.Insertar(@"INSERT INTO rondas (central, nombre, inicio, fin, tecnicos, notas, cerrada, tipo, creado, creado_por, modificado)
+        VALUES (@c,@n,@i,@f,@tec,@no,0,@tipo,@t,@u,@t)",
         new { c = d.Central, n = d.Nombre!.Trim(), i = d.Inicio, f = d.Fin, tec = string.Join(",", d.Tecnicos ?? []), no = d.Notas, tipo = d.Tipo, t = Db.Ahora(), u = u.Cuenta });
     db.GuardarTagsRonda(id, d);
     db.ReasignarRonda(d.Central!);
@@ -529,14 +593,14 @@ app.MapGet("/api/calendario", (string? mes) =>
     return Results.Json(db.Calendario(cfg, m));
 });
 app.MapGet("/api/bitacora", (HttpContext ctx, int? limite) => U(ctx).Admin
-    ? Results.Json(db.Q("SELECT b.*, u.nombre FROM bitacora b LEFT JOIN usuarios u ON u.cuenta=b.cuenta ORDER BY b.id DESC LIMIT @l", new { l = Math.Clamp(limite ?? 200, 1, 2000) }))
+    ? Results.Json(db.Q("SELECT b.*, u.nombre FROM bitacora b LEFT JOIN usuarios u ON u.cuenta=b.cuenta ORDER BY b.id DESC" + db.Lim("@l"), new { l = Math.Clamp(limite ?? 200, 1, 2000) }))
     : SoloAdmin());
 
 /* ================= Estación ================= */
 app.MapGet("/api/estacion/version", () => Results.Json(new { servidor = Ver.Servidor, estacion_minima = cfg.VersionEstacionMinima }));
 app.MapGet("/salud", () => Results.Text("ok"));
 
-app.Logger.LogInformation("Gestor CT · base {db} · autenticación {a} · Gestor de Tags {g}", Abs(cfg.BaseDatos), dev ? "DESARROLLO (solo esta PC)" : "Windows", cfg.GestorTags.Url);
+app.Logger.LogInformation("Gestor CT · base {db} · autenticación {a} · Gestor de Tags {g}", db.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows", cfg.GestorTags.Url);
 app.Run();
 
 /* ======================================================================== */
@@ -548,7 +612,9 @@ namespace GestorCT
     {
         public string Autenticacion { get; set; } = "Windows";
         public string UsuarioDesarrollo { get; set; } = "";
+        public string Motor { get; set; } = "SQLite";             // "SQLite" (archivo BaseDatos) o "SqlServer" (ConexionSql)
         public string BaseDatos { get; set; } = "datos/gestorct.db";
+        public string ConexionSql { get; set; } = "";             // p. ej. Server=localhost;Database=GestorCT;Integrated Security=true;...
         public string Respaldos { get; set; } = "datos/respaldos";
         public int RespaldosConservar { get; set; } = 30;
         public string DominioCorreo { get; set; } = "coopelesca.co.cr";
@@ -612,6 +678,7 @@ namespace GestorCT
             static string? T(string? s, int m) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > m ? s[..m] : s; }
             Fabricante = T(Fabricante, 60); Modelo = T(Modelo, 60); Serie = T(Serie, 60); Descripcion = T(Descripcion, 200); Certificado = T(Certificado, 80);
             Laboratorio = T(Laboratorio, 120); Notas = T(Notas, 1000); Conversion = T(Conversion, 20)?.ToUpperInvariant() ?? "CVD";
+            if (new[] { UK2, R0, Alfa, Delta, Beta }.Any(x => x is double v && !double.IsFinite(v))) return "Hay un valor numérico no válido (NaN o infinito).";
             if (Serie == null) return "El número de serie de la sonda es obligatorio.";
             if (Certificado == null || Laboratorio == null) return "Indique el número de certificado y el laboratorio que calibró la sonda.";
             if (!DateOnly.TryParseExact(FechaCal, "yyyy-MM-dd", out var fc) || !DateOnly.TryParseExact(Vence, "yyyy-MM-dd", out var fv) || fv <= fc)
@@ -637,6 +704,8 @@ namespace GestorCT
             static string? T(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > max ? s[..max] : s; }
             Serie = T(Serie, 60); Fabricante = T(Fabricante, 60); Modelo = T(Modelo, 80); Elemento = T(Elemento, 40); Tipo = T(Tipo, 20)?.ToUpperInvariant();
             Clase = T(Clase, 4)?.ToUpperInvariant(); MaterialVaina = T(MaterialVaina, 60); Cabezal = T(Cabezal, 60); Notas = T(Notas, 1000);
+            if (new[] { R0, DiametroMm, LongitudMm, InsercionMm, CableM, RCableOhm, RangoMin, RangoMax }.Any(x => x is double v && !double.IsFinite(v)))
+                return "Hay un valor numérico no válido (NaN o infinito).";
             if (Serie == null) return "El número de serie es obligatorio (si el sensor no tiene, asígnele una etiqueta interna).";
             if (Fabricante == null) return "El fabricante es obligatorio.";
             if (Modelo == null) return "El modelo es obligatorio.";
@@ -712,8 +781,21 @@ namespace GestorCT
     public sealed class Db
     {
         readonly string cs; readonly object wlock = new();
+        public bool Sql { get; }               // true: SQL Server · false: SQLite
+        public string Descripcion { get; }
+        public string Conexion => cs;
+
+        /* Motor según GestorCT:Motor. SQL Server: crea la base si falta y aplica las migraciones (BaseSqlServer.Preparar). */
+        public static Db Abrir(Config cfg, Func<string, string> abs)
+        {
+            if (string.Equals(cfg.Motor, "SqlServer", StringComparison.OrdinalIgnoreCase)) return new Db(BaseSqlServer.Preparar(cfg.ConexionSql), true);
+            if (string.Equals(cfg.Motor, "SQLite", StringComparison.OrdinalIgnoreCase)) return new Db(abs(cfg.BaseDatos));
+            throw new InvalidOperationException("GestorCT:Motor debe ser SQLite o SqlServer (está '" + cfg.Motor + "').");
+        }
+        Db(string conexion, bool sql) { cs = conexion; Sql = sql; Descripcion = BaseSqlServer.Describir(conexion); }
         public Db(string file)
         {
+            Descripcion = "SQLite " + file;
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             cs = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Private, ForeignKeys = true }.ToString();
             using var c = Open();
@@ -728,7 +810,21 @@ namespace GestorCT
             if (!c.Query<string>("SELECT name FROM pragma_table_info('rondas')").Contains("tipo"))
                 c.Execute("ALTER TABLE rondas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'completa'");
         }
-        public SqliteConnection Open() { var c = new SqliteConnection(cs); c.Open(); c.Execute("PRAGMA busy_timeout=5000;"); return c; }
+        public DbConnection Open()
+        {
+            if (Sql) { var s = new SqlConnection(cs); s.Open(); return s; }
+            var c = new SqliteConnection(cs); c.Open(); c.Execute("PRAGMA busy_timeout=5000;"); return c;
+        }
+
+        /* ---- Lo único que cambia entre motores ---- */
+        public string Lim(string n) => Sql ? $" OFFSET 0 ROWS FETCH NEXT {n} ROWS ONLY" : $" LIMIT {n}";   // siempre después de ORDER BY
+        public string Nocase => Sql ? "" : " COLLATE NOCASE";    // en SQL Server, fabricante y serie ya usan la intercalación de la base (sin mayúsculas)
+        string IdNuevo => Sql ? "; SELECT CAST(SCOPE_IDENTITY() AS bigint);" : "; SELECT last_insert_rowid();";
+        string SensorModelo => Sql ? "s.fabricante + ' ' + s.modelo" : "s.fabricante || ' ' || s.modelo";   // NULL si falta el sensor, en los dos
+        /* INSERT de una fila con id automático; devuelve el id. */
+        public long Insertar(string sql, object? p) { lock (wlock) { using var c = Open(); return c.ExecuteScalar<long>(sql + IdNuevo, p); } }
+        // SQL Server no guarda NaN ni infinito; SQLite convertía NaN en NULL. Se guardan como NULL en los dos.
+        public static double? Finito(double? d) => d is double x && double.IsFinite(x) ? x : null;
         public static string Ahora() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
         public static string CuentaCorta(string cuenta) { var c = (cuenta ?? "").Trim(); var i = c.LastIndexOf('\\'); if (i >= 0) c = c[(i + 1)..]; i = c.IndexOf('@'); if (i >= 0) c = c[..i]; return c.ToLowerInvariant(); }
         static string? Utc(string? s) => s != null && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var d) ? d.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : null;
@@ -808,9 +904,9 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             lock (wlock)
             {
                 using var c = Open();
-                c.Execute(@"INSERT INTO usuarios (cuenta, nombre, correo, rol, creado, ultima) VALUES (@c, @n, @e, @r, @t, @t)
-                    ON CONFLICT(cuenta) DO UPDATE SET ultima=@t, rol=CASE WHEN @r='owner' THEN 'owner' WHEN rol='owner' THEN 'admin' ELSE rol END,
-                    nombre=CASE WHEN @nc IS NOT NULL THEN @nc ELSE nombre END",
+                c.Execute(@"UPDATE usuarios SET ultima=@t, rol=CASE WHEN @r='owner' THEN 'owner' WHEN rol='owner' THEN 'admin' ELSE rol END,
+                    nombre=CASE WHEN @nc IS NOT NULL THEN @nc ELSE nombre END WHERE cuenta=@c;
+                    INSERT INTO usuarios (cuenta, nombre, correo, rol, creado, ultima) SELECT @c, @n, @e, @r, @t, @t WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE cuenta=@c)",
                     new { c = cuenta, n = nombreCfg ?? cuenta, nc = nombreCfg, e = cuenta + "@" + cfg.DominioCorreo, r = owner ? "owner" : "sin_acceso", t = Ahora() });
                 var r = c.QuerySingle(@"SELECT cuenta, nombre, correo, rol FROM usuarios WHERE cuenta=@c", new { c = cuenta });
                 return new Usuario(r.cuenta, r.nombre ?? cuenta, r.correo ?? "", r.rol);
@@ -824,7 +920,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 ultp AS (SELECT tid, MAX(inicio) AS ultima_prueba FROM pruebas WHERE (simulada=0 OR @sim=1) AND estado<>'rechazada' AND tid IS NOT NULL GROUP BY tid),
                 pend AS (SELECT tid, COUNT(*) AS n FROM pruebas WHERE (estado='recibida' OR (@sim=1 AND estado='simulada')) AND tid IS NOT NULL GROUP BY tid),
                 ins AS (SELECT i.tid, i.id AS instalacion_id, i.desde AS instalado_desde, s.id AS sensor_id, s.serie AS sensor_serie, s.tipo AS sensor_tipo,
-                        s.fabricante || ' ' || s.modelo AS sensor_modelo, s.clase AS sensor_clase FROM instalaciones i JOIN sensores s ON s.id=i.sensor_id WHERE i.hasta IS NULL)
+                        " + SensorModelo + @" AS sensor_modelo, s.clase AS sensor_clase FROM instalaciones i JOIN sensores s ON s.id=i.sensor_id WHERE i.hasta IS NULL)
                 SELECT t.*, ult.ultima AS ultima_aprobada, ultp.ultima_prueba, COALESCE(pend.n,0) AS pendientes,
                        ins.instalacion_id, ins.instalado_desde, ins.sensor_id, ins.sensor_serie, ins.sensor_tipo, ins.sensor_modelo, ins.sensor_clase
                 FROM tags t LEFT JOIN ult ON ult.tid=t.tid LEFT JOIN ultp ON ultp.tid=t.tid LEFT JOIN pend ON pend.tid=t.tid LEFT JOIN ins ON ins.tid=t.tid
@@ -859,7 +955,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 var serie = c.ExecuteScalar<string>("SELECT serie FROM sensores WHERE id=@s", new { s = sensorId }, tx);
                 c.Execute("UPDATE instalaciones SET hasta=@h, motivo_retiro=@m WHERE tid=@t AND hasta IS NULL", new { h = ahora, m = "Reemplazado por el sensor " + serie, t = tid }, tx);
                 c.Execute("UPDATE instalaciones SET hasta=@h, motivo_retiro=@m WHERE sensor_id=@s AND hasta IS NULL", new { h = ahora, m = "Trasladado a " + tid, s = sensorId }, tx);
-                var id = c.ExecuteScalar<long>("INSERT INTO instalaciones (tid, sensor_id, desde, motivo, por) VALUES (@t,@s,@d,@m,@p); SELECT last_insert_rowid();",
+                var id = c.ExecuteScalar<long>("INSERT INTO instalaciones (tid, sensor_id, desde, motivo, por) VALUES (@t,@s,@d,@m,@p)" + IdNuevo,
                     new { t = tid, s = sensorId, d = ahora, m = motivo.Length > 0 ? motivo : null, p = por }, tx);
                 c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,'instalacion.crear',@o,@d)", new { a = ahora, c = por, o = tid, d = "sensor " + sensorId + " · " + serie }, tx);
                 tx.Commit(); return (id, null);
@@ -873,7 +969,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         {
             if (central == null || !DateTime.TryParse(inicioUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)) return null;
             var dia = d.ToLocalTime().ToString("yyyy-MM-dd");
-            return Q1<long?>($"SELECT r.id FROM rondas r WHERE r.central=@c AND @d BETWEEN r.inicio AND r.fin AND {RondaIncluyeTag} ORDER BY r.cerrada, r.inicio DESC LIMIT 1",
+            return Q1<long?>($"SELECT r.id FROM rondas r WHERE r.central=@c AND @d BETWEEN r.inicio AND r.fin AND {RondaIncluyeTag} ORDER BY r.cerrada, r.inicio DESC{Lim("1")}",
                 new { c = central, d = dia, t = tid });
         }
         // Al crear o mover una ronda, las pruebas de esa central se vuelven a asignar según su fecha (y los tags de la ronda).
@@ -890,7 +986,8 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 using var c = Open(); using var tx = c.BeginTransaction();
                 c.Execute("DELETE FROM ronda_tags WHERE ronda_id=@id", new { id }, tx);
                 if (d.Tipo == "puntual")
-                    c.Execute("INSERT OR IGNORE INTO ronda_tags (ronda_id, tid) SELECT @id, tid FROM tags WHERE central=@c AND tid IN @ts", new { id, c = d.Central, ts = d.Tags }, tx);
+                    c.Execute(@"INSERT INTO ronda_tags (ronda_id, tid) SELECT @id, t.tid FROM tags t WHERE t.central=@c AND t.tid IN @ts
+                        AND NOT EXISTS (SELECT 1 FROM ronda_tags x WHERE x.ronda_id=@id AND x.tid=t.tid)", new { id, c = d.Central, ts = d.Tags }, tx);
                 tx.Commit();
             }
         }
@@ -922,7 +1019,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
            con fechas que se traslapen (así una prueba siempre cae en una sola ronda). ---- */
         public string? RondaChoca(RondaDto d, long? id)
         {
-            var mismo = Q("SELECT nombre, inicio, fin FROM rondas WHERE central=@c AND nombre=@n COLLATE NOCASE AND id<>@id",
+            var mismo = Q("SELECT nombre, inicio, fin FROM rondas WHERE central=@c AND nombre=@n" + Nocase + " AND id<>@id",
                 new { c = d.Central, n = d.Nombre!.Trim(), id = id ?? -1 }).FirstOrDefault();
             if (mismo != null) return $"Ya existe la ronda {mismo["nombre"]} ({mismo["inicio"]} a {mismo["fin"]}). Edite esa ronda en lugar de crear otra.";
             var cruce = Q("SELECT nombre, inicio, fin FROM rondas WHERE central=@c AND cerrada=0 AND id<>@id AND inicio<=@f AND fin>=@i",
@@ -950,7 +1047,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 };
             }).ToList();
             var porAprobar = u.Admin ? Q(SqlPruebas + " WHERE p.estado='recibida'" + (cfg.PermitirAprobarSimuladas ? " OR p.estado='simulada'" : "") + " ORDER BY p.inicio") : null;
-            var mias = Q(SqlPruebas + " WHERE p.tecnico=@c AND p.simulada=0 ORDER BY p.inicio DESC LIMIT 20", new { c = u.Cuenta });
+            var mias = Q(SqlPruebas + " WHERE p.tecnico=@c AND p.simulada=0 ORDER BY p.inicio DESC" + Lim("20"), new { c = u.Cuenta });
             var misRondas = rondas.Where(r => u.Admin || ((string[])r["tecnicos"]!).Length == 0 || ((string[])r["tecnicos"]!).Contains(u.Cuenta)).ToList();
             // Pozos: la última calibración aprobada de cada equipo y su vencimiento; las que esperan revisión.
             var pozos = Q(@"SELECT equipo_serie, equipo_idn, MAX(CASE WHEN estado='aprobada' THEN vence END) AS vence,
@@ -986,10 +1083,10 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         }
 
         /* ---- Pruebas ---- */
-        public const string SqlPruebas = @"SELECT p.id, p.tipo, p.momento, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, p.tecnico, ut.nombre AS tecnico_nombre,
+        public string SqlPruebas => @"SELECT p.id, p.tipo, p.momento, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, p.tecnico, ut.nombre AS tecnico_nombre,
             p.estacion, p.version_estacion, p.inicio, p.fin, p.terminacion, p.simulada, p.clase_objetivo, p.resultado, p.n_puntos, p.n_muestras, p.hash, p.bytes,
             p.recibida, p.estado, p.fuera_ronda, p.motivo_fuera_ronda, p.ficha_json, p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, p.notas, p.equipo_json, p.config_json, p.sensor_json,
-            s.serie AS sensor_serie, s.fabricante || ' ' || s.modelo AS sensor_modelo, r.nombre AS ronda_nombre, tg.descripcion AS tag_descripcion,
+            s.serie AS sensor_serie, " + SensorModelo + @" AS sensor_modelo, r.nombre AS ronda_nombre, tg.descripcion AS tag_descripcion,
             CASE WHEN p.tid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM instalaciones i WHERE i.tid=p.tid AND i.sensor_id=p.sensor_id AND i.desde <= COALESCE(p.fin,p.inicio))
                  THEN 1 ELSE 0 END AS previa_instalacion
             FROM pruebas p LEFT JOIN usuarios ut ON ut.cuenta=p.tecnico LEFT JOIN usuarios ur ON ur.cuenta=p.revisor
@@ -1098,9 +1195,11 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                         new { p = p.Id, n = f.n, m = f.mime, s = f.sha, b = f.datos.Length, d = f.datos }, tx);
                 c.Execute(@"INSERT INTO puntos (prueba_id, n, sentido, consigna, inicio, estable, fin, t_ref, t_sen, r_sen, error, desv_est, u_exp, k, tolerancia, cumple, n_muestras)
                     VALUES (@Pid,@N,@Sentido,@Consigna,@Inicio,@Estable,@Fin,@TRef,@TSen,@RSen,@Error,@DesvEst,@UExp,@K,@Tolerancia,@Cumple,@NMuestras)",
-                    p.Puntos.Select(x => new { Pid = p.Id, x.N, x.Sentido, x.Consigna, Inicio = Utc(x.Inicio), Estable = Utc(x.Estable), Fin = Utc(x.Fin), x.TRef, x.TSen, x.RSen,
-                        x.Error, x.DesvEst, x.UExp, x.K, x.Tolerancia, Cumple = x.Cumple == null ? (int?)null : x.Cumple.Value ? 1 : 0, x.NMuestras }), tx);
-                using (var k = c.CreateCommand())
+                    p.Puntos.Select(x => new { Pid = p.Id, x.N, x.Sentido, Consigna = Finito(x.Consigna), Inicio = Utc(x.Inicio), Estable = Utc(x.Estable), Fin = Utc(x.Fin),
+                        TRef = Finito(x.TRef), TSen = Finito(x.TSen), RSen = Finito(x.RSen), Error = Finito(x.Error), DesvEst = Finito(x.DesvEst), UExp = Finito(x.UExp),
+                        K = Finito(x.K), Tolerancia = Finito(x.Tolerancia), Cumple = x.Cumple == null ? (int?)null : x.Cumple.Value ? 1 : 0, x.NMuestras }), tx);
+                if (Sql) InsertarMuestras((SqlConnection)c, (SqlTransaction)tx, p.Id!, p.Muestras);
+                else using (var k = c.CreateCommand())
                 {
                     k.Transaction = tx;
                     k.CommandText = "INSERT INTO muestras (prueba_id, i, t, hora, bloque, consigna, calor, estable_eq, t_ref, t_sen, r_sen) VALUES (@p,@i,@t,@h,@b,@c,@ca,@e,@r,@s,@rs)";
@@ -1127,6 +1226,26 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             X("UPDATE pruebas SET ronda_id=@r WHERE id=@id", new { r = RondaPara(central, (string?)tag?["tid"], inicio), id = p.Id });
             return (null, 200, false);
         }
+        /* SQL Server: las muestras (hasta 500.000 por prueba) entran por carga masiva, en la misma transacción. Mismos valores que en SQLite. */
+        static void InsertarMuestras(SqlConnection c, SqlTransaction tx, string id, List<MuestraEnvio> muestras)
+        {
+            if (muestras.Count == 0) return;
+            var dt = new DataTable("muestras");
+            dt.Columns.Add("prueba_id", typeof(string)); dt.Columns.Add("i", typeof(long)); dt.Columns.Add("t", typeof(double)); dt.Columns.Add("hora", typeof(string));
+            foreach (var n in new[] { "bloque", "consigna", "calor" }) dt.Columns.Add(n, typeof(double));
+            dt.Columns.Add("estable_eq", typeof(long));
+            foreach (var n in new[] { "t_ref", "t_sen", "r_sen" }) dt.Columns.Add(n, typeof(double));
+            static object V(double? d) => d is double x && double.IsFinite(x) ? x : DBNull.Value;
+            for (int i = 0; i < muestras.Count; i++)
+            {
+                var m = muestras[i];
+                dt.Rows.Add(id, (long)i, V(m.T), (object?)Utc(m.Hora) ?? DBNull.Value, V(m.Bloque), V(m.Consigna), V(m.Calor),
+                    m.EstableEq == null ? DBNull.Value : m.EstableEq.Value ? 1L : 0L, V(m.TRef), V(m.TSen), V(m.RSen));
+            }
+            using var bc = new SqlBulkCopy(c, SqlBulkCopyOptions.CheckConstraints, tx) { DestinationTableName = "dbo.muestras", BatchSize = 10000, BulkCopyTimeout = 600 };
+            foreach (DataColumn col in dt.Columns) bc.ColumnMappings.Add(col.ColumnName, col.ColumnName);
+            bc.WriteToServer(dt);
+        }
 
         /* ---- Sincronización con el Gestor de Tags ---- */
         public (int nuevos, int actualizados, int fuera) GuardarTags(List<TagGestor> lista)
@@ -1137,10 +1256,10 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 var antes = c.Query<string>("SELECT tid FROM tags", transaction: tx).ToHashSet();
                 var t = Ahora();
                 foreach (var x in lista)
-                    c.Execute(@"INSERT INTO tags (tid, tag, nombre_propuesto, central, descripcion, unidad, min_eu, max_eu, estado_gestor, baja, en_alcance, sincronizado)
-                        VALUES (@Id,@Tag,@NombrePropuesto,@Central,@Descripcion,@Unidad,@MinEu,@MaxEu,@Estado,@Baja,1,@t)
-                        ON CONFLICT(tid) DO UPDATE SET tag=@Tag, nombre_propuesto=@NombrePropuesto, central=@Central, descripcion=@Descripcion, unidad=@Unidad,
-                        min_eu=@MinEu, max_eu=@MaxEu, estado_gestor=@Estado, baja=@Baja, en_alcance=1, sincronizado=@t",
+                    c.Execute(@"UPDATE tags SET tag=@Tag, nombre_propuesto=@NombrePropuesto, central=@Central, descripcion=@Descripcion, unidad=@Unidad,
+                        min_eu=@MinEu, max_eu=@MaxEu, estado_gestor=@Estado, baja=@Baja, en_alcance=1, sincronizado=@t WHERE tid=@Id;
+                        INSERT INTO tags (tid, tag, nombre_propuesto, central, descripcion, unidad, min_eu, max_eu, estado_gestor, baja, en_alcance, sincronizado)
+                        SELECT @Id,@Tag,@NombrePropuesto,@Central,@Descripcion,@Unidad,@MinEu,@MaxEu,@Estado,@Baja,1,@t WHERE NOT EXISTS (SELECT 1 FROM tags WHERE tid=@Id)",
                         new { x.Id, x.Tag, x.NombrePropuesto, x.Central, x.Descripcion, x.Unidad, MinEu = Num(x.MinEU), MaxEu = Num(x.MaxEU), x.Estado, Baja = x.Baja ? 1 : 0, t }, tx);
                 var ids = lista.Select(x => x.Id).ToHashSet();
                 var fuera = antes.Where(a => !ids.Contains(a)).ToList();
@@ -1148,10 +1267,18 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 tx.Commit();
                 return (ids.Count(i => !antes.Contains(i)), ids.Count(i => antes.Contains(i)), fuera.Count);
             }
-            static double? Num(string? s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+            static double? Num(string? s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
         }
 
-        public void Backup(string file) { using var c = Open(); c.Execute("VACUUM INTO @f", new { f = file }); }
+        /* Respaldo: SQLite → gestorct_*.db (copia consistente con VACUUM INTO) · SQL Server → gestorct_*.json.gz (portátil, todas las tablas).
+           Devuelve null si ya existe uno de este mismo minuto. */
+        public string? Respaldar(string dir)
+        {
+            if (Sql) return Traspaso.Respaldar(cs, dir);
+            var f = Path.Combine(dir, $"gestorct_{DateTime.Now:yyyyMMdd_HHmm}.db");
+            if (File.Exists(f)) return null;
+            using var c = Open(); c.Execute("VACUUM INTO @f", new { f }); return f;
+        }
     }
 
     public sealed class TagGestor
@@ -1197,22 +1324,38 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         }
     }
 
-    /* Respaldo automático al iniciar y cada 24 h; conserva los N más recientes. */
+    /* Respaldo automático cuando el último tiene 24 h o más (hora real del archivo); conserva los N más recientes.
+       Se revisa al iniciar y cada 30 min. Antes se esperaban 24 h con Task.Delay, que no cuenta el tiempo en reposo de la PC:
+       con la PC dormida de noche no hubo respaldos del 20 al 24-11-2026 (mismo arreglo que el Gestor de Tags el 23-11-2026). */
     public sealed class Respaldos(Db db, string dir, int keep, ILogger<Respaldos> log) : BackgroundService
     {
+        static readonly TimeSpan Cada = TimeSpan.FromHours(24), Revisar = TimeSpan.FromMinutes(30);
+        // SQLite: gestorct_*.db · SQL Server: gestorct_*.json.gz. Cuentan los dos: es "el último respaldo", sea del formato que sea.
+        IEnumerable<FileInfo> Archivos() => new DirectoryInfo(dir).GetFiles("gestorct_*").Where(x => x.Name.EndsWith(".db") || x.Name.EndsWith(".json.gz"));
         protected override async Task ExecuteAsync(CancellationToken ct)
         {
+            var primero = true;
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
                     Directory.CreateDirectory(dir);
-                    var f = Path.Combine(dir, $"gestorct_{DateTime.Now:yyyyMMdd_HHmm}.db");
-                    if (!File.Exists(f)) { db.Backup(f); log.LogInformation("Respaldo creado: {f}", f); }
-                    foreach (var old in new DirectoryInfo(dir).GetFiles("gestorct_*.db").OrderByDescending(x => x.Name).Skip(Math.Max(1, keep))) old.Delete();
+                    var ahora = DateTime.UtcNow;
+                    // Un archivo con fecha futura (reloj adelantado) no cuenta: si contara, no se respaldaría hasta esa fecha.
+                    var ultimo = Archivos().Select(x => x.LastWriteTimeUtc).Where(t => t <= ahora.AddHours(1)).Select(t => (DateTime?)t).Max();
+                    var edad = ultimo is null ? (TimeSpan?)null : ahora - ultimo.Value;
+                    if (edad is null || edad >= Cada)
+                    {
+                        var f = db.Respaldar(dir);
+                        if (f != null) log.LogInformation("Respaldo creado: {f}", f);
+                        foreach (var old in Archivos().OrderByDescending(x => x.Name).Skip(Math.Max(1, keep))) old.Delete();
+                    }
+                    else if (primero)
+                        log.LogInformation("Último respaldo hace {h:0.0} h; el próximo se hace cuando pasen 24 h (se revisa cada 30 min).", Math.Max(0, edad.Value.TotalHours));
                 }
                 catch (Exception e) { log.LogError(e, "No se pudo crear el respaldo"); }
-                try { await Task.Delay(TimeSpan.FromHours(24), ct); } catch (OperationCanceledException) { }
+                primero = false;
+                try { await Task.Delay(Revisar, ct); } catch (OperationCanceledException) { }
             }
         }
     }

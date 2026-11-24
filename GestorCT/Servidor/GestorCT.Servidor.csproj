@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!-- Gestor CT · Gestor de Calibraciones de Temperatura · servidor central (Coopelesca).
-       Base de datos propia (SQLite). Lee los tags y sus ID estables de la API del Gestor de Tags; nunca abre su base. -->
+       Base de datos propia: SQL Server (base GestorCT) o el archivo SQLite original, según GestorCT:Motor. Lee los tags y sus ID estables de la API del Gestor de Tags; nunca abre su base. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -9,10 +9,11 @@
     <RootNamespace>GestorCT</RootNamespace>
     <AssemblyName>GestorCT.Servidor</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.15" />
     <PackageReference Include="Dapper" Version="2.1.66" />
