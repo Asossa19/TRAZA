@@ -383,20 +383,34 @@ Decidido y aprobado por el usuario el 23-11-2026.
 | Rango de 3 días de un tag que no está en seguimiento | Ofreció la cola; el pedido quedó listo con 3 consultas de 24 h (210 a 272 ms) y luego la gráfica salió completa |
 | Lista | Rechaza un tag repetido |
 
+## Exportar y vistas guardadas (etapa 6)
+
+En `/graficas`:
+
+- **Exportar CSV:** los datos de la gráfica, pensados para Excel en español: separador `;`, coma decimal, hora local y marca UTF-8. Lleva una columna por dato (promedio, mínimo, máximo y % bueno de los analógicos; valor y % bueno de los discretos).
+- **Exportar PNG:** la imagen de la gráfica a doble resolución.
+- **Vistas guardadas:** un conjunto de tags y un rango con nombre (`gestion.vista`), compartido entre los administradores.
+  - El rango puede ser relativo (últimas N horas) o fijo.
+  - Al guardar con un nombre que ya existe, se reemplaza.
+
+Desde HISTORIAN03, un minuto sin cambios de valor trae promedio pero no mínimo ni máximo. En ese caso el Gestor usa el promedio como mínimo y máximo, porque el valor se mantuvo.
+
 ## Pasar al servidor de la empresa
 
-1. Publicar:
+La lista de lo que hay que pedir a TI está en [FICHA_TECNICA_TI.md](FICHA_TECNICA_TI.md), actualizada el 23-11-2026 para la solicitud #500001123. Allí van la cuenta de servicio con lectura de HISTORIAN03, la base SQL Server, IIS o servicio de Windows, DNS, HTTPS y la carpeta de respaldos.
 
-   ```powershell
-   dotnet publish -c Release -o publicar
-   ```
-
-2. Copiar `publicar\`, `appsettings.json` y el HTML del reporte (ajustar `Pagina`).
-3. Mudar la base: `exportar <archivo.json.gz>` en esta PC e `importar-respaldo <archivo>` contra el SQL Server del servidor (ajustar `ConexionSql`).
+1. Publicar: `powershell -File gestor\publicar.ps1`. Deja en `gestor\publicar\` la aplicación, `web.config` para IIS, `web\` y la página en `pagina\`.
+2. Ajustar `appsettings.json` del paquete:
+   - `Pagina` = `pagina/Reporte_Situacion_Actual_Tags.html`;
+   - `ConexionSql`, `Respaldos` (carpeta de red) y `Urls`;
+   - `Historian:Servidor`, si cambia.
+3. Mudar la base: `exportar <archivo.json.gz>` en esta PC e `importar-respaldo <archivo>` en el servidor. La carga se verifica sola.
+   - La copia por minuto de seguimiento y la caché de gráficas no viajan en el respaldo; se rellenan solas desde HISTORIAN03.
 4. Alojarlo de una de dos formas, a definir con TI:
-   - **IIS** con el módulo ASP.NET Core y *Autenticación de Windows* activada en el sitio. Es la opción recomendada en Windows Server.
-   - **Servicio de Windows**: agregar el paquete `Microsoft.Extensions.Hosting.WindowsServices` y registrarlo con `sc.exe create`.
+   - **IIS** con el *ASP.NET Core Hosting Bundle 10.0* y la *Autenticación de Windows* activada. El grupo de aplicaciones va con AlwaysRunning y sin tiempo de espera de inactividad.
+   - **Servicio de Windows**: la aplicación ya lo admite (paquete `Microsoft.Extensions.Hosting.WindowsServices`). Se registra con `sc.exe create GestorTags binPath= "<ruta>\GestorTags.exe" start= delayed-auto obj= <cuenta de servicio>`.
 5. Usar HTTPS con un certificado interno.
+6. Comparar la API v1 antes y después, y confirmar que el Gestor CT sincroniza.
 
 ## ID estable de cada tag y API para otras aplicaciones
 
@@ -411,6 +425,13 @@ Decidido y aprobado por el usuario el 23-11-2026.
 | `GET /api/v1/tags` | Todos los tags vigentes, con estos campos: `id`, `tag` (nombre actual en Historian), `nombrePropuesto`, `central`, `descripcion`, `unidad`, `minEU`, `maxEU`, `estado`, `ruta` y `baja` |
 | `GET /api/v1/tags?unidad=°C&central=CHDJ&q=texto` | Los mismos datos con filtros opcionales. Con `incluirBajas=true` también salen los tags eliminados |
 | `GET /api/v1/tags/TG-000123` | Un solo tag |
+| `GET /api/v1/tags/TG-000123/versiones` | Etapa 6. La historia de sus atributos: cada versión con su vigencia desde–hasta, su origen (revisión diaria o historia del Historian), sus atributos y qué cambió |
+| `GET /api/v1/tags/TG-000123/serie?desde=&hasta=` | Etapa 6. Valores guardados en el Gestor (seguimiento y caché de gráficas): `promedio`, `minimo`, `maximo` y `porcentajeBueno`. Hasta 24 h, un punto por minuto; rangos más largos, agrupados (hasta 1 año). Las fechas van en ISO UTC o en milisegundos. **No consulta HISTORIAN03**; los tramos no guardados vienen en `faltan` |
+| `GET /api/v1/tags/TG-000123/vivo` | Etapa 6. El último valor leído en tiempo real, si alguien lo está mirando (`fuente: tiempo_real`). Si no, la hora y la calidad del último valor según la revisión de salud diaria (`fuente: revision_salud`) |
+| `GET /api/v1/cambios?desde=` | Etapa 6. Cambios detectados en la configuración desde una fecha (por defecto, 7 días): altas, bajas, renombres, configuración y adquisición, con su detalle |
+| `GET /api/v1/alertas?estado=pendiente\|revisada\|todas` | Etapa 6. Las alertas (de cambios y de salud), con su estado |
+
+Las rutas nuevas aceptan cualquier `TG-`, también los tags sin ficha. La lista `/api/v1/tags` sigue siendo la de las fichas, igual que antes.
 
 - La unidad se normaliza. En la exportación de Historian se perdió el `°` (aparece como `�C`); la API lo entrega como `°C`.
 - Las demás aplicaciones **leen esta API. Nunca abren la base del Gestor directamente.**

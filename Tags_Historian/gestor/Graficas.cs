@@ -145,7 +145,7 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
         desde = Piso(desde); hasta = Piso(hasta);
         var fin = hasta > Piso(DateTime.UtcNow) ? Piso(DateTime.UtcNow) : hasta;
         var dias = (hasta - desde).TotalDays;
-        var bucket = dias <= 7 ? 5 : dias <= 31 ? 15 : dias <= 92 ? 60 : 240;
+        var bucket = dias <= 1.001 ? 1 : dias <= 7 ? 5 : dias <= 31 ? 15 : dias <= 92 ? 60 : 240;   // ≤ 24 h: 1 punto por minuto (API v1)
         // Los últimos minutos siempre "faltan" a propósito (pueden llegar atrasados): no se ofrecen a la cola.
         var finFaltan = fin < Piso(DateTime.UtcNow) - TimeSpan.FromMinutes(15) ? fin : Piso(DateTime.UtcNow) - TimeSpan.FromMinutes(15);
         var faltan = finFaltan > desde ? Faltantes(tags.Where(t => t.Graficable).ToList(), desde, finFaltan) : new();
@@ -171,7 +171,7 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                       UNION ALL
                       SELECT c.num, c.minuto, c.prom, c.minimo, c.maximo, c.buena FROM series.valor_cache c WHERE c.num IN ({nums}) AND c.minuto >= @d AND c.minuto <= @h
                         AND NOT EXISTS (SELECT 1 FROM series.valor_seguimiento s WHERE s.num = c.num AND s.minuto = c.minuto))
-                    SELECT num, DATEADD(minute, (DATEDIFF(minute, @d, minuto) / @b) * @b, @d) AS t, AVG(prom), MIN(minimo), MAX(maximo), MIN(buena)
+                    SELECT num, DATEADD(minute, (DATEDIFF(minute, @d, minuto) / @b) * @b, @d) AS t, AVG(prom), MIN(COALESCE(minimo, prom)), MAX(COALESCE(maximo, prom)), MIN(buena)
                     FROM v GROUP BY num, DATEADD(minute, (DATEDIFF(minute, @d, minuto) / @b) * @b, @d) ORDER BY num, t", c) { CommandTimeout = 120 };
                 k.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; k.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta; k.Parameters.Add("@b", SqlDbType.Int).Value = bucket;
                 using var rd = k.ExecuteReader();
@@ -225,7 +225,10 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
             if (analogico)
             {
                 var pg = Num(Canon.Texto(r["PercentGood"]));
-                tabla.Rows.Add(t.Num, m, V("Average"), V("Minimum"), V("Maximum"), pg is { } p ? (object)(byte)Math.Clamp(Math.Round(p), 0, 100) : DBNull.Value);
+                // Un minuto sin cambios de valor trae promedio pero no mínimo ni máximo: el valor se mantuvo, son el mismo promedio.
+                var prom = V("Average"); var min = V("Minimum"); var max = V("Maximum");
+                if (min is DBNull) min = prom; if (max is DBNull) max = prom;
+                tabla.Rows.Add(t.Num, m, prom, min, max, pg is { } p ? (object)(byte)Math.Clamp(Math.Round(p), 0, 100) : DBNull.Value);
             }
             else
             {
@@ -325,6 +328,12 @@ public sealed class LectorVivo(Gobernador gob, HistorianCfg cfg, Action<Registro
             ["ahora"] = ServicioSeries.Ms(ahora), ["ultimaLectura"] = UltimaLectura is { } u ? ServicioSeries.Ms(u) : null, ["error"] = UltimoError,
             ["personas"] = clientes.Count(x => ahora - x.Value.Visto < Ausente), ["tagsLeidos"] = TagsLeidos, ["series"] = r,
         };
+    }
+
+    /* Último valor leído en tiempo real de un tag (solo si alguien lo está mirando). */
+    public (long t, double? v, bool buena)? Ultimo(int num)
+    {
+        lock (lk) return buffer.TryGetValue(num, out var b) && b.Count > 0 ? (b[^1].T, b[^1].V, b[^1].Buena) : null;
     }
 
     public JsonObject Estado()

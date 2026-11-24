@@ -6,6 +6,7 @@
 // - Etapa 3: salud de los datos (Salud.cs). Lee Live por lotes una vez por noche (aprobado el 23-11-2026), con excepciones por tag.
 // - Etapa 4: gráficas (Graficas.cs, /graficas). Historia a demanda ≤ 8 tags y ≤ 24 h con caché; tiempo real: una consulta a Live cada 5 s compartida.
 // - Etapa 5: seguimiento de hasta 100 tags (Seguimiento.cs): copia diaria por minuto, 1 año; cola de rangos largos.
+// - Etapa 6: exportar CSV/PNG, vistas guardadas, rutas nuevas de la API v1 y soporte de servicio de Windows (publicar.ps1).
 // - Usuario: cuenta de Windows (Negotiate/NTLM/Kerberos). En modo "Desarrollo" un usuario fijo, solo desde esta PC.
 // - La página es el mismo HTML del reporte; al entregarla se le agrega /claude-local.js, que imita window.claude.use().
 using System.Collections.Concurrent;
@@ -160,6 +161,8 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
     return;
 }
 
+// Etapa 6: si se registra como servicio de Windows (sc.exe create), corre como tal; en consola o IIS no cambia nada.
+builder.Host.UseWindowsService(o => o.ServiceName = "GestorTags");
 var store = AbrirAlmacen();
 
 var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);
@@ -515,6 +518,73 @@ gra.MapGet("/vivo", (HttpContext ctx, string? tids, string? cliente, long? desde
     return Results.Json(lector.Pedir(cliente, Tids(tids, ServicioSeries.MaxTags), desde ?? 0, Quien(ctx)));
 });
 gra.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? (lector == null ? SinCatalogo() : Results.Json(lector.Estado())));
+
+/* ---- Etapa 6: vistas guardadas (administradores) ---- */
+gra.MapGet("/vistas", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Vistas())));
+gra.MapPost("/vistas", async (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (catDatos == null) return SinCatalogo();
+    var b = await Cuerpo(ctx); if (b == null) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
+    string S(string k) => (b[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : "";
+    long? L(string k) => (b[k] as JsonValue)?.TryGetValue<long>(out var v) == true ? v : null;
+    var horas = L("horas") is { } hh ? (int?)Math.Clamp(hh, 1, 8784) : null;
+    var (id, error) = catDatos.GuardarVista(S("nombre"), S("tids"), horas, L("desde") is { } d ? DateTime.UnixEpoch.AddMilliseconds(d) : null,
+        L("hasta") is { } h ? DateTime.UnixEpoch.AddMilliseconds(h) : null, (b["vivo"] as JsonValue)?.TryGetValue<bool>(out var vv) == true && vv, Quien(ctx));
+    return error == null ? Results.Json(new { id }) : Err(400, "invalid_argument", error);
+});
+gra.MapDelete("/vistas/{id:int}", (HttpContext ctx, int id) =>
+    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : catDatos.BorrarVista(id) ? Results.NoContent() : Err(404, "not_found", "No existe esa vista.")));
+
+/* ---- Etapa 6: rutas nuevas de la API v1 para otras aplicaciones (misma autenticación de Windows que /api/v1/tags).
+   Solo leen la base del Gestor: ninguna consulta HISTORIAN03 por su cuenta. ---- */
+DateTime? FechaParam(string? s) => long.TryParse(s, out var ms) ? DateTime.UnixEpoch.AddMilliseconds(ms)
+    : DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+string Iso(long ms) => Fecha.Texto(DateTime.UnixEpoch.AddMilliseconds(ms));
+app.MapGet("/api/v1/tags/{tid}/versiones", (string tid) =>
+    catDatos == null ? SinCatalogo() : catDatos.Versiones(tid.ToUpperInvariant()) is { } v
+        ? Results.Json(new JsonObject { ["version"] = 1, ["tid"] = tid.ToUpperInvariant(), ["versiones"] = v }) : Err(404, "not_found", "No existe un tag con ese ID."));
+app.MapGet("/api/v1/tags/{tid}/serie", (string tid, string? desde, string? hasta) =>
+{
+    if (series == null) return SinCatalogo();
+    var info = series.Info(new[] { tid }); if (info.Count == 0) return Err(404, "not_found", "No existe un tag con ese ID.");
+    var h = FechaParam(hasta) ?? DateTime.UtcNow; var d = FechaParam(desde) ?? h.AddHours(-24);
+    if (h <= d || h - d > TimeSpan.FromDays(366)) return Err(400, "invalid_argument", "El rango debe ser positivo y de 1 año como máximo.");
+    var r = series.SerieLarga(info, d, h); var s0 = (JsonObject)r["series"]![0]!;
+    var puntos = new JsonArray(((JsonArray)s0["puntos"]!).Select(p => (JsonNode)new JsonObject
+    {
+        ["t"] = Iso(p![0]!.GetValue<long>()), ["promedio"] = p[1]?.DeepClone(), ["minimo"] = p[2]?.DeepClone(), ["maximo"] = p[3]?.DeepClone(), ["porcentajeBueno"] = p[4]?.DeepClone(),
+    }).ToArray());
+    return Results.Json(new JsonObject
+    {
+        ["version"] = 1, ["tid"] = info[0].Tid, ["nombre"] = info[0].Nombre, ["tipo"] = s0["tipo"]?.DeepClone(), ["unidad"] = info[0].Unidad,
+        ["desde"] = Iso(r["desde"]!.GetValue<long>()), ["hasta"] = Iso(r["hasta"]!.GetValue<long>()), ["minutosPorPunto"] = r["minutosPorPunto"]!.DeepClone(),
+        ["puntos"] = puntos,
+        ["faltan"] = new JsonArray(((JsonArray?)r["faltan"] ?? new JsonArray()).Select(f => (JsonNode)new JsonObject { ["desde"] = Iso(f!["desde"]!.GetValue<long>()), ["hasta"] = Iso(f["hasta"]!.GetValue<long>()) }).ToArray()),
+        ["nota"] = "Solo datos guardados en el Gestor (seguimiento y caché de gráficas); los tramos en 'faltan' no están guardados.",
+    });
+});
+app.MapGet("/api/v1/tags/{tid}/vivo", (string tid) =>
+{
+    if (series == null || catDatos == null) return SinCatalogo();
+    var info = series.Info(new[] { tid }); if (info.Count == 0) return Err(404, "not_found", "No existe un tag con ese ID.");
+    if (lector?.Ultimo(info[0].Num) is { } u)
+        return Results.Json(new JsonObject { ["version"] = 1, ["tid"] = info[0].Tid, ["fuente"] = "tiempo_real", ["fecha"] = Iso(u.t), ["valor"] = u.v, ["calidadBuena"] = u.buena });
+    var s = catDatos.UltimoSalud(info[0].Num);
+    return Results.Json(new JsonObject
+    {
+        ["version"] = 1, ["tid"] = info[0].Tid, ["fuente"] = "revision_salud",
+        ["nota"] = "Nadie lo está mirando en tiempo real: es la hora y la calidad del último valor según la revisión de salud (una vez al día).", ["salud"] = s,
+    });
+});
+app.MapGet("/api/v1/cambios", (string? desde) =>
+{
+    if (catDatos == null) return SinCatalogo();
+    var d = FechaParam(desde) ?? DateTime.UtcNow.AddDays(-7);
+    return Results.Json(new JsonObject { ["version"] = 1, ["desde"] = Fecha.Texto(d), ["cambios"] = catDatos.Cambios(d, 1000) });
+});
+app.MapGet("/api/v1/alertas", (string? estado) =>
+    catDatos == null ? SinCatalogo() : Results.Json(new JsonObject { ["version"] = 1, ["alertas"] = catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", 500) }));
 
 if (revision != null) revision.Log = app.Logger;
 if (revSalud != null) revSalud.Log = app.Logger;

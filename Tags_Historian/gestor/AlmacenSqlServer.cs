@@ -240,12 +240,29 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 6)
+        {
+            // Etapa 6: vistas guardadas de las gráficas (tags + rango con nombre), compartidas entre los administradores.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE gestion.vista (
+                    id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_vista PRIMARY KEY,
+                    nombre nvarchar(120) NOT NULL CONSTRAINT UQ_vista_nombre UNIQUE,
+                    tids varchar(200) NOT NULL,
+                    horas int NULL, desde datetime2(0) NULL, hasta datetime2(0) NULL,   -- rango relativo (últimas N horas) o fijo
+                    vivo bit NOT NULL CONSTRAINT DF_vista_vivo DEFAULT 0,
+                    por nvarchar(200) NULL, creada datetime2(3) NOT NULL)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (6, N'Etapa 6: vistas guardadas')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
     public static readonly string[] TablasCatalogo =
         { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta",
-          "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido" };
+          "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido", "gestion.vista" };
     // La copia por minuto (series.valor_seguimiento) no entra: puede ocupar GB y se reconstruye desde HISTORIAN03.
     public string Conexion => cs;
 

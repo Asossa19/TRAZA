@@ -53,6 +53,13 @@
       <button id="btnVivo" title="Una consulta a Live cada 5 s, compartida por todos los que miran"><span id="luz" class="vivo"></span> Tiempo real</button>
       <span id="estado" class="suave" style="margin-left:auto"></span>
     </div>
+    <div class="fila" style="margin-top:10px">
+      <span class="suave">Vistas guardadas</span>
+      <select id="vistas" style="min-width:220px"><option value="">—</option></select>
+      <button id="guardarVista">Guardar vista</button><button id="borrarVista">Borrar</button>
+      <span style="margin-left:auto"></span>
+      <button id="csv" title="Para Excel: separador ; y coma decimal, hora local">Exportar CSV</button><button id="png">Exportar PNG</button>
+    </div>
   </div>
   <div id="avisos"></div>
   <div class="panel"><div id="grafica"></div></div>
@@ -275,7 +282,77 @@ async function pedirVivo() {
   } catch (e) { $("estado").textContent = "Tiempo real: " + e.message; }
 }
 
-leerUrl(); cargar(); cargarPedidos();
+/* ---- Exportar (etapa 6) ---- */
+const sello = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+function descargar(nombre, contenido, tipo) {
+  const a = document.createElement("a"); a.download = nombre;
+  a.href = typeof contenido === "string" && contenido.startsWith("data:") ? contenido : URL.createObjectURL(new Blob([contenido], { type: tipo }));
+  document.body.append(a); a.click(); a.remove();
+}
+$("csv").onclick = () => {
+  if (!datos || !datos.series.some(s => s.puntos.length)) return aviso("No hay datos para exportar.");
+  const num = v => v == null ? "" : String(+(+v).toFixed(6)).replace(".", ",");   // coma decimal para Excel en español
+  const cols = [], porT = new Map();
+  datos.series.filter(s => s.tipo !== "otro").forEach((s, i) => {
+    const base = s.nombre + (s.unidad ? " (" + s.unidad + ")" : "");
+    cols.push(...(s.tipo === "analogico" ? [base + " promedio", base + " mínimo", base + " máximo", base + " % bueno"] : [base + " valor", base + " % bueno"]));
+    for (const p of s.puntos) {
+      if (!porT.has(p[0])) porT.set(p[0], {});
+      porT.get(p[0])[s.tid] = p;
+    }
+  });
+  const filas = [["Fecha y hora (hora local)", ...cols].join(";")];
+  for (const t of [...porT.keys()].sort((a, b) => a - b)) {
+    const f = [new Date(t).toLocaleString("es-CR", { dateStyle: "short", timeStyle: "medium" })];
+    for (const s of datos.series.filter(s => s.tipo !== "otro")) {
+      const p = porT.get(t)[s.tid];
+      if (s.tipo === "analogico") f.push(p ? num(p[1]) : "", p ? num(p[2]) : "", p ? num(p[3]) : "", p ? num(p[4]) : "");
+      else f.push(p ? num(p[1]) : "", p ? num(p[4]) : "");
+    }
+    filas.push(f.map(x => /[;"\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x).join(";"));
+  }
+  descargar("grafica_" + sello() + ".csv", "﻿" + filas.join("\r\n"), "text/csv;charset=utf-8");
+};
+$("png").onclick = () => {
+  if (!datos) return aviso("No hay gráfica para exportar.");
+  descargar("grafica_" + sello() + ".png", grafica.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: oscuro ? "#1b212a" : "#ffffff" }));
+};
+
+/* ---- Vistas guardadas (etapa 6): tags + rango con nombre, compartidas entre administradores ---- */
+let vistas = [];
+async function cargarVistas(seleccion) {
+  try {
+    vistas = await api("/api/graficas/vistas");
+    $("vistas").replaceChildren(new Option("—", ""), ...vistas.map(v => new Option(v.nombre + " · " + v.tids.split(",").length + " tags · " +
+      (v.vivo ? "tiempo real" : v.horas ? (v.horas % 24 === 0 && v.horas >= 48 ? v.horas / 24 + " días" : v.horas + " h") : "rango fijo"), v.id)));
+    if (seleccion) $("vistas").value = seleccion;
+  } catch { }
+}
+$("vistas").onchange = () => {
+  const v = vistas.find(x => String(x.id) === $("vistas").value); if (!v) return;
+  tids = v.tids.split(","); vivo = !!v.vivo;
+  rango = v.horas ? { horas: v.horas } : { desde: new Date(v.desde).getTime(), hasta: new Date(v.hasta).getTime() };
+  cargar();
+};
+$("guardarVista").onclick = async () => {
+  if (!tids.length) return aviso("Agregue tags antes de guardar la vista.");
+  const actual = vistas.find(x => String(x.id) === $("vistas").value);
+  const nombre = prompt("Nombre de la vista (si ya existe, se reemplaza):", actual ? actual.nombre : ""); if (!nombre) return;
+  const cuerpo = { nombre, tids: tids.join(","), vivo, ...(rango.horas ? { horas: rango.horas } : { desde: Math.round(rango.desde), hasta: Math.round(rango.hasta) }) };
+  try {
+    const r = await fetch("/api/graficas/vistas", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.message);
+    aviso("Vista «" + nombre + "» guardada."); cargarVistas(String(j.id));
+  } catch (e) { aviso(e.message, "error"); }
+};
+$("borrarVista").onclick = async () => {
+  const v = vistas.find(x => String(x.id) === $("vistas").value); if (!v) return aviso("Elija una vista.");
+  if (!confirm("¿Borrar la vista «" + v.nombre + "»?")) return;
+  const r = await fetch("/api/graficas/vistas/" + v.id, { method: "DELETE", credentials: "same-origin" });
+  if (r.ok) { aviso("Vista borrada."); cargarVistas(); } else aviso("No se pudo borrar.", "error");
+};
+
+leerUrl(); cargar(); cargarPedidos(); cargarVistas();
 </script>
 </body>
 </html>

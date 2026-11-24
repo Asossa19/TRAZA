@@ -283,6 +283,72 @@ public sealed class CatalogoDatos(string cs)
         t.Commit(); return null;
     }
 
+    /* ---- Etapa 6: vistas guardadas ---- */
+    public JsonArray Vistas()
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand("SELECT id, nombre, tids, horas, desde, hasta, vivo, por, creada FROM gestion.vista ORDER BY nombre", c);
+        return Filas(k);
+    }
+    public (int? id, string? error) GuardarVista(string nombre, string tids, int? horas, DateTime? desde, DateTime? hasta, bool vivo, string por)
+    {
+        nombre = nombre.Trim(); tids = tids.ToUpperInvariant().Replace(" ", "");
+        if (nombre.Length is < 3 or > 120) return (null, "El nombre debe tener entre 3 y 120 caracteres.");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(tids, @"^TG-\d{6}(,TG-\d{6}){0,7}$")) return (null, "Indique entre 1 y 8 tags (TG-).");
+        if (horas == null && (desde == null || hasta == null || hasta <= desde)) return (null, "Indique un rango.");
+        using var c = Abrir();
+        using var k = new SqlCommand(@"DECLARE @id int = (SELECT id FROM gestion.vista WHERE nombre = @n);
+            IF @id IS NULL BEGIN
+              INSERT INTO gestion.vista (nombre, tids, horas, desde, hasta, vivo, por, creada) VALUES (@n, @t, @h, @d, @a, @v, @p, SYSUTCDATETIME());
+              SET @id = CAST(SCOPE_IDENTITY() AS int);
+            END ELSE
+              UPDATE gestion.vista SET tids = @t, horas = @h, desde = @d, hasta = @a, vivo = @v, por = @p, creada = SYSUTCDATETIME() WHERE id = @id;
+            SELECT @id;", c);
+        k.Parameters.Add("@n", SqlDbType.NVarChar, 120).Value = nombre; k.Parameters.Add("@t", SqlDbType.VarChar, 200).Value = tids;
+        k.Parameters.Add("@h", SqlDbType.Int).Value = (object?)horas ?? DBNull.Value;
+        k.Parameters.Add("@d", SqlDbType.DateTime2).Value = horas == null ? desde! : DBNull.Value; k.Parameters.Add("@a", SqlDbType.DateTime2).Value = horas == null ? hasta! : DBNull.Value;
+        k.Parameters.Add("@v", SqlDbType.Bit).Value = vivo; k.Parameters.Add("@p", SqlDbType.NVarChar, 200).Value = por;
+        return ((int)k.ExecuteScalar()!, null);
+    }
+    public bool BorrarVista(int id)
+    {
+        using var c = Abrir(); using var k = new SqlCommand("DELETE FROM gestion.vista WHERE id = @i", c);
+        k.Parameters.Add("@i", SqlDbType.Int).Value = id; return k.ExecuteNonQuery() > 0;
+    }
+
+    /* ---- Etapa 6: API v1 para otras aplicaciones ---- */
+    public JsonArray? Versiones(string tid)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand(@"SELECT v.desde, v.hasta, v.origen, v.nombre, v.atributos, v.cambios FROM catalogo.tag_version v JOIN catalogo.tag g ON g.num = v.num
+            WHERE g.tid = @t ORDER BY v.desde DESC, v.id DESC", c);
+        k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
+        var a = Filas(k);
+        if (a.Count == 0)
+        {
+            using var e = new SqlCommand("SELECT COUNT(*) FROM catalogo.tag WHERE tid = @t", c); e.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
+            if ((int)e.ExecuteScalar()! == 0) return null;
+        }
+        return a;
+    }
+    /* Cambios detectados en la configuración desde una fecha (las alertas de cambio, con su detalle). */
+    public JsonArray Cambios(DateTime desde, int limite)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand(@"SELECT TOP (@n) id, creada, tipo, grupo, titulo, cantidad, detalle, estado FROM gestion.alerta
+            WHERE tipo IN ('alta', 'baja', 'renombre', 'posible_renombre', 'configuracion', 'adquisicion') AND creada >= @d ORDER BY id", c);
+        k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 5000); k.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde;
+        return Filas(k);
+    }
+    /* Último valor guardado por la revisión de salud (cuando nadie lo está mirando en tiempo real). */
+    public JsonObject? UltimoSalud(int num)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand("SELECT ultimo_valor, quality, quality_detail, estado, texto, revisado FROM catalogo.salud WHERE num = @n", c);
+        k.Parameters.Add("@n", SqlDbType.Int).Value = num; var a = Filas(k);
+        return a.Count == 0 ? null : a[0]!.DeepClone().AsObject();
+    }
+
     public JsonArray Consultas(int limite)
     {
         using var c = Abrir();
