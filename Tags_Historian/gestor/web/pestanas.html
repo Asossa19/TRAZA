@@ -13,4 +13,17 @@
     .gestor-embebido iframe { display: block; width: 100%; height: calc(100vh - 110px); min-height: 620px; border: 0; background: transparent; }
     #catalogo-vivo .pager, #graficas .pager { display: none; }
     @media print { .gestor-embebido { display: none; } }
+    /* Barra de pestañas: flechas ‹ › y desvanecido solo del lado donde hay más pestañas */
+    .appbar .tabs { mask-image: none; scroll-behavior: smooth; }
+    .appbar .tabs.mas-der { mask-image: linear-gradient(90deg, #000 88%, transparent); }
+    .appbar .tabs.mas-izq { mask-image: linear-gradient(90deg, transparent, #000 12%); }
+    .appbar .tabs.mas-izq.mas-der { mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+    .tabs-flecha { flex: none; align-self: center; width: 28px; height: 28px; margin: 0 -8px; border: 1px solid var(--line); border-radius: 50%;
+      background: var(--topbar); color: var(--ink-2); font: 700 17px/1 var(--font); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0 0 2px; position: relative; z-index: 1; }
+    .tabs-flecha:hover:not(:disabled) { color: var(--heading); background: var(--tint); }
+    .tabs-flecha:disabled { opacity: .3; cursor: default; }
+    .tabs-flecha:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .tabs-flecha[hidden] { display: none; }
+    @media (max-width: 900px) { .tabs-flecha { display: none !important; } }
+    @media print { .tabs-flecha { display: none !important; } }
   </style>
