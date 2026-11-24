@@ -230,7 +230,25 @@ IResult Err(int status, string code, string msg) => Results.Json(new { code, mes
 string? pageCache = null; DateTime pageTime = default;
 // TRAZA T0: la página actual se entrega en "/" (igual que antes) y en "/taller", la dirección propia del Taller de nombres.
 // En T1 "/" pasa a ser el cascarón de TRAZA, y en T5 el Taller queda solo con lo suyo.
-app.MapGet("/", (HttpContext ctx) => PaginaTaller(ctx));
+// TRAZA T1: "/" es el cascarón del portal (web/app), solo para administradores. El Taller sigue en "/taller" para quien lo usa.
+app.MapGet("/", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-cache";
+    if (!EsAdmin(U(ctx)))
+        return Results.Content("<!doctype html><meta charset=utf-8><title>TRAZA</title><body style=\"font:15px system-ui;margin:3rem\"><h1 style=\"font-weight:500\">TRAZA</h1>" +
+            "<p>El portal es solo para los administradores de Automatización.</p><p><a href=\"/taller\">Ir al Taller de nombres</a></p>", "text/html; charset=utf-8", Encoding.UTF8, 403);
+    return Results.File(Path.Combine(AppContext.BaseDirectory, "web", "app", "index.html"), "text/html; charset=utf-8");
+});
+// Archivos del cascarón (CSS, JS, imágenes). Solo nombres simples dentro de web/app.
+var tiposApp = new Dictionary<string, string> { [".js"] = "text/javascript; charset=utf-8", [".css"] = "text/css; charset=utf-8", [".svg"] = "image/svg+xml", [".png"] = "image/png", [".woff2"] = "font/woff2" };
+app.MapGet("/app/{**ruta}", (HttpContext ctx, string ruta) =>
+{
+    if (!Regex.IsMatch(ruta, @"^[a-z0-9_\-]+(/[a-z0-9_\-]+)*\.(js|css|svg|png|woff2)$")) return Results.NotFound();
+    var f = Path.Combine(AppContext.BaseDirectory, "web", "app", ruta.Replace('/', Path.DirectorySeparatorChar));
+    if (!File.Exists(f)) return Results.NotFound();
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return Results.File(f, tiposApp[Path.GetExtension(f)]);
+});
 app.MapGet("/taller", (HttpContext ctx) => PaginaTaller(ctx));
 IResult PaginaTaller(HttpContext ctx)
 {
@@ -475,6 +493,45 @@ cat.MapGet("/listas", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? S
 /* ---- Etapa 4: gráficas (solo administradores) ---- */
 var lector = series != null ? app.Services.GetRequiredService<LectorVivo>() : null;
 List<InfoTag> Tids(string? tids, int maximo) => series!.Info((tids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(maximo));
+/* ---- TRAZA T1: datos del portal y Situación (solo administradores) ---- */
+var situacion = store is AlmacenSqlServer stSit ? new Situacion(stSit.Conexion) : null;
+app.MapGet("/api/portal", (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    var u = U(ctx);
+    return Results.Json(new { nombre = u.Nombre, cuenta = u.Cuenta, owner = u.Owner, calibraciones = cfg.Calibraciones, catalogoVivo = catDatos != null });
+});
+var sit = app.MapGroup("/api/situacion");
+sit.MapGet("", (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (situacion == null) return SinCatalogo();
+    try { situacion.EvaluarSiHaceFalta("al abrir Situación"); } catch (Exception e) { app.Logger.LogWarning("Situación: {m}", e.Message); }
+    return Results.Json(situacion.Resumen());
+});
+sit.MapGet("/reglas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(Situacion.ListaReglas()));
+sit.MapGet("/hallazgos", (HttpContext ctx, string? regla, string? gravedad, string? grupo, string? central, string? q, int? pagina, int? porPagina) =>
+    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Hallazgos(N(regla), N(gravedad), N(grupo), N(central), N(q), pagina ?? 0, porPagina ?? 100))));
+sit.MapGet("/tag/{tid}", (HttpContext ctx, string tid) =>
+    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.DeTag(tid))));
+sit.MapGet("/buscar", (HttpContext ctx, string? q, int? max) =>
+    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Buscar(q ?? "", max ?? 12))));
+sit.MapGet("/origen/{tid}", (HttpContext ctx, string tid) =>
+    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : situacion.Origen(tid) is { } o ? Results.Json(o) : Err(404, "not_found", "No existe un tag con ese ID.")));
+sit.MapPost("/evaluar", (HttpContext ctx) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (situacion == null) return SinCatalogo();
+    return Results.Json(situacion.Evaluar(Quien(ctx)));
+});
+static string? N(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+if (situacion != null)
+    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+    {
+        try { if (situacion.EvaluarSiHaceFalta("al iniciar") is { } r) app.Logger.LogInformation("Situación evaluada: {r}", r.ToJsonString()); }
+        catch (Exception e) { app.Logger.LogWarning("Situación al iniciar: {m}", e.Message); }
+    }));
+
 app.MapGet("/graficas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "graficas.html"), "text/html; charset=utf-8"));
 app.MapGet("/graficas/echarts.min.js", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "echarts.min.js"), "text/javascript; charset=utf-8"));
 var gra = app.MapGroup("/api/graficas");
@@ -632,6 +689,7 @@ public sealed class Config
     public List<string> Owners { get; set; } = new();
     public Dictionary<string, UsuarioCfg> Usuarios { get; set; } = new();
     public Dictionary<string, string> Nombres { get; set; } = new();   // uid → nombre (p. ej. personas que trabajaron en claude.ai)
+    public string Calibraciones { get; set; } = "http://localhost:5082";   // TRAZA T1: dirección del Gestor CT (módulo Calibraciones hasta T6)
 }
 public sealed class UsuarioCfg { public string Nombre { get; set; } = ""; public string Correo { get; set; } = ""; public string Uid { get; set; } = ""; }
 public sealed record Usuario(string Cuenta, string Uid, string Correo, string Nombre, bool Owner);

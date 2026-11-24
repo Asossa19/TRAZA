@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRAZA · Coopelesca</title>
+<script>/* Tema antes de pintar: el guardado o el del sistema. */ (() => { const t = localStorage.getItem("traza-tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro"); document.documentElement.dataset.tema = t; })();</script>
+<link rel="stylesheet" href="/app/traza.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f2a30'/%3E%3Cpath d='M8 8h7a4 4 0 0 1 4 4v2a4 4 0 0 0 4 4h1' fill='none' stroke='%235fd3c2' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%235fd3c2'/%3E%3Ccircle cx='24' cy='22' r='3' fill='%23ABC91C'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="app">
+  <nav class="barra" aria-label="Áreas de TRAZA">
+    <a class="marca" href="#/situacion" id="marca"><span id="marca-svg"></span><span><b>TRAZA</b><small>Automatización · Generación</small></span></a>
+    <div class="menu" id="menu"></div>
+    <div class="pie">
+      <div class="usuario" id="usuario"></div>
+      <div class="fila">
+        <img src="/app/img/coopelesca.png" alt="Coopelesca">
+        <button class="boton-icono" id="tema" type="button" aria-label="Cambiar entre tema claro y oscuro" title="Tema claro u oscuro"></button>
+      </div>
+    </div>
+  </nav>
+  <div class="principal">
+    <header class="cabecera">
+      <div><h1 id="titulo">TRAZA</h1><div class="sub" id="subtitulo"></div></div>
+      <button class="buscar-btn" id="abrir-buscar" type="button"><span id="ic-buscar"></span><span>Buscar tag, TG- o topic…</span><kbd>Ctrl K</kbd></button>
+    </header>
+    <main id="vista" class="contenido"></main>
+  </div>
+</div>
+<div class="velo" id="velo"></div>
+<aside class="ficha" id="ficha" aria-label="Ficha del tag" aria-hidden="true"></aside>
+<script type="module" src="/app/traza.js"></script>
+</body>
+</html>

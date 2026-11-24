@@ -7,6 +7,18 @@
 > - El proyecto se llama `Traza.csproj` y el ejecutable `Traza.exe`. El servicio de Windows y el nombre de las conexiones SQL (`Application Name`) son `TRAZA`.
 > - La página del Taller de nombres es una copia propia: `web\taller\Reporte_Situacion_Actual_Tags.html`. Se entrega en `/` y en `/taller`. El reporte de `Tags_Historian\reportes\` queda como documento del 29-10.
 > - **`appsettings.json` trae valores seguros de desarrollo:** puerto 5070, base `GestorTags_prueba`, `Historian:Activo = false` y respaldos en `datos\respaldos_prueba`. Así no se toca el Gestor real (5080), que sigue corriendo desde la rama `main`. Los valores de producción se ponen al publicar (`publicar.ps1` los recuerda).
+>
+> **Etapa T1 (24-11-2026): cascarón y Situación.**
+> - `/` es el **portal** (`web\app\`), solo para administradores. Quien no lo es ve un aviso con el enlace al Taller.
+>   - Menú lateral, búsqueda de tags con **Ctrl+K** (cada palabra en cualquier campo y orden, sin distinguir tildes) y **ficha del tag** en un panel lateral: hallazgos, salud, configuración, origen (nodo IDAS → IOServer → topic → ítem) y «Graficar».
+>   - Tema claro y oscuro, identidad propia con el logo y tintes de Coopelesca. Sin internet: íconos propios en `web\app\iconos.js`.
+>   - Tags, Cambios y alertas, Gráficas, Taller y Administración muestran por ahora sus páginas actuales en un marco. Calibraciones muestra el Gestor CT (`Gestor:Calibraciones`, por defecto el real en 5082). Arquitectura llega en T3.
+> - **Situación** (`Senales\Situacion.cs`, esquema v7: `catalogo.hallazgo`): 13 reglas sobre el catálogo vivo, con las gravedades aprobadas el 24-11-2026. No consulta HISTORIAN03.
+>   - Un hallazgo se abre con la revisión que lo ve y se cierra solo cuando una revisión posterior ve que ya se corrigió. Los hallazgos no entran al respaldo portátil: se recalculan.
+>   - Se evalúa al iniciar, al abrir Situación si hay una revisión más nueva y con «Evaluar ahora».
+>   - API (solo administradores): `GET /api/situacion`, `/api/situacion/hallazgos?regla=&gravedad=a,b&central=&q=&pagina=`, `/api/situacion/tag/{tid}`, `/api/situacion/origen/{tid}`, `/api/situacion/buscar?q=`, `POST /api/situacion/evaluar`, y `GET /api/portal`.
+>   - Primera evaluación (base de prueba, revisiones del 23-11): 4.957 tags, 1.852 con algo que corregir; 390 críticos, 1.722 altos, 500 medios y 0 bajos, más 372 de nombre (Taller).
+>   - Cotejo con el análisis del 29-10: rango 0 a 1 = 853 (igual); unidades = 484 (217 «t/h» + 94 «units/s» + 173 «None», igual); descripción vacía 249 (247); dirección repetida 93 y topics «old» 149 (iguales al LEEME). Las descripciones dañadas dan 0: el daño era de la exportación, no del Historian. «Tag de prueba» solo busca «test», porque «PRUEBA» aparece en señales reales de Doña Julia.
 > - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.

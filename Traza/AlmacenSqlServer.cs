@@ -257,6 +257,26 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 7)
+        {
+            // TRAZA T1: hallazgos de Situación (lo que hay que corregir en HISTORIAN03). Se recalculan desde el catálogo:
+            // no entran al respaldo portátil. Un hallazgo abierto (cerrado = NULL) por tag y regla como máximo.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE catalogo.hallazgo (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_hallazgo PRIMARY KEY,
+                    num int NOT NULL, regla varchar(40) NOT NULL,
+                    abierto datetime2(3) NOT NULL,               -- revisión que lo vio por primera vez
+                    cerrado datetime2(3) NULL,                   -- revisión que vio que ya se corrigió
+                    visto datetime2(3) NOT NULL,                 -- última evaluación que lo vio abierto
+                    detalle nvarchar(400) NULL)",
+                "CREATE UNIQUE INDEX UX_hallazgo_abierto ON catalogo.hallazgo (num, regla) WHERE cerrado IS NULL",
+                "CREATE INDEX IX_hallazgo_regla ON catalogo.hallazgo (regla, cerrado) INCLUDE (num)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (7, N'TRAZA T1: hallazgos de Situación')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
