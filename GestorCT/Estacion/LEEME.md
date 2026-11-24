@@ -14,7 +14,7 @@ Regla de diseño: las pestañas con el **mismo nombre** en la Estación y en el 
 | **Preparar prueba** (no está en el menú; se llega desde Inicio, Tags o Sensores) | **Ficha obligatoria del sensor** antes de probar (ver abajo) |
 | **Prueba** | Franja con el tag, el sensor y la ficha (**← Inicio** para cambiar de tag). Pasos **1 Pozo → 2 Configurar e iniciar**, la gráfica en vivo y el informe final |
 | **Tags** | Igual que en el Gestor CT: filtros **Central · Estado · Buscar** y la tabla de tags (sensor, última aprobada, vence, estado y próxima prueba). Por defecto filtra la **central de su ronda en curso** y agrega la columna **Ronda**; con "Todas" se consulta cualquier tag. La ficha del tag tiene la última prueba (gráficas), el historial y "Preparar prueba" (fuera de ronda pide motivo) |
-| **Mis pruebas** | Lo guardado en esta PC: envío, revisión del ingeniero, informe y descargas. Filtros: sin enviar, pendientes, rechazadas, enviadas y descartadas |
+| **Mis pruebas** | Lo guardado en esta PC: envío, revisión del ingeniero, informe y descargas. Filtros: **Mostrar** (sin enviar, pendientes, rechazadas, enviadas y descartadas) y **Ronda** (cada ronda, «Fuera de ronda» por central y «Pruebas libres», con su cantidad) |
 | **Sensores** | Tipos de sensor (agrupados), ficha de cada sensor, alta y edición |
 | **Equipo** | Comunicación y metrología del pozo, **modo avanzado** (muestra el simulador), historial de sesiones, sesión y eventos, y **Calibración del pozo** (verificación del bloque, ver abajo) |
 
@@ -43,6 +43,20 @@ Verificación y caracterización del bloque del 9143 con la sonda de referencia 
 4. **Informe y envío:** desviación por punto, estabilidad, gradiente, histéresis, presupuesto de incertidumbre (k = 2) y conformidad. Se envía con huella SHA-256; el ingeniero lo aprueba en el Gestor CT (*Equipo*), que avisa el vencimiento (365 días).
 
 El simulador tiene el escenario **"Pozo con errores"** y el procedimiento **"Práctica rápida"** para practicar.
+
+### Carpetas por ronda (en esta PC)
+
+Cada prueba se guarda (JSON + Excel) en una carpeta según su ronda. Desde el 24-11-2026:
+
+| Carpeta | Qué pruebas |
+|---|---|
+| `datos\pruebas\<central>\<ronda>\` | Hechas en una ronda en curso asignada al técnico (por ejemplo `CHAZ\CHAZ 2026-S2\`) |
+| `datos\pruebas\<central>\Fuera de ronda\` | Hechas fuera de ronda, con motivo |
+| `datos\pruebas\Pruebas libres\` | Sensores sin tag |
+
+- `registro.json` (el índice) se queda en `datos\pruebas`.
+- Al iniciar, la Estación mueve a su carpeta las pruebas que estaban sueltas. Solo se mueven los archivos: el contenido y la huella SHA-256 no cambian.
+- Estas carpetas son de la PC del técnico. El servidor guarda **sus propias** carpetas por ronda, solo con las pruebas que el ingeniero **aprueba** (ver `..\Servidor\LEEME.md`, *Archivo de informes*). No se mezclan.
 
 ### Descartar una prueba (nunca se borra)
 

@@ -105,9 +105,12 @@ builder.Services.AddHttpClient("gestor", c => c.Timeout = TimeSpan.FromSeconds(3
 builder.Services.AddSingleton<SincroTags>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SincroTags>());
 builder.Services.AddHostedService(sp => new Respaldos(db, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
+builder.Services.AddSingleton(sp => new Archivero(db, cfg, Abs(cfg.Reportes), builder.Environment.WebRootPath, root, sp.GetRequiredService<ILogger<Archivero>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Archivero>());
 
 var app = builder.Build();
 var sincro = app.Services.GetRequiredService<SincroTags>();
+var archivero = app.Services.GetRequiredService<Archivero>();
 var JS = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
 if (!dev) { app.UseAuthentication(); app.UseAuthorization(); }
@@ -339,7 +342,7 @@ app.MapPost("/api/pruebas", async (HttpContext ctx) =>
     return Results.Json(db.Acuse(p.Id!, r.repetido));
 });
 app.MapGet("/api/pruebas/{id}/acuse", (string id) => db.Q1<string>("SELECT id FROM pruebas WHERE id=@id", new { id }) == null ? Err("El servidor no tiene esa prueba.", 404) : Results.Json(db.Acuse(id, true)));
-app.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? sensor_id, bool? simuladas, int? limite, string? ids) =>
+app.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? sensor_id, long? ronda_id, bool? simuladas, int? limite, string? ids) =>
 {
     var w = new List<string>(); var prm = new DynamicParameters();
     // ids=a,b,c: estado actual de pruebas puntuales (la Estación consulta así la revisión del ingeniero de sus pruebas enviadas).
@@ -349,6 +352,8 @@ app.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? 
     if (!string.IsNullOrWhiteSpace(central)) { w.Add("p.central=@central"); prm.Add("central", central); }
     if (!string.IsNullOrWhiteSpace(tid)) { w.Add("p.tid=@tid"); prm.Add("tid", tid); }
     if (sensor_id != null) { w.Add("p.sensor_id=@sid"); prm.Add("sid", sensor_id); }
+    if (ronda_id == 0) w.Add("p.ronda_id IS NULL");                                 // ronda_id=0: pruebas sin ronda
+    else if (ronda_id != null) { w.Add("p.ronda_id=@rid"); prm.Add("rid", ronda_id); }
     if (simuladas != true) w.Add("p.simulada=0");
     prm.Add("lim", Math.Clamp(limite ?? 300, 1, 2000));
     return Results.Json(db.Q(db.SqlPruebas + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY p.inicio DESC" + db.Lim("@lim"), prm));
@@ -533,6 +538,7 @@ app.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto
     if (n == 0) return Err(cfg.PermitirAprobarSimuladas ? "La prueba no existe o ya fue revisada (una prueba revisada no se modifica)."
         : "La prueba no existe, es simulada o ya fue revisada (una prueba revisada no se modifica).", 409);
     db.Bitacora(u.Cuenta, "prueba." + est, id, obs);
+    if (est == "aprobada") archivero.Avisar();   // solo las aprobadas se guardan en la carpeta de su ronda
     return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 // Prueba libre (sensor sin tag): asociarla después a un tag. Queda como "prueba previa a la instalación".
@@ -548,6 +554,7 @@ app.MapPost("/api/pruebas/{id}/asociar", (HttpContext ctx, string id, AsociarDto
         new { t = d.Tid, n = t["tag"], c = t["central"], r = db.RondaPara((string?)t["central"], d.Tid, (string)p["inicio"]!), id });
     if (d.Instalar) { var r = db.Instalar(d.Tid!, Convert.ToInt64(p["sensor_id"]), "Instalado después de una prueba libre", u.Cuenta); if (r.error != null) return Err(r.error); }
     db.Bitacora(u.Cuenta, "prueba.asociar", id, d.Tid);
+    archivero.Avisar();
     return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 
@@ -563,6 +570,7 @@ app.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
         new { c = d.Central, n = d.Nombre!.Trim(), i = d.Inicio, f = d.Fin, tec = string.Join(",", d.Tecnicos ?? []), no = d.Notas, tipo = d.Tipo, t = Db.Ahora(), u = u.Cuenta });
     db.GuardarTagsRonda(id, d);
     db.ReasignarRonda(d.Central!);
+    archivero.Avisar();
     db.Bitacora(u.Cuenta, "ronda.crear", id.ToString(), $"{d.Central} {d.Inicio}…{d.Fin} · {d.Tipo}{(d.Tipo == "puntual" ? $" ({d.Tags!.Count} tags)" : "")}");
     return Results.Json(db.Rondas(cfg, null, id).First());
 });
@@ -575,6 +583,7 @@ app.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id, RondaDto d) =>
     if (n == 0) return Err("No existe esa ronda.", 404);
     db.GuardarTagsRonda(id, d);
     db.ReasignarRonda(d.Central!);
+    archivero.Avisar();
     db.Bitacora(u.Cuenta, d.Cerrada ? "ronda.cerrar" : "ronda.editar", id.ToString(), $"{d.Central} {d.Inicio}…{d.Fin}");
     return Results.Json(db.Rondas(cfg, null, id).First());
 });
@@ -584,7 +593,34 @@ app.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
     if (db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE ronda_id=@id", new { id }) > 0) return Err("La ronda ya tiene pruebas: ciérrela en lugar de eliminarla.", 409);
     db.X("DELETE FROM rondas WHERE id=@id", new { id });
     db.Bitacora(u.Cuenta, "ronda.eliminar", id.ToString(), null);
+    archivero.Avisar();
     return Results.Ok();
+});
+/* ---- Informe general por ronda y archivo de informes en el servidor (solo admins; solo pruebas aprobadas) ---- */
+app.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
+{
+    if (!U(ctx).Admin) return SoloAdmin();
+    var d = db.InformeRonda(cfg, id);
+    if (d == null) return Err("No existe esa ronda.", 404);
+    archivero.AgregarArchivos(d);
+    d["archivos"] = archivero.Lista((string)d["carpeta"]!);
+    return Results.Json(d);
+});
+app.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());
+app.MapPost("/api/reportes/actualizar", async (HttpContext ctx) =>
+{
+    if (!U(ctx).Admin) return SoloAdmin();
+    var r = await archivero.Sincronizar();
+    return Results.Json(new { mensaje = r.Length > 0 ? r : "El archivo ya estaba al día.", archivos = archivero.Lista().Count });
+});
+app.MapGet("/api/reportes/archivo", (HttpContext ctx, string ruta, bool? descargar) =>
+{
+    if (!U(ctx).Admin) return SoloAdmin();
+    var f = archivero.Ruta(ruta ?? "");
+    if (f == null) return Err("No existe ese archivo.", 404);
+    ctx.Response.Headers.CacheControl = "no-cache";
+    var html = f.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
+    return Results.File(f, html ? "text/html; charset=utf-8" : "application/json", descargar == true || !html ? Path.GetFileName(f) : null);
 });
 app.MapGet("/api/tablero", (HttpContext ctx) => Results.Json(db.Tablero(cfg, U(ctx))));
 app.MapGet("/api/calendario", (string? mes) =>
@@ -616,6 +652,7 @@ namespace GestorCT
         public string BaseDatos { get; set; } = "datos/gestorct.db";
         public string ConexionSql { get; set; } = "";             // p. ej. Server=localhost;Database=GestorCT;Integrated Security=true;...
         public string Respaldos { get; set; } = "datos/respaldos";
+        public string Reportes { get; set; } = "datos/reportes";   // archivo de informes: pruebas aprobadas por ronda e informes generales (Archivo.cs)
         public int RespaldosConservar { get; set; } = 30;
         public string DominioCorreo { get; set; } = "coopelesca.co.cr";
         public string GrupoPermitido { get; set; } = "";
@@ -1013,6 +1050,41 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 r["tecnicos"] = ((string?)r["tecnicos"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
             }
             return rows;
+        }
+
+        /* ---- Informe general de una ronda: SOLO las pruebas APROBADAS por un administrador. Las realizadas que esperan
+           revisión, las rechazadas y las descartadas no aparecen. Las simuladas cuentan solo con el modo práctica, marcadas. ---- */
+        public Dictionary<string, object?>? InformeRonda(Config cfg, long id)
+        {
+            var r = Rondas(cfg, null, id).FirstOrDefault();
+            r?.Remove("tags_probados");   // cuenta también las realizadas sin aprobar: no va en este informe
+            if (r == null) return null;
+            var tags = Q(@"SELECT t.tid, t.tag, t.nombre_propuesto, t.descripcion, t.aplica, t.motivo_no_aplica FROM tags t
+                WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
+                ORDER BY t.tag", new { c = r["central"], tipo = r["tipo"], id });
+            var pruebas = Q(SqlPruebas + " WHERE p.ronda_id=@id AND p.estado='aprobada'" + (cfg.PermitirAprobarSimuladas ? "" : " AND p.simulada=0")
+                + " ORDER BY p.tag_nombre, p.inicio", new { id });
+            var ids = pruebas.Select(p => (string)p["id"]!).ToList();
+            var pts = Q("SELECT prueba_id, MAX(ABS(error)) AS error_max, MAX(u_exp) AS u_max FROM puntos WHERE prueba_id IN @ids GROUP BY prueba_id", new { ids })
+                .ToDictionary(x => (string)x["prueba_id"]!);
+            foreach (var p in pruebas)
+            {
+                foreach (var k in new[] { "equipo_json", "config_json", "sensor_json", "ficha_json", "bytes", "n_muestras", "estacion", "version_estacion" }) p.Remove(k);
+                pts.TryGetValue((string)p["id"]!, out var x);
+                p["error_max"] = x?["error_max"]; p["u_max"] = x?["u_max"];
+            }
+            // Resumen por tag (de los que se calibran): cuenta la última prueba aprobada de cada uno.
+            var aplican = tags.Where(t => Convert.ToInt64(t["aplica"]) == 1).Select(t => (string)t["tid"]!).ToHashSet();
+            var ultima = pruebas.Where(p => p["tid"] is string t && aplican.Contains(t)).GroupBy(p => (string)p["tid"]!)
+                .Select(g => g.OrderBy(p => (string)p["inicio"]!, StringComparer.Ordinal).Last()).ToList();
+            var resumen = new Dictionary<string, object?>
+            {
+                ["tags"] = aplican.Count, ["aprobados"] = ultima.Count, ["sin_aprobar"] = aplican.Count - ultima.Count,
+                ["cumplen"] = ultima.Count(p => (string?)p["resultado"] == "cumple"), ["no_cumplen"] = ultima.Count(p => (string?)p["resultado"] == "no_cumple"),
+                ["no_aplican"] = tags.Count - aplican.Count, ["pruebas_aprobadas"] = pruebas.Count,
+            };
+            return new Dictionary<string, object?> { ["ronda"] = r, ["generado"] = Ahora(), ["simuladas_cuentan"] = cfg.PermitirAprobarSimuladas,
+                ["resumen"] = resumen, ["tags"] = tags, ["pruebas"] = pruebas };
         }
 
         /* ---- Rondas sin duplicados: en una central no puede haber dos rondas con el mismo nombre, ni dos rondas abiertas

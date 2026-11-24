@@ -286,7 +286,49 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
         EntradaRegistro? e; lock (lk) e = Indice.FirstOrDefault(x => x.Id == id);
         if (e == null) return (null, "");
         var r = Path.Combine(dir, e.Archivo + ext);
-        return File.Exists(r) ? (r, e.Archivo + ext) : (null, "");
+        return File.Exists(r) ? (r, Path.GetFileName(e.Archivo) + ext) : (null, "");
+    }
+
+    /* ---------- Carpetas por ronda (en esta PC; el servidor tiene las suyas, solo con pruebas aprobadas) ----------
+       datos\pruebas\<central>\<ronda>\      pruebas hechas en una ronda en curso asignada al técnico
+       datos\pruebas\<central>\Fuera de ronda\
+       datos\pruebas\Pruebas libres\           sensor sin tag
+       registro.json se queda en datos\pruebas. "Archivo" guarda la ruta relativa (con /) sin extensión. */
+    static string Seg(string? s, string siVacio)
+    {
+        var inval = Path.GetInvalidFileNameChars();
+        var r = new string((s ?? "").Select(c => inval.Contains(c) || c < 32 ? '_' : c).ToArray()).Trim().TrimEnd('.');
+        if (r.Length > 80) r = r[..80].TrimEnd();
+        return r.Length == 0 ? siVacio : r;
+    }
+    public static string CarpetaDe(string? tid, string? central, string? ronda, bool fueraRonda) =>
+        tid == null ? "Pruebas libres"
+        : !fueraRonda && !string.IsNullOrWhiteSpace(ronda) ? Seg(central, "Sin central") + "/" + Seg(ronda, "Ronda")
+        : Seg(central, "Sin central") + "/Fuera de ronda";
+    // Una sola vez: las pruebas guardadas antes de las carpetas (sueltas en datos\pruebas) pasan a la carpeta de su ronda.
+    // Solo se mueven los archivos (JSON y Excel); el contenido y su huella no cambian.
+    void Reorganizar()
+    {
+        lock (lk)
+        {
+            var n = 0;
+            foreach (var e in Indice.Where(x => !x.Archivo.Contains('/') && !x.Archivo.Contains('\\')))
+            {
+                var nuevo = CarpetaDe(e.Tid, e.Central, e.Ronda, e.FueraRonda) + "/" + e.Archivo;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, nuevo))!);
+                    foreach (var ext in new[] { ".json", ".xlsx" })
+                    {
+                        string de = Path.Combine(dir, e.Archivo + ext), a = Path.Combine(dir, nuevo + ext);
+                        if (File.Exists(de) && !File.Exists(a)) File.Move(de, a);
+                    }
+                    if (File.Exists(Path.Combine(dir, nuevo + ".json")) || !File.Exists(Path.Combine(dir, e.Archivo + ".json"))) { e.Archivo = nuevo; n++; }
+                }
+                catch (Exception ex) { log.LogWarning("No se pudo mover la prueba {a} a su carpeta: {m}", e.Archivo, ex.Message); }
+            }
+            if (n > 0) { GuardarIndice(); log.LogInformation("{n} pruebas guardadas antes se ordenaron en carpetas por ronda", n); }
+        }
     }
 
     /* ---------- Al terminar una prueba: armar el JSON, guardarlo con su Excel y enviarlo ---------- */
@@ -356,8 +398,9 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, OpEnvio);
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var inicio = b.Inicio ?? DateTime.Now;
-        var nombre = $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? "LIBRE_" + t.Perfil.Serie : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
-        Directory.CreateDirectory(dir);
+        var nombre = CarpetaDe(t.Libre ? null : t.Tid, t.Central, t.Ronda, t.FueraRonda) + "/"
+            + $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? "LIBRE_" + t.Perfil.Serie : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, nombre))!);
         File.WriteAllBytes(Path.Combine(dir, nombre + ".json"), bytes);
         var e = new EntradaRegistro
         {
@@ -530,6 +573,7 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
     {
         // Al arrancar: lo que quedó "enviando" (la Estación se cerró en medio) vuelve a pendiente.
         lock (lk) { foreach (var e in Indice.Where(x => x.Estado == "enviando")) e.Estado = "pendiente"; if (Indice.Count > 0) GuardarIndice(); }
+        try { Reorganizar(); Publicar(); } catch (Exception e) { log.LogWarning("Carpetas por ronda: {m}", e.Message); }
         var ultimaLimpieza = DateTime.MinValue;
         while (!ct.IsCancellationRequested)
         {

@@ -897,8 +897,10 @@ function pintarRegistro(lista, desdeRevision) {
   // Filtro de "Mis pruebas": por estado del envío, o rechazadas por el ingeniero.
   // Por defecto ("Sin descartadas") se ocultan las descartadas; siguen disponibles en el filtro "Descartadas".
   const fil = $('regFiltro')?.value || '';
-  const visibles = registro.filter(e => !fil || (fil === 'activas' ? e.estado !== 'descartada' : fil === 'rechazada_ing' ? estServ[e.id]?.estado === 'rechazada'
-    : fil === 'pendiente' ? ['pendiente', 'enviando', 'rechazada'].includes(e.estado) : e.estado === fil));
+  // Filtro por ronda: la misma clave que la carpeta donde se guardó la prueba en esta PC (central/ronda, Fuera de ronda o Pruebas libres).
+  const rondaSel = llenarRondas();
+  const visibles = registro.filter(e => (!rondaSel || claveRonda(e) === rondaSel) && (!fil || (fil === 'activas' ? e.estado !== 'descartada' : fil === 'rechazada_ing' ? estServ[e.id]?.estado === 'rechazada'
+    : fil === 'pendiente' ? ['pendiente', 'enviando', 'rechazada'].includes(e.estado) : e.estado === fil)));
   $('tRegistro').tBodies[0].innerHTML = visibles.slice(0, 300).map(e => {
     const [et, ec] = ENVIO[e.estado] || [e.estado, ''], [rt, rc] = RESULTADO[e.resultado] || [e.resultado, ''];
     const sv = estServ[e.id], [vt, vc] = sv ? REV[sv.estado] || [sv.estado, ''] : ['', ''], repetir = rep.includes(e);
@@ -923,6 +925,21 @@ async function reenviar(id) { await accion(() => api(`/api/registro/${id}/enviar
 $('pillPendientes').onclick = () => { const s = registro.find(e => e.estado === 'sin_enviar'); if (s) abrirInforme(s.id); else { $('regFiltro').value = 'pendiente'; location.hash = '#/pruebas'; pintarRegistro(registro, true); } };
 $('pillRechazadas').onclick = () => { $('regFiltro').value = 'rechazada_ing'; location.hash = '#/pruebas'; pintarRegistro(registro, true); };
 $('regFiltro').onchange = () => pintarRegistro(registro, true);
+$('regRonda').onchange = () => pintarRegistro(registro, true);
+// Clave de la ronda de una prueba guardada en esta PC (igual que su carpeta en datos\pruebas).
+function claveRonda(e) { return !e.tid ? 'libres' : !e.fueraRonda && e.ronda ? `r|${e.central || ''}|${e.ronda}` : `f|${e.central || ''}`; }
+function textoRonda(k) { return k === 'libres' ? 'Pruebas libres' : k.startsWith('r|') ? k.split('|').slice(2).join('|') + ` (${k.split('|')[1]})` : `Fuera de ronda (${k.slice(2) || 'sin central'})`; }
+function llenarRondas() {
+  const sel = $('regRonda'); if (!sel) return '';
+  const actual = sel.value, cuenta = new Map();
+  for (const e of registro) { const k = claveRonda(e); cuenta.set(k, (cuenta.get(k) || 0) + 1); }
+  // Primero las rondas (de la más reciente), luego fuera de ronda y libres.
+  const ultimo = k => Math.max(...registro.filter(e => claveRonda(e) === k).map(e => new Date(e.inicio).getTime()));
+  const claves = [...cuenta.keys()].sort((a, b) => (a[0] === 'r' ? 0 : a === 'libres' ? 2 : 1) - (b[0] === 'r' ? 0 : b === 'libres' ? 2 : 1) || ultimo(b) - ultimo(a));
+  sel.innerHTML = '<option value="">Todas</option>' + claves.map(k => `<option value="${esc(k)}">${esc(textoRonda(k))} · ${cuenta.get(k)}</option>`).join('');
+  sel.value = cuenta.has(actual) ? actual : '';
+  return sel.value;
+}
 
 /* ---------- Informe de una prueba de esta PC (formato común con el servidor) ---------- */
 let infActual = null;   // { id, pq } paquete de la prueba abierta en el informe

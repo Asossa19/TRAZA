@@ -81,7 +81,7 @@ const fdObj = fd => Object.fromEntries([...fd.entries()].map(([k, v]) => [k, typ
 const numO = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
 
 /* ---------- Enrutador ---------- */
-const RUTAS = { '': inicio, tags, tag, sensores, sensor, pruebas, prueba, calendario, usuarios, informe, equipo, calpozo };
+const RUTAS = { '': inicio, tags, tag, sensores, sensor, pruebas, prueba, calendario, usuarios, informe, equipo, calpozo, rondas, ronda, archivo };
 async function navegar() {
   const [ruta, qs] = (location.hash.replace(/^#\/?/, '') || '').split('?');
   const [nombre, ...resto] = ruta.split('/');
@@ -99,7 +99,7 @@ async function navegar() {
 window.addEventListener('hashchange', navegar);
 /* Botón para volver: muestra el nombre de la pantalla de la que se vino ("← Tags · CHAZ", "← Sensores"…) y regresa a ella
    con sus filtros. Si la ficha se abrió desde un enlace directo, lleva a la lista correspondiente. */
-const TITULOS = { '': 'Inicio', tags: 'Tags', sensores: 'Sensores', pruebas: 'Pruebas', calendario: 'Calendario', usuarios: 'Usuarios', informe: 'Informe', equipo: 'Equipo' };
+const TITULOS = { '': 'Inicio', tags: 'Tags', sensores: 'Sensores', pruebas: 'Pruebas', calendario: 'Calendario', usuarios: 'Usuarios', informe: 'Informe', equipo: 'Equipo', rondas: 'Rondas', archivo: 'Archivo del servidor' };
 const pila = [];
 let tituloVista = '';
 function apilar() {
@@ -397,13 +397,17 @@ async function sensor(v, [id]) {
 async function pruebas(v, _, prm) {
   // Las simuladas se muestran (con su etiqueta) salvo que se marque "Ocultar simuladas". Solo se mandan los filtros con valor.
   const ocultar = !!prm.ocultar_sim && prm.estado !== 'simulada';
-  const filtros = Object.entries({ estado: prm.estado, central: prm.central, simuladas: ocultar ? '' : 'true' }).filter(([, x]) => x);
-  const lista = await api('/api/pruebas?' + new URLSearchParams(filtros));
-  const centrales = await api('/api/centrales');
+  // Ronda: una ronda en particular, o "0" = pruebas que no cayeron en ninguna ronda (fuera de ronda o libres).
+  const filtros = Object.entries({ estado: prm.estado, central: prm.central, ronda_id: prm.ronda_id, simuladas: ocultar ? '' : 'true', limite: 2000 }).filter(([, x]) => x);
+  const [lista, centrales, rondasT] = await Promise.all([api('/api/pruebas?' + new URLSearchParams(filtros)), api('/api/centrales'),
+    api('/api/rondas?cerradas=true' + (prm.central ? '&central=' + encodeURIComponent(prm.central) : ''))]);
+  rondasT.sort((a, b) => b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
   v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2></div>
     <form class="filtros tarjeta" id="fP">
       <label>Estado<select name="estado"><option value="">Todos</option>${Object.entries(EST_PR).map(([k, t]) => `<option value="${k}" ${k === prm.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
+      <label>Ronda<select name="ronda_id"><option value="">Todas</option><option value="0" ${prm.ronda_id === '0' ? 'selected' : ''}>Sin ronda (fuera de ronda o libres)</option>
+        ${rondasT.map(r => `<option value="${r.id}" ${String(r.id) === prm.ronda_id ? 'selected' : ''}>${prm.central ? '' : esc(r.central) + ' · '}${esc(r.nombre)}${r.estado === 'cerrada' ? ' (cerrada)' : ''}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="ocultar_sim" value="1" ${ocultar ? 'checked' : ''}> Ocultar simuladas</label>
       <span class="sub">${lista.length} pruebas</span></form>
     <section class="tarjeta">${tablaPruebas(lista)}</section>`;
@@ -763,8 +767,70 @@ async function usuarios(v) {
   });
 }
 
+/* ================= Rondas: informe general (solo pruebas aprobadas) y archivo del servidor · admins ================= */
+const urlArchivo = (ruta, descargar) => '/api/reportes/archivo?' + new URLSearchParams(descargar ? { ruta, descargar: 'true' } : { ruta });
+const fTam = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+const avanceAprobado = r => {
+  const t = r.tags_total || 0, a = r.tags_aprobados || 0;
+  return `<div class="fila" title="${a} de ${t} tags con prueba aprobada"><div class="barra-avance" style="flex:1"><i style="width:${t ? 100 * a / t : 0}%"></i></div><span class="sub">${a}/${t}</span></div>`;
+};
+async function rondas(v, _, prm) {
+  if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
+  const [todas, centrales] = await Promise.all([api('/api/rondas?cerradas=true'), api('/api/centrales')]);
+  const anios = [...new Set(todas.map(r => r.inicio.slice(0, 4)))].sort().reverse();
+  const lista = todas.filter(r => (!prm.central || r.central === prm.central) && (!prm.anio || r.inicio.startsWith(prm.anio)) && (!prm.estado || r.estado === prm.estado))
+    .sort((a, b) => b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
+  v.innerHTML = `<div class="cabecera"><h2>Rondas</h2><span style="flex:1"></span><a class="boton" href="#/archivo">Archivo del servidor</a></div>
+    <p class="sub">Informe general de cada ronda: <b>solo cuenta las pruebas aprobadas</b>. Al aprobar una prueba, su informe se guarda en la carpeta de su ronda en el servidor;
+      al cerrar la ronda se guarda también el informe general.</p>
+    <form class="filtros tarjeta" id="fR">
+      <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
+      <label>Año<select name="anio"><option value="">Todos</option>${anios.map(a => `<option ${a === prm.anio ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+      <label>Estado<select name="estado"><option value="">Todos</option>${Object.entries(EST_RONDA).map(([k, t]) => `<option value="${k}" ${k === prm.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <span class="sub">${lista.length} rondas</span></form>
+    <section class="tarjeta">${lista.length ? `<table><thead><tr><th>Central</th><th>Ronda</th><th>Fechas</th><th>Estado</th><th>Con prueba aprobada</th><th></th></tr></thead><tbody>
+      ${lista.map(r => `<tr class="clic" data-ir="#/ronda/${r.id}"><td>${esc(r.central)}</td><td><b>${esc(r.nombre)}</b><div class="sub">${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div></td>
+        <td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td style="min-width:160px">${avanceAprobado(r)}</td>
+        <td><a href="#/ronda/${r.id}">Informe general</a></td></tr>`).join('')}</tbody></table>` : '<div class="vacio">No hay rondas con ese filtro.</div>'}</section>`;
+  $('#fR').onchange = e => location.hash = '#/rondas?' + new URLSearchParams([...new FormData(e.currentTarget)].filter(([, x]) => x));
+  clicFilas(v);
+}
+async function ronda(v, [id]) {
+  const d = await api(`/api/rondas/${id}/informe`);
+  const r = d.ronda;
+  tituloVista = `Ronda ${r.nombre}`;
+  const archivos = d.archivos || [];
+  const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
+  v.innerHTML = `${migas('#/rondas', 'Rondas')}
+    <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
+      <a class="boton" href="#/pruebas?central=${encodeURIComponent(r.central)}&ronda_id=${r.id}">Ver todas las pruebas de la ronda</a>
+      <button class="primario" onclick="print()">Imprimir / Guardar PDF</button></div>
+    <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
+    <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
+      <p class="sub">Cada prueba se guarda aquí al aprobarla (informe HTML + JSON original). ${r.estado === 'cerrada'
+        ? (general ? 'El informe general se guardó al cerrar la ronda y se actualiza si se aprueba otra prueba.' : 'El informe general se guarda en unos segundos.')
+        : 'El informe general se guarda al cerrar la ronda.'}</p>
+      ${archivos.length ? `<table><thead><tr><th>Archivo</th><th>Tamaño</th><th>Guardado</th><th></th></tr></thead><tbody>${archivos.map(a => `<tr><td class="mono">${esc(a.ruta.split('/').pop())}</td>
+        <td>${fTam(a.bytes)}</td><td>${fFecha(a.modificado)}</td><td>${a.ruta.endsWith('.html') ? `<a href="${urlArchivo(a.ruta)}" target="_blank">Abrir</a> · ` : ''}<a href="${urlArchivo(a.ruta, true)}">Descargar</a></td></tr>`).join('')}</tbody></table>`
+        : '<div class="vacio">Todavía no hay pruebas aprobadas de esta ronda.</div>'}</section>`;
+}
+async function archivo(v) {
+  if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
+  const lista = await api('/api/reportes');
+  const carpetas = lista.reduce((m, a) => { const c = a.ruta.includes('/') ? a.ruta.slice(0, a.ruta.lastIndexOf('/')) : '(raíz)'; (m.get(c) || m.set(c, []).get(c)).push(a); return m; }, new Map());
+  v.innerHTML = `${migas('#/rondas', 'Rondas')}<div class="cabecera"><h2>Archivo del servidor</h2><span style="flex:1"></span><button id="btnAct">Actualizar archivo</button></div>
+    <p class="sub">Carpetas del servidor con las pruebas <b>aprobadas</b>, una carpeta por central y ronda (más «Fuera de ronda» y «Pruebas libres»; las simuladas del modo práctica van en «_practica»).
+      Cada prueba tiene su informe (HTML, se abre sin el Gestor CT) y el JSON original con la huella del acuse. Las carpetas de la Estación son otras, en cada PC.</p>
+    ${[...carpetas].map(([c, as]) => `<section class="tarjeta" style="margin-bottom:12px"><div class="cabecera-tarjeta"><h3>📁 ${esc(c)}</h3><span class="sub">${as.length} archivos</span></div>
+      <table><tbody>${as.map(a => `<tr><td class="mono">${esc(a.ruta.split('/').pop())}</td><td>${fTam(a.bytes)}</td><td>${fFecha(a.modificado)}</td>
+        <td>${a.ruta.endsWith('.html') ? `<a href="${urlArchivo(a.ruta)}" target="_blank">Abrir</a> · ` : ''}<a href="${urlArchivo(a.ruta, true)}">Descargar</a></td></tr>`).join('')}</tbody></table></section>`).join('')
+      || '<div class="vacio">Todavía no hay pruebas aprobadas archivadas.</div>'}`;
+  $('#btnAct').onclick = async () => { try { const r = await api('/api/reportes/actualizar', { method: 'POST' }); toast(r.mensaje); navegar(); } catch (e) { toast(e.message, true); } };
+}
+
 /* ================= Informe imprimible (PDF desde el navegador) ================= */
 async function informe(v, _, prm) {
+  if (prm.ronda) { location.hash = '#/ronda/' + prm.ronda; return; }   // el informe de una ronda es el general (solo aprobadas)
   const cab = (titulo, sub) => `<div class="inf-cab"><div><h1>${esc(titulo)}</h1><div class="sub">${sub}</div></div>
     <div style="text-align:right"><b>COOPELESCA R.L.</b><div class="sub">Generación · Unidad de Automatización</div><div class="sub">Emitido: ${fFecha(new Date().toISOString())}</div></div></div>`;
   const pie = `<div class="inf-pie">Gestor de Calibraciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).

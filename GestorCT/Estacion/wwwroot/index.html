@@ -225,8 +225,9 @@
   <div class="pg-cab"><h2>Mis pruebas</h2>
     <label class="filtro-inline">Mostrar<select id="regFiltro">
       <option value="activas" selected>Sin descartadas</option><option value="">Todas</option><option value="sin_enviar">Sin enviar</option><option value="pendiente">Pendientes de envío</option>
-      <option value="rechazada_ing">Rechazadas por el ingeniero</option><option value="recibida">Enviadas</option><option value="descartada">Descartadas</option></select></label></div>
-  <p class="nota">Cada prueba se guarda en esta PC (JSON + Excel) y se envía al servidor cuando usted lo decide. Se conservan 12 meses.
+      <option value="rechazada_ing">Rechazadas por el ingeniero</option><option value="recibida">Enviadas</option><option value="descartada">Descartadas</option></select></label>
+    <label class="filtro-inline">Ronda<select id="regRonda"><option value="">Todas</option></select></label></div>
+  <p class="nota">Cada prueba se guarda en esta PC (JSON + Excel), en una carpeta por ronda (<code>datos\pruebas\central\ronda</code>, «Fuera de ronda» o «Pruebas libres»), y se envía al servidor cuando usted lo decide. Se conservan 12 meses.
     Una prueba que no se va a enviar se <b>descarta</b> con su motivo: no se borra, y el ingeniero ve el aviso.</p>
   <div class="tarjeta">
     <div class="tabla-scroll sin-limite"><table class="tabla compacta" id="tRegistro">
@@ -443,7 +444,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="comun/informe.js?v=10"></script>
-<script src="app.js?v=ct21"></script>
+<script src="app.js?v=ct22"></script>
 <!-- Cámara de la PC para la foto del sensor (Preparar prueba). -->
 <dialog id="dlgCamara" class="modal modal-camara" aria-labelledby="camTitulo">
   <div class="tarjeta-cab"><h2 id="camTitulo">Foto del sensor</h2></div>

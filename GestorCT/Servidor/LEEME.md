@@ -18,10 +18,11 @@ Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestr
 | Inicio | Todos | Admins: tablero por central (al día, por vencer, vencidos, sin prueba, por aprobar, ronda y avance) y bandeja de pruebas por aprobar. Técnicos: sus rondas con avance y sus últimas pruebas |
 | Tags | Todos | Lista por central con sensor, última aprobada, vencimiento y estado. Ficha del tag con historial cronológico de pruebas y de sensores |
 | Sensores | Todos | Lista y ficha (datos físicos, dónde estuvo instalado, pruebas) |
-| Pruebas | Todos | Lista y detalle: gráfica del error con la banda de tolerancia, puntos, patrón, huella SHA-256. Los admins aprueban o rechazan desde aquí |
+| Pruebas | Todos | Lista con filtros **Estado · Central · Ronda** (una ronda o «Sin ronda»). Detalle: gráfica del error con la banda de tolerancia, puntos, patrón, huella SHA-256. Los admins aprueban o rechazan desde aquí |
+| Rondas | Admins | Todas las rondas (filtros central, año y estado) con su avance **aprobado**. Cada una abre su **informe general** (ver *Informe general por ronda*). Enlace al **Archivo del servidor**: las carpetas con las pruebas aprobadas, para abrir o descargar |
 | Calendario | Admins | **Plan del año**: por central, la 1.ª ronda (enero–junio) y la 2.ª (julio–diciembre), que son completas, más **"Otras rondas"** con el botón **"+ Agregar ronda"** (completa o **puntual**). Calendario mensual de rondas y vencimientos |
 | Usuarios | Admins | Roles. Solo el owner asigna administradores |
-| Informe | Admins (y cada prueba) | Página imprimible: botón **Imprimir / Guardar PDF**. Hay informe por central (estado actual o por ronda) y por prueba |
+| Informe | Admins (y cada prueba) | Página imprimible: botón **Imprimir / Guardar PDF**. Hay informe por central (estado actual) y por prueba. El de una ronda es el informe general (Rondas) |
 
 ## API principal
 
@@ -39,6 +40,9 @@ Todas las respuestas usan **snake_case**.
 | `POST /api/pruebas/{id}/revisar` | Admin: `{decision: aprobar\|rechazar, observaciones}`. El rechazo exige observaciones. Una prueba revisada no cambia |
 | `POST /api/pruebas/{id}/asociar` | Asociar una prueba libre a un tag (y opcionalmente instalar el sensor) |
 | `GET/POST /api/rondas` · `PUT/DELETE /api/rondas/{id}` | Rondas por central |
+| `GET /api/pruebas?estado=&central=&ronda_id=&tid=&sensor_id=&simuladas=&limite=` | Lista de pruebas. `ronda_id=0`: las que no cayeron en ninguna ronda |
+| `GET /api/rondas/{id}/informe` | Admin: datos del informe general (solo aprobadas), carpeta de la ronda en el servidor y sus archivos |
+| `GET /api/reportes` · `GET /api/reportes/archivo?ruta=[&descargar=true]` · `POST /api/reportes/actualizar` | Admin: lista del archivo del servidor, abrir o descargar un archivo, y reconciliar ahora |
 | `GET /api/tablero` · `GET /api/calendario?mes=AAAA-MM` | Tablero y calendario |
 
 ## Reglas que el servidor hace cumplir
@@ -61,10 +65,50 @@ Todas las respuestas usan **snake_case**.
 | `ConexionSql` | Cadena de conexión de SQL Server (con `Motor = SqlServer`): `Server=localhost;Database=GestorCT;Integrated Security=true;TrustServerCertificate=true;Encrypt=false`. Rechaza servidores del Historian y la base del Gestor de Tags |
 | `BaseDatos` | Archivo SQLite (con `Motor = SQLite`, o como origen de `migrar-sqlserver`) |
 | `Respaldos`, `RespaldosConservar` | Carpeta y cantidad de respaldos diarios que se conservan (30). Ver *Respaldos* |
+| `Reportes` | Carpeta del archivo de informes (`datos/reportes`). Ver *Archivo de informes* |
 | `Owners`, `Nombres` | Cuentas owner y nombres visibles |
 | `GrupoPermitido` | Opcional: grupo de AD autorizado |
 | `GestorTags:Url`, `Unidad`, `SincronizarCadaMin` | De dónde se leen los tags y cada cuánto |
 | `IntervaloDias`, `AvisoDias` | Intervalo de calibración y aviso |
+
+## Informe general por ronda y archivo de informes
+
+**Regla:** solo cuenta lo que el ingeniero **aprobó**.
+- Una prueba realizada que espera revisión no aparece en el informe general ni se guarda en el archivo del servidor. Tampoco una rechazada o una descartada.
+- Con `PermitirAprobarSimuladas` (modo práctica), las simuladas aprobadas también cuentan. Se marcan «Simulada» y su archivo va aparte, a `_practica\`.
+
+**Informe general** (Rondas → una ronda, o `#/ronda/<id>`), solo para admins. Contiene:
+- datos de la ronda (central, tipo, fechas, estado y técnicos);
+- totales: tags de la ronda, con prueba aprobada, sin prueba aprobada, cumplen, no cumplen y avance aprobado;
+- por tag, cada prueba aprobada: sensor, fecha, tipo, técnico, resultado, |error| máximo, U máxima (k = 2), quién y cuándo la aprobó, y sus observaciones;
+- los tags que no se calibran, con su motivo, y las firmas.
+
+Se imprime o se guarda en PDF con el botón. Desde la página, cada fecha abre la prueba. La página y la copia guardada se dibujan con el mismo `wwwroot\informe_ronda.js`.
+
+**Archivo de informes** (`Reportes`, `datos\reportes\`). Lo mantiene el servidor (`Archivo.cs`). Son carpetas del servidor, distintas de las de cada Estación:
+
+| Ruta | Qué guarda | Cuándo |
+|---|---|---|
+| `<central>\<ronda>\AAAAMMDD_HHMM_<tag>_<id>.json` | La prueba tal como la envió la Estación. Su SHA-256 es la huella del acuse | Al **aprobarla** |
+| `<central>\<ronda>\AAAAMMDD_HHMM_<tag>_<id>.html` | Su informe, autónomo: lleva dentro el script, el logo, los datos y las fotos. Se abre sin el Gestor CT e imprime igual que la página | Al **aprobarla** |
+| `<central>\<ronda>\Informe general de la ronda.html` | El informe general, autónomo. Cada fecha enlaza al informe de su prueba | Al **cerrar** la ronda. Se rehace si después se aprueba otra prueba de esa ronda |
+| `<central>\Fuera de ronda\…` · `Pruebas libres\…` · `_practica\…` | Aprobadas sin ronda, libres (sin tag) y simuladas | Al aprobarlas |
+
+Cuándo se pone al día:
+- al aprobar, al asociar una prueba libre, al crear, mover, renombrar, cerrar o borrar una ronda, al iniciar y cada 30 min;
+- con «Actualizar archivo» en *Archivo del servidor*.
+
+Si una prueba cambia de ronda (la ronda se movió o se renombró), sus archivos se mueven a la carpeta nueva y la vieja se borra si queda vacía. El JSON de una prueba aprobada nunca se borra.
+
+**Pruebas del 24-11-2026** en `GestorCT_prueba` (5092) con una copia de los datos:
+- Se aprobaron 2 pruebas de «CHAZ 2026-S2» y 1 del 25-11 (fuera de las fechas de la ronda), y se rechazó otra:
+  - las aprobadas quedaron en `CHAZ\CHAZ 2026-S2\` y en `CHAZ\Fuera de ronda\`;
+  - la rechazada no entró al archivo ni al informe;
+  - el JSON guardado tiene la misma huella del acuse.
+- Informe general: 29 tags, 3 con prueba aprobada (incluida una simulada del modo práctica), 2 cumplen y 1 no cumple.
+- Al cerrar la ronda se guardó el informe general, y se actualizó al aprobar otra prueba después.
+- Al renombrar la ronda, todo pasó a la carpeta nueva; al volver al nombre anterior, regresó y la carpeta vieja se borró.
+- Las copias guardadas se ven iguales a la página y los enlaces funcionan.
 
 ## Respaldos
 

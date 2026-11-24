@@ -151,7 +151,7 @@ button.icono { padding: 2px 8px; line-height: 1.4; }
 .inf-cab h1 { font-size: 20px; } .inf-pie { margin-top: 24px; font-size: 11px; color: #666; border-top: 1px solid #ccc; padding-top: 8px; }
 .informe section { break-inside: avoid; margin-bottom: 14px; }
 @media print {
-  .barra, .no-imprimir, #toast { display: none !important; }
+  .barra, .no-imprimir, .migas, #toast { display: none !important; }
   body { background: #fff; } main { padding: 0; max-width: none; }
   .informe { border: 0; padding: 0; }
   @page { size: A4; margin: 14mm; }
