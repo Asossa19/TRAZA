@@ -18,10 +18,12 @@ Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestr
 | Inicio | Todos | Admins: tablero por central (al día, por vencer, vencidos, sin prueba, por aprobar, ronda y avance) y bandeja de pruebas por aprobar. Técnicos: sus rondas con avance y sus últimas pruebas |
 | Tags | Todos | Lista por central con sensor, última aprobada, vencimiento y estado. Ficha del tag con historial cronológico de pruebas y de sensores |
 | Sensores | Todos | Lista y ficha (datos físicos, dónde estuvo instalado, pruebas) |
-| Pruebas | Todos | **Por año y por ronda** (filtros central y estado de la ronda). Primero una carpeta desplegable por año (📁 2026, 📁 2027…; el año es el del inicio de la ronda, así una ronda creada en el Calendario para otro año crea sola su carpeta). Por defecto se abre el año actual. Dentro, cada ronda muestra sus pruebas, cuántas esperan aprobación y el avance aprobado. Al hacer clic se despliega la lista de sus pruebas, y sigue abierta al volver de una prueba. En cada año, «Sin ronda» (fuera de ronda y pruebas libres de ese año). Lo abierto queda en la dirección: al volver de una prueba se ve igual. Los admins tienen además el **Informe general** de cada ronda y el **Archivo del servidor**. «Ver como lista» abre la lista plana con filtros Estado · Central · Ronda. Detalle de una prueba: gráfica del error con la banda de tolerancia, puntos, patrón, huella SHA-256. Los admins aprueban o rechazan desde aquí. Desde el 24-11-2026 incluye la antigua pestaña «Rondas» |
+| Pruebas | Todos | **Por año y por ronda** (filtros central y estado de la ronda). Primero una carpeta desplegable por año (📁 2026, 📁 2027…; el año es el del inicio de la ronda, así una ronda creada en el Calendario para otro año crea sola su carpeta). Por defecto se abre el año actual. Dentro, cada ronda muestra sus pruebas, cuántas esperan aprobación y el avance aprobado. Al hacer clic se despliega la lista de sus pruebas, y sigue abierta al volver de una prueba. En cada año, «Sin ronda» (fuera de ronda y pruebas libres de ese año). Lo abierto queda en la dirección: al volver de una prueba se ve igual. Los admins tienen además el **Informe general** de cada ronda, con los archivos que el servidor guardó de esa ronda. Detalle de una prueba: gráfica del error con la banda de tolerancia, puntos, patrón, huella SHA-256. Los admins aprueban o rechazan desde aquí. Desde el 24-11-2026 incluye la antigua pestaña «Rondas» |
 | Calendario | Admins | **Plan del año**: por central, la 1.ª ronda (enero–junio) y la 2.ª (julio–diciembre), que son completas, más **"Otras rondas"** con el botón **"+ Agregar ronda"** (completa o **puntual**). Calendario mensual de rondas y vencimientos |
 | Usuarios | Admins | Roles. Solo el owner asigna administradores |
 | Informe | Admins (y cada prueba) | Página imprimible: botón **Imprimir / Guardar PDF**. Hay informe por central (estado actual) y por prueba. El de una ronda es el informe general (desde Pruebas) |
+
+**Tecla Esc:** vuelve a la pantalla anterior, igual que el botón «← …». En Pruebas cierra la última ronda o el último año abierto. Con un diálogo abierto, solo lo cierra; en un campo de texto, solo sale del campo.
 
 ## API principal
 
@@ -41,7 +43,7 @@ Todas las respuestas usan **snake_case**.
 | `GET/POST /api/rondas` · `PUT/DELETE /api/rondas/{id}` | Rondas por central |
 | `GET /api/pruebas?estado=&central=&ronda_id=&tid=&sensor_id=&simuladas=&limite=` | Lista de pruebas. `ronda_id=0`: las que no cayeron en ninguna ronda |
 | `GET /api/rondas/{id}/informe` | Admin: datos del informe general (solo aprobadas), carpeta de la ronda en el servidor y sus archivos |
-| `GET /api/reportes` · `GET /api/reportes/archivo?ruta=[&descargar=true]` · `POST /api/reportes/actualizar` | Admin: lista del archivo del servidor, abrir o descargar un archivo, y reconciliar ahora |
+| `GET /api/reportes` · `GET /api/reportes/archivo?ruta=[&descargar=true]` · `POST /api/reportes/actualizar` | Admin: lista del archivo del servidor, abrir o descargar un archivo (lo usa el informe general), y reconciliar ahora |
 | `GET /api/tablero` · `GET /api/calendario?mes=AAAA-MM` | Tablero y calendario |
 
 ## Reglas que el servidor hace cumplir
@@ -95,7 +97,7 @@ Se imprime o se guarda en PDF con el botón. Desde la página, cada fecha abre l
 
 Cuándo se pone al día:
 - al aprobar, al asociar una prueba libre, al crear, mover, renombrar, cerrar o borrar una ronda, al iniciar y cada 30 min;
-- con «Actualizar archivo» en *Archivo del servidor*.
+- a mano, con `POST /api/reportes/actualizar` (la vista «Archivo del servidor» se quitó el 24-11-2026: los archivos de cada ronda se ven y descargan desde su informe general).
 
 Si una prueba cambia de ronda (la ronda se movió o se renombró), sus archivos se mueven a la carpeta nueva y la vieja se borra si queda vacía. El JSON de una prueba aprobada nunca se borra.
 
