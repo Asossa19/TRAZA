@@ -5,13 +5,14 @@
 #   powershell -File capturar_api.ps1 -Url http://localhost:5092 -Carpeta despues -Usuario asossa     (servidor en modo Desarrollo)
 #   powershell -File capturar_api.ps1 -Comparar antes,despues                                         (compara dos capturas)
 # Al comparar se ignoran los campos que cambian solos: "ultima" de cada usuario (se actualiza en cada pedido),
-# la versión del servidor y el estado de la sincronización con el Gestor de Tags.
+# la versión del servidor, "sincronizado" de cada tag y el estado de la sincronización con el Gestor de Tags.
 param([string]$Url, [string]$Carpeta, [string]$Usuario, [string[]]$Comparar)
 $ErrorActionPreference = 'Stop'
 
 function Normalizar([string]$nombre, [string]$texto) {
     $texto = [regex]::Replace($texto, '"ultima":(null|"[^"]*")', '"ultima":"*"')
     $texto = [regex]::Replace($texto, '"version":"[0-9.]+"', '"version":"*"')
+    $texto = [regex]::Replace($texto, '"sincronizado":(null|"[^"]*")', '"sincronizado":"*"')   # cambia en cada sincronización (cada 60 min)
     return $texto
 }
 

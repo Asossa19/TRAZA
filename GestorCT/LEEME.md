@@ -6,7 +6,7 @@ Sistema para registrar las pruebas de los sensores de temperatura de las central
 
 | Pieza | Carpeta | Dónde corre | Puerto | Base de datos |
 |---|---|---|---|---|
-| **Servidor** | `Servidor\` | Servidor de la empresa (por ahora, la PC de Álvaro) | 5082 | Hoy `Servidor\datos\gestorct.db` (SQLite). Lista para pasar a SQL Server, base `GestorCT` (ver `Servidor\LEEME.md`) |
+| **Servidor** | `Servidor\` | Servidor de la empresa (por ahora, la PC de Álvaro) | 5082 | SQL Server, base `GestorCT`, desde el 24-11-2026 (antes `Servidor\datos\gestorct.db`, SQLite; ver `Servidor\LEEME.md`) |
 | **Estación** | `Estacion\` | Cada PC que se conecta al pozo Fluke 9143 | 5081 | Ninguna: archivos en `Estacion\datos\pruebas` |
 | Gestor de Tags (otra aplicación) | `..\Tags_Historian\gestor\` | El mismo servidor | 5080 | SQL Server, base `GestorTags`: propia y separada |
 

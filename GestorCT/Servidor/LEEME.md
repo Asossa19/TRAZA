@@ -1,6 +1,10 @@
 # Gestor CT · servidor central
 
-Aplicación web con **base de datos propia**, según `GestorCT:Motor`: SQL Server Express (base `GestorCT`, ver *Base en SQL Server*) o el archivo SQLite original `datos\gestorct.db`. Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestras), las rondas, los usuarios y una bitácora. La visión general está en `..\LEEME.md`.
+Aplicación web con **base de datos propia**, según `GestorCT:Motor`:
+- SQL Server Express, base `GestorCT`: **la del servidor real desde el 24-11-2026** (ver *Base en SQL Server*);
+- el archivo SQLite original `datos\gestorct.db`.
+
+Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestras), las rondas, los usuarios y una bitácora. La visión general está en `..\LEEME.md`.
 
 - **Nunca abre la base del Gestor de Tags.** Lee su API `GET /api/v1/tags?unidad=°C` con la cuenta de servicio y guarda una copia de referencia en la tabla `tags`.
   - El Gestor CT agrega a esa copia datos propios: `aplica` y `motivo_no_aplica`, por ejemplo para un RTD de estator no extraíble.
@@ -53,7 +57,7 @@ Todas las respuestas usan **snake_case**.
 | Clave | Para qué |
 |---|---|
 | `Autenticacion` | `Windows` (normal) o `Desarrollo` (usuario fijo, solo localhost; la Estación puede mandar `X-Usuario-Dev`) |
-| `Motor` | `SqlServer` o `SQLite` (el archivo original). Hoy: `SQLite`, hasta hacer el cambio (ver *Base en SQL Server*) |
+| `Motor` | `SqlServer` (el Gestor real, desde el 24-11-2026) o `SQLite` (el archivo original, congelado ese día) |
 | `ConexionSql` | Cadena de conexión de SQL Server (con `Motor = SqlServer`): `Server=localhost;Database=GestorCT;Integrated Security=true;TrustServerCertificate=true;Encrypt=false`. Rechaza servidores del Historian y la base del Gestor de Tags |
 | `BaseDatos` | Archivo SQLite (con `Motor = SQLite`, o como origen de `migrar-sqlserver`) |
 | `Respaldos`, `RespaldosConservar` | Carpeta y cantidad de respaldos diarios que se conservan (30). Ver *Respaldos* |
@@ -140,14 +144,16 @@ powershell -ExecutionPolicy Bypass -File pruebas\capturar_api.ps1 -Comparar dato
 5. Ensayo del corte con los datos reales: `migrar-sqlserver --desde datos\gestorct.db` (solo lectura, con el servidor real corriendo) cargó **2.768 filas, las 16 tablas iguales**, y la API respondió sin errores (844 respuestas).
    - Ojo: el WAL del archivo real cambia cada minuto, porque cada pedido de la Estación actualiza `usuarios.ultima`. El corte se hace con el servidor detenido.
 
-**Paso del Gestor CT real a SQL Server (pendiente, con autorización):**
-1. Detener el servidor (5082). La Estación guarda y reintenta sola sus envíos pendientes.
-2. Copiar `datos\gestorct.db` (y `-wal`/`-shm` si quedaron) a `datos\respaldos\antes_sqlserver_AAAAMMDD\`.
-3. `dotnet run -- migrar-sqlserver`. Tiene que decir "Verificación: todo coincide".
-4. Poner `"Motor": "SqlServer"` en `appsettings.json` e iniciar con `iniciar.ps1`.
-5. Comparar la API con `capturar_api.ps1`: una captura antes del paso 1 contra otra después del paso 4. Fijarse en la Estación (5081) y en la sincronización.
+**Paso del Gestor CT real a SQL Server: hecho el 24-11-2026, a las 9:10.**
+1. Se capturó la API del servidor real con `capturar_api.ps1` (844 respuestas, `datos\api_antes_sqlserver_20261124`).
+2. Se detuvo el servidor (5082). Se copiaron `gestorct.db`, `-wal` y `-shm` a `datos\respaldos\antes_sqlserver_20261124\`; las copias son idénticas byte por byte.
+3. `dotnet run -- migrar-sqlserver` cargó **2.768 filas** en `GestorCT`. Verificación: las 16 tablas iguales.
+4. Se puso `"Motor": "SqlServer"` y se inició con `iniciar.ps1`.
+   - Al iniciar se hizo el primer respaldo `.json.gz`.
+   - La sincronización trajo 261 tags.
+5. Se comparó la API (`datos\api_despues_sqlserver_20261124`): **842 de 843 respuestas iguales**. Solo cambia la versión del servidor (1.0.0 → 1.1.0). La Estación (5081) siguió conectada: su consulta de cada minuto ya llega a `GestorCT`.
 
-`datos\gestorct.db` queda intacto. Para volver atrás, se pone `Motor = SQLite`, pero se pierde lo que se haya escrito en SQL Server desde el cambio.
+Para el procedimiento en otra instancia, repetir los mismos pasos. `datos\gestorct.db` quedó intacto, pero ya no se actualiza. Para volver atrás, se pone `Motor = SQLite`, pero se pierde lo que se haya escrito en SQL Server desde el cambio.
 
 **Base de prueba:** `GestorCT_prueba` tiene hoy una copia de los datos reales al 24-11-2026. `iniciar.ps1 -Desarrollo` la usa sola.
 
