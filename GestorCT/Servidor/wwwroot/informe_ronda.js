@@ -14,6 +14,13 @@
   const RES = { cumple: ['Cumple', 'ok'], no_cumple: ['No cumple', 'err'], sin_veredicto: ['Sin veredicto', 'warn'] };
   const EST = { programada: 'Programada', en_curso: 'En curso', atrasada: 'Atrasada', cerrada: 'Cerrada' };
   const chip = (txt, cls) => `<span class="irn-chip ${cls || ''}">${esc(txt)}</span>`;
+  // Clase alcanzada: verde si es igual o mejor que la del sensor, rojo si es peor (o fuera de clase).
+  const ORDEN = ['AA', 'A', 'B', 'C'];
+  const claseChip = (alc, obj) => {
+    if (!alc) return '<span class="irn-sub">—</span>';
+    const ia = ORDEN.indexOf(alc), io = ORDEN.indexOf(obj);
+    return chip(alc, ia < 0 || (io >= 0 && ia > io) ? 'err' : io >= 0 ? 'ok' : '');
+  };
 
   function html(d, opc = {}) {
     estilos();
@@ -31,15 +38,17 @@
       return ps.map((p, i) => {
         const [rt, rc] = RES[p.resultado] || [p.resultado || '—', ''];
         const url = enlace(p);
+        // Observaciones de la prueba (las que escribió el técnico al enviarla) y las de la revisión del ingeniero.
+        const obs = [p.notas, p.observaciones].filter(x => x && String(x).trim());
         return `<tr>${i === 0 ? celTag(ps.length) : ''}
           <td>${esc(p.sensor_modelo || '—')}<div class="irn-sub irn-mono">${esc(p.sensor_serie || '')}</div></td>
           <td>${url ? `<a href="${esc(url)}">${dia(p.inicio)}</a>` : dia(p.inicio)}<div class="irn-sub">${esc(TIPO[p.tipo] || p.tipo)}${p.momento ? ' · ' + esc(MOMENTO[p.momento] || p.momento) : ''}</div>
             ${+p.simulada ? chip('Simulada', 'sim') : ''}${+p.fuera_ronda ? chip('Fuera de ronda', 'warn') : ''}</td>
-          <td>${esc(p.tecnico_nombre || p.tecnico)}</td>
+          <td class="irn-clase">${esc(p.clase_objetivo || '—')}</td>
+          <td class="irn-clase">${claseChip(p.clase_alcanzada, p.clase_objetivo)}</td>
           <td>${chip(rt, rc)}</td>
           <td class="irn-num">${f3(p.error_max)}</td><td class="irn-num">${f3(p.u_max)}</td>
-          <td>${esc(p.revisor_nombre || p.revisor || '—')}<div class="irn-sub">${fecha(p.revisada)}</div></td>
-          <td class="irn-obs">${esc(p.observaciones || '')}</td></tr>`;
+          <td class="irn-obs">${obs.map(esc).join('<hr class="irn-sep">') || '<span class="irn-sub">—</span>'}</td></tr>`;
       }).join('');
     }).join('');
     return `<div class="irn">
@@ -48,7 +57,7 @@
           <h1>Informe general de ronda</h1>
           <div class="irn-titulo">${esc(r.nombre)}</div>
           <div class="irn-sub">Central <b>${esc(r.central)}</b> · Ronda ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · ${dia(r.inicio)} – ${dia(r.fin)} · ${esc(EST[r.estado] || r.estado)}</div>
-          ${r.tecnicos && r.tecnicos.length ? `<div class="irn-sub">Técnicos asignados: ${r.tecnicos.map(esc).join(', ')}</div>` : ''}</div>
+</div>
         <div class="irn-der"><b>COOPELESCA R.L.</b><div class="irn-sub">Generación · Unidad de Automatización</div><div class="irn-sub">Emitido: ${fecha(d.generado)}</div></div>
       </div>
       <div class="irn-franja"><i></i><i></i></div>
@@ -63,10 +72,13 @@
       </div>
       <div class="irn-barra"><i style="width:${pct}%"></i></div>
       <h3>Tags y pruebas aprobadas</h3>
-      <table class="irn-tabla"><thead><tr><th>Tag</th><th>Sensor</th><th>Prueba</th><th>Técnico</th><th>Resultado</th><th>|Error| máx. (°C)</th><th>U máx. k=2 (°C)</th><th>Aprobada por</th><th>Observaciones</th></tr></thead>
+      <table class="irn-tabla"><thead><tr><th>Tag</th><th>Sensor</th><th>Prueba</th><th title="Clase IEC 60751 del sensor (la que se exige en la prueba)">Clase del sensor</th>
+        <th title="Peor clase IEC 60751 que alcanzó la prueba en sus puntos">Clase alcanzada</th><th>Resultado</th><th>|Error| máx. (°C)</th><th>U máx. k=2 (°C)</th><th>Observaciones</th></tr></thead>
         <tbody>${filas || '<tr><td colspan="9" class="irn-sub">La ronda no tiene tags.</td></tr>'}</tbody></table>
+      <div class="irn-nota">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|).
+        «Clase alcanzada» es la peor de los puntos de la prueba.</div>
       ${noAplican.length ? `<h3>Tags que no se calibran (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
-      <div class="irn-firmas"><div>______________________________<div class="irn-sub">Técnico</div></div><div>______________________________<div class="irn-sub">Ingeniero a cargo</div></div></div>
+      <div class="irn-firmas"><div>______________________________<div class="irn-sub">Ingeniero a cargo</div></div></div>
       <div class="irn-pie">Gestor de Calibraciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).
         Cada prueba aprobada queda registrada con usuario, fecha y huella SHA-256 de los datos; su informe completo está en la carpeta de la ronda.</div>
     </div>`;
@@ -86,7 +98,10 @@
   .irn-kpis .err{background:#fdecea;border-color:#f1a9a3}.irn-kpis .err b{color:#c0322f}
   .irn-barra{height:8px;background:#eee;border-radius:4px;overflow:hidden;margin:8px 0 4px}.irn-barra i{display:block;height:100%;background:#16834a}
   .irn-tabla{width:100%;border-collapse:collapse;font-size:12px}.irn-tabla th,.irn-tabla td{padding:5px 6px;border-bottom:1px solid #e6e6e6;text-align:left;vertical-align:top}
-  .irn-tabla th{font-size:10px;text-transform:uppercase;color:#666;font-weight:600}.irn-num{text-align:right!important;font-variant-numeric:tabular-nums}
+  .irn-tabla th{font-size:10px;text-transform:uppercase;color:#555;font-weight:600;background:#f3f6f4!important}
+  .irn-tabla td{background:#fff;color:#111}.irn-falta td{background:#fffaf0!important}.irn-num{text-align:right!important;font-variant-numeric:tabular-nums}
+  .irn-clase{text-align:center!important;font-weight:600}.irn-sep{border:0;border-top:1px dashed #ddd;margin:4px 0}
+  .irn-nota{font-size:10.5px;color:#666;margin-top:6px}
   .irn-tag{border-right:1px solid #eee}.irn-falta td{background:#fffaf0}.irn-obs{max-width:220px;white-space:pre-wrap}
   .irn-chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid #ccc;color:#333;background:#fff;margin:1px 2px 1px 0}
   .irn-chip.ok{background:#e5f5ec;color:#16834a;border-color:transparent}.irn-chip.err{background:#fce9e8;color:#c0322f;border-color:transparent}

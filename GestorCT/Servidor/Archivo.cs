@@ -148,7 +148,7 @@ namespace GestorCT
             }
         }
         // Cambia si cambian los datos (sin contar la hora de emisión) o la plantilla: así el archivo guardado se rehace solo cuando hace falta.
-        const string VersionPlantilla = "2";
+        const string VersionPlantilla = "3";
         string HuellaInforme(Dictionary<string, object?> d)
         {
             var copia = new Dictionary<string, object?>(d); copia.Remove("generado");
@@ -207,10 +207,41 @@ namespace GestorCT
 </script></body></html>";
         }
 
-        public string HtmlRonda(Dictionary<string, object?> d, string? huella = null)
+        /* ---- Descarga de una ronda: un .zip con una carpeta que trae el informe general y el de cada prueba APROBADA.
+           Se arma en el momento (la ronda puede estar abierta). Los enlaces del informe general abren cada prueba en la misma carpeta. ---- */
+        public (byte[] datos, string nombre)? Zip(long id)
+        {
+            var d = db.InformeRonda(cfg, id);
+            if (d == null) return null;
+            var r = (Dictionary<string, object?>)d["ronda"]!;
+            // Nombre de la carpeta: el de la ronda (p. ej. "CHAZ 2026-S2"); si no empieza con la central, se le antepone.
+            string nom = (string)r["nombre"]!, cen = (string?)r["central"] ?? "";
+            var carpeta = Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda");
+            using var ms = new MemoryStream();
+            using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+            {
+                void Entrada(string nombre, string html)
+                {
+                    var e = zip.CreateEntry(carpeta + "/" + nombre, CompressionLevel.Optimal);
+                    using var s = e.Open(); var b = Encoding.UTF8.GetBytes(html); s.Write(b, 0, b.Length);
+                }
+                foreach (var p in (List<Dictionary<string, object?>>)d["pruebas"]!)
+                {
+                    var nombre = BaseDe(p) + ".html";
+                    Entrada(nombre, HtmlPrueba(p, Crudo((string)p["id"]!)));
+                    p["archivo"] = nombre;
+                }
+                Entrada(NombreGeneral, HtmlRonda(d, null, enZip: true));
+            }
+            return (ms.ToArray(), carpeta + ".zip");
+        }
+
+        public string HtmlRonda(Dictionary<string, object?> d, string? huella = null, bool enZip = false)
         {
             var r = (Dictionary<string, object?>)d["ronda"]!;
             huella ??= HuellaInforme(d);
+            var enlace = enZip ? "p => p.archivo ? encodeURIComponent(p.archivo) : null"
+                : "p => !p.archivo ? null : web ? '?ruta=' + encodeURIComponent(p.archivo) : '../../' + p.archivo.split('/').map(encodeURIComponent).join('/')";
             return $@"<!doctype html><html lang=""es""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width, initial-scale=1"">
 <meta name=""gestorct-ronda"" content=""{r["id"]}""><meta name=""gestorct-huella"" content=""{huella}"">
 <title>Informe general · {H((string?)r["nombre"])}</title>{Barra}</head><body>
@@ -222,8 +253,7 @@ namespace GestorCT
   const d = JSON.parse(document.getElementById('datos').textContent);
   // Enlace a cada prueba: abierto desde la página de admins (/api/reportes/archivo), por la misma dirección; abierto desde la carpeta, por ruta relativa.
   const web = location.pathname.endsWith('/api/reportes/archivo');
-  document.getElementById('informe').innerHTML = GestorCTInformeRonda.html(d, {{ logo: '{Logo()}',
-    enlace: p => !p.archivo ? null : web ? '?ruta=' + encodeURIComponent(p.archivo) : '../../' + p.archivo.split('/').map(encodeURIComponent).join('/') }});
+  document.getElementById('informe').innerHTML = GestorCTInformeRonda.html(d, {{ logo: '{Logo()}', enlace: {enlace} }});
 </script></body></html>";
         }
     }

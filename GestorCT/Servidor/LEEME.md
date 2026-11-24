@@ -43,6 +43,7 @@ Todas las respuestas usan **snake_case**.
 | `GET/POST /api/rondas` · `PUT/DELETE /api/rondas/{id}` | Rondas por central |
 | `GET /api/pruebas?estado=&central=&ronda_id=&tid=&sensor_id=&simuladas=&limite=` | Lista de pruebas. `ronda_id=0`: las que no cayeron en ninguna ronda |
 | `GET /api/rondas/{id}/informe` | Admin: datos del informe general (solo aprobadas), carpeta de la ronda en el servidor y sus archivos |
+| `GET /api/rondas/{id}/descargar` | Admin: .zip con el informe general y el de cada prueba aprobada de la ronda |
 | `GET /api/reportes` · `GET /api/reportes/archivo?ruta=[&descargar=true]` · `POST /api/reportes/actualizar` | Admin: lista del archivo del servidor, abrir o descargar un archivo (lo usa el informe general), y reconciliar ahora |
 | `GET /api/tablero` · `GET /api/calendario?mes=AAAA-MM` | Tablero y calendario |
 
@@ -81,10 +82,10 @@ Todas las respuestas usan **snake_case**.
 **Informe general** (Pruebas → «Informe general» de una ronda, o `#/ronda/<id>`), solo para admins. Contiene:
 - datos de la ronda (central, tipo, fechas, estado y técnicos);
 - totales: tags de la ronda, con prueba aprobada, sin prueba aprobada, cumplen, no cumplen y avance aprobado;
-- por tag, cada prueba aprobada: sensor, fecha, tipo, técnico, resultado, |error| máximo, U máxima (k = 2), quién y cuándo la aprobó, y sus observaciones;
+- por tag, cada prueba aprobada: sensor, fecha y tipo, **clase del sensor** y **clase alcanzada** (IEC 60751: AA, A, B, C o «Fuera de clase»; verde si cumple la clase del sensor, rojo si no), resultado, |error| máximo, U máxima (k = 2) y observaciones (las del técnico y las del ingeniero). No lleva técnico ni quién aprobó: va enfocado en la prueba y su resultado;
 - los tags que no se calibran, con su motivo, y las firmas.
 
-Se imprime o se guarda en PDF con el botón. Desde la página, cada fecha abre la prueba. La página y la copia guardada se dibujan con el mismo `wwwroot\informe_ronda.js`.
+Botones: **Imprimir / Guardar PDF** y **Descargar**, que baja un `.zip` con una carpeta (nombre de la ronda) con el informe general y el informe de cada prueba aprobada. Los informes son HTML que se abren sin el Gestor CT, y en el informe general cada fecha abre el informe de su prueba en la misma carpeta. Desde la página, cada fecha abre la prueba. La página y la copia guardada se dibujan con el mismo `wwwroot\informe_ronda.js`.
 
 **Archivo de informes** (`Reportes`, `datos\reportes\`). Lo mantiene el servidor (`Archivo.cs`). Son carpetas del servidor, distintas de las de cada Estación:
 

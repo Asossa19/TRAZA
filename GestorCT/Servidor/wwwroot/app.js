@@ -436,7 +436,7 @@ async function pruebas(v, _, prm) {
         <td colspan="${col - 1}"><b style="font-size:15px">📁 ${a}</b> <span class="sub">· ${rs.length} ronda${rs.length === 1 ? '' : 's'} · ${n} prueba${n === 1 ? '' : 's'}${aprob ? ` · ${aprob} aprobada${aprob === 1 ? '' : 's'}` : ''}</span>${pend ? ' ' + chip('recibida', pend + ' por aprobar') : ''}</td></tr>
       ${rs.map(r => fila(String(r.id), a, `<td><b>${esc(r.nombre)}</b><div class="sub">${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div></td>
         <td>${esc(r.central)}</td><td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td>${pruebasTxt(r.n_pruebas, r.n_por_aprobar)}</td>
-        <td style="min-width:150px">${avanceAprobado(r)}</td>${YO.admin ? `<td><a href="#/ronda/${r.id}" onclick="event.stopPropagation()">Informe general</a></td>` : ''}`)).join('')}
+        <td style="min-width:150px">${avanceAprobado(r)}</td>${YO.admin ? `<td><a class="btn-informe" href="#/ronda/${r.id}" onclick="event.stopPropagation()" title="Informe general de la ronda: solo pruebas aprobadas"><span aria-hidden="true">📄</span> Informe general</a></td>` : ''}`)).join('')}
       ${sr.length ? fila('sin' + a, a, `<td><b>Sin ronda</b><div class="sub">Fuera de ronda y pruebas libres de ${a}</div></td><td>${esc(prm.central || '—')}</td><td>—</td><td></td>
         <td>${pruebasTxt(sr.length, porAprobar(sr))}</td><td></td>${YO.admin ? '<td></td>' : ''}`) : ''}
       ${rs.length || sr.length ? '' : `<tr data-anio="${a}" ${aniosAb.has(a) ? '' : 'hidden'}><td colspan="${col}" class="vacio">Sin rondas.</td></tr>`}`;
@@ -852,7 +852,7 @@ async function ronda(v, [id]) {
   const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
   v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
-      <a class="boton" href="#/pruebas?anios=${r.inicio.slice(0, 4)}&abiertas=${r.id}">Ver las pruebas de la ronda</a>
+      <a class="btn-informe" href="/api/rondas/${r.id}/descargar" title="Una carpeta (.zip) con el informe general y el informe de cada prueba aprobada"><span aria-hidden="true">⬇</span> Descargar</a>
       <button class="primario" onclick="print()">Imprimir / Guardar PDF</button></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>

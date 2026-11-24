@@ -606,6 +606,13 @@ app.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
     d["archivos"] = archivero.Lista((string)d["carpeta"]!);
     return Results.Json(d);
 });
+// Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
+app.MapGet("/api/rondas/{id:long}/descargar", (HttpContext ctx, long id) =>
+{
+    if (!U(ctx).Admin) return SoloAdmin();
+    var z = archivero.Zip(id);
+    return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/zip", z.Value.nombre);
+});
 app.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());
 app.MapPost("/api/reportes/actualizar", async (HttpContext ctx) =>
 {
@@ -1056,6 +1063,22 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             return rows;
         }
 
+        /* Clase IEC 60751 alcanzada por una prueba: para cada punto, la clase más exigente cuya tolerancia cubre su error
+           (tolerancia = a + b·|t|); la de la prueba es la peor de sus puntos. Mismo criterio que comun/informe.js. */
+        static readonly (string clase, double a, double b)[] ClasesIec = { ("AA", 0.10, 0.0017), ("A", 0.15, 0.002), ("B", 0.30, 0.005), ("C", 0.60, 0.01) };
+        public static string? ClaseAlcanzada(IEnumerable<(double? error, double? t)> puntos)
+        {
+            var peor = -1;
+            foreach (var (e, t) in puntos)
+            {
+                if (e is not double ev || t is not double tv) continue;
+                var i = Array.FindIndex(ClasesIec, k => Math.Abs(ev) <= k.a + k.b * Math.Abs(tv));
+                if (i < 0) return "Fuera de clase";
+                peor = Math.Max(peor, i);
+            }
+            return peor < 0 ? null : ClasesIec[peor].clase;
+        }
+
         /* ---- Informe general de una ronda: SOLO las pruebas APROBADAS por un administrador. Las realizadas que esperan
            revisión, las rechazadas y las descartadas no aparecen. Las simuladas cuentan solo con el modo práctica, marcadas. ---- */
         public Dictionary<string, object?>? InformeRonda(Config cfg, long id)
@@ -1069,13 +1092,19 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             var pruebas = Q(SqlPruebas + " WHERE p.ronda_id=@id AND p.estado='aprobada'" + (cfg.PermitirAprobarSimuladas ? "" : " AND p.simulada=0")
                 + " ORDER BY p.tag_nombre, p.inicio", new { id });
             var ids = pruebas.Select(p => (string)p["id"]!).ToList();
-            var pts = Q("SELECT prueba_id, MAX(ABS(error)) AS error_max, MAX(u_exp) AS u_max FROM puntos WHERE prueba_id IN @ids GROUP BY prueba_id", new { ids })
-                .ToDictionary(x => (string)x["prueba_id"]!);
+            var pts = Q("SELECT prueba_id, error, u_exp, t_ref, consigna FROM puntos WHERE prueba_id IN @ids", new { ids })
+                .GroupBy(x => (string)x["prueba_id"]!).ToDictionary(g => g.Key, g => g.ToList());
+            static double? D(object? v) => v is null ? null : Convert.ToDouble(v);
             foreach (var p in pruebas)
             {
                 foreach (var k in new[] { "equipo_json", "config_json", "sensor_json", "ficha_json", "bytes", "n_muestras", "estacion", "version_estacion" }) p.Remove(k);
-                pts.TryGetValue((string)p["id"]!, out var x);
-                p["error_max"] = x?["error_max"]; p["u_max"] = x?["u_max"];
+                var ps = pts.TryGetValue((string)p["id"]!, out var l) ? l : new();
+                var errs = ps.Select(x => D(x["error"])).OfType<double>().ToList();
+                var us = ps.Select(x => D(x["u_exp"])).OfType<double>().ToList();
+                p["error_max"] = errs.Count > 0 ? errs.Max(Math.Abs) : null;
+                p["u_max"] = us.Count > 0 ? us.Max() : null;
+                // Clase alcanzada (IEC 60751): la peor de los puntos, igual que «Peor clase alcanzada» del informe de la prueba.
+                p["clase_alcanzada"] = ClaseAlcanzada(ps.Select(x => (D(x["error"]), D(x["t_ref"]) ?? D(x["consigna"]))));
             }
             // Resumen por tag (de los que se calibran): cuenta la última prueba aprobada de cada uno.
             var aplican = tags.Where(t => Convert.ToInt64(t["aplica"]) == 1).Select(t => (string)t["tid"]!).ToHashSet();

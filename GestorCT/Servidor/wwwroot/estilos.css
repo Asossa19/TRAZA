@@ -178,3 +178,8 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 .form fieldset#rTags .lista-check { margin-top: 4px; }
 .lista-check label.check { padding: 3px 0; border-bottom: 1px solid var(--borde); }
 .lista-check label.check:last-child { border-bottom: 0; }
+
+/* Botón de acción en tablas (Informe general, Descargar): píldora con ícono */
+.btn-informe { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--acento); background: var(--acento-bg); color: var(--acento); font-size: 12.5px; font-weight: 600; white-space: nowrap; transition: background .15s, color .15s, box-shadow .15s; }
+.btn-informe:hover { background: var(--acento); color: #fff; text-decoration: none; box-shadow: 0 2px 8px rgba(31, 111, 209, .25); }
+.btn-informe span { font-size: 13px; line-height: 1; }
