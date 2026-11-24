@@ -108,8 +108,8 @@
   .irn-chip.warn{background:#fdf1dc;color:#a86400;border-color:transparent}.irn-chip.sim{background:#efe7ff;color:#5b21b6;border-color:transparent}
   .irn a{color:var(--azul)}.irn-firmas{display:flex;gap:60px;margin-top:34px}
   .irn-pie{margin-top:22px;border-top:2px solid var(--verde);padding-top:8px;font-size:10.5px;color:#666}
-  @media (max-width:760px){.irn{padding:14px}.irn-kpis{grid-template-columns:repeat(2,1fr)}.irn-cab{flex-direction:column}.irn-der{text-align:left}.irn-tabla{display:block;overflow-x:auto}}
-  @media print{.irn{padding:0;max-width:none;border-radius:0}.irn tr{break-inside:avoid}}`;
+  @media screen and (max-width:760px){.irn{padding:14px}.irn-kpis{grid-template-columns:repeat(2,1fr)}.irn-cab{flex-direction:column}.irn-der{text-align:left}.irn-tabla{display:block;overflow-x:auto}}
+  @media print{.irn{padding:0;max-width:none;border-radius:0;font-size:11.5px}.irn tr{break-inside:avoid}.irn-tabla{font-size:10.5px}.irn-tabla th,.irn-tabla td{padding:4px 5px}.irn-obs{max-width:none}.irn-kpis b{font-size:17px}}`;
   let puestos = false;
   function estilos() {
     if (puestos || typeof document === 'undefined' || !document.head) return;

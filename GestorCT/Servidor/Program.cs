@@ -105,7 +105,9 @@ builder.Services.AddHttpClient("gestor", c => c.Timeout = TimeSpan.FromSeconds(3
 builder.Services.AddSingleton<SincroTags>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SincroTags>());
 builder.Services.AddHostedService(sp => new Respaldos(db, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
-builder.Services.AddSingleton(sp => new Archivero(db, cfg, Abs(cfg.Reportes), builder.Environment.WebRootPath, root, sp.GetRequiredService<ILogger<Archivero>>()));
+// PDF de los informes con el navegador del equipo (Edge o Chrome sin ventana). Trabaja en la carpeta que contiene a Reportes (datos).
+builder.Services.AddSingleton(sp => new Pdf(cfg.NavegadorPdf, Path.GetDirectoryName(Abs(cfg.Reportes))!, sp.GetRequiredService<ILogger<Pdf>>()));
+builder.Services.AddSingleton(sp => new Archivero(db, cfg, Abs(cfg.Reportes), builder.Environment.WebRootPath, root, sp.GetRequiredService<Pdf>(), sp.GetRequiredService<ILogger<Archivero>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Archivero>());
 
 var app = builder.Build();
@@ -607,10 +609,11 @@ app.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
     return Results.Json(d);
 });
 // Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
-app.MapGet("/api/rondas/{id:long}/descargar", (HttpContext ctx, long id) =>
+app.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
 {
     if (!U(ctx).Admin) return SoloAdmin();
-    var z = archivero.Zip(id);
+    (byte[] datos, string nombre)? z;
+    try { z = await archivero.Zip(id); } catch (Exception e) { return Err("No se pudo armar la descarga: " + e.Message, 500); }
     return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/zip", z.Value.nombre);
 });
 app.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());
@@ -626,8 +629,9 @@ app.MapGet("/api/reportes/archivo", (HttpContext ctx, string ruta, bool? descarg
     var f = archivero.Ruta(ruta ?? "");
     if (f == null) return Err("No existe ese archivo.", 404);
     ctx.Response.Headers.CacheControl = "no-cache";
-    var html = f.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
-    return Results.File(f, html ? "text/html; charset=utf-8" : "application/json", descargar == true || !html ? Path.GetFileName(f) : null);
+    var ext = Path.GetExtension(f).ToLowerInvariant();
+    var tipo = ext switch { ".html" => "text/html; charset=utf-8", ".pdf" => "application/pdf", _ => "application/json" };
+    return Results.File(f, tipo, descargar == true || ext == ".json" ? Path.GetFileName(f) : null);   // HTML y PDF se abren en el navegador
 });
 app.MapGet("/api/tablero", (HttpContext ctx) => Results.Json(db.Tablero(cfg, U(ctx))));
 app.MapGet("/api/calendario", (string? mes) =>
@@ -660,6 +664,7 @@ namespace GestorCT
         public string ConexionSql { get; set; } = "";             // p. ej. Server=localhost;Database=GestorCT;Integrated Security=true;...
         public string Respaldos { get; set; } = "datos/respaldos";
         public string Reportes { get; set; } = "datos/reportes";   // archivo de informes: pruebas aprobadas por ronda e informes generales (Archivo.cs)
+        public string NavegadorPdf { get; set; } = "";            // msedge.exe o chrome.exe para los PDF; vacío = se busca Edge y luego Chrome (Pdf.cs)
         public int RespaldosConservar { get; set; } = 30;
         public string DominioCorreo { get; set; } = "coopelesca.co.cr";
         public string GrupoPermitido { get; set; } = "";

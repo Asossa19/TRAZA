@@ -16,12 +16,13 @@ using System.Text.RegularExpressions;
 
 namespace GestorCT
 {
-    public sealed class Archivero(Db db, Config cfg, string raiz, string webRoot, string contentRoot, ILogger<Archivero> log) : BackgroundService
+    public sealed class Archivero(Db db, Config cfg, string raiz, string webRoot, string contentRoot, Pdf pdf, ILogger<Archivero> log) : BackgroundService
     {
         public string Raiz => raiz;
         const string NombreGeneral = "Informe general de la ronda.html";
+        static readonly string NombreGeneralPdf = Path.ChangeExtension(NombreGeneral, ".pdf");
         readonly SemaphoreSlim senal = new(0, 1), uno = new(1, 1);
-        static readonly Regex ArchivoPrueba = new(@"_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(json|html)$", RegexOptions.Compiled);
+        static readonly Regex ArchivoPrueba = new(@"_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(json|html|pdf)$", RegexOptions.Compiled);
         static readonly JsonSerializerOptions Js = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
         /* Pide una reconciliación (no espera). */
@@ -51,7 +52,7 @@ namespace GestorCT
         static string CarpetaDe(Dictionary<string, object?> p)
         {
             var sim = Convert.ToInt64(p["simulada"]) == 1;
-            if (p["ronda_id"] != null) return CarpetaRonda((string?)p["ronda_central"] ?? (string?)p["central"], (string)p["ronda_nombre"]!, sim);
+            if (p["ronda_id"] != null) return CarpetaRonda((string?)p.GetValueOrDefault("ronda_central") ?? (string?)p["central"], (string)p["ronda_nombre"]!, sim);
             if (p["tid"] != null) return Path.Combine(sim ? "_practica" : "", Seg((string?)p["central"], "Sin central"), "Fuera de ronda");
             return Path.Combine(sim ? "_practica" : "", "Pruebas libres");
         }
@@ -73,7 +74,7 @@ namespace GestorCT
         string Reconciliar()
         {
             Directory.CreateDirectory(raiz);
-            int nuevas = 0, movidas = 0, generales = 0;
+            int nuevas = 0, movidas = 0, generales = 0, pdfs = 0;
             // Dónde está hoy cada archivo de prueba (por su id en el nombre).
             var hay = new Dictionary<string, List<string>>();
             foreach (var f in Directory.EnumerateFiles(raiz, "*.*", SearchOption.AllDirectories))
@@ -85,9 +86,15 @@ namespace GestorCT
             {
                 var id = (string)p["id"]!;
                 var rel = Path.Combine(CarpetaDe(p), BaseDe(p));
-                string json = Abs(rel + ".json"), html = Abs(rel + ".html");
+                string json = Abs(rel + ".json"), html = Abs(rel + ".html"), pdfF = Abs(rel + ".pdf");
                 var previos = hay.TryGetValue(id, out var l) ? l : new();
-                if (File.Exists(json) && File.Exists(html)) continue;
+                if (File.Exists(json) && File.Exists(html))
+                {
+                    // PDF que falta (p. ej. aprobada antes de que hubiera PDF): se genera del HTML ya guardado.
+                    if (!File.Exists(pdfF) && pdf.Disponible) try { Escribir(pdfF, pdf.ConvertirSync(File.ReadAllText(html, Encoding.UTF8))); pdfs++; }
+                        catch (Exception e) { log.LogWarning("No se pudo generar el PDF de {f}: {m}", Path.GetFileName(html), e.Message); }
+                    continue;
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(json)!);
                 // JSON: se mueve si ya estaba en otra carpeta (cambió la ronda); si no, se escribe desde el cuerpo guardado.
                 var jsonPrevio = previos.FirstOrDefault(x => x.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && !string.Equals(x, json, StringComparison.OrdinalIgnoreCase));
@@ -97,10 +104,14 @@ namespace GestorCT
                     if (jsonPrevio != null && Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(jsonPrevio))) == (string?)p["hash"]) { File.Move(jsonPrevio, json); movidas++; }
                     else { Escribir(json, crudo); nuevas++; }
                 }
-                // HTML: se vuelve a generar (lleva el nombre de la ronda) y se borra el de la carpeta anterior.
-                Escribir(html, Encoding.UTF8.GetBytes(HtmlPrueba(p, crudo)));
-                foreach (var x in previos.Where(x => !string.Equals(x, json, StringComparison.OrdinalIgnoreCase) && !string.Equals(x, html, StringComparison.OrdinalIgnoreCase) && File.Exists(x)))
-                    if (x.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) File.Delete(x);
+                // HTML y PDF: se vuelven a generar (llevan el nombre de la ronda) y se borran los de la carpeta anterior.
+                var h = HtmlPrueba(p, crudo);
+                Escribir(html, Encoding.UTF8.GetBytes(h));
+                if (pdf.Disponible) try { Escribir(pdfF, pdf.ConvertirSync(h)); pdfs++; }
+                    catch (Exception e) { log.LogWarning("No se pudo generar el PDF de {f}: {m}", Path.GetFileName(html), e.Message); }
+                foreach (var x in previos.Where(x => !string.Equals(x, json, StringComparison.OrdinalIgnoreCase) && !string.Equals(x, html, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(x, pdfF, StringComparison.OrdinalIgnoreCase) && File.Exists(x)))
+                    if (!x.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) File.Delete(x);
             }
 
             // Informe general de cada ronda cerrada (se regenera solo si cambió su contenido).
@@ -113,19 +124,27 @@ namespace GestorCT
                 var f = Abs(Path.Combine(carpeta, NombreGeneral)); esperados.Add(f);
                 AgregarArchivos(d, carpeta);
                 var huella = HuellaInforme(d);
-                if (File.Exists(f) && LeerHuella(f) == huella) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(f)!);
-                Escribir(f, Encoding.UTF8.GetBytes(HtmlRonda(d, huella))); generales++;
+                var fPdf = Path.ChangeExtension(f, ".pdf");
+                var alDia = File.Exists(f) && LeerHuella(f) == huella;
+                if (!alDia)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(f)!);
+                    Escribir(f, Encoding.UTF8.GetBytes(HtmlRonda(d, huella))); generales++;
+                }
+                if ((!alDia || !File.Exists(fPdf)) && pdf.Disponible)
+                    try { Escribir(fPdf, pdf.ConvertirSync(HtmlRonda(d, huella, "pdf"))); }
+                    catch (Exception e) { log.LogWarning("No se pudo generar el PDF del informe general de {r}: {m}", r["nombre"], e.Message); }
             }
             // Informes generales que quedaron en la carpeta de un nombre viejo de su ronda (renombrada) o de una ronda que ya no existe.
             // Si una ronda se vuelve a abrir, su informe se queda en su carpeta y se rehace al cerrarla otra vez.
             var carpetas = db.Q("SELECT id, central, nombre FROM rondas").ToDictionary(x => Convert.ToInt64(x["id"]), x => Abs(Path.Combine(CarpetaRonda((string?)x["central"], (string)x["nombre"]!, false), NombreGeneral)));
             foreach (var f in Directory.EnumerateFiles(raiz, NombreGeneral, SearchOption.AllDirectories).ToList())
-                if (!esperados.Contains(f) && LeerRonda(f) is long rid && (!carpetas.TryGetValue(rid, out var donde) || !string.Equals(donde, f, StringComparison.OrdinalIgnoreCase))) File.Delete(f);
+                if (!esperados.Contains(f) && LeerRonda(f) is long rid && (!carpetas.TryGetValue(rid, out var donde) || !string.Equals(donde, f, StringComparison.OrdinalIgnoreCase)))
+                { File.Delete(f); var fp = Path.ChangeExtension(f, ".pdf"); if (File.Exists(fp)) File.Delete(fp); }
             // Carpetas vacías (de rondas renombradas).
             foreach (var dir in Directory.EnumerateDirectories(raiz, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length))
                 if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
-            return string.Join(", ", new[] { nuevas > 0 ? $"{nuevas} pruebas aprobadas guardadas" : "", movidas > 0 ? $"{movidas} movidas de carpeta" : "", generales > 0 ? $"{generales} informes generales" : "" }.Where(x => x.Length > 0));
+            return string.Join(", ", new[] { nuevas > 0 ? $"{nuevas} pruebas aprobadas guardadas" : "", movidas > 0 ? $"{movidas} movidas de carpeta" : "", generales > 0 ? $"{generales} informes generales" : "", pdfs > 0 ? $"{pdfs} PDF de pruebas" : "" }.Where(x => x.Length > 0));
         }
         static void Escribir(string f, byte[] b) { var tmp = f + ".tmp"; File.WriteAllBytes(tmp, b); File.Move(tmp, f, true); }
         byte[] Crudo(string id)
@@ -207,40 +226,42 @@ namespace GestorCT
 </script></body></html>";
         }
 
-        /* ---- Descarga de una ronda: un .zip con una carpeta que trae el informe general y el de cada prueba APROBADA.
-           Se arma en el momento (la ronda puede estar abierta). Los enlaces del informe general abren cada prueba en la misma carpeta. ---- */
-        public (byte[] datos, string nombre)? Zip(long id)
+        /* ---- Descarga de una ronda: un .zip con una carpeta que trae, en PDF, el informe general y el de cada prueba APROBADA.
+           Se arma en el momento (la ronda puede estar abierta). El PDF de cada prueba se toma del archivo del servidor si ya
+           existe; si no, se genera. El informe general se genera siempre (al día). ---- */
+        public async Task<(byte[] datos, string nombre)?> Zip(long id)
         {
+            if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
             var d = db.InformeRonda(cfg, id);
             if (d == null) return null;
             var r = (Dictionary<string, object?>)d["ronda"]!;
             // Nombre de la carpeta: el de la ronda (p. ej. "CHAZ 2026-S2"); si no empieza con la central, se le antepone.
             string nom = (string)r["nombre"]!, cen = (string?)r["central"] ?? "";
             var carpeta = Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda");
+            var archivos = new List<(string nombre, byte[] datos)>();
+            foreach (var p in (List<Dictionary<string, object?>>)d["pruebas"]!)
+            {
+                var b = BaseDe(p);
+                var guardado = Abs(Path.Combine(CarpetaDe(p), b + ".pdf"));
+                archivos.Add((b + ".pdf", File.Exists(guardado) ? await File.ReadAllBytesAsync(guardado) : await pdf.Convertir(HtmlPrueba(p, Crudo((string)p["id"]!)))));
+            }
+            archivos.Insert(0, (NombreGeneralPdf, await pdf.Convertir(HtmlRonda(d, null, "pdf"))));
             using var ms = new MemoryStream();
             using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
-            {
-                void Entrada(string nombre, string html)
+                foreach (var (nombre, datos) in archivos)
                 {
                     var e = zip.CreateEntry(carpeta + "/" + nombre, CompressionLevel.Optimal);
-                    using var s = e.Open(); var b = Encoding.UTF8.GetBytes(html); s.Write(b, 0, b.Length);
+                    using var s = e.Open(); s.Write(datos, 0, datos.Length);
                 }
-                foreach (var p in (List<Dictionary<string, object?>>)d["pruebas"]!)
-                {
-                    var nombre = BaseDe(p) + ".html";
-                    Entrada(nombre, HtmlPrueba(p, Crudo((string)p["id"]!)));
-                    p["archivo"] = nombre;
-                }
-                Entrada(NombreGeneral, HtmlRonda(d, null, enZip: true));
-            }
             return (ms.ToArray(), carpeta + ".zip");
         }
 
-        public string HtmlRonda(Dictionary<string, object?> d, string? huella = null, bool enZip = false)
+        /* modo: "archivo" (copia en el servidor: enlaces a cada prueba) · "pdf" (sin enlaces: en un PDF no funcionarían). */
+        public string HtmlRonda(Dictionary<string, object?> d, string? huella = null, string modo = "archivo")
         {
             var r = (Dictionary<string, object?>)d["ronda"]!;
             huella ??= HuellaInforme(d);
-            var enlace = enZip ? "p => p.archivo ? encodeURIComponent(p.archivo) : null"
+            var enlace = modo == "pdf" ? "p => null"
                 : "p => !p.archivo ? null : web ? '?ruta=' + encodeURIComponent(p.archivo) : '../../' + p.archivo.split('/').map(encodeURIComponent).join('/')";
             return $@"<!doctype html><html lang=""es""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width, initial-scale=1"">
 <meta name=""gestorct-ronda"" content=""{r["id"]}""><meta name=""gestorct-huella"" content=""{huella}"">

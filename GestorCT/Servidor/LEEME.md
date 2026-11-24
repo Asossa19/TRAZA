@@ -68,6 +68,7 @@ Todas las respuestas usan **snake_case**.
 | `BaseDatos` | Archivo SQLite (con `Motor = SQLite`, o como origen de `migrar-sqlserver`) |
 | `Respaldos`, `RespaldosConservar` | Carpeta y cantidad de respaldos diarios que se conservan (30). Ver *Respaldos* |
 | `Reportes` | Carpeta del archivo de informes (`datos/reportes`). Ver *Archivo de informes* |
+| `NavegadorPdf` | Ruta de `msedge.exe` o `chrome.exe` para generar los PDF. Vacío = se busca Edge y luego Chrome. Ver *PDF de los informes* |
 | `Owners`, `Nombres` | Cuentas owner y nombres visibles |
 | `GrupoPermitido` | Opcional: grupo de AD autorizado |
 | `GestorTags:Url`, `Unidad`, `SincronizarCadaMin` | De dónde se leen los tags y cada cuánto |
@@ -85,7 +86,7 @@ Todas las respuestas usan **snake_case**.
 - por tag, cada prueba aprobada: sensor, fecha y tipo, **clase del sensor** y **clase alcanzada** (IEC 60751: AA, A, B, C o «Fuera de clase»; verde si cumple la clase del sensor, rojo si no), resultado, |error| máximo, U máxima (k = 2) y observaciones (las del técnico y las del ingeniero). No lleva técnico ni quién aprobó: va enfocado en la prueba y su resultado;
 - los tags que no se calibran, con su motivo, y las firmas.
 
-Botones: **Imprimir / Guardar PDF** y **Descargar**, que baja un `.zip` con una carpeta (nombre de la ronda) con el informe general y el informe de cada prueba aprobada. Los informes son HTML que se abren sin el Gestor CT, y en el informe general cada fecha abre el informe de su prueba en la misma carpeta. Desde la página, cada fecha abre la prueba. La página y la copia guardada se dibujan con el mismo `wwwroot\informe_ronda.js`.
+Botones: **Imprimir / Guardar PDF** y **Descargar PDF**. Este último baja un `.zip` con una carpeta (nombre de la ronda) con el informe general y el de cada prueba aprobada, **en PDF**. Se arma en el momento (también con la ronda abierta): usa los PDF que el servidor ya tiene guardados y genera los que falten. Desde la página, cada fecha abre la prueba. La página y la copia guardada se dibujan con el mismo `wwwroot\informe_ronda.js`.
 
 **Archivo de informes** (`Reportes`, `datos\reportes\`). Lo mantiene el servidor (`Archivo.cs`). Son carpetas del servidor, distintas de las de cada Estación:
 
@@ -93,7 +94,8 @@ Botones: **Imprimir / Guardar PDF** y **Descargar**, que baja un `.zip` con una 
 |---|---|---|
 | `<central>\<ronda>\AAAAMMDD_HHMM_<tag>_<id>.json` | La prueba tal como la envió la Estación. Su SHA-256 es la huella del acuse | Al **aprobarla** |
 | `<central>\<ronda>\AAAAMMDD_HHMM_<tag>_<id>.html` | Su informe, autónomo: lleva dentro el script, el logo, los datos y las fotos. Se abre sin el Gestor CT e imprime igual que la página | Al **aprobarla** |
-| `<central>\<ronda>\Informe general de la ronda.html` | El informe general, autónomo. Cada fecha enlaza al informe de su prueba | Al **cerrar** la ronda. Se rehace si después se aprueba otra prueba de esa ronda |
+| `<central>\<ronda>\AAAAMMDD_HHMM_<tag>_<id>.pdf` | El mismo informe en PDF (A4) | Al **aprobarla** (las aprobadas antes, al iniciar) |
+| `<central>\<ronda>\Informe general de la ronda.html` y `.pdf` | El informe general, autónomo, y su PDF. En el HTML cada fecha enlaza al informe de su prueba | Al **cerrar** la ronda. Se rehacen si después se aprueba otra prueba de esa ronda |
 | `<central>\Fuera de ronda\…` · `Pruebas libres\…` · `_practica\…` | Aprobadas sin ronda, libres (sin tag) y simuladas | Al aprobarlas |
 
 Cuándo se pone al día:
@@ -203,11 +205,19 @@ Para el procedimiento en otra instancia, repetir los mismos pasos. `datos\gestor
 
 **Base de prueba:** `GestorCT_prueba` tiene hoy una copia de los datos reales al 24-11-2026. `iniciar.ps1 -Desarrollo` la usa sola.
 
+## PDF de los informes
+
+Los PDF los genera el servidor con el navegador del equipo en modo sin ventana (`Pdf.cs`: Microsoft Edge o Google Chrome con `--print-to-pdf`). Así salen iguales a «Imprimir / Guardar PDF» de la página: A4, con gráficas y fotos.
+- Usa un perfil propio (`datos\pdf_perfil`) y una carpeta temporal (`datos\pdf_tmp`). No toca el Edge del usuario.
+- Hace una conversión a la vez, de unos 1 a 4 s cada una.
+- Si no hay navegador, el servidor sigue funcionando: guarda solo HTML, y «Descargar PDF» avisa que falta el navegador.
+
 ## Pasar al servidor de la empresa
 
 Se hace igual que con el Gestor de Tags: IIS con el *ASP.NET Core Hosting Bundle 10*, **Autenticación de Windows habilitada y anónima deshabilitada**, grupo de aplicaciones *AlwaysRunning*, permiso de modificación sobre `datos\` y HTTPS.
 - Con `Motor = SqlServer`, la identidad del grupo de aplicaciones necesita además un login en la instancia de TI con `db_owner` sobre `GestorCT`, porque las migraciones crean tablas.
 - La base se muda con `exportar` + `importar-respaldo`.
+- **PDF:** Windows Server no trae Microsoft Edge. Hay que instalarlo (o Chrome) en el servidor, o indicar su ruta en `NavegadorPdf`. Sin él, los informes quedan solo en HTML.
 
 ```powershell
 dotnet publish -c Release -o publicar

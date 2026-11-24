@@ -852,7 +852,7 @@ async function ronda(v, [id]) {
   const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
   v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
-      <a class="btn-informe" href="/api/rondas/${r.id}/descargar" title="Una carpeta (.zip) con el informe general y el informe de cada prueba aprobada"><span aria-hidden="true">⬇</span> Descargar</a>
+      <button type="button" class="btn-informe" id="btnDescargar" title="Una carpeta (.zip) con el informe general y el informe de cada prueba aprobada, en PDF"><span aria-hidden="true">⬇</span> Descargar PDF</button>
       <button class="primario" onclick="print()">Imprimir / Guardar PDF</button></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
@@ -860,8 +860,23 @@ async function ronda(v, [id]) {
         ? (general ? 'El informe general se guardó al cerrar la ronda y se actualiza si se aprueba otra prueba.' : 'El informe general se guarda en unos segundos.')
         : 'El informe general se guarda al cerrar la ronda.'}</p>
       ${archivos.length ? `<table><thead><tr><th>Archivo</th><th>Tamaño</th><th>Guardado</th><th></th></tr></thead><tbody>${archivos.map(a => `<tr><td class="mono">${esc(a.ruta.split('/').pop())}</td>
-        <td>${fTam(a.bytes)}</td><td>${fFecha(a.modificado)}</td><td>${a.ruta.endsWith('.html') ? `<a href="${urlArchivo(a.ruta)}" target="_blank">Abrir</a> · ` : ''}<a href="${urlArchivo(a.ruta, true)}">Descargar</a></td></tr>`).join('')}</tbody></table>`
+        <td>${fTam(a.bytes)}</td><td>${fFecha(a.modificado)}</td><td>${/\.(html|pdf)$/.test(a.ruta) ? `<a href="${urlArchivo(a.ruta)}" target="_blank">Abrir</a> · ` : ''}<a href="${urlArchivo(a.ruta, true)}">Descargar</a></td></tr>`).join('')}</tbody></table>`
         : '<div class="vacio">Todavía no hay pruebas aprobadas de esta ronda.</div>'}</section>`;
+  // Descargar: el servidor arma el .zip con los PDF (unos segundos por cada PDF que todavía no tenga guardado).
+  $('#btnDescargar').onclick = async ev => {
+    const b = ev.currentTarget, txt = b.innerHTML;
+    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Preparando PDF…';
+    try {
+      const resp = await fetch(`/api/rondas/${r.id}/descargar`);
+      if (!resp.ok) { let m = ''; try { m = (await resp.json()).error; } catch { } throw new Error(m || 'Error ' + resp.status); }
+      const nombre = decodeURIComponent((resp.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || 'ronda.zip');
+      const url = URL.createObjectURL(await resp.blob());
+      const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      toast(`Descargado: ${nombre}`);
+    } catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; b.innerHTML = txt; }
+  };
 }
 // La vista «Archivo del servidor» se quitó (24-11-2026): los archivos de cada ronda están en su informe general.
 async function archivo() { location.replace('#/pruebas'); }
