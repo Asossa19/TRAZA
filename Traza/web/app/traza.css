@@ -332,3 +332,48 @@ textarea.campo { padding: 6px 10px; border: 1px solid var(--linea-f); border-rad
 .detalle-arq .tabla { display: block; overflow-x: auto; }
 @media (max-width: 1100px) { .arbol-tarjeta { position: static; max-height: 60vh; } }
 .cuerpo-modal .tabla { display: block; overflow-x: auto; }
+
+/* ---------- T4: Gráficas ---------- */
+.graf-barra { display: grid; gap: 12px; margin-bottom: 14px; }
+.graf-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tag-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 18px; border: 1px solid var(--linea-f); background: var(--panel-2); font-size: 12.5px; max-width: 100%; }
+.tag-chip .punto { background: var(--c); width: 10px; height: 10px; }
+.tag-chip .enlace { font-family: var(--mono); font-size: 12px; color: var(--tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+.tag-chip .x { border: 0; background: none; padding: 2px; border-radius: 50%; cursor: pointer; color: var(--tinta-3); display: inline-grid; }
+.tag-chip .x:hover { color: var(--critica); background: var(--critica-suave); } .tag-chip .x svg.ic { width: 13px; height: 13px; }
+.agregar { position: relative; flex: 1 1 260px; display: flex; align-items: center; }
+.agregar .ic-buscar { position: absolute; left: 9px; color: var(--tinta-3); display: inline-grid; } .agregar .ic-buscar svg.ic { width: 15px; height: 15px; }
+.agregar input.campo { width: 100%; padding-left: 30px; }
+.sugerencias { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; list-style: none; margin: 0; padding: 4px; background: var(--panel); border: 1px solid var(--linea-f); border-radius: var(--radio); box-shadow: var(--sombra); max-height: 320px; overflow: auto; }
+.sugerencias li { display: grid; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.sugerencias li.sel, .sugerencias li[data-i]:hover { background: var(--acento-suave); }
+.graf-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.graf-controles .espacio { flex: 1; }
+.graf-controles select.campo { max-width: 260px; }
+.perso { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.boton.vivo .pulso { width: 8px; height: 8px; border-radius: 50%; background: var(--tinta-3); }
+.boton.vivo.activo { border-color: var(--critica); color: var(--critica); }
+.boton.vivo.encendido .pulso { background: var(--critica); animation: pulso 1.4s infinite; }
+@keyframes pulso { 0% { box-shadow: 0 0 0 0 rgba(196, 38, 59, .5); } 70% { box-shadow: 0 0 0 8px rgba(196, 38, 59, 0); } 100% { box-shadow: 0 0 0 0 rgba(196, 38, 59, 0); } }
+@media (prefers-reduced-motion: reduce) { .boton.vivo.encendido .pulso { animation: none; } }
+.graf-tarjeta { margin-bottom: 14px; padding-bottom: 8px; }
+.graf-estado { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 12.5px; margin-bottom: 4px; }
+.graf-estado label { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.leyenda-m { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--tinta-3); }
+.leyenda-m .punto { width: 8px; height: 8px; }
+.graf-chart { height: max(380px, calc(100vh - 380px)); }
+.graf-vacio { padding: 48px 20px; text-align: center; color: var(--tinta-2); display: grid; justify-items: center; gap: 6px; }
+.graf-vacio > svg.ic { width: 40px; height: 40px; color: var(--acento); }
+.graf-vacio h3 { margin: 4px 0 0; font-weight: 600; }
+.sub-h { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--tinta-3); margin: 16px 0 8px; display: flex; align-items: center; gap: 8px; }
+.eventos { display: grid; gap: 2px; }
+.evento { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 0; background: none; padding: 5px 6px; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12.5px; color: var(--tinta); }
+.evento:hover { background: var(--panel-2); }
+.rejilla-dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; margin-top: 14px; }
+.seg-lista { display: grid; gap: 4px; }
+.seg { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--linea); }
+.seg > div { flex: 1; min-width: 0; } .seg .nombre { font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+.form-vista { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--acento); border-radius: var(--radio); background: var(--panel-2); }
+.form-vista input.campo { flex: 0 1 320px; }
+.segmentos button { white-space: nowrap; }
+#g-resumen, #g-eventos { overflow-x: auto; }

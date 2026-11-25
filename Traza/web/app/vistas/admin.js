@@ -1,9 +1,9 @@
-// TRAZA · vista Administración (T2): revisiones de HISTORIAN03 (con «Revisar ahora»), lista de seguimiento y bitácora de consultas.
-// La lista de seguimiento pasa a Gráficas en T4.
+// TRAZA · vista Administración (T2): revisiones de HISTORIAN03 (con «Revisar ahora») y bitácora de consultas.
+// La lista de seguimiento pasó a Gráficas en T4.
 import { $, esc, fmt, fecha, hace, api, icono, avisar } from "../comun.js";
 import { abrirFicha } from "../ficha.js";
 
-const SECCIONES = [["revisiones", "Revisiones"], ["seguimiento", "Lista de seguimiento"], ["bitacora", "Bitácora de consultas"]];
+const SECCIONES = [["revisiones", "Revisiones"], ["bitacora", "Bitácora de consultas"]];   // la lista de seguimiento pasó a Gráficas (T4)
 let raiz, seccion, sondeo, alCambiarTag, soloErrores = false;
 
 export default {
@@ -24,7 +24,7 @@ async function mostrar() {
   raiz.querySelectorAll("#ad-sec button").forEach(b => b.setAttribute("aria-selected", b.dataset.s === seccion));
   const c = $("#ad-cuerpo", raiz);
   c.innerHTML = '<div class="cargando">Cargando…</div>';
-  try { await ({ revisiones, seguimiento, bitacora })[seccion](c); }
+  try { await ({ revisiones, bitacora })[seccion](c); }
   catch (e) { c.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
 }
 
@@ -71,28 +71,6 @@ async function revisiones(c) {
   lanzar("ad-sal", "/api/catalogo/salud", "Revisión de salud iniciada: toma unos 2 minutos (lotes con pausa).");
   lanzar("ad-seg", "/api/seguimiento/copiar", "Copia de seguimiento iniciada: un día por consulta, con 10 s de pausa.");
   if (ocupado) sondeo = setTimeout(mostrar, 5000);
-}
-
-/* ---------------- Lista de seguimiento ---------------- */
-async function seguimiento(c) {
-  const l = await api("/api/seguimiento");
-  c.innerHTML = `<div class="tarjeta"><h2>Lista de seguimiento <span class="chip">${fmt(l.tags.length)} de ${fmt(l.maximo)}</span></h2>
-    <p class="suave" style="margin-top:-4px">Cada día se copia el día anterior completo, un valor por minuto, y se conserva un año. Al agregar un tag se copian sus últimos 7 días.
-      Los tags se agregan desde su ficha («Agregar a seguimiento»).</p>
-    ${l.tags.length ? `<table class="tabla"><thead><tr><th style="width:110px">TG-</th><th>Tag</th><th>Desde</th><th>Días copiados</th><th>Faltan</th><th>Último día</th><th></th></tr></thead><tbody>
-      ${l.tags.map(t => `<tr><td><button type="button" class="enlace mono" data-tid="${esc(t.tid)}">${esc(t.tid)}</button></td>
-        <td><div class="nombre">${esc(t.nombre)}</div><div class="desc">${esc(t.descripcion || "")}${t.unidad ? " · " + esc(t.unidad) : ""}</div></td>
-        <td>${esc(t.desdeDia)}</td><td>${fmt(t.diasCopiados)}</td><td>${t.diasFaltantes ? `<span class="chip g-media">${fmt(t.diasFaltantes)} días</span>` : '<span class="chip bien">al día</span>'}</td>
-        <td>${esc(t.ultimoDia || "—")}</td>
-        <td style="white-space:nowrap"><a class="boton" href="#/graficas?tids=${encodeURIComponent(t.tid)}&rango=168">${icono("graficas")} 7 días</a>
-          <button class="boton" type="button" data-quitar="${esc(t.tid)}">Quitar</button></td></tr>`).join("")}</tbody></table>`
-      : '<div class="vacio">La lista está vacía. Agregue tags desde su ficha.</div>'}</div>`;
-  c.querySelectorAll("[data-tid]").forEach(b => b.onclick = () => abrirFicha(b.dataset.tid));
-  c.querySelectorAll("[data-quitar]").forEach(b => b.onclick = async () => {
-    b.disabled = true;
-    try { await api("/api/seguimiento/" + b.dataset.quitar, { metodo: "DELETE" }); avisar("Quitado de seguimiento. Lo ya copiado se conserva hasta cumplir el año."); mostrar(); }
-    catch (e) { b.disabled = false; avisar(e.message, "error"); }
-  });
 }
 
 /* ---------------- Bitácora de consultas ---------------- */

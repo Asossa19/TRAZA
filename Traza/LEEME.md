@@ -50,6 +50,16 @@
 >   - **Para producción:** la cuenta de servicio de TRAZA necesita acceso de administrador en el Gestor CT hasta T6.
 > - **Ficha:** el origen muestra el camino completo hasta el equipo y el sensor, con el enlace «Ver en Arquitectura». La sección Calibración muestra el sensor instalado, el estado, la última aprobada y el vencimiento, y las pruebas. Cada prueba abre su gráfica (referencia del pozo, sensor y consigna en el tiempo) y su tabla de puntos.
 > - API (solo administradores): `GET /api/arquitectura`, `/api/arquitectura/topic/{clave}/tags`, `/api/arquitectura/equipos/{id}/tags`, `/api/arquitectura/camino/{tid}`; `POST /api/arquitectura/equipos`, `PUT` y `DELETE /api/arquitectura/equipos/{id}`, `PUT /api/arquitectura/equipos/{id}/tags`, `DELETE /api/arquitectura/tags/{tid}`. Se retiró `/api/situacion/origen` (lo reemplaza `camino`).
+>
+> **Etapa T4 (24-11-2026): Gráficas propias** (`web\app\vistas\graficas.js`).
+> - Buscador de tags dentro de la gráfica (cada palabra en cualquier campo), hasta 8 tags con color propio. Cada tag abre su ficha.
+> - Rangos 1 h, 6 h, 24 h, 7 d, 30 d o personalizado (hasta 1 año), y tiempo real (Live cada 5 s, compartido; se detiene al salir del área o al ocultar la pestaña).
+> - Un eje por unidad, promedio con banda mínimo–máximo, MinEU y MaxEU, y tramos con datos malos o sin datos sombreados (el umbral de hueco se ajusta al paso de los puntos).
+> - Zoom con la rueda y la barra inferior. El cursor muestra todos los valores en el mismo instante y los eventos cercanos.
+> - **Marcas sobre la línea de tiempo**: cambios de configuración, alertas y pruebas de calibración del Gestor CT (`GET /api/graficas/marcas?tids=&desde=&hasta=`, `Senales\Marcas.cs`). Debajo, «Eventos en el rango»: al tocar uno, la gráfica se acerca a ese momento.
+> - **Resumen del rango** por tag: último valor, mínimo, máximo, promedio y % de datos buenos.
+> - Vistas guardadas (formulario propio, sin ventanas del navegador), exportar CSV (Excel en español) y PNG, pedidos a la cola y **lista de seguimiento**, que pasa aquí desde Administración.
+> - **Se retiró `/graficas`:** redirige a `/#/graficas` y conserva los parámetros, así que los enlaces viejos siguen sirviendo. Se borró `web\graficas.html`. ECharts se sigue sirviendo en `/graficas/echarts.min.js`.
 > - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.

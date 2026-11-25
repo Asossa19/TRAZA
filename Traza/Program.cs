@@ -569,7 +569,31 @@ if (situacion != null)
         catch (Exception e) { app.Logger.LogWarning("Situación al iniciar: {m}", e.Message); }
     }));
 
-app.MapGet("/graficas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "graficas.html"), "text/html; charset=utf-8"));
+// TRAZA T4: la página /graficas se retiró; las gráficas son un área del portal. Los enlaces viejos (?tids=…&rango=…) siguen sirviendo.
+app.MapGet("/graficas", (HttpContext ctx) => Results.Redirect("/#/graficas" + ctx.Request.QueryString.Value));
+// T4: marcas sobre la línea de tiempo: cambios de configuración, alertas y pruebas de calibración (Gestor CT) de los tags en el rango.
+var marcas = store is AlmacenSqlServer stMar ? new Marcas(stMar.Conexion) : null;
+app.MapGet("/api/graficas/marcas", async (HttpContext ctx, string? tids, long? desde, long? hasta) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (marcas == null || series == null) return SinCatalogo();
+    var tags = Tids(tids, ServicioSeries.MaxTags).Select(x => x.Tid).ToList();
+    if (tags.Count == 0 || desde == null || hasta == null || hasta <= desde) return Err(400, "invalid_argument", "Indique los tags y el rango.");
+    DateTime d = DateTime.UnixEpoch.AddMilliseconds(desde.Value), h = DateTime.UnixEpoch.AddMilliseconds(hasta.Value);
+    var r = marcas.Leer(tags, d, h);
+    try
+    {
+        var estados = await calibraciones.Estados(ctx.RequestAborted);
+        foreach (var tid in tags.Where(t => estados.ContainsKey(t)))
+            if (await calibraciones.Tag(tid, ctx.RequestAborted) is { } c)
+                foreach (var p in (c["pruebas"] as JsonArray ?? new()).OfType<JsonObject>())
+                    if (Fecha.Leer((string?)p["inicio"]) is DateTime ini && ini >= d && ini <= h)
+                        r.Add(new JsonObject { ["t"] = Fecha.Texto(ini), ["tipo"] = "calibracion", ["tid"] = tid, ["prueba"] = (string?)p["id"],
+                            ["texto"] = $"Prueba de calibración · {((string?)p["resultado"] == "cumple" ? "cumple" : (string?)p["resultado"] ?? "")} · {(string?)p["estado"]}{((int?)p["simulada"] == 1 ? " · simulada" : "")}" });
+    }
+    catch (Calibraciones.SinGestorCT) { }   // sin el Gestor CT, la gráfica sale igual, sin esas marcas
+    return Results.Json(r);
+});
 app.MapGet("/graficas/echarts.min.js", (HttpContext ctx) => NoAdmin(ctx) ?? Results.File(Path.Combine(AppContext.BaseDirectory, "web", "echarts.min.js"), "text/javascript; charset=utf-8"));
 var gra = app.MapGroup("/api/graficas");
 gra.MapGet("/serie", async (HttpContext ctx, string? tids, long? desde, long? hasta) =>
