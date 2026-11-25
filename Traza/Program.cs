@@ -41,6 +41,8 @@ var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg
    exportar-vivo <carpeta>                                guarda Live de todos los tags del catálogo (por lotes) como JSON (calibración y simulaciones) */
 /* copiar-seguimiento                                    copia de la lista de seguimiento, ahora (días que falten)
    procesar-cola                                         procesa los pedidos de rangos largos, ahora */
+/* TRAZA T6: comandos del módulo Calibraciones (ct-exportar, ct-importar-respaldo, ct-migrar-sqlserver, ct-verificar). */
+if (GestorCT.ModuloCalibraciones.EsComando(args)) { GestorCT.ModuloCalibraciones.Comando(args, builder.Configuration, Abs); return; }
 if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto" or "revisar-salud" or "exportar-vivo"
     or "copiar-seguimiento" or "procesar-cola")
 {
@@ -173,6 +175,7 @@ if (!dev)
 }
 builder.Services.AddSingleton<IAlmacen>(store);
 builder.Services.AddSingleton<Hub>();
+GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Calibraciones (Gestor CT)
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
 // Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
@@ -196,6 +199,9 @@ var app = builder.Build();
 var hub = app.Services.GetRequiredService<Hub>();
 var users = new Users(cfg, store);
 var J = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+// T6: el JSON de la aplicación pasó a snake_case (módulo Calibraciones). Las respuestas propias de TRAZA con nombres compuestos usan
+// JW, que es el formato web que tenían antes (camelCase, sin escapar tildes), para que respondan exactamente igual.
+var JW = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
 if (!dev) { app.UseAuthentication(); app.UseAuthorization(); }
 
@@ -215,13 +221,17 @@ app.Use(async (ctx, next) =>
     else
     {
         if (ctx.User.Identity?.IsAuthenticated != true) { await next(); return; }   // la política de autorización responde 401/Negotiate
-        if (!string.IsNullOrWhiteSpace(cfg.GrupoPermitido) && !ctx.User.IsInRole(cfg.GrupoPermitido))
-        { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para el Gestor de Tags."); return; }
+        // /ct (Calibraciones) tiene su propio grupo y sus roles: los técnicos entran ahí desde la Estación aunque no sean de TRAZA.
+        if (!string.IsNullOrWhiteSpace(cfg.GrupoPermitido) && !ctx.User.IsInRole(cfg.GrupoPermitido) && !ctx.Request.Path.StartsWithSegments(GestorCT.ModuloCalibraciones.Prefijo))
+        { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para TRAZA."); return; }
         cuenta = ctx.User.Identity!.Name;
     }
     ctx.Items["u"] = users.Get(cuenta ?? "");
     await next();
 });
+
+// TRAZA T6: módulo Calibraciones (el servidor del Gestor CT) bajo /ct, con su propia identidad, base y roles.
+GestorCT.ModuloCalibraciones.Mapear(app);
 
 Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
 IResult Err(int status, string code, string msg) => Results.Json(new { code, message = msg }, statusCode: status);
@@ -289,7 +299,7 @@ app.MapGet("/claude-local.js", (HttpContext ctx) =>
 });
 
 /* ---- Usuario ---- */
-app.MapGet("/api/yo", (HttpContext ctx) => { var u = U(ctx); return Results.Json(new { id = u.Uid, email = u.Correo, name = u.Nombre, isOwner = u.Owner, canEdit = true }); });
+app.MapGet("/api/yo", (HttpContext ctx) => { var u = U(ctx); return Results.Json(new { id = u.Uid, email = u.Correo, name = u.Nombre, isOwner = u.Owner, canEdit = true }, JW); });
 app.MapPost("/api/perfiles", async (HttpContext ctx) =>
 {
     var body = await JsonNode.ParseAsync(ctx.Request.Body) as JsonObject;
@@ -495,7 +505,7 @@ app.MapGet("/api/portal", (HttpContext ctx) =>
     if (NoAdmin(ctx) is { } no) return no;
     var u = U(ctx);
     return Results.Json(new { nombre = u.Nombre, cuenta = u.Cuenta, correo = u.Correo, uid = u.Uid, owner = u.Owner, owners = cfg.Owners, dominio = cfg.DominioCorreo,
-        calibraciones = cfg.Calibraciones, catalogoVivo = catDatos != null });
+        calibraciones = cfg.Calibraciones, catalogoVivo = catDatos != null }, JW);
 });
 var sit = app.MapGroup("/api/situacion");
 sit.MapGet("", (HttpContext ctx) =>

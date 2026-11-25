@@ -126,7 +126,7 @@ const migas = (destino, etiqueta) => {
 
 /* ================= Inicio / tablero ================= */
 async function inicio(v) {
-  const d = await api('/api/tablero');
+  const d = await api('api/tablero');
   const t = d.totales;
   const filas = d.centrales.map(c => {
     const r = c.ronda;
@@ -193,13 +193,13 @@ function textoProxima(t, rondas) {
 }
 async function tags(v, _, prm) {
   const [centrales, lista, rondas] = await Promise.all([
-    api('/api/centrales'),
-    api('/api/tags?' + new URLSearchParams({ central: prm.central || '', q: prm.q || '', estado: prm.estado || '' })),
-    api('/api/rondas?cerradas=true')]);
+    api('api/centrales'),
+    api('api/tags?' + new URLSearchParams({ central: prm.central || '', q: prm.q || '', estado: prm.estado || '' })),
+    api('api/rondas?cerradas=true')]);
   const ronda = prm.ronda ? rondas.find(r => String(r.id) === prm.ronda) : null;
   tituloVista = prm.central ? `Tags · ${prm.central}` : 'Tags';
   let estRonda = null;
-  if (ronda) estRonda = estadosRonda(await api('/api/pruebas?' + new URLSearchParams({ central: ronda.central, simuladas: 'true', limite: 2000 })), ronda);
+  if (ronda) estRonda = estadosRonda(await api('api/pruebas?' + new URLSearchParams({ central: ronda.central, simuladas: 'true', limite: 2000 })), ronda);
   const realizado = t => ['aprobada', 'por_aprobar'].includes(estRonda?.get(t.tid));
   // Ronda puntual: solo sus tags cuentan (los demás tags de la central no son parte de esa ronda).
   const enRonda = t => !ronda || ronda.tipo !== 'puntual' || (ronda.tags || []).includes(t.tid);
@@ -229,7 +229,7 @@ async function tags(v, _, prm) {
   $('#fTags').onsubmit = e => { e.preventDefault(); location.hash = '#/tags?' + new URLSearchParams([...new FormData(e.target)].filter(([, x]) => x)); };
   $('#fTags [name=central]').onchange = $('#fTags [name=estado]').onchange = () => $('#fTags').requestSubmit();
   const bs = $('#btnSincro');
-  if (bs) bs.onclick = async () => { bs.disabled = true; try { const r = await api('/api/tags/sincronizar', { method: 'POST' }); toast(r.mensaje, !r.ok); navegar(); } catch (e) { toast(e.message, true); } finally { bs.disabled = false; } };
+  if (bs) bs.onclick = async () => { bs.disabled = true; try { const r = await api('api/tags/sincronizar', { method: 'POST' }); toast(r.mensaje, !r.ok); navegar(); } catch (e) { toast(e.message, true); } finally { bs.disabled = false; } };
   clicFilas(v);
 }
 
@@ -244,7 +244,7 @@ function tablaDescartes(ds, conTag = false) {
       <td>${chip(x.origen === 'tecnico' ? 'por_vencer' : 'sin_prueba', ORIGEN_DESC[x.origen] || x.origen)}<div class="sub">${esc(x.motivo)}</div></td></tr>`).join('')}</tbody></table></div>`;
 }
 async function tag(v, [tid]) {
-  const [d, rondas, desc] = await Promise.all([api('/api/tags/' + encodeURIComponent(tid)), api('/api/rondas'), api('/api/descartes?tid=' + encodeURIComponent(tid)).catch(() => [])]);
+  const [d, rondas, desc] = await Promise.all([api('api/tags/' + encodeURIComponent(tid)), api('api/rondas'), api('api/descartes?tid=' + encodeURIComponent(tid)).catch(() => [])]);
   const t = d.tag; tituloVista = t.tag;
   const actual = d.instalaciones.find(i => !i.hasta);
   const prox = proximaPrueba(t, rondas);
@@ -281,24 +281,24 @@ async function tag(v, [tid]) {
       </tbody></table></div>` : '<div class="vacio">Sin registros.</div>'}</section>`;
   clicFilas(v);
   // Gráficas de la última prueba (la más reciente, cualquiera sea su estado), con el mismo dibujo del informe.
-  if (d.pruebas.length) api('/api/pruebas/' + d.pruebas[0].id + '?muestras=true')
+  if (d.pruebas.length) api('api/pruebas/' + d.pruebas[0].id + '?muestras=true')
     .then(u => { const c = $('#ultimaPrueba'); if (c) c.innerHTML = GestorCTInforme.compacto(paqueteServidor(u), extraServidor(u.prueba)); })
     .catch(e => { const c = $('#ultimaPrueba'); if (c) c.innerHTML = `<div class="vacio">No se pudo cargar la prueba: ${esc(e.message)}</div>`; });
   const ba = $('#btnAlcance');
   if (ba) ba.onclick = () => t.aplica
     ? dialogo('Este tag no se calibra', `<p class="sub">Queda fuera del conteo de la ronda y del tablero. Ejemplo: RTD de estator embebido, no extraíble.</p>
         <label class="obligatorio">Motivo<input name="motivo" required minlength="3" maxlength="200"></label>`,
-        { alGuardar: async fd => { await api(`/api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: false, motivo: fd.get('motivo') } }); navegar(); } })
-    : api(`/api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: true } }).then(navegar).catch(e => toast(e.message, true));
+        { alGuardar: async fd => { await api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: false, motivo: fd.get('motivo') } }); navegar(); } })
+    : api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: true } }).then(navegar).catch(e => toast(e.message, true));
   const bi = $('#btnInstalar'); if (bi) bi.onclick = () => elegirSensor(t);
   const br = $('#btnRetirar');
   if (br) br.onclick = () => dialogo('Retirar el sensor del tag', `<p class="sub">El sensor ${esc(actual.serie)} queda libre (sin tag). Su historial se conserva.</p>
       <label class="obligatorio">Motivo<input name="motivo" required minlength="3" maxlength="200" placeholder="Dañado, enviado a reparación…"></label>`,
-    { ok: 'Retirar', alGuardar: async fd => { await api(`/api/instalaciones/${actual.id}/retirar`, { json: { motivo: fd.get('motivo') } }); navegar(); } });
+    { ok: 'Retirar', alGuardar: async fd => { await api(`api/instalaciones/${actual.id}/retirar`, { json: { motivo: fd.get('motivo') } }); navegar(); } });
 }
 
 async function elegirSensor(t) {
-  const libres = await api('/api/sensores?libres=true');
+  const libres = await api('api/sensores?libres=true');
   dialogo(`Sensor para ${t.tag}`, `
     <p class="sub">Elija un sensor ya registrado que esté libre, o registre uno nuevo con sus datos físicos.</p>
     <label>Sensor libre<select name="sensor"><option value="">— Registrar uno nuevo —</option>
@@ -306,9 +306,9 @@ async function elegirSensor(t) {
     <label>Motivo del cambio<input name="motivo" maxlength="200" placeholder="Alta inicial, reemplazo por falla…"></label>`, {
     ok: 'Continuar', alGuardar: async fd => {
       const sid = fd.get('sensor'), motivo = fd.get('motivo');
-      if (sid) { await api('/api/instalaciones', { json: { tid: t.tid, sensor_id: Number(sid), motivo } }); toast('Sensor instalado.'); navegar(); return; }
+      if (sid) { await api('api/instalaciones', { json: { tid: t.tid, sensor_id: Number(sid), motivo } }); toast('Sensor instalado.'); navegar(); return; }
       $('#dlg').close();
-      formSensor(null, async s => { await api('/api/instalaciones', { json: { tid: t.tid, sensor_id: s.id, motivo } }); toast('Sensor registrado e instalado.'); navegar(); });
+      formSensor(null, async s => { await api('api/instalaciones', { json: { tid: t.tid, sensor_id: s.id, motivo } }); toast('Sensor registrado e instalado.'); navegar(); });
       return false;
     }
   });
@@ -335,7 +335,7 @@ function formSensor(s, despues) {
     ancho: 'min(900px, 96vw)', alGuardar: async fd => {
       const o = fdObj(fd);
       for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'diametro_mm', 'longitud_mm', 'insercion_mm', 'rango_min', 'rango_max']) o[k] = numO(o[k]);
-      const r = s ? await api('/api/sensores/' + s.id, { method: 'PUT', json: o }) : await api('/api/sensores', { json: o });
+      const r = s ? await api('api/sensores/' + s.id, { method: 'PUT', json: o }) : await api('api/sensores', { json: o });
       toast(s ? 'Sensor actualizado.' : 'Sensor registrado.');
       await despues?.(r);
     }
@@ -346,7 +346,7 @@ function formSensor(s, despues) {
   tipo.onchange = rtd; rtd();
 }
 async function sensores(v, _, prm) {
-  const lista = await api('/api/sensores?' + new URLSearchParams({ q: prm.q || '' }));
+  const lista = await api('api/sensores?' + new URLSearchParams({ q: prm.q || '' }));
   const porTipo = prm.vista !== 'todos';
   const filaSensor = s => `<tr class="clic" data-ir="#/sensor/${s.id}"><td>${esc(s.fabricante)} ${esc(s.modelo)}</td><td class="mono">${esc(s.serie)}</td><td>${esc(s.elemento || s.tipo)}${s.hilos ? ` · ${s.hilos} hilos` : ''}</td>
       <td>${esc(s.clase || '—')}</td><td>${s.tid ? `<span class="mono">${esc(s.tag)}</span><div class="sub">${esc(s.central)}</div>` : chip('sin_prueba', 'Libre')}</td><td>${fFecha(s.modificado)}</td></tr>`;
@@ -381,7 +381,7 @@ async function sensores(v, _, prm) {
   clicFilas(v);
 }
 async function sensor(v, [id]) {
-  const d = await api('/api/sensores/' + id);
+  const d = await api('api/sensores/' + id);
   const s = d.sensor;
   const dd = (k, t, u = '') => s[k] != null && s[k] !== '' ? `<dt>${t}</dt><dd>${esc(s[k])}${u}</dd>` : '';
   tituloVista = `Sensor ${s.serie}`;
@@ -410,7 +410,7 @@ async function sensor(v, [id]) {
 async function pruebas(v, _, prm) {
   // Enlaces con ?ronda_id=N (p. ej. desde el informe general): se abre esa ronda dentro de su año.
   if (prm.ronda_id && !prm.abiertas) prm.abiertas = prm.ronda_id;
-  const [todas, centrales, sinRondaT] = await Promise.all([api('/api/rondas?cerradas=true'), api('/api/centrales'), api('/api/pruebas?ronda_id=0&simuladas=true&limite=2000')]);
+  const [todas, centrales, sinRondaT] = await Promise.all([api('api/rondas?cerradas=true'), api('api/centrales'), api('api/pruebas?ronda_id=0&simuladas=true&limite=2000')]);
   // Año de una ronda: el de su fecha de inicio (una ronda creada en el Calendario para 2027 aparece sola en la carpeta 2027).
   const rondas = todas.filter(r => (!prm.central || r.central === prm.central) && (!prm.er || r.estado === prm.er))
     .sort((a, b) => b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
@@ -461,7 +461,7 @@ async function pruebas(v, _, prm) {
     if (!d || cargadas.has(clave)) return; cargadas.add(clave);
     try {
       const sin = clave.startsWith('sin');
-      const ps = sin ? sinRonda.filter(p => anioP(p) === clave.slice(3)) : await api(`/api/pruebas?ronda_id=${clave}&simuladas=true&limite=2000`);
+      const ps = sin ? sinRonda.filter(p => anioP(p) === clave.slice(3)) : await api(`api/pruebas?ronda_id=${clave}&simuladas=true&limite=2000`);
       d.innerHTML = ps.length ? tablaPruebas(ps, sin) : '<div class="vacio">Esta ronda todavía no tiene pruebas.</div>';
       clicFilas(d);
     } catch (e) { d.innerHTML = `<div class="aviso err">${esc(e.message)}</div>`; cargadas.delete(clave); }
@@ -498,10 +498,10 @@ const extraServidor = p => ({ tag: p.tag_nombre, tid: p.tid, central: p.central,
   ronda: p.ronda_nombre, estado: p.estado, revisor: p.revisor_nombre || p.revisor, revisada: p.revisada, observaciones_ingeniero: p.observaciones, hash: p.hash,
   urlFoto: n => `api/pruebas/${p.id}/fotos/${n}` });
 async function prueba(v, [id]) {
-  const d = await api('/api/pruebas/' + id + '?muestras=true');
+  const d = await api('api/pruebas/' + id + '?muestras=true');
   const p = d.prueba, pq = paqueteServidor(d), ultimo = d.envios[d.envios.length - 1];
   // Para revisar con contexto: pruebas de este tag que se descartaron en los 30 días previos a esta.
-  const previos = p.tid ? await api(`/api/descartes?${new URLSearchParams({ tid: p.tid, hasta: p.inicio, dias: 30 })}`).catch(() => []) : [];
+  const previos = p.tid ? await api(`api/descartes?${new URLSearchParams({ tid: p.tid, hasta: p.inicio, dias: 30 })}`).catch(() => []) : [];
   tituloVista = `Prueba ${fDia(p.inicio)}`;
   v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
     <div class="cabecera"><h2>${esc(tipoTxt(p))} · ${fFecha(p.inicio)}</h2>${chipRes(p.resultado)} ${chipPr(p)}
@@ -518,7 +518,7 @@ async function prueba(v, [id]) {
     e.preventDefault();
     const decision = e.submitter.value, obs = fr.observaciones.value.trim();
     if (decision === 'aprobar' && !confirm('¿Aprobar esta prueba? Una vez aprobada no se puede modificar.')) return;
-    try { await api(`/api/pruebas/${id}/revisar`, { json: { decision, observaciones: obs } }); toast(decision === 'aprobar' ? 'Prueba aprobada.' : 'Prueba rechazada.'); navegar(); }
+    try { await api(`api/pruebas/${id}/revisar`, { json: { decision, observaciones: obs } }); toast(decision === 'aprobar' ? 'Prueba aprobada.' : 'Prueba rechazada.'); navegar(); }
     catch (er) { toast(er.message, true); }
   };
   const ba = $('#btnAsociar'); if (ba) ba.onclick = () => asociar(p);
@@ -534,14 +534,14 @@ function revisionHtml(p) {
     <div class="acciones"><button value="rechazar" class="peligro">Rechazar</button><button value="aprobar" class="ok">Aprobar</button></div></form>`;
 }
 async function asociar(p) {
-  const centrales = await api('/api/centrales');
+  const centrales = await api('api/centrales');
   const f = dialogo('Asociar la prueba a un tag', `<div class="form">
       <label>Central<select name="central">${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select></label>
       <label class="ancho">Tag<select name="tid" required></select></label>
       <label class="check ancho"><input type="checkbox" name="instalar" checked> Registrar además que este sensor quedó instalado en el tag</label></div>`, {
-    ok: 'Asociar', alGuardar: async fd => { await api(`/api/pruebas/${p.id}/asociar`, { json: { tid: fd.get('tid'), instalar: fd.get('instalar') === 'on' } }); toast('Prueba asociada.'); navegar(); }
+    ok: 'Asociar', alGuardar: async fd => { await api(`api/pruebas/${p.id}/asociar`, { json: { tid: fd.get('tid'), instalar: fd.get('instalar') === 'on' } }); toast('Prueba asociada.'); navegar(); }
   });
-  const cargar = async () => { const ts = await api('/api/tags?central=' + encodeURIComponent(f.central.value)); f.tid.innerHTML = ts.map(t => `<option value="${t.tid}">${esc(t.tag)} · ${esc(t.descripcion || '')}</option>`).join(''); };
+  const cargar = async () => { const ts = await api('api/tags?central=' + encodeURIComponent(f.central.value)); f.tid.innerHTML = ts.map(t => `<option value="${t.tid}">${esc(t.tag)} · ${esc(t.descripcion || '')}</option>`).join(''); };
   f.central.onchange = cargar; cargar();
 }
 
@@ -549,7 +549,7 @@ async function asociar(p) {
 async function calendario(v, _, prm) {
   if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
   const mes = prm.mes || hoyISO().slice(0, 7);
-  const [d, todas, usuarios] = await Promise.all([api('/api/calendario?mes=' + mes), api('/api/rondas?cerradas=true'), api('/api/usuarios')]);
+  const [d, todas, usuarios] = await Promise.all([api('api/calendario?mes=' + mes), api('api/rondas?cerradas=true'), api('api/usuarios')]);
   const tecnicos = usuarios.filter(u => u.rol !== 'sin_acceso');
   const [a, m] = mes.split('-').map(Number);
   const primero = new Date(a, m - 1, 1), offset = (primero.getDay() + 6) % 7, dias = new Date(a, m, 0).getDate();
@@ -637,7 +637,7 @@ async function calendario(v, _, prm) {
     if (!cambios.length) { toast('No hay cambios que guardar.'); return; }
     const b = $('#btnPlan'); b.disabled = true;
     try {
-      for (const { r, o } of cambios) r ? await api('/api/rondas/' + r.id, { method: 'PUT', json: o }) : await api('/api/rondas', { json: o });
+      for (const { r, o } of cambios) r ? await api('api/rondas/' + r.id, { method: 'PUT', json: o }) : await api('api/rondas', { json: o });
       toast(`Plan ${anio} guardado: ${cambios.length} ronda${cambios.length > 1 ? 's' : ''}.`); navegar();
     } catch (e) { toast(e.message, true); b.disabled = false; }
   };
@@ -645,7 +645,7 @@ async function calendario(v, _, prm) {
 /* Ronda: completa (todos los tags de la central) o puntual (solo los tags elegidos: repetir rechazadas, sensores cambiados,
    tags que vencen antes…). Una ronda puntual cuenta su avance solo con sus tags, y en sus fechas solo esos tags están "en ronda". */
 async function formRonda(r, tecnicos, nueva = {}) {
-  const centrales = await api('/api/centrales');
+  const centrales = await api('api/centrales');
   const semestre = f => { const d = new Date((f || hoyISO()) + 'T12:00:00'); return `${d.getFullYear()}-S${d.getMonth() < 6 ? 1 : 2}`; };
   const ini = r?.inicio || nueva.inicio || hoyISO(), central = r?.central || nueva.central || centrales[0]?.central;
   const tipo = r?.tipo || nueva.tipo || 'completa', elegidos = new Set(r?.tags || []);
@@ -674,7 +674,7 @@ async function formRonda(r, tecnicos, nueva = {}) {
       if (t === 'puntual' && !elegidos.size) throw new Error('Elija al menos un tag para la ronda puntual.');
       const o = { central: r?.central || fd.get('central'), nombre: fd.get('nombre'), inicio: fd.get('inicio'), fin: fd.get('fin'), tecnicos: fd.getAll('tec'), notas: fd.get('notas'),
         cerrada: fd.get('cerrada') === 'on', tipo: t, tags: t === 'puntual' ? [...elegidos] : [] };
-      r?.id ? await api('/api/rondas/' + r.id, { method: 'PUT', json: o }) : await api('/api/rondas', { json: o });
+      r?.id ? await api('api/rondas/' + r.id, { method: 'PUT', json: o }) : await api('api/rondas', { json: o });
       toast('Ronda guardada.'); navegar();
     }
   });
@@ -690,7 +690,7 @@ async function formRonda(r, tecnicos, nueva = {}) {
   };
   const cargar = async () => {
     const c = r?.central || f.central.value;
-    const [ts, ps] = await Promise.all([api('/api/tags?' + new URLSearchParams({ central: c })), api('/api/pruebas?' + new URLSearchParams({ central: c, simuladas: 'true', limite: 2000 }))]);
+    const [ts, ps] = await Promise.all([api('api/tags?' + new URLSearchParams({ central: c })), api('api/pruebas?' + new URLSearchParams({ central: c, simuladas: 'true', limite: 2000 }))]);
     tags = ts.filter(t => t.estado_cal !== 'no_aplica');
     // Rechazada = la prueba más reciente del tag fue rechazada por el ingeniero (hay que repetirla).
     const ult = new Map(); for (const p of ps) if (p.tid && !ult.has(p.tid)) ult.set(p.tid, p.estado);
@@ -710,14 +710,14 @@ async function formRonda(r, tecnicos, nueva = {}) {
   // Una ronda suele durar dos días: al elegir el inicio, el fin se propone dos días después (se puede cambiar).
   f.inicio.oninput = f.inicio.onchange = () => { if (/^\d{4}-\d{2}-\d{2}$/.test(f.inicio.value)) f.fin.value = sumaDias(f.inicio.value, DIAS_RONDA); };
   const bb = f.querySelector('#btnBorrarRonda');
-  if (bb) bb.onclick = async () => { if (!confirm('¿Eliminar la ronda?')) return; try { await api('/api/rondas/' + r.id, { method: 'DELETE' }); $('#dlg').close(); toast('Ronda eliminada.'); navegar(); } catch (e) { $('#dlgErr').textContent = e.message; } };
+  if (bb) bb.onclick = async () => { if (!confirm('¿Eliminar la ronda?')) return; try { await api('api/rondas/' + r.id, { method: 'DELETE' }); $('#dlg').close(); toast('Ronda eliminada.'); navegar(); } catch (e) { $('#dlgErr').textContent = e.message; } };
 }
 
 /* ================= Equipo: patrones de referencia y calibraciones del pozo ================= */
 // Misma pestaña que en la Estación: allí se hace la calibración; aquí el ingeniero ve los patrones, revisa y aprueba.
 const CONF_POZO = { conforme: ['al_dia', 'Conforme'], no_conforme: ['vencido', 'No conforme'] };
 async function equipo(v) {
-  const [pats, cals] = await Promise.all([api('/api/patrones'), api('/api/calibraciones-pozo')]);
+  const [pats, cals] = await Promise.all([api('api/patrones'), api('api/calibraciones-pozo')]);
   const hoy = hoyISO();
   v.innerHTML = `<div class="cabecera"><h2>Equipo</h2><span class="sub">Pozo Fluke 9143 · patrones de referencia y calibraciones</span></div>
     <section class="tarjeta"><div class="cabecera"><h3 style="margin:0">Calibraciones del pozo</h3></div>
@@ -760,13 +760,13 @@ function formPatronServ(p) {
       const o = fdObj(fd);
       for (const k of ['u_k2', 'r0', 'alfa', 'delta', 'beta']) o[k] = o[k] === '' ? null : Number(String(o[k]).replace(',', '.'));
       o.conversion = 'CVD'; o.activo = p ? fd.get('activo') === 'on' : true;
-      p ? await api('/api/patrones/' + p.id, { method: 'PUT', json: o }) : await api('/api/patrones', { json: o });
+      p ? await api('api/patrones/' + p.id, { method: 'PUT', json: o }) : await api('api/patrones', { json: o });
       toast('Certificado guardado.'); navegar();
     }
   });
 }
 async function calpozo(v, [id]) {
-  const paq = await api('/api/calibraciones-pozo/' + id);
+  const paq = await api('api/calibraciones-pozo/' + id);
   const c = paq.registro;
   const ex = { tecnico: c.tecnico_nombre || c.tecnico, estado: c.estado, revisor: c.revisor_nombre || c.revisor, revisada: c.revisada, observaciones_ingeniero: c.observaciones, hash: c.hash };
   tituloVista = `Calibración del pozo ${fDia(c.inicio)}`;
@@ -787,7 +787,7 @@ async function calpozo(v, [id]) {
     e.preventDefault();
     const decision = e.submitter.value, obs = fr.observaciones.value.trim();
     if (decision === 'aprobar' && !confirm('¿Aprobar esta calibración del pozo? Una vez aprobada no se puede modificar.')) return;
-    try { await api(`/api/calibraciones-pozo/${id}/revisar`, { json: { decision, observaciones: obs } }); toast(decision === 'aprobar' ? 'Calibración aprobada.' : 'Calibración rechazada.'); navegar(); }
+    try { await api(`api/calibraciones-pozo/${id}/revisar`, { json: { decision, observaciones: obs } }); toast(decision === 'aprobar' ? 'Calibración aprobada.' : 'Calibración rechazada.'); navegar(); }
     catch (er) { toast(er.message, true); }
   };
 }
@@ -805,7 +805,7 @@ function avisoPozos(pozos) {
 /* ================= Usuarios (admins) ================= */
 async function usuarios(v) {
   if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
-  const lista = await api('/api/usuarios');
+  const lista = await api('api/usuarios');
   const opciones = u => (YO.owner ? ['admin', 'tecnico', 'sin_acceso'] : ['tecnico', 'sin_acceso']).map(r => `<option value="${r}" ${u.rol === r ? 'selected' : ''}>${ROL[r]}</option>`).join('');
   const editable = u => u.rol !== 'owner' && u.cuenta !== YO.cuenta && (u.rol !== 'admin' || YO.owner);
   v.innerHTML = `<div class="cabecera"><h2>Usuarios</h2><button class="primario" id="btnNuevoU">Agregar usuario</button></div>
@@ -823,20 +823,20 @@ async function usuarios(v) {
       <p class="sub">La cuenta es el usuario con el que la persona inicia sesión en Windows (lo que va antes de la @ en su correo; en su PC, el comando <span class="mono">whoami</span> la muestra).</p>`,
     { alGuardar: async fd => {
         if (!u && lista.some(x => x.cuenta === String(fd.get('cuenta')).trim().toLowerCase())) throw new Error('Esa cuenta ya está en la lista: use Editar.');
-        await api('/api/usuarios/' + encodeURIComponent(fd.get('cuenta')), { method: 'PUT', json: { rol: fd.get('rol'), nombre: fd.get('nombre') } });
+        await api('api/usuarios/' + encodeURIComponent(fd.get('cuenta')), { method: 'PUT', json: { rol: fd.get('rol'), nombre: fd.get('nombre') } });
         toast(u ? 'Usuario actualizado.' : 'Usuario agregado.'); navegar(); } });
   $('#btnNuevoU').onclick = () => formU(null);
   v.querySelectorAll('[data-editar]').forEach(b => b.onclick = () => formU(lista.find(x => x.cuenta === b.dataset.editar)));
   v.querySelectorAll('[data-borrar]').forEach(b => b.onclick = async () => {
     const u = lista.find(x => x.cuenta === b.dataset.borrar);
     if (!confirm(`¿Eliminar a ${u.nombre} (${u.cuenta})? Solo se puede si la cuenta no tiene historial.`)) return;
-    try { await api('/api/usuarios/' + encodeURIComponent(u.cuenta), { method: 'DELETE' }); toast('Usuario eliminado.'); navegar(); }
+    try { await api('api/usuarios/' + encodeURIComponent(u.cuenta), { method: 'DELETE' }); toast('Usuario eliminado.'); navegar(); }
     catch (e) { toast(e.message, true); }
   });
 }
 
 /* ================= Rondas: informe general (solo pruebas aprobadas) y archivo del servidor · admins ================= */
-const urlArchivo = (ruta, descargar) => '/api/reportes/archivo?' + new URLSearchParams(descargar ? { ruta, descargar: 'true' } : { ruta });
+const urlArchivo = (ruta, descargar) => 'api/reportes/archivo?' + new URLSearchParams(descargar ? { ruta, descargar: 'true' } : { ruta });
 const fTam = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
 const avanceAprobado = r => {
   const t = r.tags_total || 0, a = r.tags_aprobados || 0;
@@ -845,7 +845,7 @@ const avanceAprobado = r => {
 // La antigua pestaña Rondas quedó dentro de Pruebas (por rondas).
 async function rondas() { location.replace('#/pruebas'); }
 async function ronda(v, [id]) {
-  const d = await api(`/api/rondas/${id}/informe`);
+  const d = await api(`api/rondas/${id}/informe`);
   const r = d.ronda;
   tituloVista = `Ronda ${r.nombre}`;
   const archivos = d.archivos || [];
@@ -867,7 +867,7 @@ async function ronda(v, [id]) {
     const b = ev.currentTarget, txt = b.innerHTML;
     b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Preparando PDF…';
     try {
-      const resp = await fetch(`/api/rondas/${r.id}/descargar`);
+      const resp = await fetch(`api/rondas/${r.id}/descargar`);
       if (!resp.ok) { let m = ''; try { m = (await resp.json()).error; } catch { } throw new Error(m || 'Error ' + resp.status); }
       const nombre = decodeURIComponent((resp.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || 'ronda.zip');
       const url = URL.createObjectURL(await resp.blob());
@@ -890,7 +890,7 @@ async function informe(v, _, prm) {
     Documento generado por el sistema; la aprobación del ingeniero queda registrada con usuario, fecha y huella de los datos.</div>`;
   const barra = `<div class="cabecera no-imprimir"><a href="javascript:history.back()">‹ Volver</a><span style="flex:1"></span><button class="primario" onclick="print()">Imprimir / Guardar PDF</button></div>`;
   if (prm.prueba) {   // el informe de una prueba es el común (mismo de la Estación)
-    const d = await api('/api/pruebas/' + prm.prueba + '?muestras=true');
+    const d = await api('api/pruebas/' + prm.prueba + '?muestras=true');
     const pq = paqueteServidor(d), ex = extraServidor(d.prueba);
     v.innerHTML = `<div class="cabecera no-imprimir"><a href="javascript:history.back()">‹ Volver</a><span style="flex:1"></span><button class="primario" id="btnImprimir">Imprimir / Guardar PDF</button></div>
       <div class="informe-ct">${GestorCTInforme.html(pq, ex)}</div>`;
@@ -899,8 +899,8 @@ async function informe(v, _, prm) {
   }
   const central = prm.central;
   if (!central) { v.innerHTML = '<div class="aviso warn">Falta la central.</div>'; return; }
-  const [lista, rondas, prs] = await Promise.all([api('/api/tags?central=' + encodeURIComponent(central)), api('/api/rondas?cerradas=true&central=' + encodeURIComponent(central)),
-    api('/api/pruebas?' + new URLSearchParams({ central, limite: 2000 }))]);
+  const [lista, rondas, prs] = await Promise.all([api('api/tags?central=' + encodeURIComponent(central)), api('api/rondas?cerradas=true&central=' + encodeURIComponent(central)),
+    api('api/pruebas?' + new URLSearchParams({ central, limite: 2000 }))]);
   const ronda = prm.ronda ? rondas.find(r => String(r.id) === prm.ronda) : null;
   const deRonda = ronda ? prs.filter(p => p.ronda_id === ronda.id) : null;
   const ult = {}; for (const p of (deRonda || prs)) if (p.tid && p.estado !== 'rechazada' && !ult[p.tid]) ult[p.tid] = p;
@@ -919,7 +919,7 @@ async function informe(v, _, prm) {
 
 /* ---------- Arranque ---------- */
 (async function () {
-  try { YO = await api('/api/yo'); }
+  try { YO = await api('api/yo'); }
   catch (e) { $('#vista').innerHTML = `<div class="aviso err">${esc(e.message)}</div>`; return; }
   $('#yo').innerHTML = `<span>${esc(YO.nombre)}</span>${chip(YO.admin ? 'info' : '', ROL[YO.rol])}${YO.desarrollo ? chip('simulada', 'Desarrollo') : ''}`;
   if (YO.rol === 'sin_acceso') {
@@ -928,6 +928,6 @@ async function informe(v, _, prm) {
     return;
   }
   document.querySelectorAll('[data-admin]').forEach(a => a.hidden = !YO.admin);
-  api('/api/sincronizacion').then(s => { $('#sincro').textContent = s.ok ? `Tags sincronizados con el Gestor de Tags · ${fFecha(s.ultima_ok)}` : s.mensaje; $('#sincro').style.color = s.ok ? '' : 'var(--err)'; }).catch(() => { });
+  api('api/sincronizacion').then(s => { $('#sincro').textContent = s.ok ? `Tags sincronizados con el Gestor de Tags · ${fFecha(s.ultima_ok)}` : s.mensaje; $('#sincro').style.color = s.ok ? '' : 'var(--err)'; }).catch(() => { });
   navegar();
 })();

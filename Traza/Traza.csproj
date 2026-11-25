@@ -18,12 +18,19 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.15" />
     <!-- Etapa 6: poder correr como servicio de Windows en el servidor (sin efecto en consola o IIS). -->
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+    <!-- T6: módulo Calibraciones (el servidor del Gestor CT). -->
+    <PackageReference Include="Dapper" Version="2.1.66" />
   </ItemGroup>
 
   <ItemGroup>
     <None Update="web\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="datos\**" />
     <None Remove="datos\**" />
+    <!-- T6: la página del Gestor CT se sirve en /ct desde ct\wwwroot; el informe común con la Estación (..\GestorCT\Comun) va a comun\. -->
+    <None Remove="Calibraciones\wwwroot\**" />
+    <Content Remove="Calibraciones\wwwroot\**" />
+    <None Include="Calibraciones\wwwroot\**\*" Link="ct\wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\GestorCT\Comun\informe.js;..\GestorCT\Comun\logo-coopelesca-electricidad.png" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

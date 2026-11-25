@@ -21,21 +21,40 @@ using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 
-var builder = WebApplication.CreateBuilder(args);
-var cfg = builder.Configuration.GetSection("GestorCT").Get<Config>() ?? new Config();
-var root = builder.Environment.ContentRootPath;
-string Abs(string p) => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(root, p));
-DefaultTypeMap.MatchNamesWithUnderscores = true;
+using Microsoft.Extensions.FileProviders;
+
+/* TRAZA T6 · módulo Calibraciones (antes: servidor del Gestor CT, puerto 5082).
+   El mismo código, montado dentro del host de TRAZA bajo /ct:
+   - la página del Gestor CT en /ct/ y su API en /ct/api/… (la Estación se configura con la dirección …/ct);
+   - su propia base (GestorCT, sección "GestorCT" de appsettings.json), sus usuarios y roles (owner, admin, tecnico) y sus respaldos;
+   - su identidad de cada pedido se guarda en ctx.Items["uct"], para no mezclarse con la de TRAZA ("u");
+   - sus comandos llevan el prefijo ct- (ct-exportar, ct-importar-respaldo, ct-migrar-sqlserver, ct-verificar).
+   El JSON de la aplicación usa snake_case (como el Gestor CT siempre lo hizo); las respuestas de TRAZA con nombres compuestos
+   indican sus propias opciones. */
+namespace GestorCT
+{
+public static class ModuloCalibraciones
+{
+    public const string Prefijo = "/ct";
+    static readonly string[] Comandos = { "ct-migrar-sqlserver", "ct-verificar", "ct-exportar", "ct-importar-respaldo" };
+    public static bool EsComando(string[] args) => args.Length > 0 && Comandos.Contains(args[0]);
+    static Config LeerConfig(IConfiguration c) => c.GetSection("GestorCT").Get<Config>() ?? new Config();
+    /* Página del Gestor CT: se copia al compilar a ct\wwwroot (Traza.csproj). */
+    static string Wwwroot => Path.Combine(AppContext.BaseDirectory, "ct", "wwwroot");
 
 /* ---- Comandos (no levantan la web) ----
-   migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  copia el archivo SQLite (abierto en solo lectura) a la base de ConexionSql
-                                                           y verifica tabla por tabla filas y contenido
-   verificar [--desde <archivo.db>]                       vuelve a comparar el archivo SQLite con la base de ConexionSql (no escribe)
-   exportar <archivo.json.gz>                             respaldo portátil de la base configurada (Motor)
-   importar-respaldo <archivo> [--reemplazar]             carga un respaldo portátil en la base de ConexionSql y lo verifica
+   ct-migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  copia el archivo SQLite (abierto en solo lectura) a la base de ConexionSql
+                                                              y verifica tabla por tabla filas y contenido
+   ct-verificar [--desde <archivo.db>]                       vuelve a comparar el archivo SQLite con la base de ConexionSql (no escribe)
+   ct-exportar <archivo.json.gz>                             respaldo portátil de la base configurada (Motor)
+   ct-importar-respaldo <archivo> [--reemplazar]             carga un respaldo portátil en la base de ConexionSql y lo verifica
    Sin --reemplazar, ninguna carga escribe en una base que ya tenga datos. */
-if (args.Length > 0 && args[0] is "migrar-sqlserver" or "verificar" or "exportar" or "importar-respaldo")
+public static void Comando(string[] argsTraza, IConfiguration conf, Func<string, string> Abs)
 {
+    var cfg = LeerConfig(conf);
+    DefaultTypeMap.MatchNamesWithUnderscores = true;
+    var args = argsTraza.ToArray(); args[0] = args[0][3..];   // "ct-exportar" → "exportar"
+    {
     string? Arg(string nombre) { var i = Array.IndexOf(args, nombre); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
     var reemplazar = args.Contains("--reemplazar");
     try
@@ -82,15 +101,17 @@ if (args.Length > 0 && args[0] is "migrar-sqlserver" or "verificar" or "exportar
     }
     catch (Exception e) { Console.WriteLine("Error: " + e.Message); Environment.ExitCode = 1; }
     return;
+    }
 }
 
-var db = Db.Abrir(cfg, Abs);
-var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);
-if (!dev)
+/* ---- Servicios del módulo. «desarrollo» = TRAZA corre con usuario fijo (sin autenticación de Windows): el módulo también. ---- */
+public static void Registrar(WebApplicationBuilder builder, Func<string, string> Abs, bool desarrollo)
 {
-    builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
-    builder.Services.AddAuthorization(o => o.FallbackPolicy = o.DefaultPolicy);
-}
+DefaultTypeMap.MatchNamesWithUnderscores = true;
+var cfg = LeerConfig(builder.Configuration);
+cfg.Autenticacion = desarrollo ? "Desarrollo" : "Windows";   // la autenticación la decide TRAZA
+var root = AppContext.BaseDirectory;
+var db = Db.Abrir(cfg, Abs);
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
@@ -107,18 +128,23 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<SincroTags>());
 builder.Services.AddHostedService(sp => new Respaldos(db, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 // PDF de los informes con el navegador del equipo (Edge o Chrome sin ventana). Trabaja en la carpeta que contiene a Reportes (datos).
 builder.Services.AddSingleton(sp => new Pdf(cfg.NavegadorPdf, Path.GetDirectoryName(Abs(cfg.Reportes))!, sp.GetRequiredService<ILogger<Pdf>>()));
-builder.Services.AddSingleton(sp => new Archivero(db, cfg, Abs(cfg.Reportes), builder.Environment.WebRootPath, root, sp.GetRequiredService<Pdf>(), sp.GetRequiredService<ILogger<Archivero>>()));
+builder.Services.AddSingleton(sp => new Archivero(db, cfg, Abs(cfg.Reportes), Wwwroot, root, sp.GetRequiredService<Pdf>(), sp.GetRequiredService<ILogger<Archivero>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Archivero>());
+}
 
-var app = builder.Build();
+/* ---- Middleware y rutas del módulo, todo bajo /ct ---- */
+public static void Mapear(WebApplication app)
+{
+var cfg = app.Services.GetRequiredService<Config>();
+var db = app.Services.GetRequiredService<Db>();
+var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);
+var root = AppContext.BaseDirectory;
 var sincro = app.Services.GetRequiredService<SincroTags>();
 var archivero = app.Services.GetRequiredService<Archivero>();
 var JS = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
-if (!dev) { app.UseAuthentication(); app.UseAuthorization(); }
-
-/* ---- Identidad de cada pedido ---- */
-app.Use(async (ctx, next) =>
+/* ---- Identidad de cada pedido (solo en /ct) ---- */
+app.UseWhen(c => c.Request.Path.StartsWithSegments(Prefijo), rama => rama.Use(async (ctx, next) =>
 {
     string? cuenta;
     if (dev)
@@ -139,22 +165,30 @@ app.Use(async (ctx, next) =>
         cuenta = ctx.User.Identity!.Name;
     }
     var u = db.Usuario(cuenta ?? "", cfg);
-    ctx.Items["u"] = u;
-    var p = ctx.Request.Path.Value ?? "";
+    ctx.Items["uct"] = u;
+    var p = (ctx.Request.Path.Value ?? "")[Prefijo.Length..];
     if (p.StartsWith("/api/") && p != "/api/yo" && u.Rol == "sin_acceso")
     { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsJsonAsync(new { error = "Su cuenta todavía no tiene acceso al Gestor CT. Pídale a un administrador que lo habilite." }); return; }
     await next();
-});
+}));
 
-Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
+Usuario U(HttpContext c) => (Usuario)c.Items["uct"]!;
 IResult Err(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
 IResult SoloAdmin() => Err("Solo los administradores pueden hacer esto.", 403);
 IResult SoloTec() => Err("Su rol no permite hacer esto.", 403);
 
-app.UseDefaultFiles();
-app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+// La página del Gestor CT en /ct/ (archivos de ct\wwwroot) y su API en /ct/api/…
+app.UseStaticFiles(new StaticFileOptions { RequestPath = Prefijo, FileProvider = new PhysicalFileProvider(Wwwroot), OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+var g = app.MapGroup(Prefijo);
+// "/ct" y "/ct/" llegan aquí; sin la barra final se redirige, porque la página usa rutas relativas (api/…, comun/…).
+g.MapGet("/", (HttpContext ctx) =>
+{
+    if (!(ctx.Request.Path.Value ?? "").EndsWith('/')) return Results.Redirect(Prefijo + "/" + ctx.Request.QueryString);
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return Results.File(Path.Combine(Wwwroot, "index.html"), "text/html; charset=utf-8");
+});
 // Informe de prueba común con la Estación: un solo archivo (GestorCT\Comun\informe.js). Al publicar se copia a "comun\".
-app.MapGet("/comun/{archivo}", (HttpContext ctx, string archivo) =>
+g.MapGet("/comun/{archivo}", (HttpContext ctx, string archivo) =>
 {
     string? tipo = archivo switch { "informe.js" => "text/javascript; charset=utf-8", "logo-coopelesca-electricidad.png" => "image/png", _ => null };
     if (tipo == null) return Results.NotFound();
@@ -164,14 +198,14 @@ app.MapGet("/comun/{archivo}", (HttpContext ctx, string archivo) =>
 });
 
 /* ================= Usuario y usuarios ================= */
-app.MapGet("/api/yo", (HttpContext ctx) =>
+g.MapGet("/api/yo", (HttpContext ctx) =>
 {
     var u = U(ctx);
     return Results.Json(new { cuenta = u.Cuenta, nombre = u.Nombre, correo = u.Correo, rol = u.Rol, admin = u.Admin, tecnico = u.Tecnico, owner = u.Rol == "owner",
         intervalo_dias = cfg.IntervaloDias, aviso_dias = cfg.AvisoDias, desarrollo = dev, version = Ver.Servidor, aprobar_simuladas = cfg.PermitirAprobarSimuladas });
 });
-app.MapGet("/api/usuarios", (HttpContext ctx) => U(ctx).Admin ? Results.Json(db.Q("SELECT cuenta, nombre, correo, rol, creado, ultima FROM usuarios ORDER BY CASE rol WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'tecnico' THEN 2 ELSE 3 END, nombre")) : SoloAdmin());
-app.MapPut("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta, UsuarioDto d) =>
+g.MapGet("/api/usuarios", (HttpContext ctx) => U(ctx).Admin ? Results.Json(db.Q("SELECT cuenta, nombre, correo, rol, creado, ultima FROM usuarios ORDER BY CASE rol WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'tecnico' THEN 2 ELSE 3 END, nombre")) : SoloAdmin());
+g.MapPut("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta, UsuarioDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     cuenta = Db.CuentaCorta(cuenta);
@@ -191,7 +225,7 @@ app.MapPut("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta, UsuarioDto
     return Results.Json(db.Q("SELECT cuenta, nombre, correo, rol, creado, ultima FROM usuarios WHERE cuenta=@c", new { c = cuenta }).FirstOrDefault());
 });
 // Eliminar: solo cuentas sin historial (nunca hicieron, registraron ni revisaron nada). Con historial se les quita el acceso.
-app.MapDelete("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta) =>
+g.MapDelete("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     cuenta = Db.CuentaCorta(cuenta);
@@ -209,17 +243,17 @@ app.MapDelete("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta) =>
 });
 
 /* ================= Tags ================= */
-app.MapGet("/api/sincronizacion", () => Results.Json(sincro.Estado));
-app.MapPost("/api/tags/sincronizar", async (HttpContext ctx) =>
+g.MapGet("/api/sincronizacion", () => Results.Json(sincro.Estado));
+g.MapPost("/api/tags/sincronizar", async (HttpContext ctx) =>
 {
     if (!U(ctx).Admin) return SoloAdmin();
     await sincro.Sincronizar();
     db.Bitacora(U(ctx).Cuenta, "tags.sincronizar", "", sincro.Estado.Mensaje);
     return Results.Json(sincro.Estado);
 });
-app.MapGet("/api/centrales", () => Results.Json(db.Q(@"SELECT central, COUNT(*) AS tags, SUM(aplica) AS aplican FROM tags
+g.MapGet("/api/centrales", () => Results.Json(db.Q(@"SELECT central, COUNT(*) AS tags, SUM(aplica) AS aplican FROM tags
     WHERE en_alcance=1 AND baja=0 AND central IS NOT NULL GROUP BY central ORDER BY central")));
-app.MapGet("/api/tags", (string? central, string? q, string? estado) =>
+g.MapGet("/api/tags", (string? central, string? q, string? estado) =>
 {
     // "Todas" llega como central vacía (?central=): sin filtro de central.
     var r = db.TagsEstado(cfg, string.IsNullOrWhiteSpace(central) ? null : central).AsEnumerable();
@@ -227,7 +261,7 @@ app.MapGet("/api/tags", (string? central, string? q, string? estado) =>
     if (!string.IsNullOrWhiteSpace(estado)) r = r.Where(t => (string?)t["estado_cal"] == estado);
     return Results.Json(r.ToList());
 });
-app.MapGet("/api/tags/{tid}", (string tid) =>
+g.MapGet("/api/tags/{tid}", (string tid) =>
 {
     var t = db.TagsEstado(cfg, null, tid).FirstOrDefault();
     if (t == null) return Err("No existe ese tag en el Gestor CT.", 404);
@@ -237,20 +271,20 @@ app.MapGet("/api/tags/{tid}", (string tid) =>
     return Results.Json(new { tag = t, instalaciones = inst, pruebas });
 });
 // Asignación del técnico (opción C): si el tag está en una ronda en curso suya; si no, la prueba es "fuera de ronda" y pide motivo.
-app.MapGet("/api/tags/{tid}/asignacion", (HttpContext ctx, string tid) =>
+g.MapGet("/api/tags/{tid}/asignacion", (HttpContext ctx, string tid) =>
 {
     var (en, ronda, central) = db.Asignacion(tid, U(ctx).Cuenta, DateOnly.FromDateTime(DateTime.Today));
     return central == null ? Err("No existe ese tag.", 404) : Results.Json(new { tid, central, en_ronda = en, ronda });
 });
 // Rondas del técnico: las en curso hoy que le tocan (asignado o ronda sin técnicos) y las próximas programadas.
-app.MapGet("/api/mis-rondas", (HttpContext ctx) =>
+g.MapGet("/api/mis-rondas", (HttpContext ctx) =>
 {
     var cuenta = U(ctx).Cuenta;
     var mias = db.Rondas(cfg, null).Where(r => (string?)r["estado"] != "cerrada" && (((string[])r["tecnicos"]!).Length == 0 || ((string[])r["tecnicos"]!).Contains(cuenta))).ToList();
     return Results.Json(new { en_curso = mias.Where(r => (string?)r["estado"] == "en_curso").OrderBy(r => (string?)r["central"]).ToList(),
         proximas = mias.Where(r => (string?)r["estado"] == "programada").OrderBy(r => (string?)r["inicio"]).Take(5).ToList() });
 });
-app.MapPut("/api/tags/{tid}/alcance", (HttpContext ctx, string tid, AlcanceDto d) =>
+g.MapPut("/api/tags/{tid}/alcance", (HttpContext ctx, string tid, AlcanceDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var motivo = (d.Motivo ?? "").Trim();
@@ -262,7 +296,7 @@ app.MapPut("/api/tags/{tid}/alcance", (HttpContext ctx, string tid, AlcanceDto d
 });
 
 /* ================= Sensores ================= */
-app.MapGet("/api/sensores", (string? q, bool? libres) =>
+g.MapGet("/api/sensores", (string? q, bool? libres) =>
 {
     var r = db.Q(@"SELECT s.*, i.tid, t.tag, t.central FROM sensores s
         LEFT JOIN instalaciones i ON i.sensor_id=s.id AND i.hasta IS NULL LEFT JOIN tags t ON t.tid=i.tid ORDER BY s.modificado DESC").AsEnumerable();
@@ -270,7 +304,7 @@ app.MapGet("/api/sensores", (string? q, bool? libres) =>
     if (!string.IsNullOrWhiteSpace(q)) r = r.Where(s => $"{s["serie"]} {s["fabricante"]} {s["modelo"]} {s["elemento"]} {s["tag"]} {s["tid"]}".Contains(q, StringComparison.OrdinalIgnoreCase));
     return Results.Json(r.Take(500).ToList());
 });
-app.MapGet("/api/sensores/{id:long}", (long id) =>
+g.MapGet("/api/sensores/{id:long}", (long id) =>
 {
     var s = db.Q(@"SELECT s.*, i.tid, t.tag, t.central FROM sensores s LEFT JOIN instalaciones i ON i.sensor_id=s.id AND i.hasta IS NULL
         LEFT JOIN tags t ON t.tid=i.tid WHERE s.id=@id", new { id }).FirstOrDefault();
@@ -279,7 +313,7 @@ app.MapGet("/api/sensores/{id:long}", (long id) =>
     var pruebas = db.Q(db.SqlPruebas + " WHERE p.sensor_id=@id ORDER BY p.inicio DESC", new { id });
     return Results.Json(new { sensor = s, instalaciones = inst, pruebas });
 });
-app.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
+g.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
@@ -292,7 +326,7 @@ app.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
     db.Bitacora(u.Cuenta, "sensor.crear", id.ToString(), $"{d.Fabricante} {d.Modelo} · {d.Serie}");
     return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
 });
-app.MapPut("/api/sensores/{id:long}", (HttpContext ctx, long id, SensorDto d) =>
+g.MapPut("/api/sensores/{id:long}", (HttpContext ctx, long id, SensorDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
@@ -309,7 +343,7 @@ app.MapPut("/api/sensores/{id:long}", (HttpContext ctx, long id, SensorDto d) =>
 });
 
 /* ================= Instalaciones (qué sensor tiene cada tag) ================= */
-app.MapPost("/api/instalaciones", (HttpContext ctx, InstalarDto d) =>
+g.MapPost("/api/instalaciones", (HttpContext ctx, InstalarDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     if (db.Q1<string>("SELECT tid FROM tags WHERE tid=@t", new { t = d.Tid }) == null) return Err("No existe ese tag.", 404);
@@ -317,7 +351,7 @@ app.MapPost("/api/instalaciones", (HttpContext ctx, InstalarDto d) =>
     var r = db.Instalar(d.Tid!, d.SensorId, (d.Motivo ?? "").Trim(), u.Cuenta);
     return r.error != null ? Err(r.error) : Results.Json(db.Q("SELECT * FROM instalaciones WHERE id=@id", new { id = r.id }).First());
 });
-app.MapPost("/api/instalaciones/{id:long}/retirar", (HttpContext ctx, long id, RetirarDto d) =>
+g.MapPost("/api/instalaciones/{id:long}/retirar", (HttpContext ctx, long id, RetirarDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var n = db.X("UPDATE instalaciones SET hasta=@h, motivo_retiro=@m WHERE id=@id AND hasta IS NULL", new { h = Db.Ahora(), m = (d.Motivo ?? "").Trim(), id });
@@ -328,7 +362,7 @@ app.MapPost("/api/instalaciones/{id:long}/retirar", (HttpContext ctx, long id, R
 
 /* ================= Pruebas ================= */
 // Envío desde la Estación: el cuerpo se guarda tal cual (comprimido) y su huella SHA-256 es el acuse.
-app.MapPost("/api/pruebas", async (HttpContext ctx) =>
+g.MapPost("/api/pruebas", async (HttpContext ctx) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     if (ctx.Request.ContentLength > 64_000_000) return Err("Prueba demasiado grande (máx. 64 MB).", 413);
@@ -343,8 +377,8 @@ app.MapPost("/api/pruebas", async (HttpContext ctx) =>
     if (r.error != null) return Err(r.error, r.status);
     return Results.Json(db.Acuse(p.Id!, r.repetido));
 });
-app.MapGet("/api/pruebas/{id}/acuse", (string id) => db.Q1<string>("SELECT id FROM pruebas WHERE id=@id", new { id }) == null ? Err("El servidor no tiene esa prueba.", 404) : Results.Json(db.Acuse(id, true)));
-app.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? sensor_id, long? ronda_id, bool? simuladas, int? limite, string? ids) =>
+g.MapGet("/api/pruebas/{id}/acuse", (string id) => db.Q1<string>("SELECT id FROM pruebas WHERE id=@id", new { id }) == null ? Err("El servidor no tiene esa prueba.", 404) : Results.Json(db.Acuse(id, true)));
+g.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? sensor_id, long? ronda_id, bool? simuladas, int? limite, string? ids) =>
 {
     var w = new List<string>(); var prm = new DynamicParameters();
     // ids=a,b,c: estado actual de pruebas puntuales (la Estación consulta así la revisión del ingeniero de sus pruebas enviadas).
@@ -360,7 +394,7 @@ app.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? 
     prm.Add("lim", Math.Clamp(limite ?? 300, 1, 2000));
     return Results.Json(db.Q(db.SqlPruebas + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY p.inicio DESC" + db.Lim("@lim"), prm));
 });
-app.MapGet("/api/pruebas/{id}", (string id, bool? muestras) =>
+g.MapGet("/api/pruebas/{id}", (string id, bool? muestras) =>
 {
     var p = db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).FirstOrDefault();
     if (p == null) return Err("No existe esa prueba.", 404);
@@ -372,7 +406,7 @@ app.MapGet("/api/pruebas/{id}", (string id, bool? muestras) =>
 });
 /* Descartes: la Estación avisa cada prueba que no se envió (descartada por el técnico, detenida o interrumpida), con su motivo.
    Es idempotente (el mismo id se acepta una sola vez) para que la Estación pueda reintentar sin duplicar. */
-app.MapPost("/api/descartes", (HttpContext ctx, DescarteEnvio d) =>
+g.MapPost("/api/descartes", (HttpContext ctx, DescarteEnvio d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     if (!Guid.TryParse(d.Id, out var g)) return Err("El id de la prueba debe ser un GUID.");
@@ -394,7 +428,7 @@ app.MapPost("/api/descartes", (HttpContext ctx, DescarteEnvio d) =>
     if (n > 0) db.Bitacora(u.Cuenta, "descarte.recibir", id, $"{tag?["tag"] ?? "prueba libre"} · {d.Origen} · {motivo}");
     return Results.Json(new { id, nuevo = n > 0 });
 });
-app.MapGet("/api/descartes", (string? tid, long? sensor_id, string? central, string? hasta, int? dias, int? limite) =>
+g.MapGet("/api/descartes", (string? tid, long? sensor_id, string? central, string? hasta, int? dias, int? limite) =>
 {
     var w = new List<string>(); var prm = new DynamicParameters();
     if (!string.IsNullOrWhiteSpace(tid)) { w.Add("d.tid=@tid"); prm.Add("tid", tid); }
@@ -412,7 +446,7 @@ app.MapGet("/api/descartes", (string? tid, long? sensor_id, string? central, str
         + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY d.inicio DESC" + db.Lim("@lim"), prm));
 });
 // Fotos de la ficha del sensor (inmutables: quedan cubiertas por la huella del envío).
-app.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n) =>
+g.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n) =>
 {
     var f = db.Q("SELECT mime, datos FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, n }).FirstOrDefault();
     if (f == null) return Err("No existe esa foto.", 404);
@@ -422,14 +456,14 @@ app.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n
 /* ================= Patrones de referencia y calibraciones del pozo ================= */
 // Patrones: los registra un técnico o admin con los datos del certificado (bitácora). ?serie= devuelve primero el certificado
 // vigente en ?fecha= (o hoy) y luego los demás de esa sonda, del más reciente al más antiguo.
-app.MapGet("/api/patrones", (string? serie, string? fecha) =>
+g.MapGet("/api/patrones", (string? serie, string? fecha) =>
 {
     var f = DateOnly.TryParse(fecha, CultureInfo.InvariantCulture, out var d) ? d.ToString("yyyy-MM-dd") : DateTime.Today.ToString("yyyy-MM-dd");
     return Results.Json(db.Q("SELECT p.*, u.nombre AS creado_por_nombre FROM patrones p LEFT JOIN usuarios u ON u.cuenta=p.creado_por WHERE p.activo=1"
         + (string.IsNullOrWhiteSpace(serie) ? "" : " AND p.serie=@s" + db.Nocase)
         + " ORDER BY CASE WHEN @f BETWEEN COALESCE(p.fecha_cal,'') AND COALESCE(p.vence,'') THEN 0 ELSE 1 END, p.fecha_cal DESC, p.id DESC", new { s = serie?.Trim(), f }));
 });
-app.MapPost("/api/patrones", (HttpContext ctx, PatronDto d) =>
+g.MapPost("/api/patrones", (HttpContext ctx, PatronDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
@@ -439,7 +473,7 @@ app.MapPost("/api/patrones", (HttpContext ctx, PatronDto d) =>
     db.Bitacora(u.Cuenta, "patron.crear", id.ToString(), $"{d.Serie} · certificado {d.Certificado} · {d.FechaCal}…{d.Vence}");
     return Results.Json(db.Q("SELECT * FROM patrones WHERE id=@id", new { id }).First());
 });
-app.MapPut("/api/patrones/{id:long}", (HttpContext ctx, long id, PatronDto d) =>
+g.MapPut("/api/patrones/{id:long}", (HttpContext ctx, long id, PatronDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
@@ -454,7 +488,7 @@ app.MapPut("/api/patrones/{id:long}", (HttpContext ctx, long id, PatronDto d) =>
 
 // Calibración del pozo enviada por la Estación. Se revalida el patrón (existe, vigente en la fecha y con los mismos coeficientes
 // que el 9143) salvo en calibraciones simuladas. Idempotente por id + huella, como las pruebas.
-app.MapPost("/api/calibraciones-pozo", async (HttpContext ctx) =>
+g.MapPost("/api/calibraciones-pozo", async (HttpContext ctx) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     using var ms = new MemoryStream(); await ctx.Request.Body.CopyToAsync(ms); var bytes = ms.ToArray();
@@ -503,8 +537,8 @@ app.MapPost("/api/calibraciones-pozo", async (HttpContext ctx) =>
 const string SqlCalPozo = @"SELECT c.id, c.equipo_serie, c.equipo_idn, c.estacion, c.tecnico, ut.nombre AS tecnico_nombre, c.inicio, c.fin, c.terminacion, c.alcance, c.simulada,
     c.patron_id, c.conformidad, c.u_max, c.vence, c.hash, c.bytes, c.recibida, c.estado, c.revisor, ur.nombre AS revisor_nombre, c.revisada, c.observaciones
     FROM calibraciones_pozo c LEFT JOIN usuarios ut ON ut.cuenta=c.tecnico LEFT JOIN usuarios ur ON ur.cuenta=c.revisor";
-app.MapGet("/api/calibraciones-pozo", () => Results.Json(db.Q(SqlCalPozo + " ORDER BY c.inicio DESC" + db.Lim("200"))));
-app.MapGet("/api/calibraciones-pozo/{id}", (string id) =>
+g.MapGet("/api/calibraciones-pozo", () => Results.Json(db.Q(SqlCalPozo + " ORDER BY c.inicio DESC" + db.Lim("200"))));
+g.MapGet("/api/calibraciones-pozo/{id}", (string id) =>
 {
     var c = db.Q(SqlCalPozo + " WHERE c.id=@id", new { id }).FirstOrDefault();
     if (c == null) return Err("No existe esa calibración.", 404);
@@ -514,7 +548,7 @@ app.MapGet("/api/calibraciones-pozo/{id}", (string id) =>
     paq["registro"] = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(c, JS));
     return Results.Content(paq.ToJsonString(), "application/json");
 });
-app.MapPost("/api/calibraciones-pozo/{id}/revisar", (HttpContext ctx, string id, RevisarDto d) =>
+g.MapPost("/api/calibraciones-pozo/{id}/revisar", (HttpContext ctx, string id, RevisarDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var est = d.Decision switch { "aprobar" => "aprobada", "rechazar" => "rechazada", _ => null };
@@ -527,7 +561,7 @@ app.MapPost("/api/calibraciones-pozo/{id}/revisar", (HttpContext ctx, string id,
     db.Bitacora(u.Cuenta, "calpozo." + est, id, obs);
     return Results.Json(db.Q(SqlCalPozo + " WHERE c.id=@id", new { id }).First());
 });
-app.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto d) =>
+g.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var est = d.Decision switch { "aprobar" => "aprobada", "rechazar" => "rechazada", _ => null };
@@ -544,7 +578,7 @@ app.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto
     return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 // Prueba libre (sensor sin tag): asociarla después a un tag. Queda como "prueba previa a la instalación".
-app.MapPost("/api/pruebas/{id}/asociar", (HttpContext ctx, string id, AsociarDto d) =>
+g.MapPost("/api/pruebas/{id}/asociar", (HttpContext ctx, string id, AsociarDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var t = db.Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = d.Tid }).FirstOrDefault();
@@ -561,9 +595,9 @@ app.MapPost("/api/pruebas/{id}/asociar", (HttpContext ctx, string id, AsociarDto
 });
 
 /* ================= Rondas, calendario y tableros ================= */
-app.MapGet("/api/rondas", (string? central, bool? cerradas) =>
+g.MapGet("/api/rondas", (string? central, bool? cerradas) =>
     Results.Json(db.Rondas(cfg, string.IsNullOrWhiteSpace(central) ? null : central).Where(r => cerradas == true || (string?)r["estado"] != "cerrada").ToList()));
-app.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
+g.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var e = d.Validar() ?? db.RondaChoca(d, null); if (e != null) return Err(e, 409);
@@ -576,7 +610,7 @@ app.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
     db.Bitacora(u.Cuenta, "ronda.crear", id.ToString(), $"{d.Central} {d.Inicio}…{d.Fin} · {d.Tipo}{(d.Tipo == "puntual" ? $" ({d.Tags!.Count} tags)" : "")}");
     return Results.Json(db.Rondas(cfg, null, id).First());
 });
-app.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id, RondaDto d) =>
+g.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id, RondaDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var e = d.Validar() ?? (d.Cerrada ? null : db.RondaChoca(d, id)); if (e != null) return Err(e, 409);
@@ -589,7 +623,7 @@ app.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id, RondaDto d) =>
     db.Bitacora(u.Cuenta, d.Cerrada ? "ronda.cerrar" : "ronda.editar", id.ToString(), $"{d.Central} {d.Inicio}…{d.Fin}");
     return Results.Json(db.Rondas(cfg, null, id).First());
 });
-app.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
+g.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     if (db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE ronda_id=@id", new { id }) > 0) return Err("La ronda ya tiene pruebas: ciérrela en lugar de eliminarla.", 409);
@@ -599,7 +633,7 @@ app.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
     return Results.Ok();
 });
 /* ---- Informe general por ronda y archivo de informes en el servidor (solo admins; solo pruebas aprobadas) ---- */
-app.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
+g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
 {
     if (!U(ctx).Admin) return SoloAdmin();
     var d = db.InformeRonda(cfg, id);
@@ -609,21 +643,21 @@ app.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
     return Results.Json(d);
 });
 // Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
-app.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
+g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
 {
     if (!U(ctx).Admin) return SoloAdmin();
     (byte[] datos, string nombre)? z;
     try { z = await archivero.Zip(id); } catch (Exception e) { return Err("No se pudo armar la descarga: " + e.Message, 500); }
     return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/zip", z.Value.nombre);
 });
-app.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());
-app.MapPost("/api/reportes/actualizar", async (HttpContext ctx) =>
+g.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());
+g.MapPost("/api/reportes/actualizar", async (HttpContext ctx) =>
 {
     if (!U(ctx).Admin) return SoloAdmin();
     var r = await archivero.Sincronizar();
     return Results.Json(new { mensaje = r.Length > 0 ? r : "El archivo ya estaba al día.", archivos = archivero.Lista().Count });
 });
-app.MapGet("/api/reportes/archivo", (HttpContext ctx, string ruta, bool? descargar) =>
+g.MapGet("/api/reportes/archivo", (HttpContext ctx, string ruta, bool? descargar) =>
 {
     if (!U(ctx).Admin) return SoloAdmin();
     var f = archivero.Ruta(ruta ?? "");
@@ -633,27 +667,30 @@ app.MapGet("/api/reportes/archivo", (HttpContext ctx, string ruta, bool? descarg
     var tipo = ext switch { ".html" => "text/html; charset=utf-8", ".pdf" => "application/pdf", _ => "application/json" };
     return Results.File(f, tipo, descargar == true || ext == ".json" ? Path.GetFileName(f) : null);   // HTML y PDF se abren en el navegador
 });
-app.MapGet("/api/tablero", (HttpContext ctx) => Results.Json(db.Tablero(cfg, U(ctx))));
-app.MapGet("/api/calendario", (string? mes) =>
+g.MapGet("/api/tablero", (HttpContext ctx) => Results.Json(db.Tablero(cfg, U(ctx))));
+g.MapGet("/api/calendario", (string? mes) =>
 {
     var m = DateOnly.TryParseExact((mes ?? "") + "-01", "yyyy-MM-dd", out var d0) ? d0 : new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1);
     return Results.Json(db.Calendario(cfg, m));
 });
-app.MapGet("/api/bitacora", (HttpContext ctx, int? limite) => U(ctx).Admin
+g.MapGet("/api/bitacora", (HttpContext ctx, int? limite) => U(ctx).Admin
     ? Results.Json(db.Q("SELECT b.*, u.nombre FROM bitacora b LEFT JOIN usuarios u ON u.cuenta=b.cuenta ORDER BY b.id DESC" + db.Lim("@l"), new { l = Math.Clamp(limite ?? 200, 1, 2000) }))
     : SoloAdmin());
 
 /* ================= Estación ================= */
-app.MapGet("/api/estacion/version", () => Results.Json(new { servidor = Ver.Servidor, estacion_minima = cfg.VersionEstacionMinima }));
-app.MapGet("/salud", () => Results.Text("ok"));
+g.MapGet("/api/estacion/version", () => Results.Json(new { servidor = Ver.Servidor, estacion_minima = cfg.VersionEstacionMinima }));
+g.MapGet("/salud", () => Results.Text("ok"));
 
-app.Logger.LogInformation("Gestor CT · base {db} · autenticación {a} · Gestor de Tags {g}", db.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows", cfg.GestorTags.Url);
-app.Run();
+app.Logger.LogInformation("Calibraciones (Gestor CT) en {p} · base {db} · autenticación {a} · tags desde {g}", Prefijo, db.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows", cfg.GestorTags.Url);
+}
+}
+}
 
 /* ======================================================================== */
 namespace GestorCT
 {
-    public static class Ver { public static readonly string Servidor = typeof(Ver).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"; }
+    // Versión del servidor que ve la Estación. Fija: el ensamblado ahora es el de TRAZA.
+    public static class Ver { public const string Servidor = "1.1.0"; }
 
     public sealed class Config
     {

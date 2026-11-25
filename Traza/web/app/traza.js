@@ -13,7 +13,7 @@ const AREAS = [
   { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor: nodos IDAS, IOServers, topics, equipos y sensores", icono: "arquitectura", vista: () => import("./vistas/arquitectura.js") },
   { id: "graficas", titulo: "Gráficas", sub: "Historia, tiempo real, rangos largos, vistas guardadas y lista de seguimiento", icono: "graficas", vista: () => import("./vistas/graficas.js") },
   { rotulo: "Herramientas" },
-  { id: "calibraciones", titulo: "Calibraciones", sub: "Gestor CT · sensores, pruebas y rondas (se une a TRAZA en T6)", icono: "calibraciones", externo: true },
+  { id: "calibraciones", titulo: "Calibraciones", sub: "Sensores de temperatura, pruebas, rondas, patrones e informes (módulo de TRAZA desde T6)", icono: "calibraciones", marco: "/ct/", sinTema: true },
   { id: "taller", titulo: "Taller de nombres", sub: "Propuesta de nombres para el renombre futuro", icono: "taller", marco: "/taller", sinTema: true },
   { id: "admin", titulo: "Administración", sub: "Revisiones de HISTORIAN03, bitácora de consultas y acceso", icono: "admin", vista: () => import("./vistas/admin.js") },
 ];

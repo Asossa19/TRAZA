@@ -1,4 +1,15 @@
-# Gestor CT · servidor central
+# Gestor CT · servidor central (módulo Calibraciones de TRAZA)
+
+> **Desde el 24-11-2026 (TRAZA T6), este código es el módulo Calibraciones de TRAZA.** Ya no es una aplicación aparte; la versión de `main` en `GestorCT\Servidor\` quedó congelada.
+> - Corre dentro de TRAZA (`..\Traza.csproj`, `ModuloCalibraciones.cs`):
+>   - la página está en **`/ct/`** y la API en **`/ct/api/…`**, con las mismas rutas y respuestas de antes, solo que con el prefijo `/ct`;
+>   - en el portal se abre desde el área **Calibraciones**.
+> - Configuración en la sección **`GestorCT`** del `appsettings.json` de TRAZA. Conserva su propia base (`GestorCT`), sus usuarios y roles (owner, admin, tecnico), sus respaldos y su archivo de informes.
+>   - Los tags se sincronizan desde la API v1 del mismo TRAZA (`GestorCT:GestorTags:Url`).
+> - Comandos con `Traza.exe` (o `dotnet run --` en `Traza\`): `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
+> - **Estación:** su `GestorCT:Url` apunta a TRAZA más `/ct`, por ejemplo `http://localhost:5070/ct` en desarrollo.
+> - **Verificado el 24-11-2026:** se capturaron las 854 respuestas GET con `pruebas\capturar_api.ps1`, del Gestor CT original (5092) y del módulo (5070/ct), las dos sobre `GestorCT_prueba`. Las 853 comparables salieron iguales.
+> - El resto de este documento describe el Gestor CT tal como era. Donde dice 5082 o `iniciar.ps1`, hoy es TRAZA.
 
 Aplicación web con **base de datos propia**, según `GestorCT:Motor`:
 - SQL Server Express, base `GestorCT`: **la del servidor real desde el 24-11-2026** (ver *Base en SQL Server*);

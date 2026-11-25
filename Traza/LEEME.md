@@ -73,6 +73,20 @@
 >   - Muestra el Owner, que está en la configuración, y los administradores, que están en `p3_config/admins`, la misma lista que usa el Taller.
 >   - El Owner agrega con la cuenta de Windows o el correo (acepta `DOMINIO\cuenta`) y quita. Los demás administradores la ven sin poder cambiarla.
 > - `/api/portal` agrega `correo`, `uid`, `owners` y `dominio`.
+>
+> **Etapa T6 (24-11-2026): el Gestor CT dentro de TRAZA.** El Gestor CT quedó congelado en `main` (decisión del responsable).
+> - Su servidor se mudó a `Traza\Calibraciones\` con su historia y es el **módulo Calibraciones** (`ModuloCalibraciones.cs`): página en `/ct/` y API en `/ct/api/…`. En el portal, el área Calibraciones lo muestra en el mismo servidor.
+> - **Una sola aplicación, dos bases:**
+>   - `GestorTags`, sección `Gestor`;
+>   - `GestorCT`, sección `GestorCT` del mismo `appsettings.json`.
+>
+>   Cada módulo conserva su esquema, sus respaldos y sus roles. La identidad del módulo va en `ctx.Items["uct"]`. Unirlas en una sola base queda para el paso a producción, si se decide.
+> - El JSON de la aplicación es `snake_case`, como siempre lo usó el Gestor CT. Las dos respuestas de TRAZA con nombres compuestos (`/api/yo`, `/api/portal`) indican su propio formato.
+>   - **Verificado** contra TRAZA antes de T6 (commit `7c1559f`, en el puerto 5071, misma base): las 37 rutas comparadas responden igual byte a byte. Solo cambió `app/traza.js`, a propósito.
+> - **Gestor CT verificado:** 854 respuestas GET capturadas del original (5092) y del módulo (5070/ct) sobre `GestorCT_prueba`; las 853 comparables, iguales.
+> - El `GrupoPermitido` de TRAZA no se aplica en `/ct`: los técnicos entran ahí desde la Estación con los roles del módulo.
+> - Comandos del módulo: `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
+> - `Gestor:Calibraciones` (lectura de calibraciones para la ficha y las gráficas) apunta a `…/ct`. La Estación de la rama apunta a `http://localhost:5070/ct`.
 > - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.
