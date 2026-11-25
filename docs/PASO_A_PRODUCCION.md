@@ -159,3 +159,16 @@ Pendiente:
 - Si alguno debe ser Técnico, el Owner lo cambia en Administración › Usuarios y permisos.
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `5168337` y arrancar. El esquema v9 solo agrega tablas (`acceso.*`): la versión anterior funciona con la base así. En Calibraciones, el rol de Marcelo Morales quedaría en administrador hasta cambiarlo a mano.
+
+## Publicación · Gráficas: lista desplegable de tags con filtro por central · 25-11-2026, 14:26–14:29 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. No se reinició |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261125_1426\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (617 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct`, en la misma carpeta |
+| 3 | `detener.ps1 -Que traza` (PID 30860), `publicar.ps1` con la rama `portal` en el commit `94e1613` y `arrancar.ps1`. **TRAZA en producción, PID 39768.** Fuera de servicio menos de 1,5 min, la mayor parte compilando el paquete |
+| 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
+| 5 | Buscador de Gráficas probado en el navegador: lista por nombre, 12 opciones de central, CHPL = 624 tags, «nivel» en CHPL = 23. La búsqueda Ctrl+K sigue igual |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `1009b94` y arrancar. No hay cambios de esquema.
