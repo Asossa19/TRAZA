@@ -12,6 +12,13 @@
     --sim: #a78bfa; --sim-bg: #2a1d47; color-scheme: dark;
   }
 }
+:root[data-theme="dark"] {
+    --fondo: #121417; --superficie: #1b1e23; --superficie2: #20242a; --borde: #2e333b; --texto: #e8eaed; --texto2: #b3b8c0; --tenue: #7d838c;
+    --acento: #5b9cf0; --acento-bg: #1c2a3e; --ok: #4cc283; --ok-bg: #17301f; --warn: #f0a940; --warn-bg: #33270f; --err: #f07470; --err-bg: #3a1a19;
+    --sim: #a78bfa; --sim-bg: #2a1d47; color-scheme: dark;
+}
+/* Dentro de TRAZA: la barra superior del portal ya muestra dónde se está y quién entra. */
+.embebido .marca .logo, .embebido .marca h1, .embebido #yo { display: none !important; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--fondo); color: var(--texto); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }

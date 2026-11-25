@@ -10,6 +10,7 @@
     <RootNamespace>Traza</RootNamespace>
     <AssemblyName>Traza</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <Version>1.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

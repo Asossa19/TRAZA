@@ -88,6 +88,21 @@
 > - Comandos del módulo: `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
 > - `Gestor:Calibraciones` (lectura de calibraciones para la ficha y las gráficas) apunta a `…/ct`. La Estación de la rama apunta a `http://localhost:5070/ct`.
 >
+> **Usuarios centrales y barra superior (25-11-2026, rama `portal`; falta publicarlo en producción).**
+> - **Un solo lugar para los usuarios:** Administración › **Usuarios y permisos** (`/api/acceso`). Reemplaza la lista de Calibraciones y el botón «Acceso» del Taller.
+>   - **Dos perfiles:** *Administrador* (todo TRAZA; en Calibraciones aprueba pruebas) y *Técnico* (Calibraciones y el Taller, sin aprobar). Cualquier otra cuenta del dominio entra solo al Taller de nombres.
+>   - Solo el Owner da o quita *Administrador*; nadie cambia su propio perfil ni el del Owner. Cada cambio queda en la bitácora (`acceso.cambio`).
+>   - Base: esquema v9, `acceso.persona` y `acceso.cambio` (`Nucleo\Acceso.cs`). Entran en el respaldo portátil.
+>   - **Carga inicial** (una vez, al arrancar): administradores de `p3_config/admins`, usuarios del Gestor CT con su rol y las personas del Taller (sin perfil).
+>   - **Calibraciones** toma el rol de la lista central (`RolCentral`) y su tabla `usuarios` se sincroniza sola. `PUT`/`DELETE /ct/api/usuarios` responden 409.
+>   - **Taller:** `p3_config/admins` se arma con los administradores centrales; escribirlo responde 409.
+>   - **Grupos de AD (opcional):** sección `Acceso` (`GrupoAdministradores`, `GrupoTecnicos`). Con autenticación de Windows, `IsInRole` resuelve grupos anidados. Gana el perfil mayor entre el grupo y la lista.
+>   - Para que «cualquier cuenta del dominio» entre al Taller, `Gestor:GrupoPermitido` debe quedar vacío.
+> - **Barra superior global:** marca, dónde se está, búsqueda (Ctrl+K), campana de alertas, tema y menú de usuario (perfil, origen, «Usuarios y permisos», versión).
+>   - El menú lateral se pliega y lo recuerda. Cada perfil ve solo sus áreas; una dirección no permitida lleva a la primera permitida.
+>   - Calibraciones y el Taller, dentro del portal, siguen el tema de TRAZA (`?tema=` y mensajes) y ya no muestran su marca, su usuario ni su botón de tema.
+> - **Probado** en 5070 con `GestorTags_prueba`/`GestorCT_prueba` y usuarios simulados: Owner, administrador no Owner, técnico y cuenta sin perfil, en la API y en la página.
+>
 > **Paso a producción: HECHO el 25-11-2026 a las 07:46.** TRAZA corre en http://localhost:5080 desde `Trazapublicar` (PID 55116), en lugar del Gestor de Tags y del servidor del Gestor CT. La guía y el registro están en [`..\docs\PASO_A_PRODUCCION.md`](../docs/PASO_A_PRODUCCION.md).
 > - `appsettings.Produccion.json` tiene la configuración de esta PC: entorno `Produccion`, puerto 5080, bases reales, HISTORIAN03 activo y las carpetas de siempre.
 > - Scripts en `produccion\`:
@@ -154,10 +169,11 @@ Las dos cosas requieren autorización de TI.
 | `ConexionSql` | Cadena de conexión de SQL Server (con `Motor = SqlServer`). Ejemplo: `Server=localhost;Database=GestorTags;Integrated Security=true;TrustServerCertificate=true;Encrypt=false` |
 | `Respaldos` | Carpeta de respaldos |
 | `RespaldosConservar` | Cuántos respaldos diarios se guardan (14) |
-| `Owners` | Cuentas de Windows con rol Owner. Los Admin se asignan en la página (botón Acceso) |
+| `Owners` | Cuentas de Windows con rol Owner. Los perfiles (Administrador, Técnico) se asignan en Administración › Usuarios y permisos |
 | `Usuarios` | Nombre visible y, si corresponde, el `uid` que la persona tenía en claude.ai (así conserva su bitácora y borradores) |
 | `Nombres` | Nombres de personas que trabajaron en claude.ai, para mostrarlos en la bitácora |
-| `GrupoPermitido` | Opcional: grupo de Active Directory autorizado (p. ej. `COOPELESCA\GG_GestorTags`). Vacío = cualquier cuenta del dominio |
+| `GrupoPermitido` | Opcional: grupo de Active Directory autorizado (p. ej. `COOPELESCA\GG_GestorTags`). Vacío = cualquier cuenta del dominio (necesario para que todos entren al Taller) |
+| `Acceso:GrupoAdministradores`, `Acceso:GrupoTecnicos` | Opcional (sección `Acceso`, fuera de `Gestor`): grupos de AD cuyos miembros reciben ese perfil sin anotarlos en la lista |
 | `Historian:Activo` | `true`: la revisión diaria lee HISTORIAN03. `false`: no se consulta nada |
 | `Historian:Servidor`, `Historian:Base` | `HISTORIAN03` y `Runtime` |
 | `Historian:Simulacion` | Carpeta con una foto JSON que reemplaza al Historian (solo para pruebas). Vacío = el Historian real |

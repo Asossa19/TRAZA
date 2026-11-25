@@ -175,6 +175,8 @@ if (!dev)
 }
 builder.Services.AddSingleton<IAlmacen>(store);
 builder.Services.AddSingleton<Hub>();
+// Lista central de usuarios y perfiles (Nucleo/Acceso.cs). Con SQLite no existe: se usa la lista anterior de administradores.
+var acceso = store is AlmacenSqlServer stAcc ? new Acceso(stAcc.Conexion, cfg.Owners, builder.Configuration.GetSection("Acceso").Get<AccesoCfg>() ?? new AccesoCfg()) : null;
 GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Calibraciones (Gestor CT)
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
@@ -202,6 +204,7 @@ var J = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.Came
 // T6: el JSON de la aplicación pasó a snake_case (módulo Calibraciones). Las respuestas propias de TRAZA con nombres compuestos usan
 // JW, que es el formato web que tenían antes (camelCase, sin escapar tildes), para que respondan exactamente igual.
 var JW = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+var Version = typeof(Users).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
 if (!dev) { app.UseAuthentication(); app.UseAuthorization(); }
 
@@ -226,27 +229,32 @@ app.Use(async (ctx, next) =>
         { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para TRAZA."); return; }
         cuenta = ctx.User.Identity!.Name;
     }
-    ctx.Items["u"] = users.Get(cuenta ?? "");
+    var usuario = users.Get(cuenta ?? "");
+    ctx.Items["u"] = usuario;
+    // Perfil de la persona según la lista central (y el grupo de AD, si está configurado). Lo usan el portal, el Taller y Calibraciones.
+    ctx.Items["perfil"] = acceso?.De(dev ? null : ctx.User, usuario.Cuenta, usuario.Nombre, usuario.Correo) ?? PerfilAnterior(usuario);
     await next();
 });
 
-// TRAZA T6: módulo Calibraciones (el servidor del Gestor CT) bajo /ct, con su propia identidad, base y roles.
+// TRAZA T6: módulo Calibraciones (el servidor del Gestor CT) bajo /ct, con su propia base. Desde el 25-11-2026 su rol sale de la
+// lista central: owner, admin (administrador), tecnico o sin_acceso (cualquier otra cuenta).
+GestorCT.ModuloCalibraciones.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
+if (acceso != null) acceso.AlCambiar = (c, n, e, nivel) => GestorCT.ModuloCalibraciones.Sincronizar(c, n, e, GestorCT.ModuloCalibraciones.RolDeNivel(nivel, false));
 GestorCT.ModuloCalibraciones.Mapear(app);
 
 Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
+Perfil P(HttpContext c) => (Perfil)c.Items["perfil"]!;
 IResult Err(int status, string code, string msg) => Results.Json(new { code, message = msg }, statusCode: status);
 
 /* ---- Página y adaptador ---- */
 string? pageCache = null; DateTime pageTime = default;
 // TRAZA T0: la página actual se entrega en "/" (igual que antes) y en "/taller", la dirección propia del Taller de nombres.
 // En T1 "/" pasa a ser el cascarón de TRAZA, y en T5 el Taller queda solo con lo suyo.
-// TRAZA T1: "/" es el cascarón del portal (web/app), solo para administradores. El Taller sigue en "/taller" para quien lo usa.
+// TRAZA T1: "/" es el cascarón del portal (web/app). Desde el 25-11-2026 entra cualquier cuenta del dominio y ve las áreas de su perfil:
+// administrador, todo; técnico, Calibraciones y el Taller; cualquier otra cuenta, el Taller.
 app.MapGet("/", (HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-cache";
-    if (!EsAdmin(U(ctx)))
-        return Results.Content("<!doctype html><meta charset=utf-8><title>TRAZA</title><body style=\"font:15px system-ui;margin:3rem\"><h1 style=\"font-weight:500\">TRAZA</h1>" +
-            "<p>El portal es solo para los administradores de Automatización.</p><p><a href=\"/taller\">Ir al Taller de nombres</a></p>", "text/html; charset=utf-8", Encoding.UTF8, 403);
     return Results.File(Path.Combine(AppContext.BaseDirectory, "web", "app", "index.html"), "text/html; charset=utf-8");
 });
 // Archivos del cascarón (CSS, JS, imágenes). Solo nombres simples dentro de web/app.
@@ -310,12 +318,23 @@ app.MapPost("/api/perfiles", async (HttpContext ctx) =>
 });
 
 /* ---- Base de datos ---- */
+/* Lista central (25-11-2026): el Taller reconoce a sus administradores por el documento p3_config/admins. Ese documento ya no se
+   guarda: se arma con los administradores de la lista central (más quien hace el pedido, si es administrador por un grupo de AD). */
+string? AdminsTaller(HttpContext ctx)
+{
+    if (acceso == null) return null;
+    var correos = acceso.CorreosAdministradores(cfg.DominioCorreo);
+    if (P(ctx).Admin && !correos.Contains(U(ctx).Correo)) correos.Add(U(ctx).Correo);
+    return JsonSerializer.Serialize(new { emails = correos.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToArray(), uids = Array.Empty<string>(), origen = "TRAZA: Administración › Usuarios y permisos" });
+}
 app.MapGet("/api/col", (HttpContext ctx, string path) =>
 {
     var u = U(ctx); path = Paths.Me(path, u);
     if (!Paths.ValidCol(path)) return Err(400, "invalid_argument", "Ruta de colección no válida.");
     if (!Rules.CanRead(u, path)) return Err(403, "invalid_argument", "Sin permiso de lectura.");
     var (seq, docs) = store.List(path);
+    var admins = path == "p3_config" ? AdminsTaller(ctx) : null;
+    if (admins != null) docs = docs.Where(d => d.Id != "admins").Append(new DocRow("admins", seq, admins)).ToList();
     return Results.Content("{\"seq\":" + seq + ",\"docs\":[" + string.Join(",", docs.Select(d => "{\"id\":" + JsonSerializer.Serialize(d.Id) + ",\"seq\":" + d.Seq + ",\"data\":" + d.Data + "}")) + "]}", "application/json; charset=utf-8");
 });
 app.MapGet("/api/doc", (HttpContext ctx, string path, string id) =>
@@ -324,12 +343,15 @@ app.MapGet("/api/doc", (HttpContext ctx, string path, string id) =>
     if (!Paths.ValidCol(path) || !Paths.ValidId(id)) return Err(400, "invalid_argument", "Ruta no válida.");
     if (!Rules.CanRead(u, path)) return Err(403, "invalid_argument", "Sin permiso de lectura.");
     var (seq, d) = store.Get(path, id);
+    if (path == "p3_config" && id == "admins" && AdminsTaller(ctx) is { } admins) d = new DocRow("admins", d?.Seq ?? seq, admins);
     return Results.Content(d == null ? "{\"exists\":false,\"seq\":" + seq + "}" : "{\"exists\":true,\"seq\":" + seq + ",\"docSeq\":" + d.Seq + ",\"data\":" + d.Data + "}", "application/json; charset=utf-8");
 });
 async Task<IResult> Write(HttpContext ctx, string path, string id, string op)
 {
     var u = U(ctx); path = Paths.Me(path, u);
     if (!Paths.ValidCol(path) || !Paths.ValidId(id)) return Err(400, "invalid_argument", "Ruta no válida.");
+    if (path == "p3_config" && id == "admins" && acceso != null)
+        return Err(409, "failed_precondition", "Los administradores se definen en TRAZA: Administración › Usuarios y permisos.");
     if (!Rules.CanWrite(u, path)) return Err(403, "invalid_argument", path.StartsWith("p3_config") ? "Solo el Owner puede modificar esta configuración." : "Sin permiso de escritura.");
     JsonObject? body = null;
     if (op != "delete")
@@ -400,16 +422,17 @@ app.MapGet("/api/v1/tags/{tid}", (string tid) =>
 });
 
 /* ---- Etapa 2: catálogo vivo (solo administradores: el Owner y los de p3_config/admins) ---- */
-bool EsAdmin(Usuario u)
+/* Sin lista central (motor SQLite): administrador = Owner o la lista anterior p3_config/admins. */
+Perfil PerfilAnterior(Usuario u)
 {
-    if (u.Owner) return true;
+    if (u.Owner) return new Perfil(u.Cuenta, "administrador", true, "owner");
     var (_, d) = store.Get("p3_config", "admins");
-    if (d == null || JsonNode.Parse(d.Data) is not JsonObject o) return false;
+    if (d == null || JsonNode.Parse(d.Data) is not JsonObject o) return new Perfil(u.Cuenta, "ninguno", false, "dominio");
     bool En(string k, string v) => (o[k] as JsonArray)?.Any(x => x is JsonValue jv && jv.TryGetValue<string>(out var s) && string.Equals(s, v, StringComparison.OrdinalIgnoreCase)) == true;
-    return En("uids", u.Uid) || En("emails", u.Correo);
+    return En("uids", u.Uid) || En("emails", u.Correo) ? new Perfil(u.Cuenta, "administrador", false, "lista") : new Perfil(u.Cuenta, "ninguno", false, "dominio");
 }
 string Quien(HttpContext ctx) { var u = U(ctx); return $"{u.Nombre} ({u.Cuenta})"; }
-IResult? NoAdmin(HttpContext ctx) => EsAdmin(U(ctx)) ? null : Err(403, "permission_denied", "Solo administradores.");
+IResult? NoAdmin(HttpContext ctx) => P(ctx).Admin ? null : Err(403, "permission_denied", "Solo administradores.");
 IResult SinCatalogo() => Err(503, "unavailable", "El catálogo vivo necesita Gestor:Motor = SqlServer.");
 async Task<JsonObject?> Cuerpo(HttpContext ctx) { try { return await JsonNode.ParseAsync(ctx.Request.Body) as JsonObject; } catch { return null; } }
 
@@ -500,13 +523,48 @@ var lector = series != null ? app.Services.GetRequiredService<LectorVivo>() : nu
 List<InfoTag> Tids(string? tids, int maximo) => series!.Info((tids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(maximo));
 /* ---- TRAZA T1: datos del portal y Situación (solo administradores) ---- */
 var situacion = store is AlmacenSqlServer stSit ? new Situacion(stSit.Conexion) : null;
+// Quién entra y qué puede ver: cualquier cuenta del dominio (el portal muestra las áreas de su perfil).
 app.MapGet("/api/portal", (HttpContext ctx) =>
 {
-    if (NoAdmin(ctx) is { } no) return no;
-    var u = U(ctx);
+    var u = U(ctx); var p = P(ctx);
     return Results.Json(new { nombre = u.Nombre, cuenta = u.Cuenta, correo = u.Correo, uid = u.Uid, owner = u.Owner, owners = cfg.Owners, dominio = cfg.DominioCorreo,
+        perfil = p.Nivel, origen = p.Origen, admin = p.Admin, tecnico = p.Tecnico, version = Version,
         calibraciones = cfg.Calibraciones, catalogoVivo = catDatos != null }, JW);
 });
+/* ---- Usuarios y permisos (lista central) ---- */
+app.MapGet("/api/acceso", (HttpContext ctx) => NoAdmin(ctx) ?? (acceso == null ? SinCatalogo() : Results.Content(acceso.Lista().ToJsonString(), "application/json; charset=utf-8")));
+app.MapPut("/api/acceso/{cuenta}", async (HttpContext ctx, string cuenta) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (acceso == null) return SinCatalogo();
+    var b = await Cuerpo(ctx);
+    string? V(string k) => (b?[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
+    var error = acceso.Cambiar(cuenta, V("perfil") ?? "", P(ctx), Quien(ctx), V("nombre"));
+    return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
+});
+if (acceso != null)
+    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+    {
+        try
+        {
+            // Carga inicial (una vez): administradores anteriores, personas del Taller y usuarios del Gestor CT con su rol.
+            static string Nivel(string rol) => rol switch { "owner" or "admin" => "administrador", "tecnico" => "tecnico", _ => "ninguno" };
+            var deCt = GestorCT.ModuloCalibraciones.Usuarios().Select(x => (x.cuenta, x.nombre, x.correo, Nivel(x.rol), "Gestor CT (rol " + x.rol + ")"));
+            var n = acceso.Sembrar(deCt, cfg.DominioCorreo);
+            if (n > 0) app.Logger.LogInformation("Usuarios: carga inicial de la lista central con {n} personas.", n);
+            // Calibraciones queda al día con la lista central (su tabla de usuarios la usan sus listas de técnicos y su historial).
+            var central = acceso.Todos().ToDictionary(x => x.cuenta);
+            foreach (var ct in GestorCT.ModuloCalibraciones.Usuarios())
+            {
+                var c = Acceso.Corta(ct.cuenta);
+                var quiere = GestorCT.ModuloCalibraciones.RolDeNivel(central.TryGetValue(c, out var x) ? x.perfil : "ninguno", acceso.EsOwner(c));
+                if (quiere != ct.rol) GestorCT.ModuloCalibraciones.Sincronizar(c, null, null, quiere);
+            }
+            foreach (var x in central.Values.Where(x => x.perfil != "ninguno"))
+                GestorCT.ModuloCalibraciones.Sincronizar(x.cuenta, x.nombre, x.correo, GestorCT.ModuloCalibraciones.RolDeNivel(x.perfil, acceso.EsOwner(x.cuenta)));
+        }
+        catch (Exception e) { app.Logger.LogWarning("Usuarios: no se pudo preparar la lista central: {m}", e.Message); }
+    }));
 var sit = app.MapGroup("/api/situacion");
 sit.MapGet("", (HttpContext ctx) =>
 {

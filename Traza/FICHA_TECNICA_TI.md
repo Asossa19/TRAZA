@@ -36,7 +36,7 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
 | Bases de datos propias | **SQL Server 2017 o posterior** (Express alcanza). Son dos bases: **`GestorTags`** (tags, historia, gráficas; hoy unos 0,3 GB, de 3 a 6 GB por año con la copia de seguimiento y la caché, que tiene tope) y **`GestorCT`** (calibraciones; unos MB) |
 | Conexión a HISTORIAN03 | **Solo lectura**, base `Runtime`, `ApplicationIntent=ReadOnly` y `Application Name=TRAZA`, para identificarla en los monitores |
 | Autenticación | Autenticación de Windows (Kerberos/NTLM) con las cuentas del dominio. Sin contraseñas propias |
-| Autorización | El portal: Owner y administradores. Calibraciones (`/ct`): sus propios roles (owner, admin, técnico). Opcional: limitar el acceso a un grupo de AD |
+| Autorización | Lista central de TRAZA (Administración › Usuarios y permisos) para todo el portal, Calibraciones (`/ct`) y el Taller: Owner (en la configuración), Administrador y Técnico; cualquier otra cuenta del dominio entra solo al Taller. Opcional: perfiles por grupo de AD |
 | Tiempo real | Server-Sent Events y consultas HTTP cada 5 s. No usa WebSockets |
 | Tareas programadas | Dentro de la aplicación (no necesita SQL Agent): revisión de configuración, salud de los datos, copia de seguimiento, respaldos e informes de calibración |
 | Informes PDF | Con Microsoft Edge (o Chrome) instalado en el servidor, sin ventana |
@@ -80,7 +80,7 @@ Reglas del gobernador:
    - entrada TCP 443 desde la red interna y la VPN; incluye las PC de las Estaciones de calibración;
    - salida desde el servidor hacia HISTORIAN03 (TCP 1433) y hacia la instancia de SQL Server.
 7. **Carpeta de red para los respaldos diarios** y el archivo de informes de calibración, con escritura para la cuenta de servicio e incluida en el respaldo de TI.
-8. Opcional: grupo de AD para los administradores (por ejemplo `GG_TRAZA`).
+8. Opcional: grupos de AD para los perfiles (por ejemplo `GG_TRAZA_Administradores` y `GG_TRAZA_Tecnicos`). Se anotan en `appsettings.json`, sección `Acceso`; sus miembros reciben el perfil sin anotarlos uno por uno.
 
 ## Lo que entrega el responsable
 
@@ -98,4 +98,4 @@ Reglas del gobernador:
 - Cuenta de servicio, y confirmación del acceso de solo lectura a HISTORIAN03.
 - Instancia y versión de SQL Server para las bases `GestorTags` y `GestorCT`.
 - Carpeta de red para los respaldos y los informes.
-- Nombre del grupo de AD, si se crea.
+- Nombre de los grupos de AD, si se crean.

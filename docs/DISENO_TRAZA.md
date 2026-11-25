@@ -8,7 +8,7 @@ Nace de unir el **Gestor de Tags** y el **Gestor CT**.
 
 ## 1. Para quién y qué hace
 
-- **Usuarios:** solo los administradores del equipo de Automatización.
+- **Usuarios (desde el 25-11-2026, lista central en Administración › Usuarios y permisos):** los administradores del equipo de Automatización ven todo; los técnicos, Calibraciones y el Taller (sin aprobar pruebas); cualquier otra cuenta del dominio, solo el Taller. Opcional: perfiles por grupo de AD.
   - Los técnicos de calibración no entran al portal: usan la **Estación** (programa local conectado al pozo Fluke 9143), que envía las pruebas a TRAZA.
 - **Regla de oro:** HISTORIAN03 se lee **solo con SELECT**, a través del gobernador de consultas. TRAZA nunca escribe en el Historian.
 
@@ -23,7 +23,7 @@ Además, con apoyo a lo anterior: **Tags** (catálogo y ficha única), **Cambios
 
 ## 2. Navegación
 
-Una barra lateral con las áreas y una búsqueda global (Ctrl+K) que salta a cualquier tag por nombre, `TG-`, topic o descripción.
+Una barra superior global (dónde se está, búsqueda Ctrl+K, alertas, tema y menú de usuario) y una barra lateral plegable con las áreas del perfil. La búsqueda salta a cualquier tag por nombre, `TG-`, topic o descripción.
 
 | Área | Contenido | Viene de |
 |---|---|---|
@@ -34,7 +34,7 @@ Una barra lateral con las áreas y una búsqueda global (Ctrl+K) que salta a cua
 | **Gráficas** | Graficador, seguimiento y vistas guardadas | Gráficas |
 | **Calibraciones** | Sensores, pruebas, rondas, patrones, informes | Gestor CT |
 | **Taller de nombres** | Estructura y diccionarios, propuesta, revisión de cambios; documentación (Propuestas 1 y 2, nomenclatura actual, foto del 29-10) | Pestaña «Gestor de Tags» y Propuestas |
-| **Administración** | Bitácora de consultas, revisiones, excepciones, acceso, respaldos | Catálogo vivo y configuración |
+| **Administración** | Usuarios y permisos (lista central), revisiones, bitácora de consultas | Catálogo vivo y configuración |
 
 **La ficha del tag** es un panel lateral que se abre desde cualquier área, y es la misma en todas. Muestra:
 - identidad (`TG-`, nombre, descripción, central, unidad, sistema);
@@ -183,6 +183,7 @@ Cada etapa termina con:
 | 24-11-2026 | MonitorPozo | Se queda en el repositorio |
 | 24-11-2026 | Bases de datos | `GestorTags` y `GestorCT` hasta T6; al unir, una sola base `TRAZA` con un esquema por módulo |
 | 24-11-2026 | Equipos bajo el topic | Se cargan a mano desde la página |
+| 25-11-2026 | Usuarios | Un administrador de usuarios central. Dos perfiles: Administrador y Técnico; los técnicos no aprueban pruebas. Cualquier cuenta del dominio entra al Taller. Grupos de AD opcionales. Sin botón de cerrar sesión (autenticación de Windows) |
 
 ## 10. Preguntas abiertas
 

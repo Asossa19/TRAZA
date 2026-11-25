@@ -17,6 +17,18 @@
   const main = document.getElementById("main"), taller = document.getElementById("disenador");
   if (!main || !taller) return;
 
+  // 0) Usuarios y tema centrales (25-11-2026). El perfil viene de TRAZA (Administración › Usuarios y permisos): el botón
+  //    «Acceso» de la página ya no se usa. Dentro del portal (?embebido=1) el tema lo decide TRAZA (?tema= y mensajes).
+  const q = new URLSearchParams(location.search), root = document.documentElement, embebido = q.get("embebido") === "1";
+  const aTema = t => t === "oscuro" ? "dark" : t === "claro" ? "light" : null;
+  if (aTema(q.get("tema"))) root.setAttribute("data-theme", aTema(q.get("tema")));   // antes del código de la página, que lo toma de aquí
+  if (embebido) root.classList.add("embebido-traza");
+  addEventListener("message", e => {
+    if (e.origin !== location.origin || !e.data?.gestor || e.data.tipo !== "tema") return;
+    const t = aTema(e.data.tema), b = document.getElementById("themeBtn");
+    if (t && root.dataset.theme !== t) b ? b.click() : root.setAttribute("data-theme", t);   // el botón de la página repinta logos y gráficos
+  });
+
   // 1) El Taller es la primera pestaña y la de inicio.
   main.prepend(taller);
   taller.dataset.tab = "Taller de nombres"; taller.dataset.title = "Taller de nombres";
@@ -48,6 +60,8 @@
     .doc-taller-item:hover { border-color: var(--brand); }
     .volver-taller { display: inline-flex; gap: 6px; align-items: center; margin: 0 0 12px; font-weight: 600; text-decoration: none; }
     @media print { .volver-taller { display: none; } }
+    #roleBtn { display: none !important; }
+    .embebido-traza #themeBtn, .embebido-traza .appbar .seg { display: none !important; }
   </style>`);
 
   // 4) Cada documento tiene «Volver al Taller» (cuando la página ya armó las pestañas).

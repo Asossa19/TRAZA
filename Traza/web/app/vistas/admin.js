@@ -1,13 +1,13 @@
-// TRAZA · vista Administración: revisiones de HISTORIAN03 (con «Revisar ahora»), bitácora de consultas y acceso (T5).
+// TRAZA · vista Administración: usuarios y permisos (lista central), revisiones de HISTORIAN03 (con «Revisar ahora») y bitácora de consultas.
 // La lista de seguimiento pasó a Gráficas en T4.
 import { $, esc, fmt, fecha, hace, api, icono, avisar } from "../comun.js";
 
-const SECCIONES = [["revisiones", "Revisiones"], ["bitacora", "Bitácora de consultas"], ["acceso", "Acceso"]];
+const SECCIONES = [["usuarios", "Usuarios y permisos"], ["revisiones", "Revisiones"], ["bitacora", "Bitácora de consultas"]];
 let raiz, seccion, sondeo, soloErrores = false;
 
 export default {
   async entrar(cont, params) {
-    raiz = cont; seccion = SECCIONES.some(([s]) => s === params.get("s")) ? params.get("s") : "revisiones";
+    raiz = cont; seccion = SECCIONES.some(([s]) => s === params.get("s")) ? params.get("s") : "usuarios";
     raiz.innerHTML = `<div class="segmentos grande" id="ad-sec" role="tablist">${SECCIONES.map(([s, n]) => `<button type="button" role="tab" data-s="${s}">${n}</button>`).join("")}</div><div id="ad-cuerpo"></div>`;
     raiz.querySelectorAll("#ad-sec button").forEach(b => b.onclick = () => { seccion = b.dataset.s; mostrar(); });
     await mostrar();
@@ -17,11 +17,11 @@ export default {
 
 async function mostrar() {
   clearTimeout(sondeo);
-  history.replaceState(null, "", "#/admin" + (seccion !== "revisiones" ? "?s=" + seccion : ""));
+  history.replaceState(null, "", "#/admin" + (seccion !== "usuarios" ? "?s=" + seccion : ""));
   raiz.querySelectorAll("#ad-sec button").forEach(b => b.setAttribute("aria-selected", b.dataset.s === seccion));
   const c = $("#ad-cuerpo", raiz);
   c.innerHTML = '<div class="cargando">Cargando…</div>';
-  try { await ({ revisiones, bitacora, acceso })[seccion](c); }
+  try { await ({ usuarios, revisiones, bitacora })[seccion](c); }
   catch (e) { c.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
 }
 
@@ -89,49 +89,90 @@ async function bitacora(c) {
   pintar();
 }
 
-/* ---------------- Acceso (T5) ----------------
-   Quién entra a TRAZA: el Owner (en la configuración del servidor) y los administradores de p3_config/admins, la misma lista
-   que usa el Taller de nombres. Solo el Owner la cambia. Los demás usuarios del dominio entran solo al Taller. */
-async function acceso(c) {
-  const [yo, doc] = await Promise.all([api("/api/portal"), api("/api/doc?path=p3_config&id=admins")]);
-  const d = doc?.exists ? doc.data : {};
-  const correos = [...new Set((d.emails || []).map(x => String(x).toLowerCase()))].sort(), uids = [...new Set(d.uids || [])];
-  const nombres = uids.length ? await api("/api/perfiles", { metodo: "POST", cuerpo: { ids: uids } }).catch(() => ({})) : {};
-  const puede = yo.owner;
-  c.innerHTML = `<div class="tarjeta"><h2>Quién entra a TRAZA</h2>
-    <p class="suave" style="margin-top:-4px">TRAZA es solo para los administradores de Automatización. Las demás cuentas del dominio entran solo al Taller de nombres, con su borrador propio.
-      ${puede ? "" : "Solo el Owner puede cambiar esta lista."}</p>
-    <h3 class="sub-h">Owner</h3>
-    <div class="lista-nodos">${(yo.owners || []).map(o => `<span class="enlace-nodo">${icono("admin")} ${esc(o)} <span class="tenue">· en la configuración del servidor</span></span>`).join("") || '<span class="tenue">Ninguno configurado.</span>'}</div>
-    <h3 class="sub-h">Administradores <span class="chip">${fmt(correos.length + uids.length)}</span></h3>
-    <div class="seg-lista">${correos.map(x => `<div class="seg"><div><b>${esc(x)}</b>${x === yo.correo ? ' <span class="chip nuevo">usted</span>' : ""}</div>
-        ${puede ? `<button class="boton-icono borde" type="button" data-quitar-correo="${esc(x)}" title="Quitar" aria-label="Quitar a ${esc(x)}">${icono("borrar")}</button>` : ""}</div>`).join("")}
-      ${uids.map(x => `<div class="seg"><div><b>${esc(nombres[x]?.name || x)}</b> <span class="tenue mono">${esc(x)}</span><div class="desc">Identificador heredado de claude.ai</div></div>
-        ${puede ? `<button class="boton-icono borde" type="button" data-quitar-uid="${esc(x)}" title="Quitar" aria-label="Quitar">${icono("borrar")}</button>` : ""}</div>`).join("")}
-      ${correos.length + uids.length ? "" : '<div class="vacio">Todavía no hay administradores aparte del Owner.</div>'}</div>
-    ${puede ? `<form class="form-vista" id="ac-form" style="margin-top:12px" novalidate><input class="campo" name="cuenta" placeholder="Cuenta de Windows o correo (p. ej. jperez o jperez@${esc(yo.dominio)})" autocomplete="off" spellcheck="false">
-      <span class="error oculto"></span><button class="boton primario" type="submit">${icono("mas")} Agregar administrador</button></form>` : ""}</div>`;
-  const guardar = async (emails, ids, msg) => {
-    await api("/api/doc?path=p3_config&id=admins", { metodo: "PUT", cuerpo: { ...d, emails, uids: ids, at: new Date().toISOString(), by: yo.uid } });
+/* ---------------- Usuarios y permisos (lista central, 25-11-2026) ----------------
+   Un solo lugar para los perfiles de TRAZA, Calibraciones y el Taller. Dos perfiles: Administrador (todo, aprueba pruebas
+   en Calibraciones) y Técnico (Calibraciones y Taller, sin aprobar). Cualquier otra cuenta del dominio entra solo al Taller.
+   El perfil efectivo es el mayor entre esta lista y el grupo de Active Directory, si se configuró. */
+const PERFILES = [["administrador", "Administrador"], ["tecnico", "Técnico"], ["ninguno", "Sin perfil (solo Taller)"]];
+const NOMBRE = Object.fromEntries(PERFILES);
+const RANGO = { administrador: 2, tecnico: 1, ninguno: 0 };
+const chipPerfil = p => p === "administrador" ? '<span class="chip nuevo">Administrador</span>' : p === "tecnico" ? '<span class="chip g-baja">Técnico</span>' : '<span class="chip">Sin perfil</span>';
+let filtroUsuarios = "";
+
+async function usuarios(c) {
+  const [yo, d] = await Promise.all([api("/api/portal"), api("/api/acceso")]);
+  const personas = d.personas || [], cambios = d.cambios || [], g = d.grupos || {};
+  const conGrupo = p => p.perfil_grupo && p.perfil_grupo !== "ninguno";
+  const efectivo = p => p.owner ? "administrador" : (RANGO[p.perfil_grupo] || 0) > (RANGO[p.perfil] || 0) ? p.perfil_grupo : p.perfil;
+  const cuantos = n => personas.filter(p => efectivo(p) === n).length;
+  // Qué puede cambiar quien mira: solo el Owner da o quita Administrador; nadie se cambia a sí mismo ni al Owner.
+  const editable = p => !p.owner && p.cuenta !== yo.cuenta && (yo.owner || p.perfil !== "administrador");
+  c.innerHTML = `
+    <div class="kpis">
+      <div class="kpi" style="--k:var(--acento)"><div class="et">Administradores</div><div class="n">${fmt(cuantos("administrador"))}</div><div class="pie-k">Todo TRAZA; aprueban en Calibraciones</div></div>
+      <div class="kpi" style="--k:var(--baja)"><div class="et">Técnicos</div><div class="n">${fmt(cuantos("tecnico"))}</div><div class="pie-k">Calibraciones y Taller, sin aprobar</div></div>
+      <div class="kpi" style="--k:var(--tinta-3)"><div class="et">Cuentas registradas</div><div class="n">${fmt(personas.length)}</div><div class="pie-k">Sin perfil: solo el Taller de nombres</div></div>
+    </div>
+    <div class="tarjeta"><h2>Usuarios y permisos<span class="acciones"><input class="campo" id="us-q" placeholder="Filtrar por nombre o cuenta" value="${esc(filtroUsuarios)}" autocomplete="off" spellcheck="false"></span></h2>
+      <p class="suave" style="margin-top:-4px">Se entra con la cuenta de Windows, sin contraseñas propias. Este perfil vale para todo TRAZA, Calibraciones (y su Estación) y el Taller de nombres.
+        ${yo.owner ? "" : "Solo el Owner da o quita el perfil de Administrador."}</p>
+      <div id="us-tabla"></div>
+      <form class="form-vista" id="us-form" style="margin-top:12px" novalidate>
+        <input class="campo" name="cuenta" placeholder="Cuenta de Windows (p. ej. jperez)" autocomplete="off" spellcheck="false">
+        <select class="campo" name="perfil">${PERFILES.filter(([v]) => v !== "ninguno" && (yo.owner || v !== "administrador")).map(([v, n]) => `<option value="${v}" ${v === "tecnico" ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <span class="error oculto"></span><button class="boton primario" type="submit">${icono("mas")} Dar perfil</button></form>
+      <p class="tenue" style="margin:8px 0 0;font-size:12px">Puede dar el perfil antes de que la persona entre por primera vez; su nombre aparece cuando entre.</p></div>
+    <div class="rejilla-sit" style="margin-top:16px">
+      <div class="tarjeta"><h2>Grupos de Active Directory</h2>
+        <dl class="dl"><dt>Administradores</dt><dd>${g.administradores ? `<span class="mono">${esc(g.administradores)}</span>` : '<span class="tenue">Sin configurar</span>'}</dd>
+          <dt>Técnicos</dt><dd>${g.tecnicos ? `<span class="mono">${esc(g.tecnicos)}</span>` : '<span class="tenue">Sin configurar</span>'}</dd></dl>
+        <p class="tenue" style="margin:10px 0 0;font-size:12.5px">Opcional. Si TI crea un grupo del dominio para TRAZA, se anota en <span class="mono">appsettings.Produccion.json</span>,
+          sección <span class="mono">Acceso</span> (<span class="mono">GrupoAdministradores</span>, <span class="mono">GrupoTecnicos</span>), y sus miembros reciben el perfil sin anotarlos aquí.
+          Gana el perfil mayor entre el grupo y esta lista.</p>
+        <h3 class="sub-h">Owner</h3>
+        <div class="lista-nodos">${(d.owners || []).map(o => `<span class="enlace-nodo">${icono("admin")} ${esc(o)} <span class="tenue">· en la configuración del servidor</span></span>`).join("") || '<span class="tenue">Ninguno configurado.</span>'}</div></div>
+      <div class="tarjeta"><h2>Bitácora de cambios</h2>
+        ${cambios.length ? `<table class="tabla"><thead><tr><th>Cuándo</th><th>Cuenta</th><th>Cambio</th><th>Por</th></tr></thead><tbody>
+          ${cambios.map(x => `<tr><td class="tenue" style="white-space:nowrap">${fecha(x.cuando)}</td><td class="mono">${esc(x.cuenta)}</td>
+            <td>${x.antes ? esc(NOMBRE[x.antes] || x.antes) + " → " : ""}<b>${esc(NOMBRE[x.despues] || x.despues || "")}</b>${x.nota ? `<div class="desc">${esc(x.nota)}</div>` : ""}</td>
+            <td class="suave">${esc(x.por || "")}</td></tr>`).join("")}</tbody></table>` : '<div class="vacio">Sin cambios todavía.</div>'}</div>
+    </div>`;
+
+  const cambiar = async (cta, perfil, msg) => {
+    await api("/api/acceso/" + encodeURIComponent(cta), { metodo: "PUT", cuerpo: { perfil } });
     avisar(msg); mostrar();
   };
-  c.querySelectorAll("[data-quitar-correo]").forEach(b => b.onclick = async () => {
-    const x = b.dataset.quitarCorreo;
-    if (x === yo.correo) return avisar("No puede quitarse a usted mismo desde aquí.", "error");
-    try { await guardar(correos.filter(y => y !== x), uids, `${x} ya no es administrador.`); } catch (e) { avisar(e.message, "error"); }
-  });
-  c.querySelectorAll("[data-quitar-uid]").forEach(b => b.onclick = async () => {
-    try { await guardar(correos, uids.filter(y => y !== b.dataset.quitarUid), "Administrador quitado."); } catch (e) { avisar(e.message, "error"); }
-  });
-  const f = $("#ac-form", c);
-  if (f) f.onsubmit = async e => {
+  const origen = p => [
+    p.owner ? '<span class="chip nuevo">Owner</span>' : "",
+    !p.owner && p.perfil !== "ninguno" ? '<span class="chip">lista de TRAZA</span>' : "",
+    conGrupo(p) ? `<span class="chip g-taller">grupo AD: ${esc(NOMBRE[p.perfil_grupo] || p.perfil_grupo)}</span>` : "",
+    !p.owner && p.perfil === "ninguno" && !conGrupo(p) ? '<span class="tenue">cuenta del dominio</span>' : ""].join(" ");
+  const pintar = () => {
+    const q = filtroUsuarios.toLowerCase();
+    const lista = personas.filter(p => !q || `${p.nombre || ""} ${p.cuenta} ${p.correo || ""}`.toLowerCase().includes(q));
+    $("#us-tabla", c).innerHTML = lista.length ? `<table class="tabla"><thead><tr><th>Persona</th><th>Perfil</th><th>Origen</th><th>Último ingreso</th></tr></thead><tbody>
+      ${lista.map(p => `<tr><td><b>${esc(p.nombre || p.cuenta)}</b>${p.cuenta === yo.cuenta ? ' <span class="chip nuevo">usted</span>' : ""}<div class="desc mono">${esc(p.cuenta)}${p.correo ? " · " + esc(p.correo) : ""}</div></td>
+        <td>${editable(p) ? `<select class="campo" data-cuenta="${esc(p.cuenta)}" aria-label="Perfil de ${esc(p.nombre || p.cuenta)}">${PERFILES.map(([v, n]) =>
+            `<option value="${v}" ${v === p.perfil ? "selected" : ""} ${v === "administrador" && !yo.owner ? "disabled" : ""}>${n}</option>`).join("")}</select>` : chipPerfil(efectivo(p))}</td>
+        <td>${origen(p)}</td>
+        <td class="suave" style="white-space:nowrap">${p.ultimo_ingreso ? `${fecha(p.ultimo_ingreso)} <span class="tenue">${hace(p.ultimo_ingreso)}</span>` : '<span class="tenue">todavía no entra</span>'}</td></tr>`).join("")}
+      </tbody></table>` : '<div class="vacio">Nadie coincide con el filtro.</div>';
+    c.querySelectorAll("select[data-cuenta]").forEach(s => s.onchange = async () => {
+      const p = personas.find(x => x.cuenta === s.dataset.cuenta);
+      try { await cambiar(p.cuenta, s.value, `${p.nombre || p.cuenta}: ${NOMBRE[s.value]}.`); }
+      catch (e) { avisar(e.message, "error"); s.value = p.perfil; }
+    });
+  };
+  $("#us-q", c).oninput = e => { filtroUsuarios = e.target.value; pintar(); };
+  pintar();
+  const f = $("#us-form", c);
+  f.onsubmit = async e => {
     e.preventDefault();
     const err = $(".error", f), mal = m => { err.textContent = m; err.classList.remove("oculto"); };
-    let v = f.cuenta.value.trim().toLowerCase(); v = v.slice(v.lastIndexOf("\\") + 1);   // acepta DOMINIO\cuenta
-    if (!v) return mal("Escriba la cuenta o el correo.");
-    if (!v.includes("@")) v += "@" + yo.dominio;
-    if (!/^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(v)) return mal("Esa cuenta o correo no es válido.");
-    if (correos.includes(v)) return mal("Esa persona ya es administradora.");
-    try { await guardar([...correos, v].sort(), uids, `${v} ahora es administrador.`); } catch (er) { mal(er.message); }
+    let v = f.cuenta.value.trim().toLowerCase(); v = v.slice(v.lastIndexOf("\\") + 1); if (v.includes("@")) v = v.slice(0, v.indexOf("@"));   // acepta DOMINIO\cuenta o el correo
+    if (!/^[a-z0-9._-]{2,64}$/.test(v)) return mal("Escriba una cuenta de Windows válida.");
+    const ya = personas.find(p => p.cuenta.toLowerCase() === v);
+    if (ya && ya.perfil === f.perfil.value) return mal(`${ya.nombre || v} ya tiene ese perfil.`);
+    try { await cambiar(v, f.perfil.value, `${v}: ${NOMBRE[f.perfil.value]}.`); } catch (er) { mal(er.message); }
   };
 }

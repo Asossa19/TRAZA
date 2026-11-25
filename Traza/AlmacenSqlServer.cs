@@ -305,13 +305,37 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 9)
+        {
+            // TRAZA: lista central de usuarios. Un perfil por persona (administrador | tecnico | ninguno) que usan el portal, el Taller
+            // y Calibraciones. Cualquier cuenta del dominio entra al Taller; el Owner está en la configuración. Entra al respaldo portátil.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "IF SCHEMA_ID('acceso') IS NULL EXEC('CREATE SCHEMA acceso')",
+                @"CREATE TABLE acceso.persona (
+                    cuenta nvarchar(128) NOT NULL CONSTRAINT PK_persona PRIMARY KEY,   -- cuenta de Windows corta, en minúsculas
+                    nombre nvarchar(200) NULL, correo nvarchar(320) NULL,
+                    perfil varchar(20) NOT NULL CONSTRAINT DF_persona_perfil DEFAULT 'ninguno',   -- administrador | tecnico | ninguno
+                    perfil_grupo varchar(20) NULL,                -- el que dio un grupo de AD la última vez que entró (informativo)
+                    primer_ingreso datetime2(3) NULL, ultimo_ingreso datetime2(3) NULL,
+                    modificado datetime2(3) NULL, modificado_por nvarchar(200) NULL)",
+                @"CREATE TABLE acceso.cambio (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_acceso_cambio PRIMARY KEY,
+                    cuando datetime2(3) NOT NULL, por nvarchar(200) NULL, cuenta nvarchar(128) NOT NULL,
+                    antes varchar(20) NULL, despues varchar(20) NULL, nota nvarchar(400) NULL)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (9, N'TRAZA: lista central de usuarios')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
     public static readonly string[] TablasCatalogo =
         { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta",
           "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido", "gestion.vista",
-          "arquitectura.equipo", "arquitectura.tag_equipo" };   // TRAZA T3: equipos y sensores cargados a mano
+          "arquitectura.equipo", "arquitectura.tag_equipo",    // TRAZA T3: equipos y sensores cargados a mano
+          "acceso.persona", "acceso.cambio" };                 // TRAZA: lista central de usuarios
     // La copia por minuto (series.valor_seguimiento) no entra: puede ocupar GB y se reconstruye desde HISTORIAN03.
     public string Conexion => cs;
 

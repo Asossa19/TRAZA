@@ -26,6 +26,7 @@ const P = {
   borrar: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   derecha: '<path d="M9 6l6 6-6 6"/>',
   abajo: '<path d="M6 9l6 6 6-6"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
 };
 export const icono = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
 /* Marca de TRAZA: una señal que baja desde el Historian hasta su origen (tres nodos unidos por un trazo). */

@@ -802,37 +802,18 @@ function avisoPozos(pozos) {
   }).join('');
 }
 
-/* ================= Usuarios (admins) ================= */
+/* ================= Usuarios (admins) =================
+   Desde el 25-11-2026 los perfiles se administran en TRAZA (Administración › Usuarios y permisos) y valen para todo el portal:
+   Administrador → admin (aprueba pruebas), Técnico → tecnico. Aquí queda solo la consulta de quién usó el módulo. */
 async function usuarios(v) {
   if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
   const lista = await api('api/usuarios');
-  const opciones = u => (YO.owner ? ['admin', 'tecnico', 'sin_acceso'] : ['tecnico', 'sin_acceso']).map(r => `<option value="${r}" ${u.rol === r ? 'selected' : ''}>${ROL[r]}</option>`).join('');
-  const editable = u => u.rol !== 'owner' && u.cuenta !== YO.cuenta && (u.rol !== 'admin' || YO.owner);
-  v.innerHTML = `<div class="cabecera"><h2>Usuarios</h2><button class="primario" id="btnNuevoU">Agregar usuario</button></div>
-    <p class="sub">Cada persona entra con su cuenta de Windows de Coopelesca (no hay contraseñas propias). Si alguien entra sin estar en esta lista, queda “sin acceso” hasta que un administrador le asigne un rol.
-      ${YO.owner ? '' : 'Solo el owner asigna administradores.'}</p>
-    <section class="tarjeta tabla-env"><table><thead><tr><th>Nombre</th><th>Cuenta</th><th>Correo</th><th>Rol</th><th>Último ingreso</th><th></th></tr></thead><tbody>
+  v.innerHTML = `<div class="cabecera"><h2>Usuarios</h2><a href="/#/admin?s=usuarios" target="_top">Ir a Usuarios y permisos de TRAZA</a></div>
+    <div class="aviso">Los usuarios y sus perfiles se administran en TRAZA: <b>Administración › Usuarios y permisos</b>. Un Administrador de TRAZA es administrador aquí (aprueba pruebas); un Técnico, técnico.</div>
+    <section class="tarjeta tabla-env"><table><thead><tr><th>Nombre</th><th>Cuenta</th><th>Correo</th><th>Rol</th><th>Último ingreso</th></tr></thead><tbody>
     ${lista.map(u => `<tr><td>${esc(u.nombre)}</td><td class="mono">${esc(u.cuenta)}</td><td>${esc(u.correo || '')}</td>
-      <td>${chip(u.rol === 'sin_acceso' ? 'no_aplica' : u.rol === 'tecnico' ? '' : 'info', ROL[u.rol])}</td><td>${u.ultima ? fFecha(u.ultima) : '<span class="tenue">Nunca entró</span>'}</td>
-      <td class="fila">${editable(u) ? `<button data-editar="${esc(u.cuenta)}">Editar</button><button class="peligro" data-borrar="${esc(u.cuenta)}">Eliminar</button>` : ''}</td></tr>`).join('')}
+      <td>${chip(u.rol === 'sin_acceso' ? 'no_aplica' : u.rol === 'tecnico' ? '' : 'info', ROL[u.rol])}</td><td>${u.ultima ? fFecha(u.ultima) : '<span class="tenue">Nunca entró</span>'}</td></tr>`).join('')}
     </tbody></table></section>`;
-  const formU = u => dialogo(u ? `Editar usuario · ${u.cuenta}` : 'Agregar usuario', `<div class="form">
-      <label class="obligatorio">Cuenta de Windows<input name="cuenta" required maxlength="64" placeholder="jperez" autocomplete="off" ${u ? `value="${esc(u.cuenta)}" readonly` : ''}></label>
-      <label class="obligatorio">Nombre completo<input name="nombre" required maxlength="80" autocomplete="off" value="${esc(u && u.nombre !== u.cuenta ? u.nombre : '')}"></label>
-      <label class="obligatorio">Rol<select name="rol">${opciones(u || { rol: 'tecnico' })}</select></label></div>
-      <p class="sub">La cuenta es el usuario con el que la persona inicia sesión en Windows (lo que va antes de la @ en su correo; en su PC, el comando <span class="mono">whoami</span> la muestra).</p>`,
-    { alGuardar: async fd => {
-        if (!u && lista.some(x => x.cuenta === String(fd.get('cuenta')).trim().toLowerCase())) throw new Error('Esa cuenta ya está en la lista: use Editar.');
-        await api('api/usuarios/' + encodeURIComponent(fd.get('cuenta')), { method: 'PUT', json: { rol: fd.get('rol'), nombre: fd.get('nombre') } });
-        toast(u ? 'Usuario actualizado.' : 'Usuario agregado.'); navegar(); } });
-  $('#btnNuevoU').onclick = () => formU(null);
-  v.querySelectorAll('[data-editar]').forEach(b => b.onclick = () => formU(lista.find(x => x.cuenta === b.dataset.editar)));
-  v.querySelectorAll('[data-borrar]').forEach(b => b.onclick = async () => {
-    const u = lista.find(x => x.cuenta === b.dataset.borrar);
-    if (!confirm(`¿Eliminar a ${u.nombre} (${u.cuenta})? Solo se puede si la cuenta no tiene historial.`)) return;
-    try { await api('api/usuarios/' + encodeURIComponent(u.cuenta), { method: 'DELETE' }); toast('Usuario eliminado.'); navegar(); }
-    catch (e) { toast(e.message, true); }
-  });
 }
 
 /* ================= Rondas: informe general (solo pruebas aprobadas) y archivo del servidor · admins ================= */
@@ -924,10 +905,10 @@ async function informe(v, _, prm) {
   $('#yo').innerHTML = `<span>${esc(YO.nombre)}</span>${chip(YO.admin ? 'info' : '', ROL[YO.rol])}${YO.desarrollo ? chip('simulada', 'Desarrollo') : ''}`;
   if (YO.rol === 'sin_acceso') {
     $('#menu').hidden = true;
-    $('#vista').innerHTML = `<div class="aviso warn">Hola, ${esc(YO.nombre)}. Su cuenta (<b>${esc(YO.cuenta)}</b>) todavía no tiene acceso al Gestor CT. Pídale a un administrador que lo habilite.</div>`;
+    $('#vista').innerHTML = `<div class="aviso warn">Hola, ${esc(YO.nombre)}. Su cuenta (<b>${esc(YO.cuenta)}</b>) todavía no tiene acceso al Gestor CT. Su perfil se asigna en TRAZA (Administración › Usuarios y permisos): pídaselo a un administrador.</div>`;
     return;
   }
   document.querySelectorAll('[data-admin]').forEach(a => a.hidden = !YO.admin);
-  api('api/sincronizacion').then(s => { $('#sincro').textContent = s.ok ? `Tags sincronizados con el Gestor de Tags · ${fFecha(s.ultima_ok)}` : s.mensaje; $('#sincro').style.color = s.ok ? '' : 'var(--err)'; }).catch(() => { });
+  api('api/sincronizacion').then(s => { $('#sincro').textContent = s.ok ? `Tags sincronizados con TRAZA · ${fFecha(s.ultima_ok)}` : s.mensaje; $('#sincro').style.color = s.ok ? '' : 'var(--err)'; }).catch(() => { });
   navegar();
 })();

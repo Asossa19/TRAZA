@@ -42,6 +42,17 @@ public static class ModuloCalibraciones
     /* Página del Gestor CT: se copia al compilar a ct\wwwroot (Traza.csproj). */
     static string Wwwroot => Path.Combine(AppContext.BaseDirectory, "ct", "wwwroot");
 
+    /* Lista central de usuarios de TRAZA (25-11-2026): devuelve el rol del módulo (owner, admin, tecnico o sin_acceso) de quien hace
+       el pedido. Con esto el módulo ya no administra sus propios usuarios: su tabla «usuarios» se mantiene al día (nombres, historial
+       y listas de técnicos), pero el rol lo decide TRAZA. null = modo antiguo, con su propia tabla. */
+    public static Func<HttpContext, string?>? RolCentral { get; set; }
+    static Db? dbModulo;
+    public static string RolDeNivel(string nivel, bool owner) => owner ? "owner" : nivel switch { "administrador" => "admin", "tecnico" => "tecnico", _ => "sin_acceso" };
+    /* La lista central avisa un cambio de perfil: se refleja en la tabla usuarios del módulo. */
+    public static void Sincronizar(string cuenta, string? nombre, string? correo, string rol) => dbModulo?.Sincronizar(cuenta, nombre, correo, rol);
+    /* Usuarios del módulo con su rol, para la carga inicial de la lista central. */
+    public static List<(string cuenta, string? nombre, string? correo, string rol)> Usuarios() => dbModulo?.UsuariosTodos() ?? new();
+
 /* ---- Comandos (no levantan la web) ----
    ct-migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  copia el archivo SQLite (abierto en solo lectura) a la base de ConexionSql
                                                               y verifica tabla por tabla filas y contenido
@@ -137,6 +148,7 @@ public static void Mapear(WebApplication app)
 {
 var cfg = app.Services.GetRequiredService<Config>();
 var db = app.Services.GetRequiredService<Db>();
+dbModulo = db;
 var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);
 var root = AppContext.BaseDirectory;
 var sincro = app.Services.GetRequiredService<SincroTags>();
@@ -155,7 +167,8 @@ app.UseWhen(c => c.Request.Path.StartsWithSegments(Prefijo), rama => rama.Use(as
         var q = ctx.Request.Query["usuario"].ToString();
         if (!string.IsNullOrWhiteSpace(q)) ctx.Response.Cookies.Append("gct_dev_user", q, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict });
         var h = ctx.Request.Headers["X-Usuario-Dev"].ToString();
-        cuenta = !string.IsNullOrWhiteSpace(h) ? h : !string.IsNullOrWhiteSpace(q) ? q : ctx.Request.Cookies["gct_dev_user"] ?? cfg.UsuarioDesarrollo;
+        // Dentro de TRAZA la persona simulada es la misma del portal (cookie gestor_dev_user), para que el perfil central coincida.
+        cuenta = !string.IsNullOrWhiteSpace(h) ? h : !string.IsNullOrWhiteSpace(q) ? q : ctx.Request.Cookies["gestor_dev_user"] ?? ctx.Request.Cookies["gct_dev_user"] ?? cfg.UsuarioDesarrollo;
     }
     else
     {
@@ -164,7 +177,7 @@ app.UseWhen(c => c.Request.Path.StartsWithSegments(Prefijo), rama => rama.Use(as
         { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para el Gestor CT."); return; }
         cuenta = ctx.User.Identity!.Name;
     }
-    var u = db.Usuario(cuenta ?? "", cfg);
+    var u = db.Usuario(cuenta ?? "", cfg, RolCentral?.Invoke(ctx));
     ctx.Items["uct"] = u;
     var p = (ctx.Request.Path.Value ?? "")[Prefijo.Length..];
     if (p.StartsWith("/api/") && p != "/api/yo" && u.Rol == "sin_acceso")
@@ -205,8 +218,10 @@ g.MapGet("/api/yo", (HttpContext ctx) =>
         intervalo_dias = cfg.IntervaloDias, aviso_dias = cfg.AvisoDias, desarrollo = dev, version = Ver.Servidor, aprobar_simuladas = cfg.PermitirAprobarSimuladas });
 });
 g.MapGet("/api/usuarios", (HttpContext ctx) => U(ctx).Admin ? Results.Json(db.Q("SELECT cuenta, nombre, correo, rol, creado, ultima FROM usuarios ORDER BY CASE rol WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'tecnico' THEN 2 ELSE 3 END, nombre")) : SoloAdmin());
+const string UsuariosEnTraza = "Los usuarios y sus perfiles se administran en TRAZA: Administración › Usuarios y permisos.";
 g.MapPut("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta, UsuarioDto d) =>
 {
+    if (RolCentral != null) return Err(UsuariosEnTraza, 409);
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     cuenta = Db.CuentaCorta(cuenta);
     if (cuenta.Length is < 2 or > 64) return Err("Cuenta no válida.");
@@ -227,6 +242,7 @@ g.MapPut("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta, UsuarioDto d
 // Eliminar: solo cuentas sin historial (nunca hicieron, registraron ni revisaron nada). Con historial se les quita el acceso.
 g.MapDelete("/api/usuarios/{cuenta}", (HttpContext ctx, string cuenta) =>
 {
+    if (RolCentral != null) return Err(UsuariosEnTraza, 409);
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     cuenta = Db.CuentaCorta(cuenta);
     if (cuenta == u.Cuenta) return Err("No puede eliminar su propia cuenta.");
@@ -982,7 +998,8 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             X("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)", new { a = Ahora(), c = cuenta, ac = accion, o = objeto, d = detalle });
 
         /* ---- Usuarios ---- */
-        public Usuario Usuario(string cuentaWin, Config cfg)
+        /* rolCentral: el rol que decidió la lista central de TRAZA (owner, admin, tecnico o sin_acceso); null = el de la tabla. */
+        public Usuario Usuario(string cuentaWin, Config cfg, string? rolCentral = null)
         {
             var cuenta = CuentaCorta(cuentaWin);
             var owner = cfg.Owners.Any(o => CuentaCorta(o) == cuenta);
@@ -990,12 +1007,29 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             lock (wlock)
             {
                 using var c = Open();
-                c.Execute(@"UPDATE usuarios SET ultima=@t, rol=CASE WHEN @r='owner' THEN 'owner' WHEN rol='owner' THEN 'admin' ELSE rol END,
+                c.Execute(@"UPDATE usuarios SET ultima=@t, rol=CASE WHEN @rc IS NOT NULL THEN @rc WHEN @r='owner' THEN 'owner' WHEN rol='owner' THEN 'admin' ELSE rol END,
                     nombre=CASE WHEN @nc IS NOT NULL THEN @nc ELSE nombre END WHERE cuenta=@c;
-                    INSERT INTO usuarios (cuenta, nombre, correo, rol, creado, ultima) SELECT @c, @n, @e, @r, @t, @t WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE cuenta=@c)",
-                    new { c = cuenta, n = nombreCfg ?? cuenta, nc = nombreCfg, e = cuenta + "@" + cfg.DominioCorreo, r = owner ? "owner" : "sin_acceso", t = Ahora() });
+                    INSERT INTO usuarios (cuenta, nombre, correo, rol, creado, ultima) SELECT @c, @n, @e, COALESCE(@rc, @r), @t, @t WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE cuenta=@c)",
+                    new { c = cuenta, n = nombreCfg ?? cuenta, nc = nombreCfg, e = cuenta + "@" + cfg.DominioCorreo, r = owner ? "owner" : "sin_acceso", rc = rolCentral, t = Ahora() });
                 var r = c.QuerySingle(@"SELECT cuenta, nombre, correo, rol FROM usuarios WHERE cuenta=@c", new { c = cuenta });
                 return new Usuario(r.cuenta, r.nombre ?? cuenta, r.correo ?? "", r.rol);
+            }
+        }
+
+        /* La lista central de TRAZA cambió el perfil de alguien: la tabla del módulo lo refleja (aunque la persona nunca haya entrado). */
+        public void Sincronizar(string cuenta, string? nombre, string? correo, string rol)
+        {
+            cuenta = CuentaCorta(cuenta);
+            X(@"UPDATE usuarios SET rol=@r, nombre=COALESCE(@n, nombre) WHERE cuenta=@c;
+                INSERT INTO usuarios (cuenta, nombre, correo, rol, creado) SELECT @c, COALESCE(@n, @c), @e, @r, @t WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE cuenta=@c)",
+              new { c = cuenta, n = nombre, e = correo ?? cuenta, r = rol, t = Ahora() });
+        }
+        public List<(string cuenta, string? nombre, string? correo, string rol)> UsuariosTodos()
+        {
+            lock (wlock)
+            {
+                using var c = Open();
+                return c.Query("SELECT cuenta, nombre, correo, rol FROM usuarios").Select(r => ((string)r.cuenta, (string?)r.nombre, (string?)r.correo, (string)r.rol)).ToList();
             }
         }
 
