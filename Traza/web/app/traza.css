@@ -369,12 +369,23 @@ textarea.campo { padding: 6px 10px; border: 1px solid var(--linea-f); border-rad
 .tag-chip .enlace { font-family: var(--mono); font-size: 12px; color: var(--tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
 .tag-chip .x { border: 0; background: none; padding: 2px; border-radius: 50%; cursor: pointer; color: var(--tinta-3); display: inline-grid; }
 .tag-chip .x:hover { color: var(--critica); background: var(--critica-suave); } .tag-chip .x svg.ic { width: 13px; height: 13px; }
-.agregar { position: relative; flex: 1 1 260px; display: flex; align-items: center; }
+.agregar { position: relative; flex: 1 1 260px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.agregar > select.campo { flex: 0 1 auto; max-width: 260px; }
+.agregar .buscar-en { position: relative; flex: 1 1 240px; display: flex; align-items: center; min-width: 0; }
 .agregar .ic-buscar { position: absolute; left: 9px; color: var(--tinta-3); display: inline-grid; } .agregar .ic-buscar svg.ic { width: 15px; height: 15px; }
 .agregar input.campo { width: 100%; padding-left: 30px; }
-.sugerencias { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; list-style: none; margin: 0; padding: 4px; background: var(--panel); border: 1px solid var(--linea-f); border-radius: var(--radio); box-shadow: var(--sombra); max-height: 320px; overflow: auto; }
-.sugerencias li { display: grid; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
-.sugerencias li.sel, .sugerencias li[data-i]:hover { background: var(--acento-suave); }
+.sugerencias { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; list-style: none; margin: 0; padding: 4px; background: var(--panel); border: 1px solid var(--linea-f); border-radius: var(--radio); box-shadow: var(--sombra); max-height: min(420px, 60vh); overflow: auto; }
+.sugerencias li { display: grid; gap: 1px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.sugerencias li.sel, .sugerencias li[data-i]:not(.ya):hover { background: var(--acento-suave); }
+.sugerencias li .linea1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sugerencias li .linea1 .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sugerencias li .linea1 .chip { font-size: 10.5px; padding: 0 6px; }
+.sugerencias li .central { margin-left: auto; font-size: 11px; color: var(--tinta-3); border: 1px solid var(--linea-f); border-radius: 10px; padding: 0 6px; }
+.sugerencias li.ya { opacity: .55; cursor: default; }
+.sugerencias li.cab { display: flex; justify-content: space-between; gap: 12px; cursor: default; font-size: 11.5px; color: var(--tinta-3); position: sticky; top: -4px; background: var(--panel); border-bottom: 1px solid var(--linea); border-radius: 0; z-index: 1; }
+.sugerencias li.nada { cursor: default; }
+.sugerencias li.mas { text-align: center; color: var(--acento); font-weight: 600; }
+.sugerencias li.mas:hover { background: var(--acento-suave); }
 .graf-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .graf-controles .espacio { flex: 1; }
 .graf-controles select.campo { max-width: 260px; }

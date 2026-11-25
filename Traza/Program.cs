@@ -578,8 +578,8 @@ sit.MapGet("/hallazgos", (HttpContext ctx, string? regla, string? gravedad, stri
     NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Hallazgos(N(regla), N(gravedad), N(grupo), N(central), N(q), pagina ?? 0, porPagina ?? 100))));
 sit.MapGet("/tag/{tid}", (HttpContext ctx, string tid) =>
     NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.DeTag(tid))));
-sit.MapGet("/buscar", (HttpContext ctx, string? q, int? max) =>
-    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Buscar(q ?? "", max ?? 12))));
+sit.MapGet("/buscar", (HttpContext ctx, string? q, int? max, string? central, int? desde, bool? lista) =>
+    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Buscar(q ?? "", max ?? 12, N(central), desde ?? 0, lista ?? false))));
 sit.MapPost("/evaluar", (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;

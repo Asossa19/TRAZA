@@ -412,16 +412,22 @@ public sealed class Situacion(string cs)
     public static JsonArray ListaReglas() => ReglasJson();
 
     /* Búsqueda del portal (Ctrl+K): cada palabra debe aparecer en el nombre, la descripción, el TG-, el topic o la central, en cualquier orden. */
-    public JsonObject Buscar(string q, int max)
+    /* Búsqueda de tags vigentes. Sin texto, solo con central (o lista=true), devuelve la lista por nombre: la usa el desplegable de Gráficas.
+       desde = desplazamiento para «Mostrar más». */
+    public JsonObject Buscar(string q, int max, string? central = null, int desde = 0, bool lista = false)
     {
         var palabras = q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(6).ToList();
         var o = new JsonObject();
-        if (palabras.Count == 0) { o["total"] = 0; o["tags"] = new JsonArray(); return o; }
+        if (palabras.Count == 0 && central == null && !lista) { o["total"] = 0; o["tags"] = new JsonArray(); return o; }
         using var c = Abrir();
-        var donde = string.Join(" AND ", palabras.Select((_, i) => $"b.texto LIKE @p{i}"));
+        var condiciones = palabras.Select((_, i) => $"b.texto LIKE @p{i}").ToList();
+        if (central != null) condiciones.Add("b.central = @central");
+        var donde = condiciones.Count > 0 ? string.Join(" AND ", condiciones) : "1 = 1";
+        var orden = palabras.Count > 0 ? "CASE WHEN b.nombre COLLATE Modern_Spanish_CI_AI LIKE @p0 THEN 0 ELSE 1 END, LEN(b.nombre), b.nombre" : "b.nombre";
         var sql = $@"
             WITH b AS (
               SELECT t.tid, h.nombre, JSON_VALUE(v.atributos, '$.Description') AS descripcion, cl.central, s.estado AS salud, tp.nombre AS topic, h.estado,
+                     JSON_VALUE(v.atributos, '$.Unit') AS unidad,
                      -- Sin distinguir mayúsculas ni tildes (las columnas de IDs usan intercalación binaria).
                      CONCAT(h.nombre COLLATE Modern_Spanish_CI_AI, ' ', JSON_VALUE(v.atributos, '$.Description') COLLATE Modern_Spanish_CI_AI, ' ',
                             t.tid COLLATE Modern_Spanish_CI_AI, ' ', tp.nombre COLLATE Modern_Spanish_CI_AI, ' ', cl.central COLLATE Modern_Spanish_CI_AI) COLLATE Modern_Spanish_CI_AI AS texto
@@ -431,12 +437,13 @@ public sealed class Situacion(string cs)
               LEFT JOIN catalogo.salud s ON s.num = t.num
               LEFT JOIN catalogo.infra_version tp ON tp.tipo = 'topic' AND tp.hasta IS NULL AND tp.clave = TRY_CAST(JSON_VALUE(v.atributos, '$.TopicKey') AS int)
               WHERE h.estado = 'vigente')
-            SELECT COUNT(*) OVER () AS total, b.tid, b.nombre, b.descripcion, b.central, b.salud, b.topic FROM b WHERE {donde}
-            ORDER BY CASE WHEN b.nombre COLLATE Modern_Spanish_CI_AI LIKE @p0 THEN 0 ELSE 1 END, LEN(b.nombre), b.nombre
-            OFFSET 0 ROWS FETCH NEXT {Math.Clamp(max, 1, 50)} ROWS ONLY";
+            SELECT COUNT(*) OVER () AS total, b.tid, b.nombre, b.descripcion, b.central, b.salud, b.topic, b.unidad FROM b WHERE {donde}
+            ORDER BY {orden}
+            OFFSET {Math.Max(0, desde)} ROWS FETCH NEXT {Math.Clamp(max, 1, 100)} ROWS ONLY";
         using var k = Cmd(c, sql);
         for (var i = 0; i < palabras.Count; i++)
             k.Parameters.Add($"@p{i}", SqlDbType.NVarChar, 200).Value = "%" + palabras[i].Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
+        if (central != null) k.Parameters.Add("@central", SqlDbType.NVarChar, 40).Value = central;
         var a = new JsonArray(); var total = 0;
         using (var rd = k.ExecuteReader())
             while (rd.Read())
@@ -446,6 +453,7 @@ public sealed class Situacion(string cs)
                 {
                     ["tid"] = rd.GetString(1), ["nombre"] = rd.GetString(2), ["descripcion"] = rd.IsDBNull(3) ? null : rd.GetString(3),
                     ["central"] = rd.IsDBNull(4) ? null : rd.GetString(4), ["salud"] = rd.IsDBNull(5) ? null : rd.GetString(5), ["topic"] = rd.IsDBNull(6) ? null : rd.GetString(6),
+                    ["unidad"] = rd.IsDBNull(7) ? null : rd.GetString(7),
                 });
             }
         o["total"] = total; o["tags"] = a;

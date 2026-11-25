@@ -4,7 +4,7 @@
 // - Marcas sobre la línea de tiempo: cambios de configuración, alertas y pruebas de calibración (Gestor CT).
 // - Resumen del rango por tag, tiempo real (Live cada 5 s, compartido), vistas guardadas, exportar CSV y PNG,
 //   lista de seguimiento y pedidos a la cola de rangos largos. Usa la API de gráficas que ya existía (sin cambios).
-import { $, esc, fmt, fecha, api, icono, avisar, cargarEcharts } from "../comun.js";
+import { $, esc, fmt, fecha, api, icono, avisar, cargarEcharts, chipSalud, listasClasificacion } from "../comun.js";
 import { abrirFicha } from "../ficha.js";
 
 const RANGOS = [[1, "1 h"], [6, "6 h"], [24, "24 h"], [168, "7 d"], [720, "30 d"]];
@@ -14,6 +14,7 @@ const MARCA = { cambio: ["Cambio", "#7a5cc2"], alerta: ["Alerta", "#d0661a"], ca
 const cliente = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
 let raiz, tids = [], rango = { horas: 6 }, vivo = false, datos = null, marcas = [], ec = null, g = null, sondeo = null, ultimoVivo = 0, vistas = [];
 let alTema, alVisible, tempo, verMarcas = true, ro = null;
+let centrales = null, central = localStorage.getItem("traza-graf-central") || "";   // filtro del desplegable de tags
 
 const oscuro = () => document.documentElement.dataset.tema === "oscuro";
 const color = i => PALETA[oscuro() ? "oscuro" : "claro"][i % 8];
@@ -72,6 +73,12 @@ export default {
     alTema = () => { if (g) { g.dispose(); g = null; } dibujar(); pintarTags(); };
     alVisible = () => { if (document.hidden) detenerVivo(); else if (vivo) cargar(); };
     addEventListener("traza-tema", alTema); document.addEventListener("visibilitychange", alVisible);
+    // Centrales del filtro: las que de verdad tienen tags (con cuántos), con el nombre de la lista de clasificación.
+    Promise.all([api("/api/situacion"), listasClasificacion().catch(() => ({}))]).then(([s, l]) => {
+      const nombres = Object.fromEntries((l.CENTRAL || []).map(c => [c.codigo, c.descripcion]));
+      centrales = (s.centrales || []).filter(c => c.central).map(c => ({ codigo: c.central, descripcion: nombres[c.central] || "", tags: c.tags }));
+      const sel = $("#g-central", raiz); if (sel) { sel.innerHTML = opcionesCentral(); sel.value = central; }
+    }).catch(() => { });
     ec = await cargarEcharts();
     cargarVistas(); cargarSeguimiento(); cargarPedidos();
     await cargar();
@@ -104,25 +111,59 @@ function pintarTags() {
     const s = datos?.series.find(x => x.tid === tid);
     return `<span class="tag-chip" style="--c:${color(i)}"><span class="punto"></span><button type="button" class="enlace" data-ficha="${tid}" title="Abrir la ficha">${esc(s?.nombre || tid)}</button>
       ${s?.unidad ? `<span class="tenue">${esc(s.unidad)}</span>` : ""}<button type="button" class="x" data-quitar="${tid}" aria-label="Quitar ${esc(s?.nombre || tid)}">${icono("cerrar")}</button></span>`;
-  }).join("") + (tids.length < 8 ? `<div class="agregar"><span class="ic-buscar">${icono("buscar")}</span><input class="campo" id="g-buscar" placeholder="${tids.length ? "Agregar otro tag…" : "Agregar un tag: nombre, TG-, descripción o topic"}" autocomplete="off" spellcheck="false"><ul class="sugerencias oculto" id="g-sug"></ul></div>` : '<span class="tenue">Máximo 8 tags por gráfica.</span>');
+  }).join("") + (tids.length < 8 ? `<div class="agregar">
+      <select class="campo" id="g-central" aria-label="Central" title="Filtrar la lista por central">${opcionesCentral()}</select>
+      <div class="buscar-en"><span class="ic-buscar">${icono("buscar")}</span><input class="campo" id="g-buscar" role="combobox" aria-expanded="false" aria-controls="g-sug"
+        placeholder="${tids.length ? "Agregar otro tag…" : "Agregar un tag: elija de la lista o escriba nombre, TG-, descripción o topic"}" autocomplete="off" spellcheck="false">
+      <ul class="sugerencias oculto" id="g-sug" role="listbox"></ul></div></div>` : '<span class="tenue">Máximo 8 tags por gráfica.</span>');
   cont.querySelectorAll("[data-quitar]").forEach(b => b.onclick = () => { tids = tids.filter(x => x !== b.dataset.quitar); cargar(); });
   cont.querySelectorAll("[data-ficha]").forEach(b => b.onclick = () => abrirFicha(b.dataset.ficha));
-  const inp = $("#g-buscar", cont), sug = $("#g-sug", cont); if (!inp) return;
-  let res = [], sel = 0, pedido = 0;
-  const pintarSug = () => { sug.innerHTML = res.map((t, i) => `<li class="${i === sel ? "sel" : ""}" data-i="${i}"><span class="mono">${esc(t.nombre)}</span><span class="tenue">${esc(t.descripcion || "")}${t.central ? " · " + esc(t.central) : ""}</span></li>`).join("")
-      || `<li class="tenue">Ningún tag coincide.</li>`; sug.classList.remove("oculto");
-    sug.querySelectorAll("li[data-i]").forEach(li => li.onmousedown = e => { e.preventDefault(); agregar(res[+li.dataset.i].tid); }); };
-  inp.oninput = () => { clearTimeout(tempo); tempo = setTimeout(async () => {
-    const q = inp.value.trim(); if (q.length < 2) { sug.classList.add("oculto"); return; }
-    const n = ++pedido; try { const r = await api("/api/situacion/buscar?" + new URLSearchParams({ q, max: 10 })); if (n !== pedido) return; res = r.tags.filter(t => !tids.includes(t.tid)); sel = 0; pintarSug(); } catch { }
-  }, 180); };
-  inp.onkeydown = e => {
-    if (e.key === "ArrowDown") { sel = Math.min(sel + 1, res.length - 1); pintarSug(); e.preventDefault(); }
-    else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); pintarSug(); e.preventDefault(); }
-    else if (e.key === "Enter" && res[sel]) agregar(res[sel].tid);
-    else if (e.key === "Escape") { sug.classList.add("oculto"); e.stopPropagation(); }
+  const inp = $("#g-buscar", cont), sug = $("#g-sug", cont), selC = $("#g-central", cont); if (!inp) return;
+  selC.value = central;
+  // Desplegable: al entrar al campo se abre la lista (por nombre) de la central elegida; lo que se escribe la filtra. 50 por vez.
+  let res = [], total = 0, sel = 0, pedido = 0, abierta = false;
+  const libre = i => res[i] && !tids.includes(res[i].tid);
+  const cerrar = () => { abierta = false; sug.classList.add("oculto"); inp.setAttribute("aria-expanded", "false"); };
+  const pintarSug = () => {
+    const nomC = central ? (centrales?.find(c => c.codigo === central)?.descripcion || central) : "todas las centrales";
+    sug.innerHTML = `<li class="cab"><span>${fmt(total)} tag${total === 1 ? "" : "s"} · ${esc(nomC)}</span><span>${inp.value.trim() ? "filtrados por «" + esc(inp.value.trim()) + "»" : "por nombre"}</span></li>`
+      + (res.map((t, i) => { const ya = tids.includes(t.tid);
+        return `<li class="${i === sel ? "sel" : ""}${ya ? " ya" : ""}" data-i="${i}" role="option" aria-selected="${i === sel}" ${ya ? 'aria-disabled="true"' : ""}>
+          <span class="linea1"><span class="mono">${esc(t.nombre)}</span>${t.unidad && t.unidad !== "None" ? `<span class="tenue">${esc(t.unidad)}</span>` : ""}
+            ${t.salud && t.salud !== "ok" ? chipSalud(t.salud) : ""}${ya ? '<span class="chip">en la gráfica</span>' : ""}${!central && t.central ? `<span class="central">${esc(t.central)}</span>` : ""}</span>
+          <span class="tenue">${esc(t.descripcion || "Sin descripción")}</span></li>`; }).join("")
+      || `<li class="nada tenue">Ningún tag coincide${central ? " en esta central" : ""}.</li>`)
+      + (res.length < total ? `<li class="mas" data-mas>Mostrar ${Math.min(50, total - res.length)} más (van ${fmt(res.length)} de ${fmt(total)})</li>` : "");
+    abierta = true; sug.classList.remove("oculto"); inp.setAttribute("aria-expanded", "true");
+    sug.querySelectorAll("li[data-i]").forEach(li => li.onmousedown = e => { e.preventDefault(); if (libre(+li.dataset.i)) agregar(res[+li.dataset.i].tid); });
+    const m = sug.querySelector("[data-mas]"); if (m) m.onmousedown = e => { e.preventDefault(); pedir(true); };
+    sug.querySelector("li.sel")?.scrollIntoView({ block: "nearest" });
   };
-  inp.onblur = () => setTimeout(() => sug.classList.add("oculto"), 150);
+  const pedir = async (mas = false) => {
+    const n = ++pedido;
+    try {
+      const r = await api("/api/situacion/buscar?" + new URLSearchParams({ q: inp.value.trim(), central, lista: true, max: 50, desde: mas ? res.length : 0 }));
+      if (n !== pedido || document.activeElement !== inp) return;
+      total = r.total; if (mas) res = res.concat(r.tags); else { res = r.tags; sel = Math.max(0, res.findIndex((_, i) => libre(i))); }
+      pintarSug();
+    } catch { }
+  };
+  const mover = d => { for (let i = sel + d; i >= 0 && i < res.length; i += d) if (libre(i)) { sel = i; break; } pintarSug(); };
+  inp.onfocus = () => pedir();
+  inp.onclick = () => { if (!abierta) pedir(); };
+  inp.oninput = () => { clearTimeout(tempo); tempo = setTimeout(() => pedir(), 180); };
+  selC.onchange = () => { central = selC.value; localStorage.setItem("traza-graf-central", central); inp.focus(); pedir(); };
+  inp.onkeydown = e => {
+    if (e.key === "ArrowDown") { if (!abierta) pedir(); else mover(1); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { mover(-1); e.preventDefault(); }
+    else if (e.key === "Enter" && libre(sel)) { e.preventDefault(); agregar(res[sel].tid); }
+    else if (e.key === "Escape" && abierta) { cerrar(); e.stopPropagation(); }
+  };
+  inp.onblur = () => setTimeout(() => { if (document.activeElement !== inp) cerrar(); }, 150);
+}
+function opcionesCentral() {
+  const actual = central && !(centrales || []).some(c => c.codigo === central) ? `<option value="${esc(central)}">${esc(central)}</option>` : "";
+  return `<option value="">Todas las centrales</option>` + actual + (centrales || []).map(c => `<option value="${esc(c.codigo)}">${esc(c.codigo)}${c.descripcion ? " · " + esc(c.descripcion) : ""} (${fmt(c.tags)})</option>`).join("");
 }
 function agregar(tid) { if (tids.includes(tid) || tids.length >= 8) return; tids.push(tid); cargar().then(() => $("#g-buscar", raiz)?.focus()); }
 
