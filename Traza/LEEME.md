@@ -88,7 +88,7 @@
 > - Comandos del módulo: `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
 > - `Gestor:Calibraciones` (lectura de calibraciones para la ficha y las gráficas) apunta a `…/ct`. La Estación de la rama apunta a `http://localhost:5070/ct`.
 >
-> **Usuarios centrales y barra superior (25-11-2026, rama `portal`; falta publicarlo en producción).**
+> **Usuarios centrales y barra superior (25-11-2026, publicado en producción a las 08:40; registro en `..\docs\PASO_A_PRODUCCION.md`).**
 > - **Un solo lugar para los usuarios:** Administración › **Usuarios y permisos** (`/api/acceso`). Reemplaza la lista de Calibraciones y el botón «Acceso» del Taller.
 >   - **Dos perfiles:** *Administrador* (todo TRAZA; en Calibraciones aprueba pruebas) y *Técnico* (Calibraciones y el Taller, sin aprobar). Cualquier otra cuenta del dominio entra solo al Taller de nombres.
 >   - Solo el Owner da o quita *Administrador*; nadie cambia su propio perfil ni el del Owner. Cada cambio queda en la bitácora (`acceso.cambio`).
@@ -103,7 +103,7 @@
 >   - Calibraciones y el Taller, dentro del portal, siguen el tema de TRAZA (`?tema=` y mensajes) y ya no muestran su marca, su usuario ni su botón de tema.
 > - **Probado** en 5070 con `GestorTags_prueba`/`GestorCT_prueba` y usuarios simulados: Owner, administrador no Owner, técnico y cuenta sin perfil, en la API y en la página.
 >
-> **Paso a producción: HECHO el 25-11-2026 a las 07:46.** TRAZA corre en http://localhost:5080 desde `Trazapublicar` (PID 55116), en lugar del Gestor de Tags y del servidor del Gestor CT. La guía y el registro están en [`..\docs\PASO_A_PRODUCCION.md`](../docs/PASO_A_PRODUCCION.md).
+> **Paso a producción: HECHO el 25-11-2026 a las 07:46.** TRAZA corre en http://localhost:5080 desde `Traza\publicar` (PID 30860 desde la publicación del 25-11-2026, 08:40), en lugar del Gestor de Tags y del servidor del Gestor CT. La guía y el registro están en [`..\docs\PASO_A_PRODUCCION.md`](../docs/PASO_A_PRODUCCION.md).
 > - `appsettings.Produccion.json` tiene la configuración de esta PC: entorno `Produccion`, puerto 5080, bases reales, HISTORIAN03 activo y las carpetas de siempre.
 > - Scripts en `produccion\`:
 >   - `arrancar.ps1`, con `-Ensayo` para el puerto 5079 y las copias `_ensayo`;

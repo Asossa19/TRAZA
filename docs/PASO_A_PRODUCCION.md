@@ -141,3 +141,21 @@ Pendiente:
 - Una prueba real o simulada desde la Estación.
 - El paso 9, unir `portal` en `main`, cuando TRAZA lleve unos días estable.
 - La instancia de desarrollo (5070) quedó detenida. Se levanta con `Traza\iniciar.ps1` cuando haga falta.
+
+## Publicación · usuarios centrales y barra superior · 25-11-2026, 08:32–08:40 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. No se reinició: sigue en `…:5080/ct` |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261125_0832\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (632 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct`, en la misma carpeta |
+| 3 | `detener.ps1 -Que traza` (PID 55116), `publicar.ps1` con la rama `portal` en el commit `30e3bd2` y `arrancar.ps1`. **TRAZA en producción, PID 30860.** Estuvo fuera de servicio 21 s. Esquema de `GestorTags` en v9. Carga inicial de la lista central: 3 personas |
+| 4 | Comparación: 16 de 18 iguales en TRAZA y 842 de 843 en `/ct`. Las 3 diferencias son las esperadas: `p3_config/admins` ahora sale de la lista central (y queda al final de `p3_config`), y en Calibraciones Marcelo Morales pasó de técnico a administrador |
+| 5 | La Estación responde a través de su puente con el usuario Owner y el servidor 1.1.0. Administración › Usuarios y permisos revisada en el navegador |
+
+**Efecto de unir las listas (para que lo revise el responsable):**
+- Marcelo Morales era administrador del Taller y técnico en Calibraciones. Ahora es Administrador en todo: puede aprobar pruebas.
+- Marco Aurelio Leiton era administrador en Calibraciones. Ahora también lo es en el Taller y en el resto del portal.
+- Si alguno debe ser Técnico, el Owner lo cambia en Administración › Usuarios y permisos.
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `5168337` y arrancar. El esquema v9 solo agrega tablas (`acceso.*`): la versión anterior funciona con la base así. En Calibraciones, el rol de Marcelo Morales quedaría en administrador hasta cambiarlo a mano.
