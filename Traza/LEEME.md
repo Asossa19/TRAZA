@@ -60,6 +60,19 @@
 > - **Resumen del rango** por tag: último valor, mínimo, máximo, promedio y % de datos buenos.
 > - Vistas guardadas (formulario propio, sin ventanas del navegador), exportar CSV (Excel en español) y PNG, pedidos a la cola y **lista de seguimiento**, que pasa aquí desde Administración.
 > - **Se retiró `/graficas`:** redirige a `/#/graficas` y conserva los parámetros, así que los enlaces viejos siguen sirviendo. Se borró `web\graficas.html`. ECharts se sigue sirviendo en `/graficas/echarts.min.js`.
+>
+> **Etapa T5 (24-11-2026): Taller de nombres aislado y acceso.**
+> - **`/taller`** muestra solo el **Taller de nombres**: estructura y diccionarios, clasificación de los tags y revisión de cambios. Conserva los borradores por persona.
+>   - Lo hace `web\taller.js`, que el servidor agrega a la página después de `</main>` sin modificar el archivo de la página.
+>   - Arriba del Taller hay una franja de **documentación**:
+>     - la base del renombre: nomenclatura actual, Propuestas 1 y 2, anexos;
+>     - la situación al 29-10-2026 en la que se basaron: resumen, arquitectura, centrales, diccionario, diagnóstico.
+>   - Cada documento tiene «Volver al Taller de nombres». Ya no son pestañas principales.
+>   - El reporte original sigue sin cambios en `Tags_Historian\reportes\` como documento del 29-10.
+> - **Administración › Acceso:** quién entra a TRAZA.
+>   - Muestra el Owner, que está en la configuración, y los administradores, que están en `p3_config/admins`, la misma lista que usa el Taller.
+>   - El Owner agrega con la cuenta de Windows o el correo (acepta `DOMINIO\cuenta`) y quita. Los demás administradores la ven sin poder cambiarla.
+> - `/api/portal` agrega `correo`, `uid`, `owners` y `dominio`.
 > - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.

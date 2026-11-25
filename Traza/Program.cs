@@ -263,6 +263,10 @@ IResult PaginaTaller(HttpContext ctx)
         html = i >= 0 ? html.Insert(i + 6, tag) : tag + html;
         // TRAZA T2: el Taller ya no lleva dentro las pestañas «Catálogo vivo» y «Gráficas» (web/pestanas.html e integracion.js
         // se retiraron): todo eso vive en el portal.
+        // TRAZA T5: web/taller.js, justo después de </main> y antes del código de la página, deja el Taller de nombres como
+        // única pestaña principal y el resto como su documentación. El archivo de la página no se modifica.
+        var finMain = html.LastIndexOf("</main>", StringComparison.OrdinalIgnoreCase);
+        if (finMain > 0) html = html.Insert(finMain + 7, "<script src=\"/taller.js\"></script>");
         pageCache = html; pageTime = t;
     }
     ctx.Response.Headers.CacheControl = "no-cache";
@@ -273,6 +277,11 @@ IResult PaginaTaller(HttpContext ctx)
     return Results.Content(pageCache, "text/html; charset=utf-8");
 }
 if (dev) app.MapGet("/prueba/{n}.js", (string n) => Regex.IsMatch(n, "^[a-z0-9_]{1,40}$") && File.Exists(Abs("datos/pruebas/" + n + ".js")) ? Results.File(Abs("datos/pruebas/" + n + ".js"), "text/javascript; charset=utf-8") : Results.NotFound());
+app.MapGet("/taller.js", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return Results.File(Path.Combine(AppContext.BaseDirectory, "web", "taller.js"), "text/javascript; charset=utf-8");
+});
 app.MapGet("/claude-local.js", (HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-cache";
@@ -485,7 +494,8 @@ app.MapGet("/api/portal", (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
     var u = U(ctx);
-    return Results.Json(new { nombre = u.Nombre, cuenta = u.Cuenta, owner = u.Owner, calibraciones = cfg.Calibraciones, catalogoVivo = catDatos != null });
+    return Results.Json(new { nombre = u.Nombre, cuenta = u.Cuenta, correo = u.Correo, uid = u.Uid, owner = u.Owner, owners = cfg.Owners, dominio = cfg.DominioCorreo,
+        calibraciones = cfg.Calibraciones, catalogoVivo = catDatos != null });
 });
 var sit = app.MapGroup("/api/situacion");
 sit.MapGet("", (HttpContext ctx) =>

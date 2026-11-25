@@ -15,7 +15,7 @@ const AREAS = [
   { rotulo: "Herramientas" },
   { id: "calibraciones", titulo: "Calibraciones", sub: "Gestor CT · sensores, pruebas y rondas (se une a TRAZA en T6)", icono: "calibraciones", externo: true },
   { id: "taller", titulo: "Taller de nombres", sub: "Propuesta de nombres para el renombre futuro", icono: "taller", marco: "/taller", sinTema: true },
-  { id: "admin", titulo: "Administración", sub: "Revisiones de HISTORIAN03, lista de seguimiento y bitácora de consultas", icono: "admin", vista: () => import("./vistas/admin.js") },
+  { id: "admin", titulo: "Administración", sub: "Revisiones de HISTORIAN03, bitácora de consultas y acceso", icono: "admin", vista: () => import("./vistas/admin.js") },
 ];
 const porId = Object.fromEntries(AREAS.filter(a => a.id).map(a => [a.id, a]));
 const portal = { yo: null };

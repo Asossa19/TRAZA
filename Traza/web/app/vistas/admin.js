@@ -1,21 +1,18 @@
-// TRAZA · vista Administración (T2): revisiones de HISTORIAN03 (con «Revisar ahora») y bitácora de consultas.
+// TRAZA · vista Administración: revisiones de HISTORIAN03 (con «Revisar ahora»), bitácora de consultas y acceso (T5).
 // La lista de seguimiento pasó a Gráficas en T4.
 import { $, esc, fmt, fecha, hace, api, icono, avisar } from "../comun.js";
-import { abrirFicha } from "../ficha.js";
 
-const SECCIONES = [["revisiones", "Revisiones"], ["bitacora", "Bitácora de consultas"]];   // la lista de seguimiento pasó a Gráficas (T4)
-let raiz, seccion, sondeo, alCambiarTag, soloErrores = false;
+const SECCIONES = [["revisiones", "Revisiones"], ["bitacora", "Bitácora de consultas"], ["acceso", "Acceso"]];
+let raiz, seccion, sondeo, soloErrores = false;
 
 export default {
   async entrar(cont, params) {
     raiz = cont; seccion = SECCIONES.some(([s]) => s === params.get("s")) ? params.get("s") : "revisiones";
     raiz.innerHTML = `<div class="segmentos grande" id="ad-sec" role="tablist">${SECCIONES.map(([s, n]) => `<button type="button" role="tab" data-s="${s}">${n}</button>`).join("")}</div><div id="ad-cuerpo"></div>`;
     raiz.querySelectorAll("#ad-sec button").forEach(b => b.onclick = () => { seccion = b.dataset.s; mostrar(); });
-    alCambiarTag = () => { if (seccion === "seguimiento") mostrar(); };
-    addEventListener("traza-tag", alCambiarTag);
     await mostrar();
   },
-  salir() { clearTimeout(sondeo); removeEventListener("traza-tag", alCambiarTag); },
+  salir() { clearTimeout(sondeo); },
 };
 
 async function mostrar() {
@@ -24,7 +21,7 @@ async function mostrar() {
   raiz.querySelectorAll("#ad-sec button").forEach(b => b.setAttribute("aria-selected", b.dataset.s === seccion));
   const c = $("#ad-cuerpo", raiz);
   c.innerHTML = '<div class="cargando">Cargando…</div>';
-  try { await ({ revisiones, bitacora })[seccion](c); }
+  try { await ({ revisiones, bitacora, acceso })[seccion](c); }
   catch (e) { c.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
 }
 
@@ -90,4 +87,51 @@ async function bitacora(c) {
     <div id="bt-tabla"></div></div>`;
   $("#bt-err", c).onchange = e => { soloErrores = e.target.checked; pintar(); };
   pintar();
+}
+
+/* ---------------- Acceso (T5) ----------------
+   Quién entra a TRAZA: el Owner (en la configuración del servidor) y los administradores de p3_config/admins, la misma lista
+   que usa el Taller de nombres. Solo el Owner la cambia. Los demás usuarios del dominio entran solo al Taller. */
+async function acceso(c) {
+  const [yo, doc] = await Promise.all([api("/api/portal"), api("/api/doc?path=p3_config&id=admins")]);
+  const d = doc?.exists ? doc.data : {};
+  const correos = [...new Set((d.emails || []).map(x => String(x).toLowerCase()))].sort(), uids = [...new Set(d.uids || [])];
+  const nombres = uids.length ? await api("/api/perfiles", { metodo: "POST", cuerpo: { ids: uids } }).catch(() => ({})) : {};
+  const puede = yo.owner;
+  c.innerHTML = `<div class="tarjeta"><h2>Quién entra a TRAZA</h2>
+    <p class="suave" style="margin-top:-4px">TRAZA es solo para los administradores de Automatización. Las demás cuentas del dominio entran solo al Taller de nombres, con su borrador propio.
+      ${puede ? "" : "Solo el Owner puede cambiar esta lista."}</p>
+    <h3 class="sub-h">Owner</h3>
+    <div class="lista-nodos">${(yo.owners || []).map(o => `<span class="enlace-nodo">${icono("admin")} ${esc(o)} <span class="tenue">· en la configuración del servidor</span></span>`).join("") || '<span class="tenue">Ninguno configurado.</span>'}</div>
+    <h3 class="sub-h">Administradores <span class="chip">${fmt(correos.length + uids.length)}</span></h3>
+    <div class="seg-lista">${correos.map(x => `<div class="seg"><div><b>${esc(x)}</b>${x === yo.correo ? ' <span class="chip nuevo">usted</span>' : ""}</div>
+        ${puede ? `<button class="boton-icono borde" type="button" data-quitar-correo="${esc(x)}" title="Quitar" aria-label="Quitar a ${esc(x)}">${icono("borrar")}</button>` : ""}</div>`).join("")}
+      ${uids.map(x => `<div class="seg"><div><b>${esc(nombres[x]?.name || x)}</b> <span class="tenue mono">${esc(x)}</span><div class="desc">Identificador heredado de claude.ai</div></div>
+        ${puede ? `<button class="boton-icono borde" type="button" data-quitar-uid="${esc(x)}" title="Quitar" aria-label="Quitar">${icono("borrar")}</button>` : ""}</div>`).join("")}
+      ${correos.length + uids.length ? "" : '<div class="vacio">Todavía no hay administradores aparte del Owner.</div>'}</div>
+    ${puede ? `<form class="form-vista" id="ac-form" style="margin-top:12px" novalidate><input class="campo" name="cuenta" placeholder="Cuenta de Windows o correo (p. ej. jperez o jperez@${esc(yo.dominio)})" autocomplete="off" spellcheck="false">
+      <span class="error oculto"></span><button class="boton primario" type="submit">${icono("mas")} Agregar administrador</button></form>` : ""}</div>`;
+  const guardar = async (emails, ids, msg) => {
+    await api("/api/doc?path=p3_config&id=admins", { metodo: "PUT", cuerpo: { ...d, emails, uids: ids, at: new Date().toISOString(), by: yo.uid } });
+    avisar(msg); mostrar();
+  };
+  c.querySelectorAll("[data-quitar-correo]").forEach(b => b.onclick = async () => {
+    const x = b.dataset.quitarCorreo;
+    if (x === yo.correo) return avisar("No puede quitarse a usted mismo desde aquí.", "error");
+    try { await guardar(correos.filter(y => y !== x), uids, `${x} ya no es administrador.`); } catch (e) { avisar(e.message, "error"); }
+  });
+  c.querySelectorAll("[data-quitar-uid]").forEach(b => b.onclick = async () => {
+    try { await guardar(correos, uids.filter(y => y !== b.dataset.quitarUid), "Administrador quitado."); } catch (e) { avisar(e.message, "error"); }
+  });
+  const f = $("#ac-form", c);
+  if (f) f.onsubmit = async e => {
+    e.preventDefault();
+    const err = $(".error", f), mal = m => { err.textContent = m; err.classList.remove("oculto"); };
+    let v = f.cuenta.value.trim().toLowerCase(); v = v.slice(v.lastIndexOf("\\") + 1);   // acepta DOMINIO\cuenta
+    if (!v) return mal("Escriba la cuenta o el correo.");
+    if (!v.includes("@")) v += "@" + yo.dominio;
+    if (!/^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(v)) return mal("Esa cuenta o correo no es válido.");
+    if (correos.includes(v)) return mal("Esa persona ya es administradora.");
+    try { await guardar([...correos, v].sort(), uids, `${v} ahora es administrador.`); } catch (er) { mal(er.message); }
+  };
 }
