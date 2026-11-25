@@ -87,6 +87,14 @@
 > - El `GrupoPermitido` de TRAZA no se aplica en `/ct`: los técnicos entran ahí desde la Estación con los roles del módulo.
 > - Comandos del módulo: `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
 > - `Gestor:Calibraciones` (lectura de calibraciones para la ficha y las gráficas) apunta a `…/ct`. La Estación de la rama apunta a `http://localhost:5070/ct`.
+>
+> **Paso a producción (preparado el 24-11-2026):** la guía está en [`..\docs\PASO_A_PRODUCCION.md`](../docs/PASO_A_PRODUCCION.md).
+> - `appsettings.Produccion.json` tiene la configuración de esta PC: entorno `Produccion`, puerto 5080, bases reales, HISTORIAN03 activo y las carpetas de siempre.
+> - Scripts en `produccion\`:
+>   - `arrancar.ps1`, con `-Ensayo` para el puerto 5079 y las copias `_ensayo`;
+>   - `detener.ps1`;
+>   - `capturar.ps1`, que captura y compara respuestas.
+> - **Ensayo general:** 18 de 18 respuestas del Gestor de Tags y 843 de 843 del Gestor CT, iguales a la producción actual.
 > - En el resto de este documento, «Gestor» y el puerto 5080 se refieren al Gestor de Tags real, que corre desde `main`. Los comandos de la rama `portal` se ejecutan con `Traza.exe` o `dotnet run --` en `Traza\`.
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.

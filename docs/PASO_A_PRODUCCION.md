@@ -1,0 +1,124 @@
+# TRAZA · Paso a producción en esta PC
+
+**Preparado:** 24-11-2026 · **Rama:** `portal` · **Cuándo:** el día y la hora que apruebe el responsable.
+
+TRAZA reemplaza a dos programas que hoy corren desde `main`:
+
+| Hoy | Puerto | Después |
+|---|---|---|
+| Gestor de Tags (`Proyectos\Tags_Historian\gestor\…\GestorTags.exe`) | 5080 | **TRAZA** en el mismo puerto 5080: portal en `/`, Taller en `/taller`, API v1 igual |
+| Gestor CT, servidor (`Proyectos\GestorCT\Servidor\…\GestorCT.Servidor.exe`) | 5082 | Módulo Calibraciones de TRAZA en **`http://localhost:5080/ct`** |
+| Estación del pozo (`Proyectos\GestorCT\Estacion`) | 5081 | Sigue igual; solo cambia la dirección del servidor a `…:5080/ct` |
+
+**Bases:** las mismas, `GestorTags` y `GestorCT`.
+- Al arrancar, TRAZA agrega a `GestorTags` las tablas nuevas: esquema v7 (hallazgos) y v8 (arquitectura).
+- Solo agrega tablas. El Gestor de Tags anterior sigue funcionando con la base así, por si hay que volver atrás.
+
+**Carpetas:** las de siempre.
+- Los respaldos del Gestor de Tags.
+- Los respaldos y el archivo de informes del Gestor CT.
+
+Están en `Traza\appsettings.Produccion.json`.
+
+**Cómo corre:**
+- TRAZA corre **publicado** (`Traza\publicar\Traza.exe`) desde la carpeta de la rama, `C:\Users\asossa\Documents\TRAZA`, con el entorno `Produccion`.
+- **`main` no se toca el día del cambio.** Se une a `portal` cuando TRAZA lleve unos días estable (paso 9). Hasta entonces, volver atrás es detener TRAZA y levantar los programas de antes.
+
+## Ensayo general (hecho el 24-11-2026)
+
+- **Copia de las bases:** se copiaron las bases reales a `GestorTags_ensayo` y `GestorCT_ensayo`, usando los programas actuales, que no cambian el esquema. Las dos copias se verificaron idénticas.
+- **TRAZA publicado:** corrió con la configuración de producción en el puerto 5079, sobre las copias y sin consultar HISTORIAN03 (`produccion\arrancar.ps1 -Ensayo`).
+- **Comparación con la producción actual, sin escribir nada en ella:**
+  - Gestor de Tags (`produccion\capturar.ps1`, 5080 contra 5079): **18 de 18 respuestas iguales**, incluidas la API v1 completa, el catálogo, las alertas y el Acceso.
+  - Gestor CT (`Calibraciones\pruebas\capturar_api.ps1`, 5082 contra 5079/ct): **843 de 843 respuestas iguales**.
+- **Situación con los datos reales:** 4.956 tags. 1.848 tienen algo que corregir: 389 críticos, 1.713 altos y 500 medios, más 372 de nombre.
+
+Para repetirlo: los pasos 1 y 2, cargando las copias con `importar-respaldo --reemplazar` y `ct-importar-respaldo --reemplazar` sobre las bases `_ensayo`, y después `arrancar.ps1 -Ensayo`.
+
+## El día del cambio
+
+Todo en PowerShell, en la misma ventana. Toma unos 15 minutos. Primero:
+```powershell
+$T = 'C:\Users\asossa\Documents\TRAZA\Traza'; $P = 'C:\Users\asossa\Documents\Proyectos'
+```
+
+**0. Antes de empezar**
+- Que nadie esté usando el Gestor de Tags ni el Gestor CT.
+- **Que la Estación no esté calibrando.** Abrir http://localhost:5081/api/estado y comprobar que no hay una calibración ni un barrido en curso. Si los hay, esperar.
+
+**1. Respaldo final de las dos bases** (con los programas actuales, que solo leen):
+```powershell
+$d = "$env:USERPROFILE\Documents\respaldo_cambio_traza_$(Get-Date -Format yyyyMMdd_HHmm)"; New-Item -ItemType Directory $d
+Set-Location "$P\Tags_Historian\gestor"; .\bin\Debug\net10.0\GestorTags.exe exportar "$d\gestortags.json.gz"
+Set-Location "$P\GestorCT\Servidor"; .\bin\Debug\net10.0\GestorCT.Servidor.exe exportar "$d\gestorct.json.gz"
+```
+
+**2. Captura «antes»:**
+```powershell
+powershell -File $T\produccion\capturar.ps1 -Url http://localhost:5080 -Carpeta "$d\antes_tags"
+powershell -File $T\Calibraciones\pruebas\capturar_api.ps1 -Url http://localhost:5082 -Carpeta "$d\antes_ct"
+```
+
+**3. Publicar TRAZA** (si no se publicó con lo último de `portal`):
+```powershell
+powershell -File $T\produccion\detener.ps1 -Que ensayo
+powershell -File $T\publicar.ps1
+```
+
+**4. Detener los programas anteriores:** `powershell -File $T\produccion\detener.ps1 -Que anteriores`
+
+**5. Arrancar TRAZA en producción:** `powershell -File $T\produccion\arrancar.ps1`
+- El registro queda en `$T\publicar\datos\consola.log`.
+- En el primer minuto corre la evaluación de Situación. La revisión diaria corre cuando toque: tiene la VPN y HISTORIAN03.
+
+**6. Captura «después» y comparación:**
+```powershell
+powershell -File $T\produccion\capturar.ps1 -Url http://localhost:5080 -Carpeta "$d\despues_tags"
+powershell -File $T\produccion\capturar.ps1 -Comparar "$d\antes_tags,$d\despues_tags"
+powershell -File $T\Calibraciones\pruebas\capturar_api.ps1 -Url http://localhost:5080/ct -Carpeta "$d\despues_ct"
+powershell -File $T\Calibraciones\pruebas\capturar_api.ps1 -Comparar "$d\antes_ct,$d\despues_ct"
+```
+Debe dar todo igual. Puede variar algo que haya cambiado solo entre los dos momentos, como una revisión diaria que corrió en medio.
+
+**7. La Estación apunta a TRAZA.**
+- Detenerla, solo sin calibración en curso, y volver a iniciarla con la dirección nueva.
+- `main` no se toca: la dirección se pasa al arrancar.
+
+```powershell
+$env:Servidor__Url = 'http://localhost:5080/ct'; powershell -File $P\GestorCT\Estacion\iniciar.ps1
+```
+Comprobar en la Estación que se conecta al servidor; muestra la versión 1.1.0. Opcional: enviar una prueba con el simulador.
+
+**8. Revisión a mano** en http://localhost:5080:
+- Situación, Tags, Arquitectura, Gráficas y Calibraciones;
+- el Taller en `/taller`;
+- una ficha con su calibración;
+- en el Gestor CT, que el Owner aprueba o revisa como siempre.
+
+**9. Unos días después, si todo va bien: unir `portal` en `main`.**
+- `git -C P merge --ff-only portal` (`main` no tiene cambios propios desde que se congeló el Gestor CT).
+- Al unir, `main` ya no tiene `Tags_Historian\gestor` ni `GestorCT\Servidor`. Los ejecutables viejos y sus carpetas `datos` quedan en disco, porque git no los versiona.
+- A partir de ahí la Estación se inicia con `Servidor:Url = http://localhost:5080/ct`, que ya trae su `appsettings.json` en la rama.
+
+## Vuelta atrás (mientras `main` no se haya unido)
+
+1. `powershell -File $T\produccion\detener.ps1 -Que traza`
+2. Levantar el Gestor de Tags como antes:
+   ```powershell
+   Start-Process $P\Tags_Historian\gestor\bin\Debug\net10.0\GestorTags.exe -WorkingDirectory $P\Tags_Historian\gestor -WindowStyle Hidden
+   ```
+3. Levantar el Gestor CT como antes: `powershell -File $P\GestorCT\Servidor\iniciar.ps1`, en su pestaña de terminal.
+4. Reiniciar la Estación sin la variable `Servidor__Url`, para que vuelva a 5082.
+
+Las bases no se restauran: son las mismas, y lo que se haya escrito con TRAZA queda. Solo si algo saliera mal en los datos, se cargan los respaldos del paso 1 con `importar-respaldo --reemplazar`. **Eso borra lo escrito después**, y se decide con el responsable.
+
+## En el servidor de TI (solicitud #500001123)
+
+Es el mismo paquete publicado. En `appsettings.Produccion.json` se cambian:
+- las conexiones a las bases;
+- las carpetas de red para respaldos e informes;
+- `Urls`;
+- `Gestor:Calibraciones` y `GestorCT:GestorTags:Url`, a la dirección DNS;
+- `PermitirAprobarSimuladas = false`.
+
+Las bases se mudan con `exportar`/`importar-respaldo` y `ct-exportar`/`ct-importar-respaldo`. Cada Estación apunta a `https://<nombre DNS>/ct`. Ver `Traza\FICHA_TECNICA_TI.md`.
