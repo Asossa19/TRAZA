@@ -88,7 +88,7 @@
 > - Comandos del módulo: `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
 > - `Gestor:Calibraciones` (lectura de calibraciones para la ficha y las gráficas) apunta a `…/ct`. La Estación de la rama apunta a `http://localhost:5070/ct`.
 >
-> **Paso a producción (preparado el 24-11-2026):** la guía está en [`..\docs\PASO_A_PRODUCCION.md`](../docs/PASO_A_PRODUCCION.md).
+> **Paso a producción: HECHO el 25-11-2026 a las 07:46.** TRAZA corre en http://localhost:5080 desde `Trazapublicar` (PID 55116), en lugar del Gestor de Tags y del servidor del Gestor CT. La guía y el registro están en [`..\docs\PASO_A_PRODUCCION.md`](../docs/PASO_A_PRODUCCION.md).
 > - `appsettings.Produccion.json` tiene la configuración de esta PC: entorno `Produccion`, puerto 5080, bases reales, HISTORIAN03 activo y las carpetas de siempre.
 > - Scripts en `produccion\`:
 >   - `arrancar.ps1`, con `-Ensayo` para el puerto 5079 y las copias `_ensayo`;

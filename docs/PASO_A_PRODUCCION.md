@@ -122,3 +122,22 @@ Es el mismo paquete publicado. En `appsettings.Produccion.json` se cambian:
 - `PermitirAprobarSimuladas = false`.
 
 Las bases se mudan con `exportar`/`importar-respaldo` y `ct-exportar`/`ct-importar-respaldo`. Cada Estación apunta a `https://<nombre DNS>/ct`. Ver `Traza\FICHA_TECNICA_TI.md`.
+
+## Registro del cambio · 25-11-2026, 07:44–07:55 (hecho, con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación sin conexión al pozo, sin calibración ni barrido en curso |
+| 1 | Respaldo final en `C:\Users\asossa\Documents\respaldo_cambio_traza_20261125_0744\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (632 kB), con los programas anteriores |
+| 2 | Captura «antes»: 18 respuestas del Gestor de Tags (5080) y 844 del Gestor CT (5082), en la misma carpeta |
+| 3 | Ensayo detenido; TRAZA publicado desde la rama `portal`, commit `92b1576` |
+| 4 | Detenidos el Gestor de Tags (PID 22860) y el servidor del Gestor CT (PID 14860) |
+| 5 | **TRAZA en producción**, PID 55116, http://localhost:5080. Esquema de `GestorTags` en v8. Siguió con las carpetas de respaldo de siempre (último respaldo de hacía 22 h). Primera evaluación de Situación: 2.974 hallazgos abiertos |
+| 6 | Captura «después» y comparación: **18 de 18** iguales (Gestor de Tags) y **843 de 843** iguales (Gestor CT en `/ct`) |
+| 7 | Estación reiniciada con `Servidor__Url = http://localhost:5080/ct`, en la pestaña de terminal «Estacion 5081». Su puente a `/ct` responde: usuario Owner, servidor 1.1.0 |
+| 8 | Portal revisado en el navegador. HISTORIAN03 no respondía (VPN apagada): la revisión diaria corre en cuanto se conecte la VPN (se prueba cada 15 min) |
+
+Pendiente:
+- Una prueba real o simulada desde la Estación.
+- El paso 9, unir `portal` en `main`, cuando TRAZA lleve unos días estable.
+- La instancia de desarrollo (5070) quedó detenida. Se levanta con `Traza\iniciar.ps1` cuando haga falta.
