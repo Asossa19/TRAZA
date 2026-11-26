@@ -184,3 +184,17 @@ Pendiente:
 | 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `aea70d8` y arrancar. No hay cambios de esquema.
+
+## Publicación · cola de rangos largos al momento y sin pedidos repetidos · 26-11-2026, 08:15–08:17 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. Sin revisiones en curso. En la cola, 3 pedidos iguales pendientes (N.º 1 a 3, un tag, 29 días) |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261126_0815\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (617 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct` |
+| 3 | `detener.ps1 -Que traza` (PID 51452), `publicar.ps1` con la rama `portal` en el commit `e22f96b` y `arrancar.ps1`. **TRAZA en producción, PID 40660.** Fuera de servicio 22 s |
+| 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
+
+Los pedidos N.º 1 a 3 quedaron pendientes. Los toma la copia diaria, o el próximo pedido que se haga, que arranca la cola. El N.º 2 y el N.º 3 salen de la caché.
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `443fede` y arrancar. No hay cambios de esquema.
