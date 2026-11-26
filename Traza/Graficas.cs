@@ -31,6 +31,9 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
     static readonly TimeSpan Borde = TimeSpan.FromMinutes(10);   // lo más reciente se vuelve a pedir: pueden llegar datos atrasados
     static readonly Regex Tid = new(@"^TG-\d{6}$");
     readonly SemaphoreSlim escritura = new(1, 1);
+    /* Piloto de réplica (26-11-2026): minutos que la réplica ya tiene de cada tag (num → desde, hasta, analógico). Esos minutos
+       no se piden a HISTORIAN03: los analógicos salen de replica.minuto y los discretos de sus cambios en replica.valor_discreto. */
+    public Func<IEnumerable<int>, Dictionary<int, (DateTime d, DateTime h, bool analogico)>>? CoberturaReplica { get; set; }
     SqlConnection Abrir() { var c = new SqlConnection(cs); c.Open(); return c; }
     static DateTime Piso(DateTime d) => new(d.Ticks - d.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
     static double? Num(string? s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
@@ -78,6 +81,8 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                 var ini = InicioDia(rd.GetDateTime(1), z);
                 r[rd.GetInt32(0)].Add((ini, ini.AddDays(1).AddMinutes(-1)));
             }
+        if (CoberturaReplica?.Invoke(r.Keys) is { } rep)
+            foreach (var (num, (d, h, _)) in rep) r[num].Add((d, h));
         return r;
     }
     public static DateTime InicioDia(DateTime diaLocal, TimeZoneInfo z) => DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(diaLocal.Date, DateTimeKind.Unspecified), z), DateTimeKind.Utc);
@@ -165,12 +170,17 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                 var nums = string.Join(",", graficables.Select(t => t.Num));
                 using (var u = new SqlCommand($"UPDATE series.tramo_cache SET usado = SYSUTCDATETIME() WHERE num IN ({nums}) AND hasta >= @d AND desde <= @h", c))
                 { u.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; u.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta; u.ExecuteNonQuery(); }
+                // Prioridad: réplica (resumen por minuto de los analógicos) > copia de seguimiento > caché.
                 using var k = new SqlCommand($@"
                     WITH v AS (
-                      SELECT num, minuto, prom, minimo, maximo, buena FROM series.valor_seguimiento WHERE num IN ({nums}) AND minuto >= @d AND minuto <= @h
+                      SELECT num, minuto, prom, minimo, maximo, buena FROM replica.minuto WHERE num IN ({nums}) AND minuto >= @d AND minuto <= @h
+                      UNION ALL
+                      SELECT s.num, s.minuto, s.prom, s.minimo, s.maximo, s.buena FROM series.valor_seguimiento s WHERE s.num IN ({nums}) AND s.minuto >= @d AND s.minuto <= @h
+                        AND NOT EXISTS (SELECT 1 FROM replica.minuto r WHERE r.num = s.num AND r.minuto = s.minuto)
                       UNION ALL
                       SELECT c.num, c.minuto, c.prom, c.minimo, c.maximo, c.buena FROM series.valor_cache c WHERE c.num IN ({nums}) AND c.minuto >= @d AND c.minuto <= @h
-                        AND NOT EXISTS (SELECT 1 FROM series.valor_seguimiento s WHERE s.num = c.num AND s.minuto = c.minuto))
+                        AND NOT EXISTS (SELECT 1 FROM series.valor_seguimiento s WHERE s.num = c.num AND s.minuto = c.minuto)
+                        AND NOT EXISTS (SELECT 1 FROM replica.minuto r WHERE r.num = c.num AND r.minuto = c.minuto))
                     SELECT num, DATEADD(minute, (DATEDIFF(minute, @d, minuto) / @b) * @b, @d) AS t, AVG(prom), MIN(COALESCE(minimo, prom)), MAX(COALESCE(maximo, prom)), MIN(buena)
                     FROM v GROUP BY num, DATEADD(minute, (DATEDIFF(minute, @d, minuto) / @b) * @b, @d) ORDER BY num, t", c) { CommandTimeout = 120 };
                 k.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; k.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta; k.Parameters.Add("@b", SqlDbType.Int).Value = bucket;
@@ -181,6 +191,18 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
                     a.Add(new JsonArray(Ms(DateTime.SpecifyKind(rd.GetDateTime(1), DateTimeKind.Utc)),
                         rd.IsDBNull(2) ? null : rd.GetDouble(2), rd.IsDBNull(3) ? null : rd.GetDouble(3), rd.IsDBNull(4) ? null : rd.GetDouble(4), rd.IsDBNull(5) ? null : (int)rd.GetByte(5)));
                 }
+                rd.Close();
+                // Discretos replicados: el valor de cada minuto sale de sus cambios (se mantiene el último), agrupado como el resto.
+                var rep = CoberturaReplica?.Invoke(graficables.Where(t => t.Discreto).Select(t => t.Num));
+                if (rep != null)
+                    foreach (var (num, (cd, ch, _)) in rep)
+                    {
+                        var s = cd > desde ? cd : desde; var e = ch < hasta ? ch : hasta; if (e < s) continue;
+                        var nuevos = DiscretoDesdeReplica(c, num, s, e, desde, bucket);
+                        long b0 = Ms(Cubo(s, desde, bucket)), b1 = Ms(Cubo(e, desde, bucket));
+                        var viejos = porNum.TryGetValue(num, out var p0) ? p0.Where(x => x![0]!.GetValue<long>() < b0 || x[0]!.GetValue<long>() > b1).Select(x => x!.DeepClone()) : Enumerable.Empty<JsonNode>();
+                        porNum[num] = new JsonArray(viejos.Concat(nuevos).OrderBy(x => x[0]!.GetValue<long>()).ToArray());
+                    }
             }
             foreach (var t in tags)
             {
@@ -199,6 +221,40 @@ public sealed class ServicioSeries(string cs, Gobernador gob)
         };
         if (faltan != null)
             r["faltan"] = new JsonArray(faltan.Select(x => (JsonNode)new JsonObject { ["tid"] = x.t.Tid, ["desde"] = Ms(x.d), ["hasta"] = Ms(x.h) }).ToArray());
+        return r;
+    }
+
+    static DateTime Cubo(DateTime m, DateTime desde, int bucket) => desde.AddMinutes((int)((m - desde).TotalMinutes / bucket) * bucket);
+
+    /* Puntos [t, prom, min, max, buena] de un discreto replicado entre los minutos s y e (inclusive), agrupados de a "bucket" minutos.
+       El valor de cada minuto es el último cambio hasta ese minuto (como el History cíclico que usa la caché). */
+    static IEnumerable<JsonNode> DiscretoDesdeReplica(SqlConnection c, int num, DateTime s, DateTime e, DateTime desde, int bucket)
+    {
+        double? v = null; var buena = true;
+        using (var k = new SqlCommand("SELECT TOP 1 valor, qd FROM replica.valor_discreto WHERE num = @n AND t <= @s ORDER BY t DESC", c))
+        {
+            k.Parameters.Add("@n", SqlDbType.Int).Value = num; k.Parameters.Add("@s", SqlDbType.DateTime2).Value = s;
+            using var rd = k.ExecuteReader(); if (rd.Read()) { v = rd.IsDBNull(0) ? null : rd.GetDouble(0); buena = rd.IsDBNull(1) || rd.GetInt16(1) == 192; }
+        }
+        var cambios = new List<(DateTime t, double? v, bool b)>();
+        using (var k = new SqlCommand("SELECT t, valor, qd FROM replica.valor_discreto WHERE num = @n AND t > @s AND t <= @e ORDER BY t", c))
+        {
+            k.Parameters.Add("@n", SqlDbType.Int).Value = num; k.Parameters.Add("@s", SqlDbType.DateTime2).Value = s; k.Parameters.Add("@e", SqlDbType.DateTime2).Value = e;
+            using var rd = k.ExecuteReader();
+            while (rd.Read()) cambios.Add((DateTime.SpecifyKind(rd.GetDateTime(0), DateTimeKind.Utc), rd.IsDBNull(1) ? null : rd.GetDouble(1), rd.IsDBNull(2) || rd.GetInt16(2) == 192));
+        }
+        var r = new List<JsonNode>(); var i = 0;
+        DateTime? cubo = null; double suma = 0; int n = 0; double? mn = null, mx = null; var todasBuenas = true;
+        void Cerrar() { if (cubo != null) r.Add(new JsonArray(Ms(cubo.Value), n > 0 ? suma / n : null, mn, mx, todasBuenas ? 100 : 0)); }
+        for (var m = s; m <= e; m = m.AddMinutes(1))
+        {
+            while (i < cambios.Count && cambios[i].t <= m) { v = cambios[i].v; buena = cambios[i].b; i++; }
+            var cb = Cubo(m, desde, bucket);
+            if (cubo != cb) { Cerrar(); cubo = cb; suma = 0; n = 0; mn = mx = null; todasBuenas = true; }
+            if (v != null) { suma += v.Value; n++; mn = mn == null ? v : Math.Min(mn.Value, v.Value); mx = mx == null ? v : Math.Max(mx.Value, v.Value); }
+            todasBuenas &= buena;
+        }
+        Cerrar();
         return r;
     }
 

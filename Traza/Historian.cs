@@ -97,6 +97,11 @@ public static class Plantillas
                      FROM Live l
                      WHERE l.TagName IN (SELECT TagName FROM Tag WHERE TopicKey IN ({topics}))
                        AND l.wwTimeZone = 'UTC'",
+        // Piloto de réplica (aprobado por el usuario el 26-11-2026): estado actual de los tags de una central, cada 15 s, por lotes de topics.
+        ["replica_estado"] = @"SELECT TOP 600 l.TagName, l.DateTime, l.Value, l.Quality, l.QualityDetail, l.OPCQuality
+                     FROM Live l
+                     WHERE l.TagName IN (SELECT TagName FROM Tag WHERE TopicKey IN ({topics}))
+                       AND l.wwTimeZone = 'UTC'",
     };
     /* Etapa 4 (gráficas), aprobadas por el usuario el 23-11-2026: historia a demanda (≤ 8 tags y ≤ 24 h por gráfica, 1 valor por minuto)
        y tiempo real (Live cada 5 s, una sola consulta compartida, ≤ 50 tags). {tags} = nombres del catálogo entre comillas (escapadas),
@@ -116,6 +121,20 @@ public static class Plantillas
         ["vivo_tags"] = @"SELECT TOP 60 TagName, DateTime, Value, Quality, QualityDetail
                      FROM Live
                      WHERE TagName IN ({tags}) AND wwTimeZone = 'UTC'",
+        // Piloto de réplica (aprobado por el usuario el 26-11-2026): historia incremental, cada valor guardado (Delta; sin wwResolution,
+        // que en Delta no aplica). Lotes de 50 tags y hasta 1 h por consulta (24 h solo para los conteos de la verificación nocturna).
+        // TOP: 50 tags × 1 h × 1 valor/s = 180.000; si se llega al tope, el tramo se parte en dos.
+        ["replica_delta"] = @"SELECT TOP 200000 TagName, DateTime, Value, QualityDetail, OPCQuality
+                     FROM History
+                     WHERE TagName IN ({tags})
+                       AND DateTime >= '{desde}' AND DateTime <= '{hasta}'
+                       AND wwRetrievalMode = 'Delta' AND wwTimeZone = 'UTC'",
+        ["replica_conteo"] = @"SELECT TOP 50 TagName, COUNT(*) AS filas, SUM(CASE WHEN DateTime > '{desde}' THEN 1 ELSE 0 END) AS dentro
+                     FROM History
+                     WHERE TagName IN ({tags})
+                       AND DateTime >= '{desde}' AND DateTime <= '{hasta}'
+                       AND wwRetrievalMode = 'Delta' AND wwTimeZone = 'UTC'
+                     GROUP BY TagName",
     };
     public static readonly Dictionary<string, string> Calidades = new()
     {
@@ -198,6 +217,8 @@ public sealed class Gobernador
     }
 
     public DateTime? PausaHasta { get { lock (lk) return DateTime.UtcNow < pausaHasta ? pausaHasta : null; } }
+    /* Cupos libres en este momento. La réplica solo consulta si están los dos libres: las personas van primero. */
+    public int CuposLibres => cupos.CurrentCount;
     /* Autofreno: si el tiempo medio de las últimas 10 consultas pasa de 5 s, las tareas alargan sus pausas. */
     public bool Lento { get { lock (lk) return ultimos.Count >= 3 && ultimos.Average() > 5000; } }
 

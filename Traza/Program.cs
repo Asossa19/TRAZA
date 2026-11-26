@@ -199,6 +199,10 @@ if (store is AlmacenSqlServer sqlStore)
     var csMedicion = sqlStore.Conexion;
     builder.Services.AddSingleton(sp => new SaludHistorian(csMedicion, gobernador, hcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<SaludHistorian>>()));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SaludHistorian>());
+    // Piloto de réplica casi en tiempo real (26-11-2026, docs\DISENO_PILOTO_REPLICA_CUBU.md). Apagada salvo «Replica:Activo = true».
+    var rcfg = builder.Configuration.GetSection("Replica").Get<ReplicaCfg>() ?? new ReplicaCfg();
+    builder.Services.AddSingleton(sp => new Replica(csMedicion, gobernador, hcfg, rcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<Replica>>()));
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Replica>());
 }
 
 var app = builder.Build();
@@ -519,6 +523,17 @@ cat.MapPost("/fusionar", async (HttpContext ctx) =>
     return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
 });
 var saludHist = app.Services.GetService<SaludHistorian>();
+var replica = app.Services.GetService<Replica>();
+if (series != null && replica != null) series.CoberturaReplica = replica.Cobertura;
+var rep = app.MapGroup("/api/replica");
+rep.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? (replica == null ? SinCatalogo() : Results.Json(replica.Estado())));
+rep.MapPost("/pausar", (HttpContext ctx) => !P(ctx).Owner ? Err(403, "permission_denied", "Solo el Owner.") : replica == null ? SinCatalogo()
+    : replica.Pausar(true, Quien(ctx)) is { } e1 ? Err(400, "invalid_argument", e1) : Results.Json(new { ok = true }));
+rep.MapPost("/reanudar", (HttpContext ctx) => !P(ctx).Owner ? Err(403, "permission_denied", "Solo el Owner.") : replica == null ? SinCatalogo()
+    : replica.Pausar(false, Quien(ctx)) is { } e2 ? Err(400, "invalid_argument", e2) : Results.Json(new { ok = true }));
+rep.MapPost("/verificar", (HttpContext ctx) => { if (!P(ctx).Owner) return Err(403, "permission_denied", "Solo el Owner."); if (replica == null) return SinCatalogo(); replica.VerificarAhora(); return Results.Json(new { ok = true }); });
+rep.MapPost("/tag/{num:int}/reintentar", (HttpContext ctx, int num) => NoAdmin(ctx) ?? (replica == null ? SinCatalogo()
+    : replica.Reintentar(num) is { } e3 ? Err(400, "invalid_argument", e3) : Results.Json(new { ok = true })));
 cat.MapGet("/carga", (HttpContext ctx, int? horas) => NoAdmin(ctx) ?? (saludHist == null ? SinCatalogo() : Results.Json(saludHist.Indicadores(horas ?? 24))));
 cat.MapGet("/consultas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Consultas(limite ?? 100))));
 cat.MapGet("/corridas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Corridas(limite ?? 30))));

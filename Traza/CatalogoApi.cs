@@ -30,13 +30,14 @@ public sealed class CatalogoDatos(string cs)
     /* Grupo de cada consulta para la medición de carga (26-11-2026). La misma regla, en SQL, clasifica las filas anteriores a v10. */
     public static string TipoDe(string origen, string plantilla) =>
         plantilla == "salud_historian" ? "sondeo"
+        : origen.StartsWith("réplica", StringComparison.Ordinal) ? "replica"
         : origen.StartsWith("gráfica: cola", StringComparison.Ordinal) || origen.StartsWith("cola", StringComparison.Ordinal) ? "cola"
         : origen.StartsWith("gráfica", StringComparison.Ordinal) ? "grafica"
         : origen.StartsWith("tiempo real", StringComparison.Ordinal) ? "vivo"
         : origen.StartsWith("salud", StringComparison.Ordinal) ? "salud"
         : origen.Contains("seguimiento", StringComparison.Ordinal) ? "copia"
         : "revision";
-    public const string TipoSql = @"ISNULL(tipo, CASE WHEN plantilla = 'salud_historian' THEN 'sondeo' WHEN origen LIKE N'gráfica: cola%' OR origen LIKE N'cola%' THEN 'cola'
+    public const string TipoSql = @"ISNULL(tipo, CASE WHEN plantilla = 'salud_historian' THEN 'sondeo' WHEN origen LIKE N'réplica%' THEN 'replica' WHEN origen LIKE N'gráfica: cola%' OR origen LIKE N'cola%' THEN 'cola'
         WHEN origen LIKE N'gráfica%' THEN 'grafica' WHEN origen LIKE N'tiempo real%' THEN 'vivo' WHEN origen LIKE N'salud%' THEN 'salud'
         WHEN origen LIKE N'%seguimiento%' THEN 'copia' ELSE 'revision' END)";
 

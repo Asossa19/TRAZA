@@ -1,6 +1,6 @@
 # Piloto de réplica casi en tiempo real: CUBU
 
-Diseño del 26-11-2026. **No implementado.** Cada frecuencia de consulta, el esquema y la publicación requieren la aprobación del responsable (ver «Aprobaciones»).
+Diseño del 26-11-2026. **Frecuencias aprobadas por el responsable el 26-11-2026 («Sí, así»). Implementado y probado en desarrollo con el Historian simulado** (`TrazaReplica.cs`, esquema v11, Administración › Réplica). En producción sigue apagado (`Replica:Activo = false`): cada etapa (3 y 4) se publica con su aprobación.
 
 ## Objetivo
 
@@ -151,3 +151,33 @@ La línea base de la fase de medición corre hasta el 10-12-2026. La réplica se
 | Renombres o bajas de tags en el Historian | La réplica usa el `num` del catálogo de TRAZA; la revisión diaria ya sigue renombres y bajas |
 | Cambiar la regla «sin consultas en ciclo» | Aprobación explícita, frenos automáticos, interruptor y panel de carga visible para TI |
 | Promedios por minuto distintos a los del Historian | Validación contra `AnalogSummaryHistory`. Si no coinciden, para los minutos cerrados se usa `AnalogSummaryHistory` en el repaso de cada hora |
+
+## Implementación (26-11-2026)
+
+| Pieza | Dónde |
+|---|---|
+| Plantillas `replica_estado` (`Live` por topics), `replica_delta` (`History` Delta, TOP 200.000) y `replica_conteo` | `Traza\Historian.cs` |
+| Esquema v11: `replica.tag`, `estado`, `valor_analogico` (columnstore), `valor_discreto`, `minuto`, `dia`, `control` | `Traza\AlmacenSqlServer.cs` |
+| Servicio de fondo: estado, historia, repaso, verificación, resumen por minuto, frenos, retención | `Traza\Replica.cs` |
+| Gráficas lee de la réplica (analógicos: `replica.minuto`; discretos: sus cambios) y no pide esos minutos al Historian | `Traza\Graficas.cs` |
+| API: `GET /api/replica`; `POST /api/replica/pausar`, `/reanudar` y `/verificar` (Owner); `POST /api/replica/tag/{num}/reintentar` | `Traza\Program.cs` |
+| Panel: Administración › Réplica | `web\app\vistas\admin.js` |
+| Configuración: sección `Replica` | `appsettings*.json` |
+
+**Presupuesto de la puesta al día (agregado en la prueba).** Sin tope, recuperar 24 h de 727 tags pedía unas 290 horas-tag/min durante una hora. Ahora cada ciclo gasta como máximo `PresupuestoHorasTagMin` × `HistoriaMin`, por defecto 30 × 5 = 150 horas-tag. Los lotes avanzan por turnos, empezando por el más atrasado.
+- Un ciclo normal gasta unas 85.
+- La primera carga de 24 h tarda:
+  - con 50 tags, unos 40 min;
+  - con los 727, unas 10 h.
+- Para acortarla se puede bajar `InicioHoras`.
+
+**Prueba en desarrollo (Historian simulado, 3 analógicos con un valor cada 10 s y 2 discretos):**
+- **Primera carga de 36 h:** 26.016 valores nuevos. Los resúmenes por minuto se calcularon para los 189 analógicos.
+- **Presupuesto:** con tope, 12 consultas y unas 576 horas-tag por ciclo, por turnos entre lotes.
+- **Verificación con «Verificar ahora»:**
+  - detectó la diferencia simulada en un tag (Historian 8.650 frente a 8.640 locales);
+  - volvió a traer ese día de a 1 h y no encontró valores nuevos;
+  - dejó el día marcado como «no coincide» (725 de 726).
+- **Gráficas:**
+  - 6 h de `CUBU_COMUN_TR1_KW` salieron de la réplica, con una sola consulta al Historian para el último minuto;
+  - 24 h de un discreto salieron completas de la réplica.

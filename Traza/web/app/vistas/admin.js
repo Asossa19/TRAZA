@@ -2,7 +2,7 @@
 // La lista de seguimiento pasó a Gráficas en T4.
 import { $, esc, fmt, fecha, hace, api, icono, avisar, cargarEcharts } from "../comun.js";
 
-const SECCIONES = [["usuarios", "Usuarios y permisos"], ["revisiones", "Revisiones"], ["carga", "Carga y salud de HISTORIAN03"], ["bitacora", "Bitácora de consultas"]];
+const SECCIONES = [["usuarios", "Usuarios y permisos"], ["revisiones", "Revisiones"], ["carga", "Carga y salud de HISTORIAN03"], ["replica", "Réplica"], ["bitacora", "Bitácora de consultas"]];
 let raiz, seccion, sondeo, soloErrores = false;
 
 export default {
@@ -21,7 +21,7 @@ async function mostrar() {
   raiz.querySelectorAll("#ad-sec button").forEach(b => b.setAttribute("aria-selected", b.dataset.s === seccion));
   const c = $("#ad-cuerpo", raiz);
   c.innerHTML = '<div class="cargando">Cargando…</div>';
-  try { await ({ usuarios, revisiones, carga, bitacora })[seccion](c); }
+  try { await ({ usuarios, revisiones, carga, replica, bitacora })[seccion](c); }
   catch (e) { c.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
 }
 
@@ -76,8 +76,8 @@ async function revisiones(c) {
    una vez por minuto. Umbrales provisionales: se ajustan con la línea base de dos semanas. */
 const RANGOS_CARGA = [[6, "6 h"], [24, "24 h"], [168, "7 d"], [720, "30 d"]];
 const TIPOS = { grafica: "Gráficas", cola: "Cola de rangos largos", copia: "Copia de seguimiento", revision: "Revisión diaria", salud: "Salud de los datos",
-  vivo: "Tiempo real (resumido)", sondeo: "Sondeo de salud (resumido)" };
-const ORDEN_TIPOS = ["grafica", "cola", "copia", "revision", "salud", "vivo", "sondeo"];
+  vivo: "Tiempo real (resumido)", sondeo: "Sondeo de salud (resumido)", replica: "Réplica (piloto)" };
+const ORDEN_TIPOS = ["grafica", "cola", "copia", "revision", "salud", "replica", "vivo", "sondeo"];
 // [amarillo, rojo]; «menor» = peor cuanto más bajo.
 const UMBRALES = { cpu: [50, 70], cpu_rec: [20, 40], memoria_mb: [500, 300, "menor"], p95: [3000, 10000], disco: [50, 80] };
 let horasCarga = 24, graficas = [], alTema = null, datosCarga = null;
@@ -189,6 +189,72 @@ function csvCarga() {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `carga_historian03_${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------------- Réplica (piloto, 26-11-2026, docs\DISENO_PILOTO_REPLICA_CUBU.md) ----------------
+   Copia casi en tiempo real de una central: estado actual (Live, cada 15 s) e historia exacta (History Delta, cada 5 min),
+   con repaso cada hora y verificación nocturna. Aquí se ve el atraso, la carga, el espacio y los tags aislados. */
+const TIPO_CICLO = { estado: "Estado actual", historia: "Historia", repaso: "Repaso de la hora", "verificación": "Verificación nocturna" };
+async function replica(c) {
+  const [r, yo] = await Promise.all([api("/api/replica"), api("/api/portal")]);
+  const cf = r.config, t = r.tags || {}, v = r.volumen || {}, ctl = r.control || {};
+  const min = ms => ms == null ? null : (Date.now() - ms) / 60000;
+  const atrasoHist = min(t.marca_min), atrasoEst = min(t.estado_leido);
+  const durTxt = m => m == null ? "—" : m < 1 ? "< 1 min" : m < 90 ? `${Math.round(m)} min` : m < 2880 ? `${(m / 60).toFixed(1).replace(".", ",")} h` : `${Math.round(m / 1440)} días`;
+  const n = (x, d = 0) => x == null ? "—" : (+x).toLocaleString("es-CR", { maximumFractionDigits: d });
+  const kpi = (et, valor, pie, nv) => `<div class="kpi" style="--k:${nv ? `var(--${nv})` : "transparent"}"><div class="et">${et}</div><div class="n">${valor}</div><div class="pie-k">${pie}</div></div>`;
+  const estado = !cf.activo ? { c: "var(--tinta-3)", t: `Réplica <b>desactivada</b> en la configuración (Replica:Activo) o lectura de HISTORIAN03 apagada. Central configurada: ${esc(cf.central)}.` }
+    : ctl.pausada ? { c: "var(--alta)", t: `Réplica <b>pausada</b>${ctl.por ? " por " + esc(ctl.por) : ""}${ctl.cuando ? " · " + fecha(new Date(ctl.cuando).toISOString()) : ""}.` }
+    : r.freno ? { c: "var(--alta)", t: `Frenada: ${esc(r.freno)} La historia se vuelve a intentar cada ${r.intervalo_historia} min.` }
+    : { c: "var(--bien)", t: `Réplica de <b>${esc(cf.central)}</b> en marcha: estado cada ${cf.estado_seg} s${cf.historia ? `, historia cada ${cf.historia_min} min${cf.max_tags_historia ? ` (primeros ${cf.max_tags_historia} tags)` : ""}` : " (historia apagada)"}.` };
+  const usado = v.base_mb != null ? v.base_mb / v.limite_mb * 100 : null;
+  const mbReplica = (r.tablas || []).reduce((s, x) => s + x.mb, 0);
+  c.innerHTML = `
+    <div class="estado-hist"><span class="punto" style="background:${estado.c}"></span><div>${estado.t}
+      <div class="suave">Las gráficas de los tags replicados salen de aquí, sin consultar a HISTORIAN03. Frenos: las personas van primero; se salta si la CPU de recuperación pasa de 20 %, la CPU de 70 % o las consultas se ponen lentas.</div></div>
+      ${yo.owner ? `<span class="acciones" style="margin-left:auto"><button class="boton" type="button" id="rp-verif" title="Verifica ya el día anterior (normalmente corre de madrugada)">Verificar ahora</button><button class="boton" type="button" id="rp-pausa">${ctl.pausada ? "Reanudar réplica" : "Pausar réplica"}</button></span>` : ""}</div>
+    <div class="kpis">
+      ${kpi("Tags replicados", n(t.total), `${n(t.analogicos)} analógicos · ${n(t.saltados)} aislados`, t.saltados ? "alta" : "")}
+      ${kpi("Atraso de la historia", durTxt(atrasoHist), t.sin_historia ? `${n(t.sin_historia)} tags todavía sin historia` : "el tag más atrasado", atrasoHist == null ? "" : atrasoHist > 30 ? "critica" : atrasoHist > 7 ? "alta" : "bien")}
+      ${kpi("Atraso del estado", durTxt(atrasoEst), `${n(t.con_estado)} tags con estado`, atrasoEst == null ? "" : atrasoEst > 2 ? "alta" : "bien")}
+      ${kpi("Valores en 24 h", n((v.analogicos_24h || 0) + (v.discretos_24h || 0)), `${n(v.analogicos_24h)} analógicos · ${n(v.discretos_24h)} discretos`, "")}
+      ${kpi("Carga de la réplica", n(v.horas_tag_min, 1), `horas-tag/min · ${n(v.consultas_hora)} consultas en 1 h`, v.horas_tag_min > 30 ? "alta" : "")}
+      ${kpi("Espacio", `${n(mbReplica / 1024, 2)} GB`, `réplica · base ${n(v.base_mb / 1024, 1)} de 10 GB (${n(usado, 0)} %)`, usado == null ? "" : usado > 85 ? "critica" : usado > 70 ? "alta" : "")}
+    </div>
+    <div class="rejilla-dos">
+      <div class="tarjeta"><h2>Últimos ciclos</h2>
+        ${r.ciclos.length ? `<table class="tabla"><thead><tr><th>Hora</th><th>Ciclo</th><th>Consultas</th><th>Horas-tag</th><th>Filas</th><th>Nuevas</th><th>Duración</th><th>Resultado</th></tr></thead><tbody>
+          ${r.ciclos.slice(0, 15).map(x => `<tr><td class="tenue">${new Date(x.inicio).toLocaleTimeString("es-CR")}</td><td>${esc(TIPO_CICLO[x.tipo] || x.tipo)}</td><td>${n(x.consultas)}</td><td>${n(x.horas_tag, 0)}</td><td>${n(x.filas)}</td><td>${n(x.nuevas)}</td>
+            <td>${n(x.ms / 1000, 1)} s</td><td>${chipRes(x.resultado === "saltado" ? "saltado" : x.resultado)}${x.nota ? `<div class="desc">${esc(x.nota)}</div>` : ""}</td></tr>`).join("")}</tbody></table>
+          <p class="tenue" style="margin:8px 0 0">El estado actual solo aparece aquí si un ciclo se saltó o falló; en la bitácora queda un resumen por hora.</p>`
+          : '<div class="vacio">Todavía no hay ciclos de historia.</div>'}</div>
+      <div class="tarjeta"><h2>Verificación nocturna</h2>
+        ${r.verificacion.length ? `<table class="tabla"><thead><tr><th>Día</th><th>Tags</th><th>Coinciden</th><th>Valores traídos</th></tr></thead><tbody>
+          ${r.verificacion.map(x => `<tr><td>${esc(x.dia)}</td><td>${n(x.tags)}</td><td>${x.ok === x.tags ? `<span class="chip bien">${n(x.ok)}</span>` : `<span class="chip g-alta">${n(x.ok)}</span>`}</td><td>${n(x.traidos)}</td></tr>`).join("")}</tbody></table>`
+          : '<div class="vacio">Todavía no hay verificaciones (corren de madrugada, sobre el día anterior completo).</div>'}
+        <h2 style="margin-top:14px">Espacio por tabla</h2>
+        <table class="tabla"><thead><tr><th>Tabla</th><th>Filas</th><th>MB</th></tr></thead><tbody>
+          ${(r.tablas || []).map(x => `<tr><td class="mono">${esc(x.tabla)}</td><td>${n(x.filas)}</td><td>${n(x.mb, 1)}</td></tr>`).join("")}</tbody></table></div>
+    </div>
+    ${r.aislados.length ? `<div class="tarjeta"><h2>Tags aislados <span class="chip g-alta">${r.aislados.length}</span></h2>
+      <p class="suave" style="margin-top:-4px">El Historian rechazó su consulta; se saltan hasta la verificación de la noche, que los vuelve a intentar.</p>
+      <table class="tabla"><thead><tr><th>Tag</th><th>Error</th><th>Desde</th><th></th></tr></thead><tbody>
+        ${r.aislados.map(x => `<tr><td class="mono">${esc(x.nombre)}</td><td class="suave">${esc(x.error || "")}</td><td class="tenue">${x.en ? fecha(new Date(x.en).toISOString()) : ""}</td>
+          <td><button class="boton" type="button" data-reintentar="${x.num}">Reintentar</button></td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  const bv = $("#rp-verif", c);
+  if (bv) bv.onclick = async () => { bv.disabled = true; try { await api("/api/replica/verificar", { metodo: "POST" }); avisar("Verificación del día anterior pedida: corre en unos segundos."); setTimeout(mostrar, 5000); } catch (e) { bv.disabled = false; avisar(e.message, "error"); } };
+  const bp = $("#rp-pausa", c);
+  if (bp) bp.onclick = async () => {
+    bp.disabled = true;
+    try { await api("/api/replica/" + (ctl.pausada ? "reanudar" : "pausar"), { metodo: "POST" }); avisar(ctl.pausada ? "Réplica reanudada." : "Réplica pausada."); mostrar(); }
+    catch (e) { bp.disabled = false; avisar(e.message, "error"); }
+  };
+  c.querySelectorAll("[data-reintentar]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await api(`/api/replica/tag/${b.dataset.reintentar}/reintentar`, { metodo: "POST" }); avisar("Se vuelve a intentar en el próximo ciclo."); mostrar(); }
+    catch (e) { b.disabled = false; avisar(e.message, "error"); }
+  });
+  sondeo = setTimeout(() => { if (seccion === "replica" && !document.hidden) mostrar(); }, 30000);
 }
 
 /* ---------------- Bitácora de consultas ---------------- */

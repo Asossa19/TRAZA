@@ -54,6 +54,7 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
 | Tiempo real | `Live` (hasta 50 tags, una consulta compartida) | Cada 5 s, solo mientras alguien mira | Menos de 0,5 s |
 | Copia de seguimiento | `AnalogSummaryHistory` e `History` (hasta 50 tags × 24 h) | 1 vez al día, el día anterior | 2 a 4 consultas de 0,1 a 0,3 s, con 10 s de pausa |
 | Sondeo de salud (desde el 26-11-2026) | `Live` de 38 tags de sistema del Historian (`SysTagHoursQueried`, CPU por servicio, disco, memoria, errores) | 1 vez por minuto; si falla, vuelve a probar a los 15 min | Menos de 1 s |
+| Réplica de una central (piloto, apagada hasta su aprobación) | `Live` por topics; `History` en modo Delta, lotes de 50 tags | Estado cada 15 s; historia cada 5 min, con un tope de 30 horas-tag/min; repaso cada hora; conteo de madrugada | Por debajo de 1 s cada una (medido: 727 tags × 1 h en 26 s) |
 
 Reglas del gobernador:
 - 2 consultas a la vez como máximo y 30 s de tiempo límite;

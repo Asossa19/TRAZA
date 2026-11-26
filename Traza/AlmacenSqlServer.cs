@@ -349,6 +349,42 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 11)
+        {
+            // Piloto de réplica casi en tiempo real (26-11-2026, docs\DISENO_PILOTO_REPLICA_CUBU.md). Solo agrega el esquema replica:
+            // tags replicados, estado actual, valores guardados (analógicos en columnstore, 30 días; discretos, 1 año), resumen por minuto
+            // de los analógicos (1 año), verificación diaria y control. No entra al respaldo portátil: se reconstruye desde HISTORIAN03.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "IF SCHEMA_ID('replica') IS NULL EXEC('CREATE SCHEMA replica')",
+                @"CREATE TABLE replica.tag (
+                    num int NOT NULL CONSTRAINT PK_replica_tag PRIMARY KEY, nombre nvarchar(256) NOT NULL, analogico bit NOT NULL, topic int NULL,
+                    activo bit NOT NULL CONSTRAINT DF_replica_tag_activo DEFAULT 1, agregado datetime2(3) NOT NULL,
+                    inicio datetime2(3) NULL,          -- desde cuándo hay historia copiada
+                    marca datetime2(3) NULL,           -- historia completa hasta aquí (UTC)
+                    resumen_hasta datetime2(0) NULL,   -- analógicos: minutos resumidos hasta aquí (excluido)
+                    saltado bit NOT NULL CONSTRAINT DF_replica_tag_saltado DEFAULT 0, error nvarchar(400) NULL, error_en datetime2(3) NULL)",
+                @"CREATE TABLE replica.estado (
+                    num int NOT NULL CONSTRAINT PK_replica_estado PRIMARY KEY, t datetime2(3) NULL, valor float NULL,
+                    calidad smallint NULL, qd int NULL, opc smallint NULL, leido datetime2(3) NOT NULL)",
+                @"CREATE TABLE replica.valor_analogico (num int NOT NULL, t datetime2(3) NOT NULL, valor float NULL, qd smallint NULL)",
+                "CREATE CLUSTERED COLUMNSTORE INDEX CCI_replica_valor_analogico ON replica.valor_analogico",
+                @"CREATE TABLE replica.valor_discreto (num int NOT NULL, t datetime2(3) NOT NULL, valor float NULL, qd smallint NULL,
+                    CONSTRAINT PK_replica_valor_discreto PRIMARY KEY CLUSTERED (num, t)) WITH (DATA_COMPRESSION = PAGE)",
+                @"CREATE TABLE replica.minuto (num int NOT NULL, minuto datetime2(0) NOT NULL,
+                    prom float NULL, minimo float NULL, maximo float NULL, buena tinyint NULL, n smallint NOT NULL, ultimo float NULL,
+                    CONSTRAINT PK_replica_minuto PRIMARY KEY CLUSTERED (num, minuto)) WITH (DATA_COMPRESSION = PAGE)",
+                @"CREATE TABLE replica.dia (num int NOT NULL, dia date NOT NULL, historian int NULL, local int NULL, ok bit NOT NULL,
+                    traidos int NOT NULL CONSTRAINT DF_replica_dia_traidos DEFAULT 0, verificado datetime2(3) NOT NULL,
+                    CONSTRAINT PK_replica_dia PRIMARY KEY (num, dia))",
+                @"CREATE TABLE replica.control (id tinyint NOT NULL CONSTRAINT PK_replica_control PRIMARY KEY, pausada bit NOT NULL,
+                    por nvarchar(200) NULL, cuando datetime2(3) NULL)",
+                "INSERT INTO replica.control (id, pausada) VALUES (1, 0)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (11, N'Piloto de réplica casi en tiempo real')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
