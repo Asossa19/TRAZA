@@ -328,6 +328,27 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 10)
+        {
+            // Medición de carga y salud de HISTORIAN03 (26-11-2026, docs\PLAN_MEDICION_HISTORIAN.md). Solo agrega: la carga de cada consulta
+            // en la bitácora y una fila por minuto con los tags de sistema del Historian (se conservan 90 días). No entra al respaldo portátil.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE operacion.consulta ADD tags int NULL, horas_tag decimal(12,3) NULL, espera_ms int NULL, tipo varchar(20) NULL",
+                @"CREATE TABLE operacion.salud_historian (
+                    minuto datetime2(0) NOT NULL CONSTRAINT PK_salud_historian PRIMARY KEY,   -- minuto de la lectura (UTC)
+                    minuto_consultas datetime2(0) NULL,   -- fecha de SysTagHoursQueried: cubre el minuto que termina ahí
+                    horas_tag float NULL, clientes int NULL,
+                    cpu_total real NULL, cpu_max real NULL, cpu_recuperacion real NULL, cpu_sql real NULL, cpu_almacen real NULL,
+                    disco real NULL, paginas real NULL, memoria_mb real NULL, cache_fallos real NULL,
+                    advertencias bigint NULL, errores bigint NULL, criticos bigint NULL, minutos_encendido bigint NULL,
+                    espacio_mb real NULL, valores_s real NULL, duracion_ms int NULL,
+                    extra nvarchar(max) NULL CONSTRAINT CK_salud_historian_json CHECK (extra IS NULL OR ISJSON(extra) = 1))",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (10, N'Medición de carga y salud de HISTORIAN03')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */

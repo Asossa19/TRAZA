@@ -1,6 +1,6 @@
 # Fase de medición: carga y salud de HISTORIAN03
 
-Plan del 26-11-2026. **No implementado.** Requiere la aprobación del responsable (ver «Aprobaciones»).
+Plan del 26-11-2026. **M1 a M4 implementados el 26-11-2026** (frecuencia aprobada: una vez por minuto). M5 (línea base de dos semanas) empieza al publicar.
 
 ## Para qué
 

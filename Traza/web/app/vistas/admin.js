@@ -1,8 +1,8 @@
 // TRAZA · vista Administración: usuarios y permisos (lista central), revisiones de HISTORIAN03 (con «Revisar ahora») y bitácora de consultas.
 // La lista de seguimiento pasó a Gráficas en T4.
-import { $, esc, fmt, fecha, hace, api, icono, avisar } from "../comun.js";
+import { $, esc, fmt, fecha, hace, api, icono, avisar, cargarEcharts } from "../comun.js";
 
-const SECCIONES = [["usuarios", "Usuarios y permisos"], ["revisiones", "Revisiones"], ["bitacora", "Bitácora de consultas"]];
+const SECCIONES = [["usuarios", "Usuarios y permisos"], ["revisiones", "Revisiones"], ["carga", "Carga y salud de HISTORIAN03"], ["bitacora", "Bitácora de consultas"]];
 let raiz, seccion, sondeo, soloErrores = false;
 
 export default {
@@ -12,16 +12,16 @@ export default {
     raiz.querySelectorAll("#ad-sec button").forEach(b => b.onclick = () => { seccion = b.dataset.s; mostrar(); });
     await mostrar();
   },
-  salir() { clearTimeout(sondeo); },
+  salir() { clearTimeout(sondeo); soltarGraficas(); removeEventListener("traza-tema", alTema); },
 };
 
 async function mostrar() {
-  clearTimeout(sondeo);
+  clearTimeout(sondeo); soltarGraficas();
   history.replaceState(null, "", "#/admin" + (seccion !== "usuarios" ? "?s=" + seccion : ""));
   raiz.querySelectorAll("#ad-sec button").forEach(b => b.setAttribute("aria-selected", b.dataset.s === seccion));
   const c = $("#ad-cuerpo", raiz);
   c.innerHTML = '<div class="cargando">Cargando…</div>';
-  try { await ({ usuarios, revisiones, bitacora })[seccion](c); }
+  try { await ({ usuarios, revisiones, carga, bitacora })[seccion](c); }
   catch (e) { c.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
 }
 
@@ -70,14 +70,135 @@ async function revisiones(c) {
   if (ocupado) sondeo = setTimeout(mostrar, 5000);
 }
 
+/* ---------------- Carga y salud de HISTORIAN03 (26-11-2026, docs\PLAN_MEDICION_HISTORIAN.md) ----------------
+   Lo que TRAZA le pide al Historian (horas-tag = tags × horas pedidas) frente a lo que le piden todos sus clientes (SysTagHoursQueried),
+   y cómo responde: CPU, recuperación, memoria, disco, advertencias. Todo sale de la base de TRAZA; el sondeo lee los tags de sistema
+   una vez por minuto. Umbrales provisionales: se ajustan con la línea base de dos semanas. */
+const RANGOS_CARGA = [[6, "6 h"], [24, "24 h"], [168, "7 d"], [720, "30 d"]];
+const TIPOS = { grafica: "Gráficas", cola: "Cola de rangos largos", copia: "Copia de seguimiento", revision: "Revisión diaria", salud: "Salud de los datos",
+  vivo: "Tiempo real (resumido)", sondeo: "Sondeo de salud (resumido)" };
+const ORDEN_TIPOS = ["grafica", "cola", "copia", "revision", "salud", "vivo", "sondeo"];
+// [amarillo, rojo]; «menor» = peor cuanto más bajo.
+const UMBRALES = { cpu: [50, 70], cpu_rec: [20, 40], memoria_mb: [500, 300, "menor"], p95: [3000, 10000], disco: [50, 80] };
+let horasCarga = 24, graficas = [], alTema = null, datosCarga = null;
+
+function soltarGraficas() { graficas.forEach(g => g.dispose()); graficas = []; }
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function nivel(clave, v) {
+  const u = UMBRALES[clave]; if (!u || v == null) return "";
+  const menor = u[2] === "menor";
+  return (menor ? v < u[1] : v > u[1]) ? "critica" : (menor ? v < u[0] : v > u[0]) ? "alta" : "bien";
+}
+const colorNivel = n => n ? `var(--${n})` : "transparent";
+
+async function carga(c) {
+  const d = datosCarga = await api("/api/catalogo/carga?horas=" + horasCarga);
+  const a = d.actual, s = d.sondeo;
+  const edad = a ? (Date.now() - a.minuto) / 60000 : null;
+  const estado = !s.activo ? { c: "var(--tinta-3)", t: "Lectura de HISTORIAN03 desactivada (instancia de desarrollo o «Historian:Activo = false»): no hay sondeo." }
+    : s.pausa ? { c: "var(--alta)", t: `Consultas en pausa hasta ${fecha(new Date(s.pausa).toISOString())}: el sondeo espera.` }
+    : s.proximo_intento ? { c: "var(--critica)", t: `La última lectura falló (${esc(s.ultimo_error || "")}). Se vuelve a probar a las ${new Date(s.proximo_intento).toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" })}.` }
+    : edad == null ? { c: "var(--tinta-3)", t: "Todavía no hay lecturas: la primera llega en menos de un minuto." }
+    : edad > 3 ? { c: "var(--alta)", t: `Sin lecturas nuevas desde hace ${Math.round(edad)} min.` }
+    : { c: "var(--bien)", t: `Sondeo al día: última lectura ${hace(new Date(a.minuto).toISOString())}. Una consulta a Live por minuto (38 tags de sistema).` };
+  const total = a?.horas_tag, traza = d.traza_horas_tag_min ?? 0;
+  const parte = total ? Math.min(100, traza / total * 100) : null;
+  const kpi = (et, valor, pie, nv, titulo) => `<div class="kpi" style="--k:${colorNivel(nv)}" ${titulo ? `title="${esc(titulo)}"` : ""}><div class="et">${et}</div><div class="n">${valor}</div><div class="pie-k">${pie}</div></div>`;
+  const n = (v, dec = 0, suf = "") => v == null ? "—" : (+v).toLocaleString("es-CR", { maximumFractionDigits: dec }) + suf;
+  c.innerHTML = `
+    <div class="estado-hist"><span class="punto" style="background:${estado.c}"></span><div>${estado.t}
+      <div class="suave">Horas-tag = cantidad de tags × horas pedidas: la unidad con que el Historian cuenta su carga de consultas (SysTagHoursQueried).</div></div></div>
+    <div class="kpis">
+      ${kpi("Carga total de consultas", n(total, 0), `horas-tag por minuto · TRAZA ${parte == null ? "—" : n(parte, 1, " %")}`, "", "SysTagHoursQueried: horas-tag pedidas por todos los clientes en el último minuto. TRAZA: promedio de los últimos 15 min.")}
+      ${kpi("Clientes conectados", n(a?.clientes), "SysHistoryClients", "")}
+      ${kpi("CPU total", n(a?.cpu_total, 0, " %"), `máx. de un núcleo ${n(a?.cpu_max, 0, " %")}`, nivel("cpu", a?.cpu_total))}
+      ${kpi("CPU de recuperación", n(a?.cpu_recuperacion, 0, " %"), `SQL Server ${n(a?.cpu_sql, 0, " %")}`, nivel("cpu_rec", a?.cpu_recuperacion), "Servicio que atiende las consultas de historial")}
+      ${kpi("Memoria libre", n(a?.memoria_mb, 0, " MB"), `${n(a?.paginas)} páginas/s a disco`, nivel("memoria_mb", a?.memoria_mb))}
+      ${kpi("Uso del disco", n(a?.disco, 0, " %"), `tiempo ocupado · ${n(a?.espacio_mb / 1024, 0, " GB")} libres`, nivel("disco", a?.disco))}
+      ${kpi("Duración de TRAZA (p95)", d.traza_p95_ms == null ? "—" : n(d.traza_p95_ms / 1000, 1, " s"), "el 5 % más lento, última hora", nivel("p95", d.traza_p95_ms))}
+      ${kpi("Advertencias", n(a?.advertencias_min, 1), `por minuto · ${n(a?.criticos)} críticos`, a?.criticos > 0 ? "critica" : "", "SysWarnErrCnt: diferencia entre las dos últimas lecturas")}
+    </div>
+    <div class="tarjeta"><h2>Evolución <span class="acciones">
+        <div class="segmentos" id="cg-rango">${RANGOS_CARGA.map(([h, t]) => `<button type="button" data-h="${h}" class="${h === horasCarga ? "activo" : ""}">${t}</button>`).join("")}</div>
+        <button class="boton" type="button" id="cg-csv">${icono("externo")} CSV</button></span></h2>
+      <p class="suave" style="margin-top:-4px">Un punto cada ${d.paso_min === 1 ? "minuto" : d.paso_min + " min"}. ${d.historian.length ? "" : "Sin lecturas de salud en este rango."}</p>
+      <div class="rejilla-dos">
+        <div><h3 class="sub">Horas-tag por minuto: todos los clientes y TRAZA</h3><div class="cg-graf" id="cg-g1"></div></div>
+        <div><h3 class="sub">CPU (%)</h3><div class="cg-graf" id="cg-g2"></div></div>
+        <div><h3 class="sub">Duración de las consultas de TRAZA (s)</h3><div class="cg-graf" id="cg-g3"></div></div>
+        <div><h3 class="sub">Memoria libre (MB) y advertencias por minuto</h3><div class="cg-graf" id="cg-g4"></div></div>
+      </div></div>
+    <div class="tarjeta"><h2>Consultas de TRAZA por tipo · ${RANGOS_CARGA.find(([h]) => h === horasCarga)?.[1] || horasCarga + " h"}</h2>
+      ${d.por_tipo.length ? `<table class="tabla"><thead><tr><th>Tipo</th><th>Consultas</th><th>Horas-tag</th><th>Filas</th><th>Mediana</th><th>p95</th><th>Espera por cupo</th><th>Fallas</th></tr></thead><tbody>
+        ${[...d.por_tipo].sort((x, y) => ORDEN_TIPOS.indexOf(x.tipo) - ORDEN_TIPOS.indexOf(y.tipo)).map(t => `<tr><td>${esc(TIPOS[t.tipo] || t.tipo)}</td><td>${fmt(t.consultas)}</td>
+          <td>${n(t.horas_tag, 1)}${t.sin_medir ? `<div class="desc">${fmt(t.sin_medir)} sin medir (antes del 26-11)</div>` : ""}</td><td>${fmt(t.filas)}</td>
+          <td>${n(t.p50_ms / 1000, 2, " s")}</td><td>${n(t.p95_ms / 1000, 2, " s")}</td><td>${t.espera_ms == null ? "—" : n(t.espera_ms / 1000, 2, " s")}</td>
+          <td>${t.fallas ? `<span class="chip g-critica">${fmt(t.fallas)}</span>` : "0"}</td></tr>`).join("")}</tbody></table>
+        <p class="tenue" style="margin:8px 0 0">El tiempo real y el sondeo se anotan resumidos (una fila cada 10 min o cada hora), por eso sus cantidades son de resúmenes.</p>`
+        : '<div class="vacio">Sin consultas en este rango.</div>'}</div>`;
+  c.querySelectorAll("#cg-rango button").forEach(b => b.onclick = () => { horasCarga = +b.dataset.h; mostrar(); });
+  $("#cg-csv", c).onclick = csvCarga;
+  if (!alTema) { alTema = () => { if (seccion === "carga" && datosCarga) dibujarCarga(datosCarga); }; addEventListener("traza-tema", alTema); }
+  await dibujarCarga(d);
+  sondeo = setTimeout(() => { if (seccion === "carga" && !document.hidden) mostrar(); }, 60000);
+}
+
+async function dibujarCarga(d) {
+  const ec = await cargarEcharts(); soltarGraficas();
+  const tinta = cssVar("--tinta-2"), linea = cssVar("--linea"), oscuro = document.documentElement.dataset.tema === "oscuro";
+  const pal = oscuro ? ["#7fb2ee", "#3cc3b1", "#ffa45c", "#b3a1f2", "#f0c94a", "#a6d65a", "#ff7b8a"] : ["#004F9F", "#00766f", "#d0661a", "#7a5cc2", "#b8860b", "#4f8a10", "#c4263b"];
+  const base = { animation: false, textStyle: { color: tinta, fontSize: 11 }, grid: { left: 48, right: 48, top: 28, bottom: 28 },
+    tooltip: { trigger: "axis", valueFormatter: v => v == null ? "—" : (+v).toLocaleString("es-CR", { maximumFractionDigits: 2 }) },
+    legend: { top: 0, textStyle: { color: tinta }, itemHeight: 8 },
+    xAxis: { type: "time", min: d.desde, max: d.hasta, axisLabel: { color: tinta, hideOverlap: true }, axisLine: { lineStyle: { color: linea } } } };
+  const ejeY = (nombre, extra = {}) => ({ type: "value", name: nombre, nameTextStyle: { color: tinta }, axisLabel: { color: tinta }, splitLine: { lineStyle: { color: linea, type: "dashed" } }, ...extra });
+  const crear = (id, opciones) => { const el = $("#" + id, raiz); if (!el) return; const g = ec.init(el, null, { renderer: "canvas" }); g.setOption({ ...base, ...opciones }); graficas.push(g); };
+  const pocos = d.historian.length < 3;   // con uno o dos puntos, la línea no se ve: se dibujan los puntos
+  const h = d.historian, puntos = campo => h.map(p => [p.t + d.paso_min * 30000, p[campo]]);   // al centro de cada intervalo
+  // 1 · Horas-tag: total del Historian (línea) y TRAZA por tipo (barras apiladas).
+  const tipos = ORDEN_TIPOS.filter(t => d.traza.some(x => x.tipo === t && x.horas_tag_min > 0));
+  crear("cg-g1", { color: ["#888", ...pal], yAxis: ejeY("h-tag/min"),
+    series: [{ name: "Todos los clientes", type: "line", showSymbol: pocos, data: puntos("horas_tag_min"), lineStyle: { width: 1.5 } },
+      ...tipos.map(t => ({ name: "TRAZA · " + (TIPOS[t] || t).replace(/ \(.*\)/, ""), type: "bar", stack: "traza", barMaxWidth: 10,
+        data: d.traza.filter(x => x.tipo === t).map(x => [x.t + d.paso_min * 30000, x.horas_tag_min]) }))] });
+  // 2 · CPU
+  crear("cg-g2", { color: pal, yAxis: ejeY("%", { max: v => Math.max(20, Math.ceil(v.max / 10) * 10) }),
+    series: [["CPU total", "cpu"], ["CPU de recuperación", "cpu_rec"], ["SQL Server", "cpu_sql"], ["Uso del disco", "disco"]]
+      .map(([nombre, campo]) => ({ name: nombre, type: "line", showSymbol: pocos, data: puntos(campo) })) });
+  // 3 · Duración de TRAZA: máxima y promedio por punto (sin los resúmenes).
+  const porT = new Map();
+  for (const x of d.traza.filter(x => x.tipo !== "vivo" && x.tipo !== "sondeo")) {
+    const p = porT.get(x.t) || { max: 0, suma: 0, n: 0 }; p.max = Math.max(p.max, x.ms_max); p.suma += x.ms_prom * x.consultas; p.n += x.consultas; porT.set(x.t, p);
+  }
+  const ts = [...porT.keys()].sort((a, b) => a - b);
+  crear("cg-g3", { color: [cssVar("--critica") || "#c4263b", pal[0]], yAxis: ejeY("s"),
+    series: [{ name: "La más lenta", type: "scatter", symbolSize: 5, data: ts.map(t => [t + d.paso_min * 30000, porT.get(t).max / 1000]) },
+      { name: "Promedio", type: "scatter", symbolSize: 4, data: ts.map(t => [t + d.paso_min * 30000, porT.get(t).suma / porT.get(t).n / 1000]) }] });
+  // 4 · Memoria y advertencias
+  crear("cg-g4", { color: [pal[1], pal[2]], yAxis: [ejeY("MB"), ejeY("adv/min", { splitLine: { show: false } })],
+    series: [{ name: "Memoria libre", type: "line", showSymbol: pocos, data: puntos("memoria_mb") },
+      { name: "Advertencias por minuto", type: "bar", yAxisIndex: 1, barMaxWidth: 6, data: puntos("advertencias_min") }] });
+}
+
+function csvCarga() {
+  const d = datosCarga; if (!d) return;
+  const n = v => v == null ? "" : String(v).replace(".", ",");
+  const trazaPor = new Map(); for (const x of d.traza) trazaPor.set(x.t, (trazaPor.get(x.t) || 0) + x.horas_tag_min);
+  const filas = [["Hora local", "Horas-tag/min (todos)", "Horas-tag/min (TRAZA)", "Clientes", "CPU %", "CPU máx %", "CPU recuperación %", "CPU SQL %", "Disco %", "Memoria libre MB", "Advertencias/min", "Lecturas"].join(";"),
+    ...d.historian.map(p => [new Date(p.t).toLocaleString("es-CR"), n(p.horas_tag_min), n(trazaPor.get(p.t)?.toFixed(3)), n(p.clientes), n(p.cpu), n(p.cpu_max), n(p.cpu_rec), n(p.cpu_sql), n(p.disco), n(p.memoria_mb), n(p.advertencias_min), n(p.lecturas)].join(";"))];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `carga_historian03_${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 /* ---------------- Bitácora de consultas ---------------- */
 async function bitacora(c) {
   const lista = await api("/api/catalogo/consultas?limite=300");
   const pintar = () => {
     const filas = soloErrores ? lista.filter(x => x.resultado !== "ok") : lista;
-    $("#bt-tabla", c).innerHTML = filas.length ? `<table class="tabla"><thead><tr><th>Inicio</th><th>Plantilla</th><th>Origen</th><th>Detalle</th><th>Filas</th><th>ms</th><th>Resultado</th></tr></thead><tbody>
+    $("#bt-tabla", c).innerHTML = filas.length ? `<table class="tabla"><thead><tr><th>Inicio</th><th>Plantilla</th><th>Origen</th><th>Detalle</th><th>Filas</th><th title="Tags × horas pedidas">Horas-tag</th><th>ms</th><th>Resultado</th></tr></thead><tbody>
       ${filas.map(x => `<tr><td class="tenue" style="white-space:nowrap">${fecha(x.inicio)}</td><td class="mono">${esc(x.plantilla)}</td><td>${esc(x.origen)}</td>
-        <td class="suave">${esc(x.detalle || "")}</td><td>${esc(x.filas ?? "")}</td><td>${fmt(x.duracion_ms)}</td>
+        <td class="suave">${esc(x.detalle || "")}</td><td>${esc(x.filas ?? "")}</td><td>${x.horas_tag == null ? "" : (+x.horas_tag).toLocaleString("es-CR", { maximumFractionDigits: 1 })}</td><td>${fmt(x.duracion_ms)}</td>
         <td>${chipRes(x.resultado)}${x.error ? `<div class="desc">${esc(x.error)}</div>` : ""}</td></tr>`).join("")}</tbody></table>`
       : '<div class="vacio">Sin consultas en esta vista.</div>';
   };

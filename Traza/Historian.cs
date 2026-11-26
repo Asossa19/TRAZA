@@ -54,6 +54,19 @@ public static class Plantillas
     public static readonly IReadOnlyDictionary<string, string> Sql = new Dictionary<string, string>
     {
         ["ping"] = "SELECT 1 AS ok",
+        // Medición (aprobada por el usuario el 26-11-2026: una vez por minuto). Los tags de sistema del propio Historian: carga de consultas de
+        // todos los clientes, CPU por servicio, disco, memoria, caché, errores y espacio. Es la misma consulta que Tags_Historian\sql\21.
+        ["salud_historian"] = @"SELECT TOP 50 TagName, DateTime, Value
+                     FROM Live
+                     WHERE TagName IN ('SysTagHoursQueried', 'SysEventHoursQueried', 'SysHistoryClients', 'SysHistoryCacheFaults', 'SysHistoryCacheUsed',
+                       'SysPerfCPUTotal', 'SysPerfCPUMax', 'SysPerfRetrievalCPU', 'SysPerfSQLServerCPU', 'SysPerfStorageCPU', 'SysPerfIndexingCPU',
+                       'SysPerfClientAccessPointCPU', 'SysPerfDiskTime', 'SysPerfMemoryPages', 'SysPerfAvailableMBytes',
+                       'SysRetrieval', 'SysStorage', 'SysOLEDB', 'SysClientAccessPoint', 'SysStatusMode', 'SysMinutesRun',
+                       'SysErrErrCnt', 'SysWarnErrCnt', 'SysCritErrCnt', 'SysFatalErrCnt',
+                       'SysDataAcqOverallItemsPerSec', 'SysStatusRxItemsPerSec', 'SysStatusTopicsRxData', 'SysStatusSFDataPending',
+                       'SysSpaceMain', 'SysSpacePerm', 'SysSpaceBuffer', 'SysSpaceAlt',
+                       'SysReplication', 'SysReplicationTotalTags1', 'SysReplicationValuesPerSec1', 'SysReplicationValuesPerSecTotal', 'SysReplicationSyncQueueItemsTotal')
+                       AND wwTimeZone = 'UTC'",
         ["tags"] = @"SELECT TOP 20000 TagName, wwTagKey, TagId, TagType, Description, IOServerKey, TopicKey, ItemName, AcquisitionType, AcquisitionRate,
                        StorageType, StorageRate, TimeDeadband, DeadbandType, ServerTimeStamp, ChannelStatus, AIHistory, CurrentEditor, Status, DateCreated, CreatedBy
                      FROM Tag ORDER BY TagName",
@@ -134,7 +147,10 @@ public static class Canon
     };
 }
 
-public sealed record RegistroConsulta(DateTime Inicio, int DuracionMs, string Plantilla, string Origen, string? Detalle, int? Filas, string Resultado, string? Error);
+/* Medición (26-11-2026, esquema v10): Tags = tags pedidos; HorasTag = tags × horas del rango (0 en Live y configuración, que son fotos);
+   EsperaMs = tiempo esperando un cupo del gobernador; Tipo = grupo del origen (si falta, se deduce del origen al guardar). */
+public sealed record RegistroConsulta(DateTime Inicio, int DuracionMs, string Plantilla, string Origen, string? Detalle, int? Filas, string Resultado, string? Error,
+    int? Tags = null, double? HorasTag = null, int? EsperaMs = null, string? Tipo = null);
 
 public sealed class GobernadorPausado(DateTime hasta)
     : Exception($"Las consultas a HISTORIAN03 están en pausa hasta las {hasta.ToLocalTime():HH:mm} ({Gobernador.FallasParaPausa} fallas seguidas).");
@@ -219,7 +235,10 @@ public sealed class Gobernador
         var g = Guardia.Revisar(sql);
         if (g != null) throw new InvalidOperationException("Guardia de solo lectura: " + g);
         if (PausaHasta is { } h) throw new GobernadorPausado(h);
+        var espera = Stopwatch.StartNew();
         await cupos.WaitAsync(ct);
+        espera.Stop();
+        var nTags = tags?.Count; var horasTag = tags != null && desde != null && hasta != null ? tags.Count * (hasta.Value - desde.Value).TotalHours : 0;
         var inicio = DateTime.UtcNow; var sw = Stopwatch.StartNew(); DataTable? dt = null; string? error = null;
         try
         {
@@ -239,7 +258,8 @@ public sealed class Gobernador
             lock (lk) { ultimos.Enqueue((int)sw.ElapsedMilliseconds); while (ultimos.Count > 10) ultimos.Dequeue(); }
             // El tiempo real (cada 5 s) se resume aparte; sus errores sí quedan uno por uno.
             if (registrar || error != null)
-                try { Bitacora?.Invoke(new RegistroConsulta(inicio, (int)sw.ElapsedMilliseconds, plantilla, origen, detalle, dt?.Rows.Count, error == null ? "ok" : "error", error)); }
+                try { Bitacora?.Invoke(new RegistroConsulta(inicio, (int)sw.ElapsedMilliseconds, plantilla, origen, detalle, dt?.Rows.Count, error == null ? "ok" : "error", error,
+                    nTags, horasTag, (int)espera.ElapsedMilliseconds)); }
                 catch { /* la bitácora nunca tumba una consulta */ }
         }
     }

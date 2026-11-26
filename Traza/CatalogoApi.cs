@@ -27,12 +27,30 @@ public sealed class CatalogoDatos(string cs)
     static JsonArray Filas(SqlCommand k) { var a = new JsonArray(); using var rd = k.ExecuteReader(); while (rd.Read()) a.Add(Fila(rd)); return a; }
     static string Like(string q) => "%" + q.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
 
+    /* Grupo de cada consulta para la medición de carga (26-11-2026). La misma regla, en SQL, clasifica las filas anteriores a v10. */
+    public static string TipoDe(string origen, string plantilla) =>
+        plantilla == "salud_historian" ? "sondeo"
+        : origen.StartsWith("gráfica: cola", StringComparison.Ordinal) || origen.StartsWith("cola", StringComparison.Ordinal) ? "cola"
+        : origen.StartsWith("gráfica", StringComparison.Ordinal) ? "grafica"
+        : origen.StartsWith("tiempo real", StringComparison.Ordinal) ? "vivo"
+        : origen.StartsWith("salud", StringComparison.Ordinal) ? "salud"
+        : origen.Contains("seguimiento", StringComparison.Ordinal) ? "copia"
+        : "revision";
+    public const string TipoSql = @"ISNULL(tipo, CASE WHEN plantilla = 'salud_historian' THEN 'sondeo' WHEN origen LIKE N'gráfica: cola%' OR origen LIKE N'cola%' THEN 'cola'
+        WHEN origen LIKE N'gráfica%' THEN 'grafica' WHEN origen LIKE N'tiempo real%' THEN 'vivo' WHEN origen LIKE N'salud%' THEN 'salud'
+        WHEN origen LIKE N'%seguimiento%' THEN 'copia' ELSE 'revision' END)";
+
     /* Bitácora de cada consulta a HISTORIAN03 (la llama el gobernador). */
     public void RegistrarConsulta(RegistroConsulta r)
     {
         using var c = Abrir();
-        using var k = new SqlCommand(@"INSERT INTO operacion.consulta (inicio, duracion_ms, plantilla, origen, detalle, filas, resultado, error)
-            VALUES (@i, @d, @p, @o, @de, @f, @r, @e)", c);
+        using var k = new SqlCommand(@"INSERT INTO operacion.consulta (inicio, duracion_ms, plantilla, origen, detalle, filas, resultado, error, tags, horas_tag, espera_ms, tipo)
+            VALUES (@i, @d, @p, @o, @de, @f, @r, @e, @t, @h, @w, @ti)", c);
+        k.Parameters.Add("@t", SqlDbType.Int).Value = (object?)r.Tags ?? DBNull.Value;
+        k.Parameters.Add("@h", SqlDbType.Decimal).Value = r.HorasTag is { } h ? Math.Round((decimal)h, 3) : DBNull.Value;
+        k.Parameters["@h"].Precision = 12; k.Parameters["@h"].Scale = 3;
+        k.Parameters.Add("@w", SqlDbType.Int).Value = (object?)r.EsperaMs ?? DBNull.Value;
+        k.Parameters.Add("@ti", SqlDbType.VarChar, 20).Value = r.Tipo ?? TipoDe(r.Origen, r.Plantilla);
         k.Parameters.Add("@i", SqlDbType.DateTime2).Value = r.Inicio; k.Parameters.Add("@d", SqlDbType.Int).Value = r.DuracionMs;
         k.Parameters.Add("@p", SqlDbType.VarChar, 60).Value = r.Plantilla; k.Parameters.Add("@o", SqlDbType.NVarChar, 100).Value = r.Origen;
         k.Parameters.Add("@de", SqlDbType.NVarChar, 400).Value = (object?)r.Detalle ?? DBNull.Value; k.Parameters.Add("@f", SqlDbType.Int).Value = (object?)r.Filas ?? DBNull.Value;
@@ -352,7 +370,7 @@ public sealed class CatalogoDatos(string cs)
     public JsonArray Consultas(int limite)
     {
         using var c = Abrir();
-        using var k = new SqlCommand("SELECT TOP (@n) id, inicio, duracion_ms, plantilla, origen, detalle, filas, resultado, error FROM operacion.consulta ORDER BY id DESC", c);
+        using var k = new SqlCommand("SELECT TOP (@n) id, inicio, duracion_ms, plantilla, origen, detalle, filas, resultado, error, tags, horas_tag, espera_ms, " + TipoSql + " AS tipo FROM operacion.consulta ORDER BY id DESC", c);
         k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 1000); return Filas(k);
     }
 

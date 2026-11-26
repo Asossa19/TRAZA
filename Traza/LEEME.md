@@ -301,7 +301,8 @@ Una vez al día lee la **configuración** de HISTORIAN03, la compara con el cat�
 - Sin reintentos: tras 5 fallas seguidas, pausa de 5 min.
 - Si responde lento, alarga las pausas.
 - Conexión con `ApplicationIntent=ReadOnly` y `Application Name=GestorTags`.
-- **Bitácora** de cada consulta (`operacion.consulta`, 1 año), visible en la página.
+- **Bitácora** de cada consulta (`operacion.consulta`, 1 año), visible en la página. Desde el 26-11-2026 (esquema v10) anota también tags, horas-tag (tags × horas pedidas), espera por cupo y tipo de origen.
+- **Sondeo de salud** (26-11-2026, aprobado: una vez por minuto): `Live` de 38 tags de sistema del Historian (`SysTagHoursQueried`, CPU por servicio, disco, memoria, caché, errores, espacio). Una fila por minuto en `operacion.salud_historian` (90 días); si falla, vuelve a probar a los 15 min. Administración › **Carga y salud de HISTORIAN03** compara la carga de TRAZA con la de todos los clientes. Plan: `docsPLAN_MEDICION_HISTORIAN.md`.
 - Una revisión son 8 consultas de configuración, de 20 ms a 250 ms cada una (medido el 23-11-2026).
 
 ### Línea base (primera revisión)

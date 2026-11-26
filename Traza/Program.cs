@@ -195,6 +195,10 @@ if (store is AlmacenSqlServer sqlStore)
     var datosBitacora = catDatos;
     builder.Services.AddSingleton(sp => new LectorVivo(gobernador, hcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<LectorVivo>>()));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<LectorVivo>());
+    // Medición de carga y salud de HISTORIAN03 (26-11-2026): sondeo de los tags de sistema una vez por minuto.
+    var csMedicion = sqlStore.Conexion;
+    builder.Services.AddSingleton(sp => new SaludHistorian(csMedicion, gobernador, hcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<SaludHistorian>>()));
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<SaludHistorian>());
 }
 
 var app = builder.Build();
@@ -514,6 +518,8 @@ cat.MapPost("/fusionar", async (HttpContext ctx) =>
     var error = catDatos.Fusionar(V("baja").ToUpperInvariant(), V("alta").ToUpperInvariant(), V("comentario"), Quien(ctx));
     return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
 });
+var saludHist = app.Services.GetService<SaludHistorian>();
+cat.MapGet("/carga", (HttpContext ctx, int? horas) => NoAdmin(ctx) ?? (saludHist == null ? SinCatalogo() : Results.Json(saludHist.Indicadores(horas ?? 24))));
 cat.MapGet("/consultas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Consultas(limite ?? 100))));
 cat.MapGet("/corridas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Corridas(limite ?? 30))));
 cat.MapGet("/listas", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Listas())));

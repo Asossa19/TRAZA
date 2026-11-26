@@ -53,13 +53,14 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
 | Gráficas a demanda | `AnalogSummaryHistory` e `History` (1 valor por minuto, hasta 8 tags y 24 h) | Cuando un administrador abre una gráfica; lo ya consultado no se vuelve a pedir | 40 a 300 ms |
 | Tiempo real | `Live` (hasta 50 tags, una consulta compartida) | Cada 5 s, solo mientras alguien mira | Menos de 0,5 s |
 | Copia de seguimiento | `AnalogSummaryHistory` e `History` (hasta 50 tags × 24 h) | 1 vez al día, el día anterior | 2 a 4 consultas de 0,1 a 0,3 s, con 10 s de pausa |
+| Sondeo de salud (desde el 26-11-2026) | `Live` de 38 tags de sistema del Historian (`SysTagHoursQueried`, CPU por servicio, disco, memoria, errores) | 1 vez por minuto; si falla, vuelve a probar a los 15 min | Menos de 1 s |
 
 Reglas del gobernador:
 - 2 consultas a la vez como máximo y 30 s de tiempo límite;
 - sin reintentos en ciclo: tras 5 fallas seguidas se pausa 5 min;
 - cada consulta corre dentro de una transacción que se deshace;
 - una guardia rechaza cualquier texto con instrucciones de escritura o ejecución;
-- la bitácora queda en la base `GestorTags` (`operacion.consulta`).
+- la bitácora queda en la base `GestorTags` (`operacion.consulta`). Desde el 26-11-2026 anota también los tags, las horas-tag (tags × horas) y la espera por cupo de cada consulta, y Administración › Carga y salud de HISTORIAN03 la compara con la carga total del Historian.
 
 ## Lo que se pide a TI
 
