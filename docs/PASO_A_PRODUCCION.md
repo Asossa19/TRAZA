@@ -225,3 +225,18 @@ Los pedidos N.º 1 a 3 quedaron pendientes. Los toma la copia diaria, o el próx
 Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`): hasta el 10-12-2026.
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `f3335bb` y arrancar. El esquema v10 solo agrega columnas y una tabla: la versión anterior funciona con la base así.
+
+## Publicación · código del piloto de réplica, apagado (esquema v11) · 26-11-2026, 10:50–10:53 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. Sin revisiones en curso ni pedidos en la cola. `Replica:Activo = false` en `appsettings.Produccion.json` |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261126_1050\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (617 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct` |
+| 3 | `detener.ps1 -Que traza` (PID 24216), `publicar.ps1` con la rama `portal` en el commit `ba10708` y `arrancar.ps1`. **TRAZA en producción, PID 56424.** Fuera de servicio 34 s. **Esquema de `GestorTags` en v11** (esquema `replica`, vacío) |
+| 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
+| 5 | Réplica apagada («Réplica desactivada en la configuración»): ninguna consulta de tipo `replica`. El sondeo de salud sigue (una lectura por minuto). Gráficas sin cambios: 1 h de `CUBU_COMUN_TR1_KW` = 60 puntos, sin avisos |
+
+**Próximo paso (etapa 3, con aprobación, desde el 03-12-2026):** poner `Replica:Activo = true` con `Historia = false` (solo el estado actual) y reiniciar TRAZA.
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `6749638` y arrancar. El esquema v11 solo agrega el esquema `replica`: la versión anterior funciona con la base así.
