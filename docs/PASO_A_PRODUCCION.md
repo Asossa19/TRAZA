@@ -198,3 +198,15 @@ Pendiente:
 Los pedidos N.º 1 a 3 quedaron pendientes. Los toma la copia diaria, o el próximo pedido que se haga, que arranca la cola. El N.º 2 y el N.º 3 salen de la caché.
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `443fede` y arrancar. No hay cambios de esquema.
+
+## Publicación · Gráficas pide sola lo que falta (sin aviso ni botón) · 26-11-2026, 08:29–08:31 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. Sin revisiones en curso. Los pedidos N.º 1 a 3 ya estaban listos |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261126_0829\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (617 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct` |
+| 3 | `detener.ps1 -Que traza` (PID 40660), `publicar.ps1` con la rama `portal` en el commit `17a745e` y `arrancar.ps1`. **TRAZA en producción, PID 19440.** Fuera de servicio 20 s |
+| 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `46219d9` y arrancar. No hay cambios de esquema.
