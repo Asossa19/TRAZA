@@ -490,7 +490,7 @@ Decidido y aprobado por el usuario el 23-11-2026.
 
 - `/graficas` acepta rangos de **hasta 1 año** (botones de 7 y 30 días, o personalizado).
 - Esos rangos salen de lo guardado (copia de seguimiento y caché), agrupados de a 5, 15, 60 o 240 minutos según el largo. No se consulta a HISTORIAN03, salvo las últimas 24 h del rango, que se completan con la consulta normal de gráficas.
-- Si falta algo, la página ofrece **Pedir a la cola**: hasta 8 tags y 31 días por pedido.
+- Si falta algo, la página lo pide sola a la cola (desde el 26-11-2026, sin aviso ni botón), en tramos de 30 días; el avance va en la línea de estado.
 
 ### Cola
 
