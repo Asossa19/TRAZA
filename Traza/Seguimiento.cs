@@ -3,8 +3,9 @@
 // - Copia diaria (con las tareas diarias): cada día local completo que falte, de uno en uno, 1 valor por minuto
 //   (analógicos: promedio/mínimo/máximo; discretos: valor de cada minuto), en lotes de hasta 50 tags × 24 h, 10 s de pausa.
 //   Como máximo 40 días por corrida; lo que falte sigue en la próxima. Se conserva 1 año.
-// - Cola: rangos de más de 24 h (hasta 8 tags y 31 días por pedido) para tags que no están en seguimiento. Se procesa con
-//   las tareas diarias, un día por consulta, usando la caché de gráficas.
+// - Cola: rangos de más de 24 h (hasta 8 tags y 31 días por pedido) para tags que no están en seguimiento. Desde el 26-11-2026
+//   cada pedido se procesa al momento, en segundo plano y de uno en uno (3 s entre consultas); las tareas diarias recogen lo que
+//   haya quedado pendiente. Un día por consulta, usando la caché de gráficas. Los pedidos repetidos no se duplican.
 using System.Data;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -182,20 +183,43 @@ public sealed class Seguimiento(string cs, Gobernador gob, ServicioSeries series
 
     /* ---- Cola de rangos largos ---- */
     static readonly Regex Tids = new(@"^TG-\d{6}(,TG-\d{6}){0,7}$");
-    public (long? id, string? error) Pedir(string tids, DateTime desde, DateTime hasta, string quien)
+    static string Normalizar(string tids) => string.Join(",", tids.Split(',', StringSplitOptions.RemoveEmptyEntries).Distinct().Order(StringComparer.Ordinal));
+    /* 26-11-2026: un pedido igual a otro que sigue pendiente (mismos tags, mismo rango con 1 h de holgura) no se repite: se devuelve el que ya está. */
+    public (long? id, string? error, bool repetido) Pedir(string tids, DateTime desde, DateTime hasta, string quien)
     {
         tids = tids.ToUpperInvariant().Replace(" ", "");
-        if (!Tids.IsMatch(tids)) return (null, "Indique entre 1 y 8 tags (TG-).");
-        if (hasta <= desde) return (null, "El inicio debe ser anterior al fin.");
+        if (!Tids.IsMatch(tids)) return (null, "Indique entre 1 y 8 tags (TG-).", false);
+        tids = Normalizar(tids);
+        if (hasta <= desde) return (null, "El inicio debe ser anterior al fin.", false);
         if (hasta > DateTime.UtcNow) hasta = DateTime.UtcNow;
         var dias = (int)Math.Ceiling((hasta - desde).TotalDays);
-        if (dias > MaxDiasPedido) return (null, $"Cada pedido puede cubrir {MaxDiasPedido} días como máximo.");
+        if (dias > MaxDiasPedido) return (null, $"Cada pedido puede cubrir {MaxDiasPedido} días como máximo.", false);
         using var c = Abrir();
-        using var k = new SqlCommand(@"INSERT INTO series.pedido (tids, desde, hasta, quien, creado, estado, dias) OUTPUT INSERTED.id
+        using (var k = new SqlCommand("SELECT id, tids, desde, hasta FROM series.pedido WHERE estado IN ('pendiente', 'en_proceso') ORDER BY id", c))
+        using (var rd = k.ExecuteReader())
+            while (rd.Read())
+                if (Normalizar(rd.GetString(1)) == tids && rd.GetDateTime(2) <= desde.AddHours(1) && rd.GetDateTime(3) >= hasta.AddHours(-1))
+                    return (rd.GetInt64(0), null, true);
+        using var i = new SqlCommand(@"INSERT INTO series.pedido (tids, desde, hasta, quien, creado, estado, dias) OUTPUT INSERTED.id
             VALUES (@t, @d, @h, @q, SYSUTCDATETIME(), 'pendiente', @n)", c);
-        k.Parameters.Add("@t", SqlDbType.VarChar, 200).Value = tids; k.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; k.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta;
-        k.Parameters.Add("@q", SqlDbType.NVarChar, 200).Value = quien; k.Parameters.Add("@n", SqlDbType.Int).Value = dias;
-        return ((long)k.ExecuteScalar()!, null);
+        i.Parameters.Add("@t", SqlDbType.VarChar, 200).Value = tids; i.Parameters.Add("@d", SqlDbType.DateTime2).Value = desde; i.Parameters.Add("@h", SqlDbType.DateTime2).Value = hasta;
+        i.Parameters.Add("@q", SqlDbType.NVarChar, 200).Value = quien; i.Parameters.Add("@n", SqlDbType.Int).Value = dias;
+        return ((long)i.ExecuteScalar()!, null, false);
+    }
+
+    /* 26-11-2026 (decisión del usuario): los pedidos se procesan al momento, en segundo plano y de uno en uno, con 3 s entre
+       consultas. Si las consultas a HISTORIAN03 están apagadas o en pausa, quedan pendientes para las tareas diarias. */
+    public const int PausaColaMs = 3_000;
+    public bool ProcesarAhora(CancellationToken ct)
+    {
+        if (!gob.Activo || gob.PausaHasta != null) return false;
+        _ = Task.Run(async () =>
+        {
+            // Si ya hay una corrida, se espera a que termine y se vuelve a mirar la cola (por si el pedido llegó justo al final).
+            try { await cola.WaitAsync(ct); cola.Release(); var m = await ProcesarCola(ct); Log?.LogInformation("Cola de rangos largos (al momento): {m}", m); }
+            catch (Exception e) when (e is not OperationCanceledException) { Log?.LogWarning("Cola de rangos largos: {m}", e.Message); }
+        }, CancellationToken.None);
+        return true;
     }
     public JsonArray Pedidos(int limite)
     {
@@ -225,14 +249,11 @@ public sealed class Seguimiento(string cs, Gobernador gob, ServicioSeries series
         if (!await cola.WaitAsync(0, ct)) return "La cola ya se está procesando.";
         try
         {
-            var pendientes = new List<(long id, string tids, DateTime d, DateTime h, string quien)>();
-            using (var c = Abrir())
-            using (var k = new SqlCommand("SELECT id, tids, desde, hasta, ISNULL(quien, '') FROM series.pedido WHERE estado IN ('pendiente', 'en_proceso') ORDER BY id", c))
-            using (var rd = k.ExecuteReader())
-                while (rd.Read()) pendientes.Add((rd.GetInt64(0), rd.GetString(1), DateTime.SpecifyKind(rd.GetDateTime(2), DateTimeKind.Utc), DateTime.SpecifyKind(rd.GetDateTime(3), DateTimeKind.Utc), rd.GetString(4)));
-            var hechos = 0;
-            foreach (var p in pendientes)
+            var hechos = 0; var vistos = new HashSet<long>(); var enPausa = false;
+            // Se vuelve a leer la cola al terminar cada pedido: así entran los que se pidieron mientras se procesaba.
+            while (!enPausa && SiguientePendiente(vistos) is { } p)
             {
+                vistos.Add(p.id);
                 void Marcar(string estado, int avance, string? mensaje)
                 {
                     using var c = Abrir();
@@ -246,19 +267,32 @@ public sealed class Seguimiento(string cs, Gobernador gob, ServicioSeries series
                     var avance = 0; var avisos = new List<string>();
                     for (var d = p.d; d < p.h; d = d.AddDays(1))
                     {
+                        // En pausa (fallas seguidas): el pedido queda pendiente; lo ya traído está en la caché y no se vuelve a pedir.
+                        if (gob.PausaHasta is { } ph) { Marcar("pendiente", avance, $"En pausa hasta las {ph.ToLocalTime():HH:mm}; sigue después."); enPausa = true; break; }
                         var h = d.AddDays(1) < p.h ? d.AddDays(1) : p.h;
                         var r = await series.Serie(tags, d, h, "cola: " + p.quien, ct);
                         if (r["avisos"] is JsonArray av) avisos.AddRange(av.Select(x => x!.GetValue<string>()));
-                        if (r["consultasHistorian"] is JsonArray cq && cq.Count > 0) await Task.Delay(gob.Simulado ? 0 : 10_000, ct);
+                        if (r["consultasHistorian"] is JsonArray cq && cq.Count > 0) await Task.Delay(gob.Simulado ? 0 : PausaColaMs, ct);
                         Marcar("en_proceso", ++avance, null);
                     }
+                    if (enPausa) break;
                     Marcar(avisos.Count == 0 ? "listo" : "error", avance, avisos.Count == 0 ? null : string.Join(" ", avisos.Distinct()));
                     hechos++;
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { Marcar("error", 0, e.Message); }
             }
-            return $"{hechos} de {pendientes.Count} pedidos procesados.";
+            return $"{hechos} pedidos procesados" + (enPausa ? "; el resto sigue pendiente (consultas en pausa)." : ".");
         }
         finally { cola.Release(); }
+    }
+    (long id, string tids, DateTime d, DateTime h, string quien)? SiguientePendiente(HashSet<long> vistos)
+    {
+        using var c = Abrir();
+        using var k = new SqlCommand("SELECT id, tids, desde, hasta, ISNULL(quien, '') FROM series.pedido WHERE estado IN ('pendiente', 'en_proceso') ORDER BY id", c);
+        using var rd = k.ExecuteReader();
+        while (rd.Read())
+            if (!vistos.Contains(rd.GetInt64(0)))
+                return (rd.GetInt64(0), rd.GetString(1), DateTime.SpecifyKind(rd.GetDateTime(2), DateTimeKind.Utc), DateTime.SpecifyKind(rd.GetDateTime(3), DateTimeKind.Utc), rd.GetString(4));
+        return null;
     }
 }

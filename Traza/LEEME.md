@@ -428,7 +428,7 @@ La página es **http://localhost:5080/graficas**, solo para administradores. Des
   - analógicos: promedio, con una banda de mínimo y máximo;
   - discretos: escalones, con el valor de cada minuto.
 - Un eje por unidad. Líneas de MinEU y MaxEU, y sombreado de los minutos con datos malos o sin datos.
-- Los rangos de más de 24 h quedan para la cola nocturna (etapa 5).
+- Los rangos de más de 24 h se piden a la cola (etapa 5), que desde el 26-11-2026 se procesa al momento.
 - La biblioteca de gráficas (ECharts 5.6.1, licencia Apache 2.0) se sirve desde el propio Gestor (`web\echarts.min.js`), sin internet.
 
 ### Historia a demanda y caché
@@ -494,9 +494,10 @@ Decidido y aprobado por el usuario el 23-11-2026.
 
 ### Cola
 
-- Se procesa **con las tareas diarias**, después de la copia, o con el comando `procesar-cola`.
-- Recorre el pedido día por día a través de la caché de gráficas: solo consulta lo que falta, una consulta por día y tipo de tag, con 10 s de pausa.
-- La lista «Pedidos a la cola» de `/graficas` muestra cada pedido y su avance, y el enlace «Ver» cuando está listo.
+- Desde el 26-11-2026 cada pedido se procesa **al momento**, en segundo plano y de uno en uno. Si las consultas a HISTORIAN03 están apagadas o en pausa, el pedido queda pendiente: lo recogen las tareas diarias, después de la copia, o el comando `procesar-cola`.
+- Recorre el pedido día por día a través de la caché de gráficas: solo consulta lo que falta, una consulta por día y tipo de tag, con 3 s de pausa (antes 10 s, con la revisión diaria).
+- Un pedido igual a otro que sigue pendiente (mismos tags y mismo rango, con 1 h de holgura) no se repite: se devuelve el número del que ya está.
+- La lista «Pedidos a la cola» de `/graficas` muestra cada pedido y su avance, y el enlace «Ver» cuando está listo. Mientras haya pedidos en curso, la página revisa su avance cada 4 s (solo la base de TRAZA) y recarga la gráfica cuando termina el suyo.
 
 ### Tablas (esquema v5)
 

@@ -701,8 +701,11 @@ gra.MapPost("/pedido", async (HttpContext ctx) =>
     var b = await Cuerpo(ctx);
     long L(string k) => (b?[k] as JsonValue)?.TryGetValue<long>(out var v) == true ? v : 0;
     var tidsP = (b?["tids"] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : "";
-    var (id, error) = seguimiento.Pedir(tidsP, DateTime.UnixEpoch.AddMilliseconds(L("desde")), DateTime.UnixEpoch.AddMilliseconds(L("hasta")), Quien(ctx));
-    return error == null ? Results.Json(new { id }) : Err(400, "invalid_argument", error);
+    var (id, error, repetido) = seguimiento.Pedir(tidsP, DateTime.UnixEpoch.AddMilliseconds(L("desde")), DateTime.UnixEpoch.AddMilliseconds(L("hasta")), Quien(ctx));
+    if (error != null) return Err(400, "invalid_argument", error);
+    // Al momento (26-11-2026): si ya se está procesando la cola, el pedido entra en esa misma corrida.
+    var alMomento = seguimiento.ProcesarAhora(app.Lifetime.ApplicationStopping);
+    return Results.Json(new { id, repetido, alMomento, pausaHasta = gobernador?.PausaHasta is { } ph ? ph.ToLocalTime().ToString("HH:mm") : null });
 });
 gra.MapGet("/pedidos", (HttpContext ctx) => NoAdmin(ctx) ?? (seguimiento == null ? SinCatalogo() : Results.Json(seguimiento.Pedidos(30))));
 var segApi = app.MapGroup("/api/seguimiento");
