@@ -172,3 +172,15 @@ Pendiente:
 | 5 | Buscador de Gráficas probado en el navegador: lista por nombre, 12 opciones de central, CHPL = 624 tags, «nivel» en CHPL = 23. La búsqueda Ctrl+K sigue igual |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `1009b94` y arrancar. No hay cambios de esquema.
+
+## Publicación · gobernador: pausa de 5 min tras 5 fallas seguidas · 26-11-2026, 07:57–08:00 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. No se reinició |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261126_0757\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (617 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct` |
+| 3 | `detener.ps1 -Que traza` (PID 39768), `publicar.ps1` con la rama `portal` en el commit `e23c760` y `arrancar.ps1`. **TRAZA en producción, PID 51452.** Fuera de servicio 21 s. La pausa que estaba activa (hasta las 08:07) se levantó con el reinicio |
+| 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `aea70d8` y arrancar. No hay cambios de esquema.
