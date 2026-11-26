@@ -311,7 +311,8 @@
   function imprimir(pq, ex, render = html) {
     const w = window.open('', '_blank');
     if (!w) { alert('El navegador bloqueó la ventana del informe. Permita las ventanas emergentes para este sitio.'); return; }
-    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><base href="${location.origin}/"><title>Informe ${esc(ex?.tag || (render === html ? 'prueba' : 'calibración del pozo'))} ${esc((pq.inicio || '').slice(0, 10))}</title>
+    // Base = la carpeta de la página que imprime (Estación: «/»; Calibraciones dentro del portal: «/ct/»), para que «comun/…» (logo) se encuentre.
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><title>Informe ${esc(ex?.tag || (render === html ? 'prueba' : 'calibración del pozo'))} ${esc((pq.inicio || '').slice(0, 10))}</title>
       <style>${CSS}body{margin:0;background:#fff}@page{size:A4;margin:12mm}</style></head><body>${render(pq, ex)}</body></html>`);
     w.document.close(); w.focus();
     // Se imprime cuando terminaron de cargar el logo y las fotos de la ficha (si no, el PDF puede salir sin ellas).
