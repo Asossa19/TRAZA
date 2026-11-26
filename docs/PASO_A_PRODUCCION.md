@@ -210,3 +210,18 @@ Los pedidos N.º 1 a 3 quedaron pendientes. Los toma la copia diaria, o el próx
 | 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `46219d9` y arrancar. No hay cambios de esquema.
+
+## Publicación · medición de carga y salud de HISTORIAN03 (esquema v10) · 26-11-2026, 09:33–09:37 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. Sin revisiones en curso ni pedidos en la cola |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261126_0933\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (617 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct` |
+| 3 | `detener.ps1 -Que traza` (PID 19440), `publicar.ps1` con la rama `portal` en el commit `1f9faed` y `arrancar.ps1`. **TRAZA en producción, PID 24216.** Fuera de servicio 24 s. **Esquema de `GestorTags` en v10** |
+| 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct` |
+| 5 | Sondeo de salud funcionando, una lectura por minuto. Primeras lecturas (09:34–09:36): 465 a 581 horas-tag por minuto, 86 a 106 clientes, CPU del 6 % al 9 %, memoria libre de unos 770 MB. Cada lectura tardó de 34 a 223 ms |
+
+Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`): hasta el 10-12-2026.
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `f3335bb` y arrancar. El esquema v10 solo agrega columnas y una tabla: la versión anterior funciona con la base así.
