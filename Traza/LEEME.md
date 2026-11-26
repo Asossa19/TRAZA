@@ -298,7 +298,7 @@ Una vez al día lee la **configuración** de HISTORIAN03, la compara con el cat�
 - Cada plantilla pasa por la **misma guardia** de `sql\ejecutar_consulta.ps1`, al iniciar y antes de cada envío.
 - 2 consultas a la vez como máximo; 30 s de tiempo límite.
 - Cada consulta corre dentro de una transacción que se deshace al terminar.
-- Sin reintentos: tras 3 fallas seguidas, pausa de 15 min.
+- Sin reintentos: tras 5 fallas seguidas, pausa de 5 min.
 - Si responde lento, alarga las pausas.
 - Conexión con `ApplicationIntent=ReadOnly` y `Application Name=GestorTags`.
 - **Bitácora** de cada consulta (`operacion.consulta`, 1 año), visible en la página.

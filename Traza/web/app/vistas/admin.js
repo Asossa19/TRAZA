@@ -46,7 +46,7 @@ async function revisiones(c) {
     <div class="estado-hist ${hi.activo ? "" : "apagado"}">
       <span class="punto" style="background:${hi.activo ? (hi.pausaHasta ? "var(--alta)" : "var(--bien)") : "var(--tinta-3)"}"></span>
       <div><b>${esc(hi.origen)}</b> · solo lectura, a través del gobernador ${hi.activo ? "" : '· <b>lectura desactivada</b> (instancia de desarrollo o «Historian:Activo = false»)'}
-        ${hi.pausaHasta ? `<div class="suave">Consultas en pausa hasta ${fecha(hi.pausaHasta)} (3 fallas seguidas).</div>` : ""}
+        ${hi.pausaHasta ? `<div class="suave">Consultas en pausa hasta ${fecha(hi.pausaHasta)} (5 fallas seguidas).</div>` : ""}
         ${hi.lento ? '<div class="suave">HISTORIAN03 responde lento: las tareas alargan sus pausas.</div>' : ""}</div>
     </div>
     <div class="rejilla-tareas">

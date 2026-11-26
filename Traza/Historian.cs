@@ -2,7 +2,7 @@
 // Reglas (documento de arquitectura, "Protección de HISTORIAN03"):
 //  - solo plantillas SELECT escritas aquí, sin SQL de usuarios; cada una pasa por la misma guardia que sql\ejecutar_consulta.ps1;
 //  - 2 consultas a la vez como máximo, 30 s de tiempo límite, siempre con TOP;
-//  - sin reintentos en ciclo: tras 3 fallas seguidas se pausa 15 minutos;
+//  - sin reintentos en ciclo: tras 5 fallas seguidas se pausa 5 minutos (decisión del usuario, 26-11-2026; antes 3 y 15);
 //  - cada consulta queda en la bitácora (operacion.consulta);
 //  - defensa adicional: cada consulta corre dentro de una transacción que se deshace al terminar.
 // La cuenta de desarrollo (aaUsers) tiene EXECUTE en 197 procedimientos: por eso la guardia no es opcional.
@@ -137,12 +137,12 @@ public static class Canon
 public sealed record RegistroConsulta(DateTime Inicio, int DuracionMs, string Plantilla, string Origen, string? Detalle, int? Filas, string Resultado, string? Error);
 
 public sealed class GobernadorPausado(DateTime hasta)
-    : Exception($"Las consultas a HISTORIAN03 están en pausa hasta las {hasta.ToLocalTime():HH:mm} (3 fallas seguidas).");
+    : Exception($"Las consultas a HISTORIAN03 están en pausa hasta las {hasta.ToLocalTime():HH:mm} ({Gobernador.FallasParaPausa} fallas seguidas).");
 
 public sealed class Gobernador
 {
-    public const int CuposMax = 2, FallasParaPausa = 3, TiempoLimiteSeg = 30;
-    static readonly TimeSpan Pausa = TimeSpan.FromMinutes(15);
+    public const int CuposMax = 2, FallasParaPausa = 5, TiempoLimiteSeg = 30, MinutosDePausa = 5;
+    static readonly TimeSpan Pausa = TimeSpan.FromMinutes(Gobernador.MinutosDePausa);
     readonly string? cs, carpetaSim;
     readonly SemaphoreSlim cupos = new(CuposMax, CuposMax);
     readonly object lk = new(); int fallas; DateTime pausaHasta = DateTime.MinValue; readonly Queue<int> ultimos = new();

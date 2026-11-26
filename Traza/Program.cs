@@ -446,7 +446,7 @@ cat.MapPost("/salud", async (HttpContext ctx) =>
     if (revSalud == null || gobernador == null) return SinCatalogo();
     if (!hcfg.Activo) return Err(409, "failed_precondition", "La lectura de HISTORIAN03 está desactivada (Gestor:Historian:Activo).");
     if (revSalud.EnCurso || revision!.EnCurso) return Err(409, "failed_precondition", "Ya hay una revisión en curso.");
-    if (gobernador.PausaHasta is { } h) return Err(409, "failed_precondition", $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} (3 fallas seguidas).");
+    if (gobernador.PausaHasta is { } h) return Err(409, "failed_precondition", $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} ({Gobernador.FallasParaPausa} fallas seguidas).");
     if (!await RevisionCatalogo.Responde(hcfg, gobernador, ctx.RequestAborted)) return Err(503, "unavailable", "HISTORIAN03 no responde. ¿Está conectada la VPN?");
     var por = Quien(ctx);
     _ = Task.Run(async () => { try { await revSalud.Ejecutar(por, CancellationToken.None); } catch (Exception e) { app.Logger.LogWarning("Salud pedida por {p}: {m}", por, e.Message); } });
@@ -470,7 +470,7 @@ cat.MapPost("/revision", async (HttpContext ctx) =>
     if (revision == null || gobernador == null) return SinCatalogo();
     if (!hcfg.Activo) return Err(409, "failed_precondition", "La lectura de HISTORIAN03 está desactivada (Gestor:Historian:Activo).");
     if (revision.EnCurso) return Err(409, "failed_precondition", "Ya hay una revisión en curso.");
-    if (gobernador.PausaHasta is { } h) return Err(409, "failed_precondition", $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} (3 fallas seguidas).");
+    if (gobernador.PausaHasta is { } h) return Err(409, "failed_precondition", $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} ({Gobernador.FallasParaPausa} fallas seguidas).");
     if (!await RevisionCatalogo.Responde(hcfg, gobernador, ctx.RequestAborted)) return Err(503, "unavailable", "HISTORIAN03 no responde. ¿Está conectada la VPN?");
     var por = Quien(ctx);
     _ = Task.Run(async () => { try { await revision.Ejecutar(por, CancellationToken.None); } catch (Exception e) { app.Logger.LogWarning("Revisión pedida por {p}: {m}", por, e.Message); } });

@@ -56,7 +56,7 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
 
 Reglas del gobernador:
 - 2 consultas a la vez como máximo y 30 s de tiempo límite;
-- sin reintentos en ciclo: tras 3 fallas seguidas se pausa 15 min;
+- sin reintentos en ciclo: tras 5 fallas seguidas se pausa 5 min;
 - cada consulta corre dentro de una transacción que se deshace;
 - una guardia rechaza cualquier texto con instrucciones de escritura o ejecución;
 - la bitácora queda en la base `GestorTags` (`operacion.consulta`).
