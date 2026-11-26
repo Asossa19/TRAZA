@@ -15,7 +15,8 @@ const cliente = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).
 let raiz, tids = [], rango = { horas: 6 }, vivo = false, datos = null, marcas = [], ec = null, g = null, sondeo = null, ultimoVivo = 0, vistas = [];
 let alTema, alVisible, tempo, verMarcas = true, ro = null;
 let centrales = null, central = localStorage.getItem("traza-graf-central") || "";   // filtro del desplegable de tags
-let sondeoPedidos = null; const esperando = new Set();   // pedidos a la cola hechos desde esta página
+let sondeoPedidos = null; const esperando = new Set(), yaPedidos = new Set();   // pedidos a la cola hechos desde esta página
+let estadoBase = "", avanceCola = "", notaCola = "", ultimaClave = "";   // línea de estado de la gráfica
 
 const oscuro = () => document.documentElement.dataset.tema === "oscuro";
 const color = i => PALETA[oscuro() ? "oscuro" : "claro"][i % 8];
@@ -54,7 +55,7 @@ export default {
       <div class="rejilla-dos">
         <div class="tarjeta"><h2>Lista de seguimiento <span class="chip" id="g-nseg"></span><span class="acciones"><button class="boton" type="button" id="g-seguir">${icono("mas")} Agregar los de la gráfica</button></span></h2>
           <p class="tenue" style="margin-top:-6px">Copia diaria de un valor por minuto durante un año. Los rangos largos de estos tags salen de lo guardado.</p><div id="g-seg"></div></div>
-        <div class="tarjeta"><h2>Pedidos a la cola</h2><p class="tenue" style="margin-top:-6px">Rangos de más de 24 h que no estaban guardados. Se traen al momento, un día por consulta; si las consultas están en pausa, después.</p><div id="g-pedidos"></div></div>
+        <div class="tarjeta"><h2>Pedidos a la cola</h2><p class="tenue" style="margin-top:-6px">Lo que falta en rangos de más de 24 h se pide solo a HISTORIAN03, un día por consulta. Aquí se ve cada pedido.</p><div id="g-pedidos"></div></div>
       </div>`;
     raiz.querySelectorAll("#g-rangos button").forEach(b => b.onclick = () => {
       if (b.dataset.h === "p") { $("#g-perso", raiz).classList.toggle("oculto"); return; }
@@ -180,6 +181,8 @@ async function cargar() {
   if (!tids.length) { datos = null; marcas = []; pintarTags(); vacio(); return; }
   $("#g-vacio", raiz).classList.add("oculto"); $("#g-chart", raiz).classList.remove("oculto"); $("#g-resumen-t", raiz).classList.remove("oculto");
   const { d, h } = limites();
+  const clave = tids.join(",") + "|" + (rango.horas || rango.desde + "-" + rango.hasta);
+  if (clave !== ultimaClave) { ultimaClave = clave; avanceCola = ""; notaCola = ""; }   // otra gráfica: sin el avance de la anterior
   $("#g-estado", raiz).textContent = "Cargando…";
   try {
     const p = new URLSearchParams({ tids: tids.join(","), desde: Math.round(d), hasta: Math.round(h) });
@@ -187,14 +190,11 @@ async function cargar() {
     datos = r; marcas = m || [];
     const notas = [...(datos.avisos || []), ...datos.series.filter(s => s.nota).map(s => `${s.nombre || s.tid}: ${s.nota}`)];
     avisos.innerHTML = notas.map(n => `<div class="aviso">${esc(n)}</div>`).join("");
-    if (datos.faltan?.length) {
-      const fd = Math.min(...datos.faltan.map(f => f.desde)), fh = Math.max(...datos.faltan.map(f => f.hasta)), dias = (fh - fd) / 864e5;
-      avisos.insertAdjacentHTML("beforeend", `<div class="aviso">Faltan datos guardados de ${datos.faltan.length} tag${datos.faltan.length === 1 ? "" : "s"} entre ${fecha(new Date(fd).toISOString())} y ${fecha(new Date(fh).toISOString())}.
-        ${dias <= 31 ? '<button class="boton" type="button" id="g-cola">Pedir a la cola</button>' : "Cada pedido cubre hasta 31 días: elija un rango más corto o agregue los tags a seguimiento."}</div>`);
-      const b = $("#g-cola", avisos); if (b) b.onclick = () => pedirCola(fd, fh, b);
-    }
     const n = datos.consultasHistorian?.length || 0;
-    $("#g-estado", raiz).textContent = (n ? `Se pidió a HISTORIAN03 lo que faltaba (${n} consulta${n === 1 ? "" : "s"})` : "Todo salió de lo ya guardado") + (datos.minutosPorPunto > 1 ? ` · 1 punto cada ${datos.minutosPorPunto} min` : " · 1 punto por minuto");
+    estadoBase = (n ? `Se pidió a HISTORIAN03 lo que faltaba (${n} consulta${n === 1 ? "" : "s"})` : "Todo salió de lo ya guardado") + (datos.minutosPorPunto > 1 ? ` · 1 punto cada ${datos.minutosPorPunto} min` : " · 1 punto por minuto");
+    pintarEstado();
+    // 26-11-2026 (decisión del usuario): lo que falta en rangos largos se pide solo, sin avisos ni botón; el avance va en la línea de estado.
+    if (datos.faltan?.length) completar(Math.min(...datos.faltan.map(f => f.desde)), Math.max(...datos.faltan.map(f => f.hasta)));
     ultimoVivo = Math.max(0, ...datos.series.flatMap(s => s.puntos.map(p => p[0])));
     pintarTags(); dibujar(); resumen();
     if (vivo) iniciarVivo();
@@ -418,27 +418,42 @@ async function agregarSeguimiento() {
   avisar(n ? `${fmt(n)} tag${n === 1 ? "" : "s"} agregado${n === 1 ? "" : "s"} a seguimiento.` : errores[0] || "No se agregó ninguno.", n ? "ok" : "error");
   cargarSeguimiento();
 }
-async function pedirCola(d, h, boton) {
-  if (boton) { boton.disabled = true; boton.textContent = "Pedido…"; }
-  try { const r = await api("/api/graficas/pedido", { metodo: "POST", cuerpo: { tids: tids.join(","), desde: Math.round(d), hasta: Math.round(h) } });
-    esperando.add(r.id);
-    avisar(r.repetido ? `Ese rango ya estaba pedido (N.º ${r.id}): no se repite.`
-      : r.al_momento ? `Pedido ${r.id}: se está trayendo de HISTORIAN03, un día por consulta. La gráfica se actualiza sola al terminar.`
-      : r.pausa_hasta ? `Pedido ${r.id} en la cola: las consultas están en pausa hasta las ${r.pausa_hasta}; se procesa después.`
-      : `Pedido ${r.id} en la cola: se procesa con la próxima revisión diaria.`);
-    if (boton) boton.textContent = "Pedido";
-    cargarPedidos(); }
-  catch (e) { avisar(e.message, "error"); if (boton) { boton.disabled = false; boton.textContent = "Pedir a la cola"; } }
+/* Pide a la cola lo que falta, en tramos de 30 días (el servidor acepta hasta 31), del más reciente al más viejo.
+   Cada tramo se pide una sola vez por página (si falla, no se reintenta en ciclo); el servidor tampoco repite pedidos iguales. */
+async function completar(d, h) {
+  const clave = tids.join(","), tramos = [];
+  for (let fin = h; fin > d; fin -= 30 * 864e5) tramos.push([Math.max(d, fin - 30 * 864e5), fin]);
+  let nuevos = 0;
+  for (const [a, b] of tramos) {
+    const k = `${clave}|${Math.round(a / 36e5)}|${Math.round(b / 36e5)}`; if (yaPedidos.has(k)) continue; yaPedidos.add(k);
+    try {
+      const r = await api("/api/graficas/pedido", { metodo: "POST", cuerpo: { tids: clave, desde: Math.round(a), hasta: Math.round(b) } });
+      esperando.add(r.id); nuevos++;
+      if (!r.al_momento) notaCola = r.pausa_hasta ? `las consultas a HISTORIAN03 están en pausa hasta las ${r.pausa_hasta}; lo que falta se trae después`
+        : "lo que falta se trae cuando HISTORIAN03 esté disponible";
+    } catch { }
+  }
+  if (nuevos) cargarPedidos();
+}
+function pintarEstado() {
+  const e = $("#g-estado", raiz); if (!e) return;
+  e.textContent = estadoBase + (avanceCola ? " · " + avanceCola : "");
 }
 /* Mientras haya pedidos pendientes o en proceso, se mira su avance cada 4 s (solo la base de TRAZA, no HISTORIAN03).
-   Cuando termina uno de los que pidió esta página, se recarga la gráfica. */
+   El avance de los que pidió esta página va en la línea de estado; al terminar, la gráfica se recarga sola. */
 function seguirPedidos(l) {
   clearTimeout(sondeoPedidos); sondeoPedidos = null;
+  let recargar = false;
   for (const p of l) if (esperando.has(p.id) && (p.estado === "listo" || p.estado === "error")) {
-    esperando.delete(p.id);
-    if (p.estado === "listo") { avisar(`Pedido ${p.id} listo.`, "ok"); if (tids.length) cargar(); }
-    else avisar(`Pedido ${p.id}: ${p.mensaje || "terminó con errores"}`, "error");
+    esperando.delete(p.id); recargar = true;
+    if (p.estado === "error") notaCola = "parte del rango no se pudo traer de HISTORIAN03";
   }
+  const mios = l.filter(p => esperando.has(p.id));
+  const hechos = mios.reduce((s, p) => s + (p.avance || 0), 0), total = mios.reduce((s, p) => s + (p.dias || 0), 0);
+  avanceCola = !mios.length ? notaCola
+    : mios.some(p => p.estado === "en_proceso") ? `Trayendo de HISTORIAN03 lo que falta: ${fmt(hechos)} de ${fmt(total)} días`
+    : notaCola || "lo que falta está en espera";
+  if (recargar && !mios.length && tids.length) cargar(); else pintarEstado();
   if (l.some(p => p.estado === "pendiente" || p.estado === "en_proceso") && !document.hidden) sondeoPedidos = setTimeout(cargarPedidos, 4000);
 }
 async function cargarPedidos() {
