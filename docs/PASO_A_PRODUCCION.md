@@ -240,3 +240,15 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 **Próximo paso (etapa 3, con aprobación, desde el 03-12-2026):** poner `Replica:Activo = true` con `Historia = false` (solo el estado actual) y reiniciar TRAZA.
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `6749638` y arrancar. El esquema v11 solo agrega el esquema `replica`: la versión anterior funciona con la base así.
+
+## Publicación · logo en el informe impreso de Calibraciones · 26-11-2026, 15:36–15:38 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido. Sin revisiones en curso. Dos pedidos pendientes en la cola (N.º 7 y 8), detenidos desde la pausa del gobernador. HISTORIAN03 sin conexión desde las 11:07 (la VPN no resuelve el nombre) |
+| 1 | Respaldo con el TRAZA anterior en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261126_1536\`: `gestortags.json.gz` (1,5 MB) y `gestorct.json.gz` (617 kB) |
+| 2 | Captura «antes»: 18 respuestas de TRAZA y 844 de `/ct` |
+| 3 | `detener.ps1 -Que traza` (PID 56424), `publicar.ps1` con la rama `portal` en el commit `78999e9` y `arrancar.ps1`. **TRAZA en producción, PID 28940.** Fuera de servicio 19 s |
+| 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct`. Se sirve `informe.js` nuevo (v=11), y `/ct/comun/logo-coopelesca-electricidad.png` responde 200 |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `4adf074` y arrancar.
