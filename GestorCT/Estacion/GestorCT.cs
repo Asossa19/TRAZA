@@ -144,7 +144,7 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
             Perfil = new PerfilSensor
             {
                 Id = "ct-" + d.SensorId, Nombre = $"{S(s, "fabricante")} {S(s, "modelo")}".Trim(), Serie = S(s, "serie") ?? "",
-                R0 = D(s, "r0") ?? 100, Hilos = (int)(L(s, "hilos") ?? 3), RCableOhm = D(s, "r_cable_ohm") ?? 0, ClaseObjetivo = S(s, "clase") ?? "B",
+                R0 = D(s, "r0") ?? 100, Hilos = (int)(L(s, "hilos") ?? 3), RCableOhm = D(s, "r_cable_ohm") ?? 0, ClaseObjetivo = S(s, "clase") is "NA" ? "C" : S(s, "clase") ?? "B",   // clase NA (no aplica): se evalúa como clase C
                 Notas = S(s, "notas") ?? ""
             }
         };

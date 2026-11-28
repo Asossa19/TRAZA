@@ -135,6 +135,7 @@ app.MapPost("/api/barrido/iniciar", (ConfigBarrido cfg) =>
     catch (Exception ex) { return Error(ex.Message); }
 });
 app.MapPost("/api/barrido/detener", () => { pozo.DetenerBarrido(); return Results.Ok(pozo.Estado()); });
+// Timeout de un punto: el técnico decide seguir esperando o detener (la prueba no se corta sola).
 
 /* ---------- Calibración del pozo (fase 1: verificación y caracterización; no escribe constantes del 9143) ---------- */
 app.MapGet("/api/calibracion", () => Results.Ok(new { estado = pozo.Calibracion(), lista = regCal.Lista() }));
@@ -354,7 +355,7 @@ public class PerfilSensor
         if (Hilos is not (2 or 3 or 4)) throw new ArgumentException("Conexión inválida (2, 3 o 4 hilos).");
         if (Hilos == 4) RCableOhm = 0;   // a 4 hilos la resistencia de los cables no influye
         if (RCableOhm < 0 || RCableOhm > 20) throw new ArgumentException("Resistencia de cable inválida (0–20 Ω).");
-        if (ClaseObjetivo is not ("AA" or "A" or "B" or "C")) throw new ArgumentException("Clase objetivo inválida (AA, A, B o C).");
+        if (ClaseObjetivo is not ("AA" or "A" or "B" or "C" or "NA")) throw new ArgumentException("Clase objetivo inválida (AA, A, B, C o NA).");
         if (string.IsNullOrWhiteSpace(Id) || Id.Length > 40) Id = Guid.NewGuid().ToString("N")[..12];
     }
 }
@@ -415,6 +416,8 @@ public class EstadoBarrido
     public PerfilSensor? Sensor { get; set; }            // sensor con el que se hizo la prueba
     public Trabajo? Trabajo { get; set; }                // tag y sensor del servidor (Gestor CT)
     public string? Id { get; set; }                      // id (GUID) con el que la prueba se registra y se envía al servidor
+    // 28-11-2026: si un punto no se estabiliza en el timeout, la prueba NO se corta: solo se avisa (texto del aviso) y se sigue esperando.
+    public string? Pregunta { get; set; }
     // Rampa en curso, para dibujar la consigna ideal: T(t) = Desde ± Velocidad·(t − T0)/60, acotada en Hacia.
     public DateTime? Inicio { get; set; }
     public DateTime? Fin { get; set; }
@@ -1163,6 +1166,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         ctsBarrido?.Cancel();
     }
 
+    const double VelocidadMaxCPorMin = 200;   // SOUR:RATE normal del 9143 (sin freno de rampa)
     async Task EjecutarBarrido(ConfigBarrido c, double[] pts, CancellationToken ct)
     {
         double rateOriginal = double.NaN;
@@ -1174,6 +1178,21 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 rateOriginal = Num(await Consultar("SOUR:RATE?"));
                 await EjecutarRampa(c, pts, double.IsNaN(rateOriginal) ? 200 : rateOriginal, ct);
                 pts = [];   // la rampa ya hizo todo
+            }
+            else
+            {
+                // Por gradas, el pozo debe ir a su máxima velocidad: un SOUR:RATE bajo (p. ej. 1 °C/min, dejado por una rampa cortada)
+                // frena cada cambio de consigna. Si el equipo no lo acepta, solo se avisa: la prueba sigue igual.
+                try
+                {
+                    var r = Num(await Consultar("SOUR:RATE?"));
+                    if (double.IsNaN(r) || r < VelocidadMaxCPorMin - 0.01)
+                    {
+                        await FijarVelocidad(VelocidadMaxCPorMin);
+                        Aviso("info", $"Velocidad de cambio del pozo: {(double.IsNaN(r) ? "?" : r.ToString("0.##", CI))} → {VelocidadMaxCPorMin:0} °C/min (máxima).");
+                    }
+                }
+                catch (Exception ex) { Aviso("warn", $"No se pudo poner la velocidad del pozo al máximo ({ex.Message}); la prueba sigue."); }
             }
             for (var i = 0; i < pts.Length; i++)
             {
@@ -1238,6 +1257,8 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
     async Task<DateTime> EsperarEstable(double sp, ConfigBarrido c, CancellationToken ct)
     {
         var limite = DateTime.Now.AddMinutes(c.TimeoutMin);
+        var inicioEspera = DateTime.Now;
+        barrido.Pregunta = null;   // el aviso de un punto o prueba anterior no vale aquí
         while (true)
         {
             await Task.Delay(1000, ct);
@@ -1252,8 +1273,15 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 if (barrido.Fase != "sensor") { barrido.Fase = "sensor"; barrido.Mensaje = $"{sp:0.##} °C: bloque estable, esperando al sensor (error ±{aj.CriterioSensorC} °C)"; Publicar("estado", Estado()); }
                 ok = false;
             }
-            if (ok) return DateTime.Now;
-            if (DateTime.Now > limite) throw new TimeoutException($"{sp:0.##} °C no se estabilizó dentro del timeout por punto ({c.TimeoutMin} min). El 9143 suele tardar ~7 min por grada (más al enfriar): aumente 'Timeout/punto'.");
+            if (ok) { if (barrido.Pregunta != null) { barrido.Pregunta = null; Publicar("estado", Estado()); } return DateTime.Now; }
+            if (DateTime.Now > limite)
+            {
+                // Una prueba nunca se corta por tiempo: solo se avisa (y se vuelve a avisar en cada nuevo plazo) y se sigue esperando.
+                var min = (DateTime.Now - inicioEspera).TotalMinutes;
+                barrido.Pregunta = $"{sp:0.##} °C lleva {min:0} min sin estabilizarse{(barrido.Fase == "sensor" ? " (esperando al sensor)" : "")}. La prueba sigue esperando; puede detenerla usted si lo decide.";
+                Aviso("warn", barrido.Pregunta); Publicar("estado", Estado());
+                limite = DateTime.Now.AddMinutes(c.TimeoutMin);
+            }
         }
     }
 
@@ -1319,7 +1347,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                     Aviso("warn", $"La velocidad medida ({e.VelocidadCPorMin:0.00} °C/min) supera mucho la programada; el equipo podría no estar aplicando SOUR:RATE.");
                 }
                 if (pend.Count == 0 && Math.Abs(u.Temp - hacia) <= Math.Max(aj.CriterioEstabilidadC * 5, 0.1)) break;
-                if (DateTime.Now > limite) throw new TimeoutException($"La rampa hacia {hacia:0.##} °C no terminó en el tiempo esperado.");
+                if (DateTime.Now > limite) { Aviso("warn", $"La rampa hacia {hacia:0.##} °C está tardando más de lo esperado; la prueba sigue."); limite = DateTime.Now.AddMinutes(c.TimeoutMin); }
             }
             barrido.RampaT0 = null;
             await FijarVelocidad(rateOriginal);

@@ -395,6 +395,7 @@ function aplicarEstado(s) {
   ['btnDesconectar', 'btnConsigna', 'swCalor', 'btnBarrido'].forEach(id => $(id).disabled = !s.conectado);
   $('btnConectar').disabled = false;
   $('btnDetener').disabled = !s.barrido.activo;
+  preguntaTimeout(s.barrido);
   // Con una prueba en curso no se cambian las reglas: sensor, criterios ni medición y metrología.
   const enPrueba = !!s.barrido.activo;
   ['btnAjustes', ...Object.keys(CRITERIOS), 'aExactitud', 'aResolucion', 'aK', 'aURef', 'aPeriodo', 'aVentana', 'aMin', 'aMax']
@@ -483,6 +484,16 @@ function vistaBanda(v, guardar) {
 // Se repite cada 15 s, como máximo 4 veces, hasta cerrar el informe o pulsar "Silenciar".
 // Al silenciar se cierra el AudioContext: cualquier pitido en curso se corta en el acto.
 let audio = null, alarmaTimer = null, alarmaVeces = 0;
+// Un punto que tarda en estabilizarse no detiene la prueba: la Estación solo avisa (una vez por aviso) y sigue esperando.
+let avisoVisto = null, avisoCerrado = null;
+function preguntaTimeout(b) {
+  const d = $('dlgTimeout'), p = b && b.activo ? b.pregunta : null;
+  if (!d) return;
+  if (!p) { if (d.open) d.close(); avisoVisto = avisoCerrado = null; return; }
+  $('toTexto').textContent = p;
+  if (avisoVisto !== p) { avisoVisto = p; pitidos(); evento('warn', p); }
+  if (!d.open && avisoCerrado !== p) d.showModal();
+}
 function pitidos() {
   try {
     if (!audio || audio.state === 'closed') audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -592,7 +603,7 @@ function barrido(b) {
   $('pGradas').innerHTML = (b.puntos?.length && (b.activo || b.resultados?.length)) ? b.puntos.map((p, i) => {
     const r = esRampa ? b.resultados.find(x => x.consigna === p) : b.resultados[i];
     if (r) {
-      const s = r.est.sensor, ok = s ? (obj ? ORD.indexOf(s.clase) <= ORD.indexOf(obj) : s.clase !== 'Fuera de clase') : r.est.cumpleExactitud;
+      const s = r.est.sensor, ok = s ? (obj && obj !== 'NA' ? ORD.indexOf(s.clase) <= ORD.indexOf(obj) : s.clase !== 'Fuera de clase') : r.est.cumpleExactitud;
       const val = s ? `${fs(s.error, 3)} ± ${f(s.uExpandida, 3)}` : `${fs(r.est.error, 3)} ± ${f(r.est.uExpandida, 3)}`;
       return `<li title="${s ? 'Error del sensor (CH2 − CH1) ± U' : 'Error del bloque ± U'}"><span>${f(p, 2)} °C</span><span>${val}</span><span class="cl ${ok ? 'ok' : 'err'}">${s ? s.clase : ok ? 'cumple' : 'no cumple'}</span></li>`;
     }
@@ -681,7 +692,7 @@ function resumenBarrido() {
     return;
   }
   $('bTimeout').classList.toggle('alerta', c.timeoutMin < 10);
-  if (c.timeoutMin < 10) { $('bResumen').innerHTML = `<b class="no">⚠ Timeout/punto de ${c.timeoutMin} min es muy corto:</b> el 9143 tarda ~7 min en estabilizar cada grada (más al enfriar). Use 15–30 min o la prueba se detendrá con error.`; return; }
+  if (c.timeoutMin < 10) { $('bResumen').innerHTML = `<b class="no">⚠ Timeout/punto de ${c.timeoutMin} min es muy corto:</b> el 9143 tarda ~7 min en estabilizar cada grada (más al enfriar). Use 15–30 min (si un punto tarda más, solo se avisa; la prueba no se detiene).`; return; }
   if (rampa) {
     const tramos = c.idaYVuelta ? 2 : 1, min = tramos * Math.abs(c.fin - c.inicio) / (c.velocidadCPorMin || 1);
     $('bResumen').textContent = c.velocidadCPorMin > 0 && c.fin !== c.inicio
@@ -1107,6 +1118,8 @@ $('btnSalirConfirmar').onclick = () => { $('dlgSalir').close(); $('dlgFin').clos
 $('dlgFin').addEventListener('close', () => { detenerAlarma(); $('infEnvio').dataset.modo = ''; $('infEnvio').dataset.id = ''; infActual = null; });
 $('btnSilenciar').onclick = detenerAlarma;
 $('btnDetOk').onclick = () => $('dlgDetenida').close();
+$('btnToOk').onclick = () => $('dlgTimeout').close();
+$('dlgTimeout').addEventListener('close', () => { avisoCerrado = avisoVisto; });   // cerrado (botón o Esc): no se reabre hasta el próximo aviso
 // Limpiar exige dos confirmaciones (tres clics en total).
 function limpiarGrafica(ev) {
   confirmarEnBoton(ev.currentTarget, { etiqueta: '¿Limpiar?', pasos: 2, detalle: 'Se inicia una sesión nueva. Los datos actuales NO se borran: quedan en "Historial".' },
