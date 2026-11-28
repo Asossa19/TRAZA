@@ -221,7 +221,17 @@ namespace GestorCT
                 Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (3, N'Dimensiones del sensor en pulgadas (o NA)')");
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 4) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (4, ...) }
+            if (actual < 4)
+            {
+                // Versión 4 (28-11-2026): el diámetro de vaina vuelve a MILÍMETROS (decisión del usuario), como texto: número o "NA".
+                // Se toma de diametro_mm (los valores originales); diametro_pulg queda sin uso. Longitud e inserción siguen en pulgadas.
+                using var t = c.BeginTransaction();
+                Exec(c, t, "ALTER TABLE dbo.sensores ADD diametro_vaina_mm nvarchar(20) NULL");
+                Exec(c, t, "UPDATE dbo.sensores SET diametro_vaina_mm = CASE WHEN diametro_mm IS NOT NULL THEN CONVERT(nvarchar(20), CAST(diametro_mm AS float)) WHEN diametro_pulg = 'NA' THEN 'NA' END");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (4, N'Diámetro de vaina en mm (o NA)')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 5) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (5, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 

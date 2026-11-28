@@ -422,7 +422,7 @@ async function pintarFichaSensor(id) {
       ${d.instalaciones.some(i => !i.hasta) ? '' : `<a class="boton primario" href="#/preparar/libre/${s.id}">Prueba libre con este sensor</a>`}</div>
     <div class="dos-col">
       <div class="tarjeta"><h3>Datos del sensor</h3><dl class="kv"><dt>Tipo</dt><dd>${esc(TIPO_SENSOR[s.tipo] || s.tipo)}</dd>${dd('elemento', 'Elemento')}${dd('r0', 'R0', ' Ω')}${dd('hilos', 'Hilos')}
-        ${dd('clase', 'Clase IEC 60751')}${dd('r_cable_ohm', 'R de cable', ' Ω')}${dd('cable_m', 'Largo del cable', ' m')}${s.diametro_pulg ? `<dt>Diámetro de vaina</dt><dd>${esc(conPulg(s.diametro_pulg))}</dd>` : ''}
+        ${dd('clase', 'Clase IEC 60751')}${dd('r_cable_ohm', 'R de cable', ' Ω')}${dd('cable_m', 'Largo del cable', ' m')}${s.diametro_vaina_mm ? `<dt>Diámetro de vaina</dt><dd>${esc(/^na$/i.test(s.diametro_vaina_mm) ? 'NA' : s.diametro_vaina_mm + ' mm')}</dd>` : ''}
         ${s.longitud_pulg ? `<dt>Longitud total</dt><dd>${esc(conPulg(s.longitud_pulg))}</dd>` : ''}${s.insercion_pulg ? `<dt>Inserción en la funda</dt><dd>${esc(conPulg(s.insercion_pulg))}</dd>` : ''}${dd('material_vaina', 'Material vaina/funda')}${dd('cabezal', 'Cabezal')}${dd('notas', 'Notas')}</dl></div>
       <div class="tarjeta"><h3>Dónde estuvo instalado</h3>${d.instalaciones.length ? `<table class="tabla compacta"><tbody>${d.instalaciones.map(i => `<tr class="clic" data-tag="${esc(i.tid)}">
         <td class="mono">${esc(i.tag)}<div class="nota">${esc(i.central)}</div></td><td>${fechaCorta(i.desde)}</td><td>${i.hasta ? fechaCorta(i.hasta) : '<span class="pill ok">Actual</span>'}</td></tr>`).join('')}</tbody></table>`

@@ -837,6 +837,7 @@ function dialogoCT(titulo, cuerpo, { ok = 'Guardar', alGuardar } = {}) {
 }
 // Sugerencias de los campos de texto (se puede escribir otro valor). Dimensiones en pulgadas desde el 28-11-2026.
 const SUGERENCIAS = {
+  mm: ['NA', '3', '4.5', '6', '6.35', '8', '9.5', '10', '12.7'],
   pulg: ['NA', '1/8', '1/4', '3/8', '1/2', '3/4', '1', '1 1/2', '2', '3', '4', '6', '8', '10', '12', '18', '24'],
   mat: ['Acero inoxidable 316', 'Acero inoxidable 304', 'Inconel 600', 'Latón', 'NA'],
   cab: ['Cabezal DIN B (aluminio)', 'Cabezal DIN A', 'Cabezal miniatura (MA)', 'Sin cabezal: cable de 3 conductores', 'Sin cabezal: cable de 4 conductores', 'Conector', 'NA']
@@ -844,14 +845,14 @@ const SUGERENCIAS = {
 const conPulg = v => v == null || v === '' ? '' : /^na$/i.test(String(v)) ? 'NA' : `${v} pulg`;const CAMPOS_SENSOR = [
   ['Identificación', [['tipo', 'Tipo', 'sel', true], ['elemento', 'Elemento (Pt100…)'], ['fabricante', 'Fabricante', 't', true], ['modelo', 'Modelo', 't', true], ['serie', 'N.º de serie', 't', true]]],
   ['Eléctrico', [['r0', 'R0 (Ω)', 'r0', true], ['hilos', 'Hilos', 'hilos', true], ['clase', 'Clase IEC 60751', 'clase', true], ['r_cable_ohm', 'R de cable a restar (Ω)', 'n'], ['cable_m', 'Largo del cable (m)', 'n']]],
-  ['Dimensiones', [['diametro_pulg', 'Diámetro de vaina (pulg)', 'pulg'], ['longitud_pulg', 'Longitud total (pulg)', 'pulg'], ['insercion_pulg', 'Long. de inserción en la funda (pulg)', 'pulg'], ['material_vaina', 'Material vaina / funda', 'mat'], ['cabezal', 'Cabezal / conexión', 'cab']]],
+  ['Dimensiones', [['diametro_vaina_mm', 'Diámetro de vaina (mm)', 'mm'], ['longitud_pulg', 'Longitud total (pulg)', 'pulg'], ['insercion_pulg', 'Long. de inserción en la funda (pulg)', 'pulg'], ['material_vaina', 'Material vaina / funda', 'mat'], ['cabezal', 'Cabezal / conexión', 'cab']]],
   ['Operación', [['rango_min', 'Rango mín. (°C)', 'n'], ['rango_max', 'Rango máx. (°C)', 'n']]]];
 function campoSensor([k, et, tipo = 't', req], s) {
   const val = s?.[k] ?? (k === 'tipo' ? 'RTD' : '');
   const sel = ops => `<select name="${k}" ${req ? 'required' : ''}><option value=""></option>${ops.map(([v, t]) => `<option value="${v}" ${String(val) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const ctl = tipo === 'sel' ? sel(Object.entries(TIPO_SENSOR)) : tipo === 'r0' ? sel([[100, '100 Ω (Pt100)'], [1000, '1000 Ω (Pt1000)']])
     : tipo === 'hilos' ? sel([[2, '2 hilos'], [3, '3 hilos'], [4, '4 hilos']]) : tipo === 'clase' ? sel([['AA', 'AA'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['NA', 'NA (no aplica)']])
-    : SUGERENCIAS[tipo] ? `<input name="${k}" list="dl-${k}" value="${esc(val)}" ${req ? 'required' : ''} maxlength="80" ${tipo === 'pulg' ? 'placeholder="0.25, 1/4 o NA"' : ''}><datalist id="dl-${k}">${SUGERENCIAS[tipo].map(o => `<option value="${esc(o)}">`).join('')}</datalist>`
+    : SUGERENCIAS[tipo] ? `<input name="${k}" list="dl-${k}" value="${esc(val)}" ${req ? 'required' : ''} maxlength="80" ${tipo === 'pulg' ? 'placeholder="0.25, 1/4 o NA"' : tipo === 'mm' ? 'placeholder="6, 6.35 o NA"' : ''}><datalist id="dl-${k}">${SUGERENCIAS[tipo].map(o => `<option value="${esc(o)}">`).join('')}</datalist>`
     : `<input name="${k}" ${tipo === 'n' ? 'inputmode="decimal"' : ''} value="${esc(val)}" ${req ? 'required' : ''} maxlength="80">`;
   return `<label class="${req ? 'obligatorio' : ''}">${et}${ctl}</label>`;
 }

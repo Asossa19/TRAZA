@@ -24,7 +24,7 @@ public sealed class ConfigServidor
 
 public sealed record TrabajoDto(string? Tid, bool Libre, long SensorId, string? Momento, string? MotivoFueraRonda = null, FichaDto? Ficha = null);
 // Ficha del sensor que el técnico llena en "Preparar prueba": revisión visual, observaciones, confirmaciones y fotos (data URL o base64).
-public sealed record FichaDto(string? Observaciones, Dictionary<string, string>? Revision, bool SerieConfirmada, bool DimensionesConfirmadas, List<FotoDto>? Fotos);
+public sealed record FichaDto(string? Observaciones, Dictionary<string, string>? Revision, bool SerieConfirmada, bool DimensionesConfirmadas, List<FotoDto>? Fotos, bool? SensorCambiado = null);
 public sealed record FotoDto(string? Mime, string? Datos);
 
 /* Ficha aceptada (va en el trabajo y luego dentro del JSON de la prueba). Las fotos se guardan aparte de lo que se publica
@@ -36,6 +36,7 @@ public sealed class Ficha
     public Dictionary<string, string> Revision { get; set; } = new();
     public bool SerieConfirmada { get; set; }
     public bool DimensionesConfirmadas { get; set; }
+    public bool? SensorCambiado { get; set; }   // ¿el sensor físico se cambió en esta visita? (pregunta obligatoria en la ficha de un tag)
     public List<FotoMeta> Fotos { get; set; } = new();
     [JsonIgnore] public List<byte[]> Datos { get; set; } = new();
 }
@@ -193,7 +194,7 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
         var r = new Ficha
         {
             Observaciones = obs.Length > 2000 ? obs[..2000] : obs, Revision = ItemsRevision.ToDictionary(k => k, k => rev[k]),
-            SerieConfirmada = true, DimensionesConfirmadas = true
+            SerieConfirmada = true, DimensionesConfirmadas = true, SensorCambiado = f.SensorCambiado
         };
         foreach (var x in fotos)
         {
@@ -385,7 +386,7 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
             ficha = t.Ficha == null ? null : new
             {
                 preparada = Iso(t.Ficha.Preparada), observaciones = t.Ficha.Observaciones, revision = t.Ficha.Revision,
-                serie_confirmada = t.Ficha.SerieConfirmada, dimensiones_confirmadas = t.Ficha.DimensionesConfirmadas,
+                serie_confirmada = t.Ficha.SerieConfirmada, dimensiones_confirmadas = t.Ficha.DimensionesConfirmadas, sensor_cambiado = t.Ficha.SensorCambiado,
                 fotos = t.Ficha.Fotos.Select((f, i) => new { n = f.N, mime = f.Mime, sha256 = f.Sha256, bytes = f.Bytes, datos = Convert.ToBase64String(t.Ficha.Datos[i]) })
             },
             puntos,
@@ -623,8 +624,7 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
             new object?[] { "Sensor", $"{T(s, "fabricante")} {T(s, "modelo")}" }, new object?[] { "Serie", T(s, "serie") }, new object?[] { "Elemento", T(s, "elemento") },
             new object?[] { "R0 (Ω)", T(s, "r0") }, new object?[] { "Hilos", T(s, "hilos") }, new object?[] { "Clase objetivo", T(r, "clase_objetivo") }, new object?[] { "R de cable (Ω)", T(s, "r_cable_ohm") },
             // Dimensiones en pulgadas desde el 28-11-2026 (las pruebas anteriores traen las de mm).
-            T(s, "diametro_pulg") != null || T(s, "diametro_mm") == null
-                ? new object?[] { "Diámetro (pulg)", T(s, "diametro_pulg") } : new object?[] { "Diámetro (mm)", T(s, "diametro_mm") },
+            new object?[] { "Diámetro de vaina (mm)", T(s, "diametro_vaina_mm") ?? T(s, "diametro_mm") },
             T(s, "longitud_pulg") != null || T(s, "longitud_mm") == null
                 ? new object?[] { "Longitud (pulg)", T(s, "longitud_pulg") } : new object?[] { "Longitud (mm)", T(s, "longitud_mm") },
             T(s, "insercion_pulg") != null || T(s, "insercion_mm") == null

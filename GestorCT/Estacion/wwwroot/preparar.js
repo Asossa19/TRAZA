@@ -25,7 +25,8 @@ function leerFormFicha() {
   return {
     revision: Object.fromEntries(REVISION_VISUAL.map(([k]) => [k, fm.querySelector(`[name="rev_${k}"]:checked`)?.value || ''])),
     observaciones: val('observaciones')?.value || '', motivo: val('motivo')?.value || '',
-    serieOk: !!val('serieOk')?.checked, dimOk: !!val('dimOk')?.checked
+    serieOk: !!val('serieOk')?.checked, dimOk: !!val('dimOk')?.checked,
+    sensorCambio: fm.querySelector('[name="sensorCambio"]:checked')?.value || ''   // 'mismo' | 'cambiado' | '' (sin responder)
   };
 }
 function guardarBorrador() {
@@ -109,7 +110,11 @@ function pintarFormPreparar(b) {
       </div>
     </form>`;
   const fm = $('ppForm');
-  if (s && b) { fm.serieOk.checked = !!b.serieOk; fm.dimOk.checked = !!b.dimOk; }
+  if (s && b) { fm.serieOk.checked = !!b.serieOk; fm.dimOk.checked = !!b.dimOk; const rc = fm.querySelector(`[name="sensorCambio"][value="${b.sensorCambio}"]`); if (rc) rc.checked = true; }
+  // «Se cambió por otro»: recuerda registrar el cambio y abre el diálogo de cambio de sensor (una vez por elección).
+  const verCambio = () => { const n = $('ppCambioNota'); if (n) n.hidden = leerFormFicha()?.sensorCambio !== 'cambiado'; };
+  fm.querySelectorAll('[name="sensorCambio"]').forEach(r => r.addEventListener('change', () => { verCambio(); if (r.checked && r.value === 'cambiado') { guardarBorrador(); cambiarSensorTag(); } }));
+  verCambio();
   pintarFotos(); actualizarFaltan();
   fm.oninput = fm.onchange = () => { actualizarFaltan(); guardarBorrador(); };
   fm.onsubmit = ev => { ev.preventDefault(); guardarFicha(); };
@@ -135,6 +140,10 @@ function camposSensorPreparar(s) {
       (fabricante, modelo, <b>serie</b> y dimensiones) antes de probarlo.</div>` : ''}
     <div class="ct-form">${grupos}<label class="ancho">Notas del sensor<textarea name="notas" maxlength="1000">${esc(s.notas || '')}</textarea></label></div>
     <div class="confirmaciones">
+      ${prep.libre ? '' : `<div class="pregunta-cambio obligatorio"><b>¿Se cambió el sensor o es el mismo que tenía el tag?</b>
+        <div class="opciones-cambio"><label class="opcion"><input type="radio" name="sensorCambio" value="mismo"> Es el mismo sensor</label>
+          <label class="opcion"><input type="radio" name="sensorCambio" value="cambiado"> Se cambió por otro</label></div>
+        <div class="nota" id="ppCambioNota" hidden>Registre el sensor nuevo con «Es otro sensor (cambio)…» (arriba): el anterior queda en el historial del tag.</div></div>`}
       <label class="check"><input type="checkbox" name="serieOk"> Verifiqué en el sensor físico que su serie es <b class="mono" id="ppSerieTxt">${esc(s.serie)}</b></label>
       <label class="check"><input type="checkbox" name="dimOk"> Las dimensiones de arriba corresponden al sensor (las medí o las corregí)</label>
     </div>`;
@@ -239,6 +248,7 @@ function faltantesFicha() {
   if (/^GEN-/i.test(o.serie)) fa.push('La serie real del sensor (no la genérica GEN-…)');
   if (o.tipo !== 'RTD') fa.push('Tipo RTD (por ahora la Estación solo prueba RTD)');
   if (o.tipo === 'RTD' && (o.r0 == null || o.hilos == null || !o.clase)) fa.push('R0, hilos y clase IEC 60751');
+  if (!prep.libre && !d.sensorCambio) fa.push('Responder si se cambió el sensor o es el mismo que tenía');
   if (!d.serieOk) fa.push('Confirmar la serie del sensor físico');
   if (!d.dimOk) fa.push('Confirmar las dimensiones');
   if (!prep.fotos.length) fa.push('Al menos una foto del sensor');
@@ -268,7 +278,7 @@ async function guardarFicha() {
     const d = leerFormFicha();
     await api('/api/trabajo', {
       tid: prep.libre ? null : prep.tid, libre: prep.libre, sensorId: prep.sensor.id, momento: '', motivoFueraRonda: $('ppForm').motivo ? d.motivo.trim() : null,
-      ficha: { observaciones: d.observaciones.trim(), revision: d.revision, serieConfirmada: d.serieOk, dimensionesConfirmadas: d.dimOk, fotos: prep.fotos.map(u => ({ datos: u })) }
+      ficha: { observaciones: d.observaciones.trim(), revision: d.revision, serieConfirmada: d.serieOk, dimensionesConfirmadas: d.dimOk, sensorCambiado: prep.libre ? null : d.sensorCambio === 'cambiado', fotos: prep.fotos.map(u => ({ datos: u })) }
     });
     borrarBorrador();
     aviso('ok', '✓ Ficha guardada. Ahora conecte el pozo y configure la prueba.', 4000);

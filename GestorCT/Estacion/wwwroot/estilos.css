@@ -656,3 +656,8 @@ table.revision td.opciones { white-space: nowrap; text-align: right; }
 .buscador-ronda { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; padding: 6px 12px; border: 1px solid var(--borde); border-radius: 8px; background: var(--superficie2); }
 .buscador-ronda:focus-within { border-color: var(--acento); box-shadow: 0 0 0 2px var(--acento-bg); }
 .buscador-ronda input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--texto); font: inherit; padding: 4px 0; }
+
+/* Ficha: pregunta obligatoria «¿Se cambió el sensor?» */
+.pregunta-cambio { border: 1px solid var(--acento); background: var(--acento-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+.opciones-cambio { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; }
+.opciones-cambio .opcion { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

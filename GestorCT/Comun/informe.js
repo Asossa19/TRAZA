@@ -117,7 +117,7 @@
       <div class="ict-ficha-grid">
         <div><table class="ict-tabla ict-rev"><tbody>${Object.entries(fi.revision || {}).map(([k, v]) => { const [t, c] = REV_VAL[v] || [v, '']; return `<tr><td>${esc(REV_ITEMS[k] || k)}</td><td><span class="ict-chip ${c}">${t}</span></td></tr>`; }).join('')}</tbody></table>
           <div class="ict-obs">${esc(fi.observaciones || '')}</div>
-          <div class="ict-tenue ict-conf">${fi.serie_confirmada ? '✔ Serie verificada en el sensor físico' : ''}${fi.dimensiones_confirmadas ? ' · ✔ Dimensiones confirmadas' : ''}${fi.preparada ? ` · ficha del ${fecha(fi.preparada)}` : ''}</div></div>
+          <div class="ict-tenue ict-conf">${fi.serie_confirmada ? '✔ Serie verificada en el sensor físico' : ''}${fi.dimensiones_confirmadas ? ' · ✔ Dimensiones confirmadas' : ''}${fi.sensor_cambiado === true ? ' · <b>Sensor cambiado en esta visita</b>' : fi.sensor_cambiado === false ? ' · Mismo sensor que tenía el tag' : ''}${fi.preparada ? ` · ficha del ${fecha(fi.preparada)}` : ''}</div></div>
         ${fotos.length ? `<div class="ict-fotos">${fotos.map(o => `<img src="${o.u}" alt="Foto ${o.x.n} del sensor">`).join('')}</div>` : ''}
       </div></section>`;
   }
