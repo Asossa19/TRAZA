@@ -176,13 +176,42 @@ let camStream = null;
 /* Cámara (28-11-2026): con varias cámaras (la de la PC y una USB) se elige en la lista de la ventana; la elegida se recuerda en
    este navegador. Si la recordada no está conectada, se abre la de siempre. Al conectar o desconectar una cámara, la lista se actualiza. */
 const CAM_CLAVE = 'ct.camara';
+/* Algunas webcams USB económicas abren sin error pero dan imagen negra a 1920×1080 (formato que el navegador no decodifica).
+   Por eso se comprueba que lleguen cuadros con imagen y, si no, se prueban tamaños menores hasta que se vea. */
+const CAM_TAMANOS = [[1920, 1080], [1280, 720], [640, 480], null];
+let camInfo = '';
+async function brilloCam(v, ms) {
+  const fin = Date.now() + ms, c = document.createElement('canvas'); c.width = 64; c.height = 36;
+  const g = c.getContext('2d', { willReadFrequently: true }); let b = -1;
+  while (Date.now() < fin) {
+    await new Promise(r => setTimeout(r, 250));
+    if (!v.videoWidth) continue;
+    g.drawImage(v, 0, 0, 64, 36); const px = g.getImageData(0, 0, 64, 36).data; let s = 0;
+    for (let i = 0; i < px.length; i += 4) s += px[i] + px[i + 1] + px[i + 2];
+    b = s / (px.length / 4) / 3; if (b > 4) return b;   // ya hay imagen
+  }
+  return b;   // -1: no llegó ningún cuadro; 0–4: llegan cuadros negros
+}
 async function abrirStream(deviceId) {
   camStream?.getTracks().forEach(t => t.stop()); camStream = null;
-  const tam = { width: { ideal: 1920 }, height: { ideal: 1080 } };
-  camStream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...tam } : { facingMode: 'environment', ...tam }, audio: false });
-  $('camVideo').srcObject = camStream;
-  return camStream.getVideoTracks()[0]?.getSettings().deviceId || '';
+  const v = $('camVideo'); let ultimoError = null, negro = false;
+  for (const tam of CAM_TAMANOS) {
+    const t = tam ? { width: { ideal: tam[0] }, height: { ideal: tam[1] } } : {};
+    let s;
+    try { s = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...t } : { facingMode: 'environment', ...t }, audio: false }); }
+    catch (e) { ultimoError = e; if (e.name === 'NotAllowedError' || e.name === 'NotFoundError' || e.name === 'OverconstrainedError') throw e; continue; }
+    if (!$('dlgCamara').open) { s.getTracks().forEach(x => x.stop()); throw new Error('ventana cerrada'); }   // se cerró mientras se probaba
+    camStream = s; v.srcObject = s; await v.play().catch(() => { });
+    const b = await brilloCam(v, tam ? 3000 : 4000);
+    if (b > 4 || !tam) { negro = !(b > 4); break; }
+    s.getTracks().forEach(x => x.stop()); camStream = null;   // negra o sin cuadros: se prueba un tamaño menor
+  }
+  if (!camStream) throw ultimoError || new Error('la cámara no entregó imagen');
+  const st = camStream.getVideoTracks()[0]?.getSettings() || {};
+  camInfo = negro ? 'La cámara está entregando imagen NEGRA: revise la tapa del lente, el cable USB o pruebe otra cámara.' : `${v.videoWidth}×${v.videoHeight}`;
+  return st.deviceId || '';
 }
+function msgCam() { return camInfo.startsWith('La cámara') ? camInfo : `Encuadre el sensor completo, con su placa o serie visible. (${camInfo})`; }
 async function listarCamaras(actual) {
   const sel = $('camSelect'); if (!sel) return;
   const ds = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'videoinput');
@@ -190,19 +219,19 @@ async function listarCamaras(actual) {
   sel.value = actual; $('camElegir').hidden = ds.length < 2;
 }
 async function abrirCamara() {
-  const d = $('dlgCamara'); $('camMsg').textContent = 'Abriendo la cámara…'; d.showModal();
+  const d = $('dlgCamara'); $('camMsg').textContent = 'Abriendo la cámara… (comprobando la imagen)'; d.showModal();
   let pref = null; try { pref = localStorage.getItem(CAM_CLAVE); } catch { }
   try {
     let actual;
     try { actual = await abrirStream(pref); } catch { actual = await abrirStream(null); }   // la recordada ya no está: la de siempre
     await listarCamaras(actual);
-    $('camMsg').textContent = 'Encuadre el sensor completo, con su placa o serie visible.';
+    $('camMsg').textContent = msgCam();
   } catch (e) { $('camMsg').textContent = 'No se pudo abrir la cámara (' + e.message + '). Use “Agregar foto…” con un archivo.'; }
 }
 $('camSelect').onchange = async ev => {
   const id = ev.target.value; try { localStorage.setItem(CAM_CLAVE, id); } catch { }
-  $('camMsg').textContent = 'Cambiando de cámara…';
-  try { await abrirStream(id); $('camMsg').textContent = 'Encuadre el sensor completo, con su placa o serie visible.'; }
+  $('camMsg').textContent = 'Cambiando de cámara… (comprobando la imagen)';
+  try { await abrirStream(id); $('camMsg').textContent = msgCam(); }
   catch (e) { $('camMsg').textContent = 'No se pudo abrir esa cámara (' + e.message + '). ¿La usa otro programa?'; }
 };
 navigator.mediaDevices?.addEventListener?.('devicechange', () => { if ($('dlgCamara').open) listarCamaras($('camSelect').value).catch(() => { }); });
