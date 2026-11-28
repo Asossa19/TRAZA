@@ -944,59 +944,25 @@ function pintarRegistro(lista, desdeRevision) {
   $('tRegistro').querySelectorAll('[data-reenviar]').forEach(b => b.onclick = () => reenviar(b.dataset.reenviar));
   $('tRegistro').querySelectorAll('[data-informe]').forEach(b => b.onclick = () => abrirInforme(b.dataset.informe));
   $('tRegistro').querySelectorAll('[data-descartar]').forEach(b => b.onclick = () => pedirDescarte(registro.find(x => x.id === b.dataset.descartar)));
-  $('tRegistro').querySelectorAll('[data-corregir]').forEach(b => b.onclick = () => corregirPrueba(estServ[b.dataset.corregir]).catch(er => aviso('error', er.message)));
+  $('tRegistro').querySelectorAll('[data-corregir]').forEach(b => b.onclick = () => irA('#/preparar/corregir/' + enc(b.dataset.corregir)));
   const id = $('infEnvio').dataset.id; if (id && $('dlgFin').open) pintarEnvio(id);
 }
 async function reenviar(id) { await accion(() => api(`/api/registro/${id}/enviar`, {})); cargarRegistro(); }
-/* Corregir una prueba ya enviada (28-11-2026), igual que en el Gestor CT: tag equivocado, clase u observaciones, con motivo.
-   Lo medido no cambia: el servidor guarda una revisión nueva. Si la prueba ya estaba aprobada, espera la aprobación del ingeniero.
-   Si el tag correcto ya tiene una prueba en la ronda, se pregunta si intercambiarlas. El registro de esta PC no se modifica. */
-async function corregirPrueba(p) {
-  if (!p) return;
-  const centrales = await ct('centrales');
-  const fm = dialogoCT('Corregir la prueba', `
-    <p class="nota" style="margin:0 0 10px"><b>${esc(p.tag_nombre || 'Prueba libre')}</b> · ${new Date(p.inicio).toLocaleString()} · ${esc(p.estado === 'aprobada' ? 'aprobada' : 'por aprobar')}</p>
-    <p class="nota" style="margin:0 0 10px">Lo medido no cambia: la corrección queda como una revisión nueva, con su motivo.
-      ${p.estado === 'aprobada' ? '<b>Como ya está aprobada, la corrección necesita la aprobación del ingeniero</b> (mientras tanto sigue vigente la aprobada).' : 'Se aplica de una vez.'}</p>
-    <div class="ct-form">
-      <label>Central<select name="central">${centrales.map(c => `<option${c.central === p.central ? ' selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
-      <label class="ancho">Tag correcto<select name="tid" required></select></label>
-      <label>Clase objetivo<select name="clase">${['AA', 'A', 'B', 'C', 'NA'].map(c => `<option${c === p.clase_objetivo ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
-      <p class="nota">NA se evalúa como clase C. Al cambiar de tag, la prueba toma el sensor instalado en ese tag y su clase.</p>
-      <label class="ancho">Observaciones del técnico<textarea name="notas" maxlength="2000">${esc(p.notas || '')}</textarea></label>
-      <label class="ancho obligatorio">Motivo de la corrección<textarea name="motivo" required minlength="5" maxlength="1000" placeholder="Ej.: se confundieron los sensores de METAL y ACEITE al asignar la prueba"></textarea></label>
-    </div>`, {
-    ok: 'Corregir', alGuardar: async fd => {
-      const tid = fd.get('tid'), clase = fd.get('clase'), notas = String(fd.get('notas') || '').trim(), cuerpo = { motivo: String(fd.get('motivo') || '').trim() };
-      if (cuerpo.motivo.length < 5) throw new Error('Escriba el motivo de la corrección.');
-      if (tid && tid !== p.tid) { cuerpo.tid = tid; if (fm.dataset.claseTocada === '1') cuerpo.clase = clase; }
-      else if (clase !== p.clase_objetivo) cuerpo.clase = clase;
-      if (notas !== (p.notas || '')) cuerpo.notas = notas;
-      const enviar = async c => {
-        const r = await fetch(`/api/ct/pruebas/${p.id}/corregir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cuerpo, conflicto: c }) });
-        const d = await r.json().catch(() => ({}));
-        if (r.status === 409 && d.conflicto && !c) {
-          const o = d.conflicto, dest = fm.tid.selectedOptions[0]?.dataset.tag || 'ese tag';
-          if (confirm(`${dest} ya tiene otra prueba en esta ronda (${new Date(o.inicio).toLocaleString()}).\n\nAceptar = INTERCAMBIAR: esa prueba pasa a ${d.tag_anterior || 'el tag actual'} (lo típico cuando se confundieron dos tags).\nCancelar = ver la otra opción.`))
-            return enviar('intercambiar');
-          if (confirm(`¿Dejar las dos pruebas en ${dest}?`)) return enviar('dejar');
-          return false;
-        }
-        if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
-        return d;
-      };
-      const d = await enviar(null);
-      if (d === false) return false;
-      aviso('ok', d.estado === 'pendiente' ? 'Corrección enviada: espera la aprobación del ingeniero.' : d.pruebas > 1 ? 'Pruebas intercambiadas y corregidas.' : 'Prueba corregida.', 6000);
-      pedirRevision(0);
-    }
-  });
-  fm.clase.onchange = () => fm.dataset.claseTocada = '1';
-  const cargar = async () => {
-    const ts = await ct('tags?central=' + encodeURIComponent(fm.central.value));
-    fm.tid.innerHTML = ts.map(t => `<option value="${esc(t.tid)}" data-tag="${esc(t.tag)}"${t.tid === p.tid ? ' selected' : ''}>${esc(t.tag)} · ${esc(t.descripcion || '')}</option>`).join('');
-  };
-  fm.central.onchange = cargar; await cargar();
+/* Corregir una prueba ya enviada (28-11-2026): se hace en la pantalla de "Preparar prueba" (preparar.js, #/preparar/corregir/ID).
+   Envío de la corrección al servidor: si el tag correcto ya tiene una prueba en la ronda, se pregunta si intercambiarlas o dejar las dos.
+   Devuelve la respuesta del servidor, o false si el técnico no eligió ninguna opción. */
+async function enviarCorreccionCT(id, cuerpo, destino, conflicto = null) {
+  const r = await fetch(`/api/ct/pruebas/${enc(id)}/corregir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cuerpo, conflicto }) });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 409 && d.conflicto && !conflicto) {
+    const o = d.conflicto, dest = destino || 'Ese tag';
+    if (confirm(`${dest} ya tiene otra prueba en esta ronda (${new Date(o.inicio).toLocaleString()}).\n\nAceptar = INTERCAMBIAR: esa prueba pasa a ${d.tag_anterior || 'el tag actual'} (lo típico cuando se confundieron dos tags).\nCancelar = ver la otra opción.`))
+      return enviarCorreccionCT(id, cuerpo, destino, 'intercambiar');
+    if (confirm(`¿Dejar las dos pruebas en ${dest}?`)) return enviarCorreccionCT(id, cuerpo, destino, 'dejar');
+    return false;
+  }
+  if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+  return d;
 }
 $('pillPendientes').onclick = () => { const s = registro.find(e => e.estado === 'sin_enviar'); if (s) abrirInforme(s.id); else { $('regFiltro').value = 'pendiente'; location.hash = '#/pruebas'; pintarRegistro(registro, true); } };
 $('pillRechazadas').onclick = () => { $('regFiltro').value = 'rechazada_ing'; location.hash = '#/pruebas'; pintarRegistro(registro, true); };

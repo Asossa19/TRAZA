@@ -180,7 +180,15 @@ namespace GestorCT
             if (p["sensor_json"] is string sj) n["sensor"] = System.Text.Json.Nodes.JsonNode.Parse(sj);
             n["clase_objetivo"] = (string?)p["clase_objetivo"]; n["resultado"] = (string?)p["resultado"]; n["notas"] = (string?)p["notas"];
             n["fuera_ronda"] = Convert.ToInt64(p["fuera_ronda"] ?? 0) == 1; n["motivo_fuera_ronda"] = (string?)p["motivo_fuera_ronda"];
-            var bd = db.Q("SELECT n, tolerancia, cumple FROM puntos WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["n"]));
+            // Ficha corregida (revisión, confirmaciones, observaciones) con todas sus fotos (las originales y las agregadas en la corrección).
+            if (p.GetValueOrDefault("ficha_json") is string fj && System.Text.Json.Nodes.JsonNode.Parse(fj) is System.Text.Json.Nodes.JsonObject fi)
+            {
+                var fotosBd = db.Q("SELECT n, datos FROM fotos_prueba WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["n"]), x => (byte[])x["datos"]!);
+                foreach (var fo in fi["fotos"]?.AsArray() ?? [])
+                    if (fo?["n"] is { } fn && fotosBd.TryGetValue(fn.GetValue<long>(), out var datos)) fo["datos"] = Convert.ToBase64String(datos);
+                n["ficha"] = fi;
+            }
+            var bd =db.Q("SELECT n, tolerancia, cumple FROM puntos WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["n"]));
             foreach (var pt in n["puntos"]?.AsArray() ?? [])
                 if (pt?["n"] is { } nn && bd.TryGetValue(nn.GetValue<long>(), out var r))
                 {

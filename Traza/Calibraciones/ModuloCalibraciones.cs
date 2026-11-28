@@ -624,7 +624,7 @@ g.MapPost("/api/pruebas/{id}/corregir", (HttpContext ctx, string id, CorregirDto
     if (est == "rechazada") return Err("Una prueba rechazada no se corrige: hay que repetirla.", 409);
     try
     {
-        var obj = new Db.ObjetivoCorreccion(d.Tid, d.Clase, d.Notas);
+        var obj = new Db.ObjetivoCorreccion(d.Tid, d.Clase, d.Notas, d.Ficha, d.Fotos, d.ActualizarSensor == true);
         var k = db.CalcularCorreccion(id, obj, motivo);
         if (k.Cambios.Count == 0) return Err("No hay nada que corregir: los datos son iguales a los actuales.");
         var items = new List<(Db.CalculoCorreccion, Db.ObjetivoCorreccion)> { (k, obj) };
@@ -803,7 +803,8 @@ namespace GestorCT
     public sealed record RevisarDto(string? Decision, string? Observaciones);
     public sealed record AsociarDto(string? Tid, bool Instalar);
     // Corrección de una prueba: solo lo que cambia (null = igual). Conflicto: "intercambiar" o "dejar", si el tag nuevo ya tiene prueba en la ronda.
-    public sealed record CorregirDto(string? Tid, string? Clase, string? Notas, string? Motivo, string? Conflicto);
+    public sealed record CorregirDto(string? Tid, string? Clase, string? Notas, string? Motivo, string? Conflicto,
+        Db.FichaCorreccion? Ficha = null, List<Db.FotoCorreccion>? Fotos = null, bool? ActualizarSensor = null);
     public sealed class RondaDto
     {
         public string? Central { get; set; } public string? Nombre { get; set; } public string? Inicio { get; set; } public string? Fin { get; set; }
@@ -1195,11 +1196,23 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
            - Prueba por aprobar: la corrección se aplica de una vez (y el ingeniero la ve al revisar).
            - Prueba aprobada: queda pendiente; la versión aprobada sigue vigente hasta que el ingeniero apruebe la corrección.
            - Al cambiar de tag, la prueba toma el sensor instalado en el tag nuevo y su ronda; tolerancias y veredicto se recalculan. */
-        public sealed record ObjetivoCorreccion(string? Tid, string? Clase, string? Notas);
+        // Ficha corregida (la misma de "Preparar prueba" en la Estación): null = sin cambio en ese dato. Fotos: solo se agregan (las originales son evidencia).
+        public sealed record FichaCorreccion(string? Observaciones, Dictionary<string, string>? Revision, bool? SerieConfirmada, bool? DimensionesConfirmadas, bool? SensorCambiado);
+        public sealed record FotoCorreccion(string? Mime, string? Datos);   // datos: base64 o data URL
+        public sealed record ObjetivoCorreccion(string? Tid, string? Clase, string? Notas, FichaCorreccion? Ficha = null, List<FotoCorreccion>? Fotos = null, bool ActualizarSensor = false);
         public sealed record PuntoCorregido(long N, double? Tolerancia, long? Cumple);
+        public sealed record FotoNueva(long N, string Mime, string Sha256, byte[] Datos);
         public sealed record CalculoCorreccion(string Id, string Estado, int Rev, string? Tid, string? TidAnterior, string? TagNombre, string? Central, long? RondaId,
             long FueraRonda, string? MotivoFueraRonda, long SensorId, string? SensorJson, string? Clase, string? Notas, string Resultado,
-            List<PuntoCorregido> Puntos, List<string?[]> Cambios, bool CambiaTag);
+            List<PuntoCorregido> Puntos, List<string?[]> Cambios, bool CambiaTag, string? FichaJson = null, List<FotoNueva>? Fotos = null);
+        // Datos del sensor que se comparan al tomar del catálogo una versión corregida del sensor (para el registro de cambios).
+        static readonly (string k, string t)[] CamposSensorCorr = [("fabricante", "fabricante"), ("modelo", "modelo"), ("serie", "serie"), ("elemento", "elemento"), ("r0", "R0"),
+            ("hilos", "hilos"), ("clase", "clase"), ("diametro_vaina_mm", "diámetro de vaina (mm)"), ("longitud_pulg", "longitud (pulg)"), ("insercion_pulg", "inserción (pulg)"),
+            ("material_vaina", "material de la vaina"), ("cabezal", "cabezal"), ("cable_m", "largo del cable (m)"), ("r_cable_ohm", "R de cable (Ω)"), ("rango_min", "rango mín."), ("rango_max", "rango máx.")];
+        static readonly Dictionary<string, string> RevTxt = new() { ["bien"] = "Bien", ["danado"] = "Con daño", ["na"] = "No aplica" };
+        static readonly Dictionary<string, string> RevParte = new() { ["vaina"] = "vaina / funda", ["cabezal"] = "cabezal y borneras", ["cable"] = "cable y conexión" };
+        static string? SiNo(bool? b) => b == null ? null : b.Value ? "Sí" : "No";
+        static string? Txt(System.Text.Json.Nodes.JsonNode? n) => n == null ? null : n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : n.ToJsonString();
         static readonly Dictionary<string, (double a, double b)> TolIec = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01) };
         public static string? ClaseEvaluada(string? c) => c == "NA" ? "C" : c;   // clase NA (no aplica): se evalúa como clase C (decisión del usuario, 28-11-2026)
         static double? Dbl(object? v) => v == null || v is DBNull ? null : Convert.ToDouble(v, CultureInfo.InvariantCulture);
@@ -1209,7 +1222,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         /* Cómo quedaría la prueba con el objetivo (no escribe nada). Lanza ArgumentException si el objetivo no es válido. */
         public CalculoCorreccion CalcularCorreccion(string id, ObjetivoCorreccion o, string motivo)
         {
-            var p = Q("SELECT id, estado, rev, tid, tag_nombre, central, ronda_id, fuera_ronda, motivo_fuera_ronda, sensor_id, sensor_json, clase_objetivo, notas, resultado, inicio FROM pruebas WHERE id=@id",
+            var p = Q("SELECT id, estado, rev, tid, tag_nombre, central, ronda_id, fuera_ronda, motivo_fuera_ronda, sensor_id, sensor_json, clase_objetivo, notas, resultado, inicio, ficha_json FROM pruebas WHERE id=@id",
                 new { id }).FirstOrDefault() ?? throw new ArgumentException("No existe esa prueba.");
             string? tidAnt = (string?)p["tid"], tid = string.IsNullOrWhiteSpace(o.Tid) ? tidAnt : o.Tid.Trim();
             var cambiaTag = !string.Equals(tid, tidAnt, StringComparison.Ordinal);
@@ -1234,10 +1247,84 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 fuera = rondaId == null ? 1 : 0;
                 motivoFuera = rondaId == null ? motivoFuera ?? "Reasignada a este tag por una corrección: " + motivo : null;
             }
+            // Datos del sensor corregidos en el catálogo (desde "Preparar prueba" en modo corrección): la prueba toma la versión actual del sensor.
+            var cambiosSensor = new List<string?[]>();
+            if (o.ActualizarSensor && !cambiaTag)
+            {
+                var s = Q("SELECT * FROM sensores WHERE id=@s", new { s = sensorId }).First();
+                claseSensor = (string?)s["clase"];
+                var ant = sensorJson == null ? null : System.Text.Json.Nodes.JsonNode.Parse(sensorJson)?.AsObject();
+                foreach (var (k, t) in CamposSensorCorr)
+                {
+                    string? a = Txt(ant?[k]), b = s.GetValueOrDefault(k) is { } v ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
+                    if (!string.Equals(a ?? "", b ?? "", StringComparison.Ordinal)) cambiosSensor.Add(["Sensor · " + t, a, b]);
+                }
+                s["tid"] = tid; s["tag"] = tagNombre; s["central"] = central;
+                if (cambiosSensor.Count > 0) sensorJson = JsonSerializer.Serialize(s);
+                // La clase de la prueba solo sigue a la del sensor si la clase del sensor cambió (no se pisa una clase corregida antes en la prueba).
+                if (!cambiosSensor.Any(x => x[0] == "Sensor · clase")) claseSensor = null;
+            }
             var claseAnt = (string?)p["clase_objetivo"];
             var pedida = string.IsNullOrWhiteSpace(o.Clase) ? null : o.Clase.Trim().ToUpperInvariant();
             if (pedida != null && pedida is not ("AA" or "A" or "B" or "C" or "NA")) throw new ArgumentException("Clase no válida (AA, A, B, C o NA).");
-            var clase = ClaseEvaluada(pedida ?? (cambiaTag ? claseSensor ?? claseAnt : claseAnt));
+            var clase = ClaseEvaluada(pedida ?? (cambiaTag || o.ActualizarSensor ? claseSensor ?? claseAnt : claseAnt));
+            // Ficha del sensor (revisión visual, confirmaciones, ¿se cambió?, observaciones) y fotos agregadas.
+            var fichaAntTxt = (string?)p["ficha_json"];
+            var ficha = (fichaAntTxt == null ? null : System.Text.Json.Nodes.JsonNode.Parse(fichaAntTxt)?.AsObject()) ?? new System.Text.Json.Nodes.JsonObject();
+            var cambiosFicha = new List<string?[]>();
+            if (o.Ficha is { } f)
+            {
+                void Campo(string clave, string titulo, string? antes, string? despues, System.Text.Json.Nodes.JsonNode? valor)
+                {
+                    if (string.Equals(antes ?? "", despues ?? "", StringComparison.Ordinal)) return;
+                    cambiosFicha.Add(["Ficha · " + titulo, antes, despues]); ficha[clave] = valor;
+                }
+                if (f.Observaciones != null)
+                {
+                    var ob = f.Observaciones.Trim(); if (ob.Length < 3) throw new ArgumentException("Las observaciones del sensor no pueden quedar vacías (o escriba “Sin observaciones.”).");
+                    if (ob.Length > 2000) ob = ob[..2000];
+                    Campo("observaciones", "observaciones", Txt(ficha["observaciones"]), ob, ob);
+                }
+                if (f.Revision != null)
+                {
+                    var rev = ficha["revision"]?.AsObject() ?? new System.Text.Json.Nodes.JsonObject();
+                    foreach (var (parte, valor) in f.Revision)
+                    {
+                        if (!RevParte.ContainsKey(parte) || !RevTxt.ContainsKey(valor)) throw new ArgumentException("Revisión visual no válida.");
+                        var antes = Txt(rev[parte]);
+                        if (antes == valor) continue;
+                        cambiosFicha.Add(["Ficha · " + RevParte[parte], antes == null ? null : RevTxt.GetValueOrDefault(antes, antes), RevTxt[valor]]);
+                        rev[parte] = valor;
+                    }
+                    ficha["revision"] = rev.DeepClone();
+                }
+                bool? B(string k) => ficha[k] is { } n && n.GetValueKind() is JsonValueKind.True or JsonValueKind.False ? n.GetValue<bool>() : null;
+                if (f.SerieConfirmada != null) Campo("serie_confirmada", "serie verificada en el sensor", SiNo(B("serie_confirmada")), SiNo(f.SerieConfirmada), f.SerieConfirmada);
+                if (f.DimensionesConfirmadas != null) Campo("dimensiones_confirmadas", "dimensiones confirmadas", SiNo(B("dimensiones_confirmadas")), SiNo(f.DimensionesConfirmadas), f.DimensionesConfirmadas);
+                if (f.SensorCambiado != null) Campo("sensor_cambiado", "¿se cambió el sensor?", SiNo(B("sensor_cambiado")), SiNo(f.SensorCambiado), f.SensorCambiado);
+            }
+            var fotos = new List<FotoNueva>();
+            if (o.Fotos is { Count: > 0 })
+            {
+                if (o.Fotos.Count > 3) throw new ArgumentException("Se pueden agregar hasta 3 fotos por corrección.");
+                var n0 = Q1<long?>("SELECT MAX(n) FROM fotos_prueba WHERE prueba_id=@id", new { id }) ?? 0;
+                var lista = ficha["fotos"]?.AsArray() ?? new System.Text.Json.Nodes.JsonArray();
+                foreach (var x in o.Fotos)
+                {
+                    var d = x.Datos ?? ""; var mime = x.Mime;
+                    var coma = d.IndexOf(','); if (d.StartsWith("data:") && coma > 0) { mime ??= d[5..d.IndexOf(';')]; d = d[(coma + 1)..]; }
+                    mime ??= "image/jpeg";
+                    if (mime is not ("image/jpeg" or "image/png" or "image/webp")) throw new ArgumentException("Las fotos deben ser JPEG, PNG o WebP.");
+                    byte[] bytes; try { bytes = Convert.FromBase64String(d); } catch (FormatException) { throw new ArgumentException("Una de las fotos no se pudo leer."); }
+                    if (bytes.Length is < 100 or > 4_000_000) throw new ArgumentException("Cada foto debe pesar menos de 4 MB.");
+                    var fn = new FotoNueva(n0 + fotos.Count + 1, mime, Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes);
+                    fotos.Add(fn);
+                    lista.Add(new System.Text.Json.Nodes.JsonObject { ["n"] = fn.N, ["mime"] = fn.Mime, ["sha256"] = fn.Sha256, ["bytes"] = bytes.Length, ["agregada_en_correccion"] = true });
+                }
+                ficha["fotos"] = lista.DeepClone();
+                cambiosFicha.Add(["Fotos del sensor", $"{n0}", $"{n0 + fotos.Count} ({fotos.Count} agregada{(fotos.Count == 1 ? "" : "s")} en la corrección)"]);
+            }
+            var fichaJson = cambiosFicha.Count > 0 ? ficha.ToJsonString() : fichaAntTxt;
             var notasAnt = (string?)p["notas"];
             var notas = o.Notas == null ? notasAnt : o.Notas.Trim().Length == 0 ? null : o.Notas.Trim()[..Math.Min(2000, o.Notas.Trim().Length)];
             // Tolerancia IEC 60751 de la clase en la temperatura de referencia de cada punto (igual que la Estación) y veredicto.
@@ -1258,19 +1345,24 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 string? N(long? r) => r == null ? "(fuera de ronda)" : Q1<string>("SELECT nombre FROM rondas WHERE id=@r", new { r });
                 cambios.Add(["Ronda", N(rondaAnt), N(rondaId)]);
             }
+            cambios.AddRange(cambiosSensor);
             if (!string.Equals(clase, claseAnt, StringComparison.Ordinal)) cambios.Add(["Clase objetivo", claseAnt, clase]);
             if (!string.Equals(notas, notasAnt, StringComparison.Ordinal)) cambios.Add(["Observaciones del técnico", notasAnt, notas]);
+            cambios.AddRange(cambiosFicha);
             if (cambios.Count > 0 && resultado != (string?)p["resultado"]) cambios.Add(["Resultado", (string?)p["resultado"], resultado]);
             return new CalculoCorreccion(id, (string)p["estado"]!, Convert.ToInt32(p["rev"] ?? 0), tid, tidAnt, tagNombre, central, rondaId, fuera, motivoFuera,
-                sensorId, sensorJson, clase, notas, resultado, puntos, cambios, cambiaTag);
+                sensorId, sensorJson, clase, notas, resultado, puntos, cambios, cambiaTag, fichaJson, fotos);
         }
         static void AplicarCorreccion(DbConnection c, DbTransaction tx, CalculoCorreccion k, int rev)
         {
             c.Execute(@"UPDATE pruebas SET tid=@Tid, tag_nombre=@TagNombre, central=@Central, ronda_id=@RondaId, fuera_ronda=@FueraRonda, motivo_fuera_ronda=@MotivoFueraRonda,
-                sensor_id=@SensorId, sensor_json=@SensorJson, clase_objetivo=@Clase, notas=@Notas, resultado=@Resultado, rev=@rev WHERE id=@Id",
-                new { k.Tid, k.TagNombre, k.Central, k.RondaId, k.FueraRonda, k.MotivoFueraRonda, k.SensorId, k.SensorJson, k.Clase, k.Notas, k.Resultado, rev, k.Id }, tx);
+                sensor_id=@SensorId, sensor_json=@SensorJson, clase_objetivo=@Clase, notas=@Notas, resultado=@Resultado, ficha_json=@FichaJson, rev=@rev WHERE id=@Id",
+                new { k.Tid, k.TagNombre, k.Central, k.RondaId, k.FueraRonda, k.MotivoFueraRonda, k.SensorId, k.SensorJson, k.Clase, k.Notas, k.Resultado, k.FichaJson, rev, k.Id }, tx);
             foreach (var pt in k.Puntos)
                 c.Execute("UPDATE puntos SET tolerancia=@t, cumple=@c WHERE prueba_id=@id AND n=@n", new { t = pt.Tolerancia, c = pt.Cumple, id = k.Id, n = pt.N }, tx);
+            foreach (var f in k.Fotos ?? [])
+                c.Execute("INSERT INTO fotos_prueba (prueba_id, n, mime, sha256, bytes, datos) VALUES (@p,@n,@m,@s,@b,@d)",
+                    new { p = k.Id, n = f.N, m = f.Mime, s = f.Sha256, b = (long)f.Datos.Length, d = f.Datos }, tx);
         }
         /* Registra una corrección (una o dos pruebas: intercambio) como un grupo. Si alguna está aprobada, todo el grupo espera al ingeniero. */
         public (string grupo, string estado) RegistrarCorreccion(List<(CalculoCorreccion calc, ObjetivoCorreccion obj)> items, string motivo, string cuenta)

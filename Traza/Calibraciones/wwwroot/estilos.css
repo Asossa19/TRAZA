@@ -190,3 +190,11 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 .btn-informe { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--acento); background: var(--acento-bg); color: var(--acento); font-size: 12.5px; font-weight: 600; white-space: nowrap; transition: background .15s, color .15s, box-shadow .15s; }
 .btn-informe:hover { background: var(--acento); color: #fff; text-decoration: none; box-shadow: 0 2px 8px rgba(31, 111, 209, .25); }
 .btn-informe span { font-size: 13px; line-height: 1; }
+/* Corregir una prueba (28-11-2026): fotos de la prueba y nuevas, revisión visual */
+.fotos-corr { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.fotos-corr img { height: 110px; width: auto; border-radius: 6px; border: 1px solid var(--borde, #444); object-fit: cover; }
+.foto-nueva { position: relative; display: inline-block; }
+.foto-nueva button { position: absolute; top: 4px; right: 4px; padding: 0 6px; line-height: 1.4; }
+.tabla-rev { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+.tabla-rev td { padding: 6px 4px; border-bottom: 1px solid var(--borde, #333); vertical-align: top; }
+.tabla-rev label.check { display: inline-flex; margin-right: 10px; }

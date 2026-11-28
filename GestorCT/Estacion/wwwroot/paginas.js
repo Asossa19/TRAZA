@@ -21,7 +21,9 @@ function mostrarPagina() {
   paginaActual = pag;
   document.querySelectorAll('.pagina').forEach(p => p.hidden = p.dataset.pagina !== pag);
   // "Preparar prueba" no está en el menú: se marca Inicio, que es desde donde se llega.
-  document.querySelectorAll('#menu a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#/' + (pag === 'preparar' ? 'inicio' : pag === 'calibracion' ? 'equipo' : pag) ? 'page' : 'false'));
+  // Corregir una prueba (#/preparar/corregir/ID) se abre desde Mis pruebas.
+  const marca = pag === 'preparar' ? (resto[0] === 'corregir' ? 'pruebas' : 'inicio') : pag === 'calibracion' ? 'equipo' : pag;
+  document.querySelectorAll('#menu a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#/' + marca ? 'page' : 'false'));
   document.body.dataset.pagina = pag;
   if (pag === 'prueba') { pintarFranjaTrabajo(); altoBarra(); redibujar(true); }
   if (pag === 'preparar') pintarPreparar(resto.map(decodeURIComponent));
