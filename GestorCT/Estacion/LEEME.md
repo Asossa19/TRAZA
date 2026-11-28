@@ -92,7 +92,8 @@ Para cada técnico, una ronda está "en curso" si no está cerrada, el día de h
   La rampa continua quedó fuera, porque no es un tipo de prueba registrable.
 - **Al terminar**, la prueba se guarda en `datos\pruebas\` (`AAAAMMDD_HHMMSS_<tag>_<id>.json` más el `.xlsx`) como **"Sin enviar"**, y se abre el **informe**, que es el mismo formato del servidor (`..\Comun\informe.js`). Debajo del informe, el técnico:
   1. escribe sus **observaciones** (opcional);
-  2. elige **Enviar al servidor**, **Descartar** o **Descargar PDF / Excel**.
+  2. elige **Enviar al servidor**, **Descartar** o **Descargar PDF / Excel**;
+  3. puede pulsar **🏷 Imprimir etiqueta** apenas termina la prueba (sin esperar el envío ni la aprobación) o después, desde el Registro, para reimprimirla. Ver *Impresora de etiquetas*.
 
   Estados del envío:
   - **Sin enviar:** el técnico todavía no decidió. No sale nada de la PC. El encabezado avisa "N sin enviar" y el botón **Revisar y enviar** de la tabla reabre el informe.
@@ -111,6 +112,36 @@ Para cada técnico, una ronda está "en curso" si no está cerrada, el día de h
 | `UsuarioDesarrollo` | Solo si el servidor está en modo Desarrollo en esta misma PC: cuenta con la que se presenta |
 | `ReintentoMin` | Cada cuántos minutos se reintentan las pruebas pendientes (2) |
 | `ConservarDias` | Días que se guardan las pruebas ya recibidas en esta PC (365) |
+
+## Impresora de etiquetas (opcional): Brady M511
+
+- **Qué imprime por defecto** (etiqueta de 25,4 × 12,7 mm, con el texto a lo largo):
+  - el **nombre del tag**, en negrita (si es largo, va en dos líneas, cortado en «_», «-» o espacio);
+  - «Verificado el:»;
+  - la **fecha de la prueba** (dd/mm/aaaa). Si se imprime apenas termina la prueba, es la de hoy; si se reimprime después, conserva la fecha real de la verificación.
+- **Se puede editar antes de imprimir**: el diálogo tiene las tres líneas editables, con vista previa en vivo (la dibuja la Estación, así que lo que se ve es lo que sale). Los cambios valen solo para esa impresión.
+  - Atajos de la línea 1: nombre del tag, ID (TG-…), nombre + ID y serie del sensor.
+  - Atajos de la línea 2: «Verificado el:», «Calibrado el:», «Probado el:», «Instalado el:» o sin texto.
+  - Atajos de la línea 3: fecha de la prueba, hoy (si es otro día) o sin fecha.
+  - Opción de marco, copias (1 a 5) y **↺ Restablecer**. Si una línea queda vacía, las otras usan su espacio.
+  - Si el texto es tan largo que sale con letra de menos de 5 pt, el diálogo lo avisa.
+- Las pruebas libres (sin tag) llevan «Prueba libre» y la serie del sensor. Las simuladas dicen «SIMULADA» junto a la fecha. Las descartadas o incompletas no llevan etiqueta.
+- La imprime la Estación en la cola de Windows, **sin diálogo** (`Etiquetas.cs`). No toca el pozo ni el COM. El diálogo muestra una vista previa al tamaño real.
+- **Instalación, una vez por PC:**
+  1. Desconectar la impresora.
+  2. Ejecutar `powershell -ExecutionPolicy Bypass -File instalar_impresora.ps1` y aceptar el aviso de administrador (UAC).
+     - El script descarga el controlador oficial de Brady y verifica que esté firmado por Brady Corporation. Después lo instala con `pnputil`, sin el asistente de Brady.
+     - Con `-Origen <zip o carpeta>` usa un archivo ya descargado. Con `-SoloVerificar`, solo revisa el controlador.
+  3. Conectar la impresora por USB-C y encenderla. Windows crea la impresora **«M511»** y reconoce el tamaño del cartucho.
+- `iniciar.ps1` avisa si falta el controlador. La Estación funciona igual sin la impresora.
+- Configuración en `appsettings.json` → `Etiqueta`:
+
+| Clave | Para qué |
+|---|---|
+| `Impresora` | Nombre de la impresora en Windows (`M511`) |
+| `MaxCopias` | Máximo de copias por impresión (5) |
+
+- Cartucho probado: **M4-131-499** (B-499, tela de nailon, 12,7 × 25,4 mm, 180 etiquetas; de −40 a 90 °C).
 
 ---
 

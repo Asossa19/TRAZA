@@ -661,3 +661,23 @@ table.revision td.opciones { white-space: nowrap; text-align: right; }
 .pregunta-cambio { border: 1px solid var(--acento); background: var(--acento-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
 .opciones-cambio { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; }
 .opciones-cambio .opcion { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* Editor de la etiqueta del sensor (Imprimir etiqueta): vista previa en vivo a la izquierda, líneas y atajos a la derecha. */
+.etq-editor { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.1fr); gap: 18px; align-items: start; }
+@media (max-width: 760px) { .etq-editor { grid-template-columns: 1fr; } }
+.etq-vista { position: sticky; top: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px;
+  background: repeating-linear-gradient(45deg, var(--superficie2), var(--superficie2) 8px, var(--fondo) 8px, var(--fondo) 16px); border: 1px solid var(--borde); border-radius: 10px; }
+.etq-papel { background: #fff; border-radius: 6px; padding: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.25), 0 0 0 1px rgba(0,0,0,.08); line-height: 0; }
+.etq-papel img { width: min(100%, 360px); aspect-ratio: 2 / 1; image-rendering: pixelated; display: block; }
+.etq-medida { font-size: 12px; color: var(--texto2); font-family: var(--mono); }
+.etq-aviso { font-size: 12px; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 6px 10px; max-width: 380px; }
+.etq-campos { display: flex; flex-direction: column; gap: 4px; }
+.etq-campos > label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; font-size: 13px; margin-top: 6px; }
+.etq-campos > label .nota { font-weight: 400; }
+.etq-campos input:not([type=checkbox]) { width: 100%; box-sizing: border-box; }
+.etq-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.etq-chip { font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--borde); background: var(--superficie2); color: var(--texto2); cursor: pointer; }
+.etq-chip:hover { background: var(--acento-bg); color: var(--acento); border-color: var(--acento); }
+.etq-fila { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.etq-copias { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.etq-copias input { width: 64px; }

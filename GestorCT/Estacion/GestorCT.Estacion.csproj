@@ -14,6 +14,13 @@
 
   <ItemGroup>
     <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+    <!-- Etiqueta del sensor: impresión en la cola de Windows (solo Windows; ver Etiquetas.cs) -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Instalador del controlador de la impresora de etiquetas: va junto a la Estación al publicar -->
+    <None Update="instalar_impresora.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

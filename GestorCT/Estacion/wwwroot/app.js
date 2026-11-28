@@ -1018,7 +1018,9 @@ function pintarEnvio(id) {
   if (e.estado === 'sin_enviar' && d.dataset.modo === 'sin_enviar') return;
   d.dataset.modo = e.estado;
   if (infActual?.id === id) pintarCuerpoInforme(e);
-  const descargas = `<button type="button" id="btnInfPdf">Descargar PDF</button> <a class="boton" href="/api/registro/${e.id}/excel">Descargar Excel</a>`;
+  // Etiqueta del sensor: se puede imprimir apenas termina la prueba (sin esperar el envío ni la aprobación), y reimprimir después.
+  const conEtiqueta = e.estado !== 'descartada' && (!e.terminacion || e.terminacion === 'completa');
+  const descargas = `${conEtiqueta ? '<button type="button" id="btnInfEtiqueta" title="Imprimir la etiqueta del sensor en la impresora de etiquetas">🏷 Imprimir etiqueta</button> ' : ''}<button type="button" id="btnInfPdf">Descargar PDF</button> <a class="boton" href="/api/registro/${e.id}/excel">Descargar Excel</a>`;
   if (e.estado === 'sin_enviar') {
     d.className = 'envio decidir';
     d.innerHTML = `<b>Revise el informe antes de enviarlo.</b> La prueba ya está guardada en esta PC; todavía no se envió al servidor.
@@ -1066,8 +1068,88 @@ function pintarEnvio(id) {
     $('btnReenviarInf').onclick = () => reenviar(e.id);
   }
   const bp = $('btnInfPdf'); if (bp) bp.onclick = () => infActual && GestorCTInforme.imprimir(infActual.pq, extraInforme(registro.find(x => x.id === id) || e));
+  const be = $('btnInfEtiqueta'); if (be) be.onclick = () => imprimirEtiqueta(registro.find(x => x.id === id) || e);
 }
-/* Descartar una prueba que no se va a enviar: confirmación con motivo obligatorio. La prueba no se borra (queda en la PC como
+/* Imprimir la etiqueta del sensor (Brady M511 u otra impresora de etiquetas de Windows). La imprime la Estación, sin diálogo
+   de Windows; no toca el pozo. Por defecto: nombre del tag · «Verificado el:» · fecha de la prueba. El técnico puede editar
+   las tres líneas, con atajos y vista previa en vivo (la dibuja la Estación: lo que se ve es lo que sale). */
+const ETQ_TEXTO2 = ['Verificado el:', 'Calibrado el:', 'Probado el:', 'Instalado el:'];
+async function imprimirEtiqueta(e) {
+  if (!e) return;
+  // La primera consulta a la impresora tarda unos segundos (Windows pregunta al controlador): el botón lo indica.
+  const b = $('btnInfEtiqueta'), txt = b?.textContent;
+  if (b) { b.disabled = true; b.textContent = '⏳ Consultando la impresora…'; }
+  let est, def;
+  try { [est, def] = await Promise.all([api('/api/etiqueta/estado').catch(er => ({ lista: false, mensaje: er.message })), api(`/api/registro/${e.id}/etiqueta`)]); }
+  catch (er) { aviso('error', er.message); return; }
+  finally { if (b?.isConnected) { b.disabled = false; b.textContent = txt; } }
+  const cab = `<p class="nota" style="margin:0 0 10px"><b>${e.tag ? esc(e.tag) : 'Prueba libre'}</b> · ${new Date(e.fin || e.inicio).toLocaleString()}${e.simulada ? ' · simulada' : ''}</p>`;
+  if (!est.lista) {
+    dialogoCT('Imprimir etiqueta', cab + `<p class="no" style="margin:0 0 8px">${esc(est.mensaje || 'La impresora de etiquetas no está disponible.')}</p>`, { ok: 'Cerrar', alGuardar: async () => { } });
+    return;
+  }
+  const chip = (campo, valor, rotulo) => `<button type="button" class="etq-chip" data-campo="${campo}" data-valor="${esc(valor)}">${esc(rotulo ?? valor)}</button>`;
+  const chips1 = [def.tag && chip('l1', def.tag, 'Nombre del tag'), def.tid && chip('l1', def.tid, 'ID ' + def.tid),
+    def.tag && def.tid && chip('l1', `${def.tag} ${def.tid}`, 'Nombre + ID'), def.serie && chip('l1', 'S/N ' + def.serie, 'Serie del sensor')].filter(Boolean).join('');
+  const chips2 = ETQ_TEXTO2.map(t => chip('l2', t)).join('') + chip('l2', '', 'Sin texto');
+  const chips3 = chip('l3', def.fechaPrueba, `Fecha de la prueba (${def.fechaPrueba})`) + (def.hoy !== def.fechaPrueba ? chip('l3', def.hoy, `Hoy (${def.hoy})`) : '') + chip('l3', '', 'Sin fecha');
+  const fm = dialogoCT('Imprimir etiqueta', cab + `
+    <div class="etq-editor">
+      <div class="etq-vista">
+        <div class="etq-papel"><img id="etqImg" alt="Vista previa de la etiqueta"></div>
+        <div class="etq-medida">${est.anchoMm} × ${est.altoMm} mm · ${esc(est.impresora)}</div>
+        <div class="etq-aviso" id="etqAviso" hidden></div>
+      </div>
+      <div class="etq-campos">
+        <label>Línea 1 <span class="nota">(negrita; si es larga va en dos líneas)</span>
+          <input name="l1" maxlength="${est.max1}" value="${esc(def.linea1)}" autocomplete="off"></label>
+        <div class="etq-chips">${chips1}</div>
+        <label>Línea 2<input name="l2" maxlength="${est.max2}" value="${esc(def.linea2)}" autocomplete="off"></label>
+        <div class="etq-chips">${chips2}</div>
+        <label>Línea 3 <span class="nota">(negrita)</span><input name="l3" maxlength="${est.max3}" value="${esc(def.linea3)}" autocomplete="off"></label>
+        <div class="etq-chips">${chips3}</div>
+        <div class="etq-fila">
+          <label class="check"><input type="checkbox" name="marco" ${def.marco ? 'checked' : ''}> Marco</label>
+          <label class="etq-copias">Copias<input name="copias" type="number" min="1" max="5" value="1" required></label>
+          <button type="button" class="etq-chip" id="etqRestablecer" title="Volver al texto por defecto">↺ Restablecer</button>
+        </div>
+      </div>
+    </div>
+    <p class="nota" style="margin:8px 0 0">Encienda la impresora antes de imprimir. Los cambios valen solo para esta impresión.</p>`, {
+    ok: '🏷 Imprimir', alGuardar: async fd => {
+      const linea = n => String(fd.get(n) ?? '');
+      if (!(linea('l1') + linea('l2') + linea('l3')).trim()) throw new Error('La etiqueta está vacía: escriba al menos una línea.');
+      const r = await api(`/api/registro/${e.id}/etiqueta`, { copias: Math.max(1, Math.min(5, +fd.get('copias') || 1)),
+        linea1: linea('l1'), linea2: linea('l2'), linea3: linea('l3'), marco: fd.get('marco') === 'on' });
+      aviso('ok', `🏷 Etiqueta enviada a la impresora ${r.impresora}.`, 4000);
+    }
+  });
+  // Vista previa en vivo: se redibuja al escribir (con una pausa corta) y avisa si algún texto queda con letra muy pequeña.
+  let t, ctrl, url;
+  const pintar = () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      ctrl?.abort(); ctrl = new AbortController();
+      const q = new URLSearchParams({ l1: fm.l1.value, l2: fm.l2.value, l3: fm.l3.value, marco: fm.marco.checked });
+      try {
+        const r = await fetch('/api/etiqueta/vista.png?' + q, { signal: ctrl.signal });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+        if (url) URL.revokeObjectURL(url);
+        url = URL.createObjectURL(await r.blob()); $('etqImg').src = url;
+        const legible = r.headers.get('X-Letra-Legible') !== '0', av = $('etqAviso');
+        av.hidden = legible;
+        if (!legible) av.textContent = `⚠ El texto es largo: saldrá con letra muy pequeña (${r.headers.get('X-Letra-Minima')} pt). Acórtelo si puede.`;
+      } catch (er) { if (er.name !== 'AbortError') { $('etqAviso').hidden = false; $('etqAviso').textContent = 'Vista previa: ' + er.message; } }
+    }, 180);
+  };
+  fm.querySelectorAll('.etq-chip[data-campo]').forEach(c => c.onclick = () => { const i = fm[c.dataset.campo]; i.value = c.dataset.valor; i.focus(); pintar(); });
+  $('etqRestablecer').onclick = () => { fm.l1.value = def.linea1; fm.l2.value = def.linea2; fm.l3.value = def.linea3; fm.marco.checked = def.marco; pintar(); };
+  ['l1', 'l2', 'l3'].forEach(n => fm[n].addEventListener('input', pintar));
+  fm.marco.addEventListener('change', pintar);
+  $('dlgCT').addEventListener('close', () => { clearTimeout(t); ctrl?.abort(); if (url) URL.revokeObjectURL(url); }, { once: true });
+  pintar();
+  return fm;
+}/* Descartar una prueba que no se va a enviar: confirmación con motivo obligatorio. La prueba no se borra (queda en la PC como
    descartada) y el servidor recibe un aviso con el motivo, para que el ingeniero vea también lo que no se envió. */
 const MOTIVOS_DESCARTE = ['Prueba de práctica', 'Sensor mal colocado o mal conectado', 'Falla del pozo o de la conexión', 'Se repetirá la prueba'];
 function pedirDescarte(e, despues) {

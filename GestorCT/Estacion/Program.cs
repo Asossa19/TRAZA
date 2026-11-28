@@ -15,6 +15,7 @@ using System.Threading.Channels;
 var builder = WebApplication.CreateBuilder(args);
 var ajustesIniciales = builder.Configuration.GetSection("Pozo").Get<Ajustes>() ?? new Ajustes();
 var cfgServidor = builder.Configuration.GetSection("Servidor").Get<ConfigServidor>() ?? new ConfigServidor();
+var cfgEtiqueta = builder.Configuration.GetSection("Etiqueta").Get<ConfigEtiqueta>() ?? new ConfigEtiqueta();
 var raiz = builder.Environment.ContentRootPath;
 ajustesIniciales.Datos = Path.GetFullPath(Path.IsPathRooted(ajustesIniciales.Datos) ? ajustesIniciales.Datos : Path.Combine(raiz, ajustesIniciales.Datos));
 builder.Services.AddSingleton(new Pozo(ajustesIniciales));
@@ -218,6 +219,51 @@ app.MapGet("/api/registro/{id}/json", (string id) =>
     var (ruta, nombre) = registro.Archivo(id, ".json");
     return ruta == null ? Results.NotFound(new { error = "No se encuentra esa prueba." }) : Results.File(File.ReadAllBytes(ruta), "application/json", nombre);
 });
+/* ---------- Etiqueta del sensor (impresora de etiquetas de Windows, p. ej. Brady M511; ver Etiquetas.cs) ---------- */
+// La imprime este proceso en la cola de Windows, sin diálogo. No toca el pozo: se puede imprimir aunque haya una prueba en curso.
+var etiquetadora = new Etiquetadora(cfgEtiqueta, app.Services.GetRequiredService<ILogger<Etiquetadora>>());
+(EntradaRegistro? e, IResult? error) PruebaParaEtiqueta(string id)
+{
+    var e = registro.Lista().FirstOrDefault(x => x.Id == id);
+    if (e == null) return (null, Error("No existe esa prueba en el registro local.", 404));
+    if (e.Estado == "descartada" || e.Terminacion != "completa") return (null, Error("La prueba no está completa o fue descartada: no lleva etiqueta."));
+    return (e, null);
+}
+app.MapGet("/api/etiqueta/estado", () => Results.Ok(etiquetadora.Estado()));
+// Valores por defecto de la etiqueta de una prueba, más datos para los atajos del editor (fecha de la prueba, hoy, serie, ID del tag).
+app.MapGet("/api/registro/{id}/etiqueta", (string id) =>
+{
+    var (e, err) = PruebaParaEtiqueta(id); if (err != null) return err;
+    var d = Etiquetadora.Armar(e!);
+    return Results.Ok(new { d.Linea1, d.Linea2, d.Linea3, d.Marco, fechaPrueba = (e!.Fin ?? e.Inicio).ToString("dd/MM/yyyy"), hoy = DateTime.Now.ToString("dd/MM/yyyy"),
+        tag = e.Tag, tid = e.Tid, serie = Etiquetadora.SerieDe(e), simulada = e.Simulada });
+});
+// Vista previa en vivo del editor: dibuja exactamente lo que se imprimiría. X-Letra-Legible=0 si algún texto quedó muy pequeño.
+app.MapGet("/api/etiqueta/vista.png", (HttpContext ctx, string? l1, string? l2, string? l3, bool? marco) =>
+{
+    try
+    {
+        var (png, min, legible) = etiquetadora.Png(DatosEtiqueta.Libre(l1, l2, l3, marco ?? true));
+        ctx.Response.Headers.CacheControl = "no-store";
+        ctx.Response.Headers["X-Letra-Minima"] = min.ToString("0.##", CultureInfo.InvariantCulture);
+        ctx.Response.Headers["X-Letra-Legible"] = legible ? "1" : "0";
+        return Results.File(png, "image/png");
+    }
+    catch (Exception ex) { return Error(ex.Message); }
+});
+app.MapPost("/api/registro/{id}/etiqueta", async (string id, ImprimirEtiquetaDto? d) =>
+{
+    var (e, err) = PruebaParaEtiqueta(id); if (err != null) return err;
+    try
+    {
+        // Lo que editó el técnico en el diálogo; lo que no tocó queda con el valor por defecto.
+        var datos = Etiquetadora.Armar(e!).Con(d?.Linea1, d?.Linea2, d?.Linea3, d?.Marco);
+        await etiquetadora.Imprimir(datos, d?.Copias ?? 1);
+        return Results.Ok(new { impresa = true, impresora = etiquetadora.Impresora, etiqueta = datos });
+    }
+    catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
+});
+
 // Puente al servidor central: la página de la Estación solo habla con esta PC; desde aquí se llama al servidor
 // con la cuenta de Windows de quien usa la Estación. Solo se permiten estas rutas.
 string[] rutasCt = ["yo", "centrales", "tags", "sensores", "instalaciones", "pruebas", "tablero", "rondas", "mis-rondas", "sincronizacion", "estacion/version",
