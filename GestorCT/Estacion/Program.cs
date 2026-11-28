@@ -1166,7 +1166,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         ctsBarrido?.Cancel();
     }
 
-    const double VelocidadMaxCPorMin = 50;    // SOUR:RATE por gradas (decisión del usuario 28-11-2026: 50 °C/min)
+    const double VelocidadMaxCPorMin = 100;   // SOUR:RATE por gradas (decisión del usuario 28-11-2026: 100 °C/min)
     async Task EjecutarBarrido(ConfigBarrido c, double[] pts, CancellationToken ct)
     {
         double rateOriginal = double.NaN;
@@ -1181,7 +1181,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
             }
             else
             {
-                // Por gradas, el pozo va a 50 °C/min: un SOUR:RATE bajo (p. ej. 1 °C/min, dejado por una rampa cortada)
+                // Por gradas, el pozo va a 100 °C/min: un SOUR:RATE bajo (p. ej. 1 °C/min, dejado por una rampa cortada)
                 // frena cada cambio de consigna. Si el equipo no lo acepta, solo se avisa: la prueba sigue igual.
                 try
                 {
