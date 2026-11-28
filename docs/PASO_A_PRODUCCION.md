@@ -288,3 +288,14 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 4 | Pendiente: sensores 131 y 132 tienen diámetro solo en pulgadas (0.24″), sin `diametro_vaina_mm` |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `c8f9f0e` y arrancar (la columna `rev` y la tabla `correcciones` quedan y no estorban mientras no haya correcciones aplicadas).
+
+## Publicación · corregir prueba en la pantalla de «Preparar prueba» (ficha y fotos nuevas) · 28-11-2026, 13:33–13:36 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación sin barrido ni calibración. Pruebas oficiales: METAL y ACEITE aprobadas, Rev. 1 (intercambio aprobado) |
+| 1 | Respaldo nativo verificado: `MSSQL\Backup\GestorCT_antes_correccion_ficha_20261128_1333.bak` |
+| 2 | `detener.ps1 -Que traza` (PID 49812), `publicar.ps1` con la rama `portal` en el commit `c03caa3` y `arrancar.ps1`. **TRAZA en producción, PID 42904.** Sin cambios de esquema |
+| 3 | Verificación: `/ct` sirve `app.js?v=33`, `estilos.css?v=15`; la página `#/corregir/ID` carga con sus 4 secciones y la foto de la prueba; sin errores en la consola; las pruebas oficiales siguen en Rev. 1. Probado antes en desarrollo (5070 + Estación 5091): corrección con ficha y foto nueva aprobada (Rev. 2, `Sustituidos`), rechazo sin cambios |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `0db957b` y arrancar (la Estación seguiría mostrando la pantalla nueva: volver también sus archivos `wwwroot` a ese commit).
