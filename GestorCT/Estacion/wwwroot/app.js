@@ -923,24 +923,81 @@ function pintarRegistro(lista, desdeRevision) {
   $('tRegistro').tBodies[0].innerHTML = visibles.slice(0, 300).map(e => {
     const [et, ec] = ENVIO[e.estado] || [e.estado, ''], [rt, rc] = RESULTADO[e.resultado] || [e.resultado, ''];
     const sv = estServ[e.id], [vt, vc] = sv ? REV[sv.estado] || [sv.estado, ''] : ['', ''], repetir = rep.includes(e);
+    // Prueba corregida en el servidor (tag, sensor, clase u observaciones): se muestra lo vigente; el registro de esta PC no cambia.
+    const corregida = sv && sv.rev > 0, cambioTag = corregida && sv.tid !== e.tid;
+    const [rt2, rc2] = corregida ? RESULTADO[sv.resultado] || [sv.resultado, ''] : [rt, rc];
     const revision = e.estado !== 'recibida' ? '<span class="nota">—</span>' : !sv ? '<span class="nota">consultando…</span>'
-      : `<span class="pill ${vc}">${vt}</span>${repetir ? ' <b class="no">Repetir la prueba</b>' : ''}${sv.observaciones ? `<div class="nota">${esc(sv.observaciones)}${sv.revisor_nombre ? ' — ' + esc(sv.revisor_nombre) : ''}</div>` : ''}`;
+      : `<span class="pill ${vc}">${vt}</span>${corregida ? ` <span class="pill">Rev. ${sv.rev}</span>` : ''}${sv.correccion_pendiente > 0 ? ' <span class="pill warn">Corrección por aprobar</span>' : ''}${repetir ? ' <b class="no">Repetir la prueba</b>' : ''}${sv.observaciones ? `<div class="nota">${esc(sv.observaciones)}${sv.revisor_nombre ? ' — ' + esc(sv.revisor_nombre) : ''}</div>` : ''}`;
     const accionPrincipal = e.estado === 'sin_enviar' ? `<button class="primario" data-informe="${e.id}">Revisar y enviar</button>` : `<button data-informe="${e.id}">Informe</button>`;
-    return `<tr class="${repetir ? 'fila-rechazada' : ''}${e.estado === 'descartada' ? ' fila-descartada' : ''}"><td>${new Date(e.inicio).toLocaleString()}</td><td>${e.tag ? esc(e.tag) : '<i>Libre</i>'}${e.simulada ? ' <span class="pill">sim.</span>' : ''}</td><td>${esc(e.sensor)}</td>
-      <td>${TIPO_PRUEBA[e.tipo] || e.tipo}${e.momento ? ' · ' + MOMENTO[e.momento] : ''}</td><td><span class="pill ${rc}">${rt}</span></td>
+    const puedeCorregir = e.estado === 'recibida' && sv && sv.estado !== 'rechazada' && !(sv.correccion_pendiente > 0) && YO?.tecnico;
+    return `<tr class="${repetir ? 'fila-rechazada' : ''}${e.estado === 'descartada' ? ' fila-descartada' : ''}"><td>${new Date(e.inicio).toLocaleString()}</td>
+      <td>${cambioTag ? `<b>${esc(sv.tag_nombre || 'Libre')}</b><div class="nota">corregida · antes: ${esc(e.tag || 'libre')}</div>` : e.tag ? esc(e.tag) : '<i>Libre</i>'}${e.simulada ? ' <span class="pill">sim.</span>' : ''}</td>
+      <td>${corregida && sv.sensor_modelo ? `${esc(sv.sensor_modelo)} · ${esc(sv.sensor_serie || '')}` : esc(e.sensor)}</td>
+      <td>${TIPO_PRUEBA[e.tipo] || e.tipo}${e.momento ? ' · ' + MOMENTO[e.momento] : ''}</td><td><span class="pill ${rc2}">${rt2}</span>${corregida && sv.clase_objetivo ? `<div class="nota">clase ${esc(sv.clase_objetivo)}</div>` : ''}</td>
       <td><span class="pill ${ec}" title="${esc(e.error || e.motivoDescarte || (e.recibida ? 'Acuse: ' + new Date(e.recibida).toLocaleString() + ' · huella ' + e.hash : ''))}">${et}</span>${e.error ? `<div class="nota">${esc(e.error)}</div>` : ''}${e.motivoDescarte ? `<div class="nota">${esc(e.motivoDescarte)}</div>` : ''}${e.estado === 'descartada' ? `<div class="nota">${e.descarteInformado ? '✔ El ingeniero recibió el aviso' : e.errorDescarte ? 'Aviso al ingeniero: ' + esc(e.errorDescarte) : '⏳ Aviso al ingeniero pendiente'}</div>` : ''}
         ${['pendiente', 'rechazada', 'sin_enviar'].includes(e.estado) ? `<div class="acc-envio">${['pendiente', 'rechazada'].includes(e.estado) ? `<button type="button" class="enlace" data-reenviar="${e.id}">Reintentar</button>` : ''}<button type="button" class="enlace" data-descartar="${e.id}">Descartar…</button></div>` : ''}</td>
       <td>${revision}</td>
-      <td class="acc"><div class="acc-btns">${accionPrincipal}<a class="boton" href="/api/registro/${e.id}/excel">Excel</a></div></td></tr>`;
+      <td class="acc"><div class="acc-btns">${accionPrincipal}<a class="boton" href="/api/registro/${e.id}/excel">Excel</a>${puedeCorregir ? `<button data-corregir="${e.id}" title="Tag equivocado, clase del sensor u observaciones">Corregir…</button>` : ''}</div></td></tr>`;
   }).join('') || `<tr><td colspan="8" class="nota">${registro.length ? 'Ninguna prueba con ese filtro.' : 'Todavía no hay pruebas guardadas en esta PC.'}</td></tr>`;
   document.dispatchEvent(new Event('ct-registro'));   // Inicio muestra el resumen de pendientes
   if (!desdeRevision && registro.some(e => e.estado === 'recibida' && !estServ[e.id])) pedirRevision();
   $('tRegistro').querySelectorAll('[data-reenviar]').forEach(b => b.onclick = () => reenviar(b.dataset.reenviar));
   $('tRegistro').querySelectorAll('[data-informe]').forEach(b => b.onclick = () => abrirInforme(b.dataset.informe));
   $('tRegistro').querySelectorAll('[data-descartar]').forEach(b => b.onclick = () => pedirDescarte(registro.find(x => x.id === b.dataset.descartar)));
+  $('tRegistro').querySelectorAll('[data-corregir]').forEach(b => b.onclick = () => corregirPrueba(estServ[b.dataset.corregir]).catch(er => aviso('error', er.message)));
   const id = $('infEnvio').dataset.id; if (id && $('dlgFin').open) pintarEnvio(id);
 }
 async function reenviar(id) { await accion(() => api(`/api/registro/${id}/enviar`, {})); cargarRegistro(); }
+/* Corregir una prueba ya enviada (28-11-2026), igual que en el Gestor CT: tag equivocado, clase u observaciones, con motivo.
+   Lo medido no cambia: el servidor guarda una revisión nueva. Si la prueba ya estaba aprobada, espera la aprobación del ingeniero.
+   Si el tag correcto ya tiene una prueba en la ronda, se pregunta si intercambiarlas. El registro de esta PC no se modifica. */
+async function corregirPrueba(p) {
+  if (!p) return;
+  const centrales = await ct('centrales');
+  const fm = dialogoCT('Corregir la prueba', `
+    <p class="nota" style="margin:0 0 10px"><b>${esc(p.tag_nombre || 'Prueba libre')}</b> · ${new Date(p.inicio).toLocaleString()} · ${esc(p.estado === 'aprobada' ? 'aprobada' : 'por aprobar')}</p>
+    <p class="nota" style="margin:0 0 10px">Lo medido no cambia: la corrección queda como una revisión nueva, con su motivo.
+      ${p.estado === 'aprobada' ? '<b>Como ya está aprobada, la corrección necesita la aprobación del ingeniero</b> (mientras tanto sigue vigente la aprobada).' : 'Se aplica de una vez.'}</p>
+    <div class="ct-form">
+      <label>Central<select name="central">${centrales.map(c => `<option${c.central === p.central ? ' selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
+      <label class="ancho">Tag correcto<select name="tid" required></select></label>
+      <label>Clase objetivo<select name="clase">${['AA', 'A', 'B', 'C', 'NA'].map(c => `<option${c === p.clase_objetivo ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+      <p class="nota">NA se evalúa como clase C. Al cambiar de tag, la prueba toma el sensor instalado en ese tag y su clase.</p>
+      <label class="ancho">Observaciones del técnico<textarea name="notas" maxlength="2000">${esc(p.notas || '')}</textarea></label>
+      <label class="ancho obligatorio">Motivo de la corrección<textarea name="motivo" required minlength="5" maxlength="1000" placeholder="Ej.: se confundieron los sensores de METAL y ACEITE al asignar la prueba"></textarea></label>
+    </div>`, {
+    ok: 'Corregir', alGuardar: async fd => {
+      const tid = fd.get('tid'), clase = fd.get('clase'), notas = String(fd.get('notas') || '').trim(), cuerpo = { motivo: String(fd.get('motivo') || '').trim() };
+      if (cuerpo.motivo.length < 5) throw new Error('Escriba el motivo de la corrección.');
+      if (tid && tid !== p.tid) { cuerpo.tid = tid; if (fm.dataset.claseTocada === '1') cuerpo.clase = clase; }
+      else if (clase !== p.clase_objetivo) cuerpo.clase = clase;
+      if (notas !== (p.notas || '')) cuerpo.notas = notas;
+      const enviar = async c => {
+        const r = await fetch(`/api/ct/pruebas/${p.id}/corregir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cuerpo, conflicto: c }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 409 && d.conflicto && !c) {
+          const o = d.conflicto, dest = fm.tid.selectedOptions[0]?.dataset.tag || 'ese tag';
+          if (confirm(`${dest} ya tiene otra prueba en esta ronda (${new Date(o.inicio).toLocaleString()}).\n\nAceptar = INTERCAMBIAR: esa prueba pasa a ${d.tag_anterior || 'el tag actual'} (lo típico cuando se confundieron dos tags).\nCancelar = ver la otra opción.`))
+            return enviar('intercambiar');
+          if (confirm(`¿Dejar las dos pruebas en ${dest}?`)) return enviar('dejar');
+          return false;
+        }
+        if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+        return d;
+      };
+      const d = await enviar(null);
+      if (d === false) return false;
+      aviso('ok', d.estado === 'pendiente' ? 'Corrección enviada: espera la aprobación del ingeniero.' : d.pruebas > 1 ? 'Pruebas intercambiadas y corregidas.' : 'Prueba corregida.', 6000);
+      pedirRevision(0);
+    }
+  });
+  fm.clase.onchange = () => fm.dataset.claseTocada = '1';
+  const cargar = async () => {
+    const ts = await ct('tags?central=' + encodeURIComponent(fm.central.value));
+    fm.tid.innerHTML = ts.map(t => `<option value="${esc(t.tid)}" data-tag="${esc(t.tag)}"${t.tid === p.tid ? ' selected' : ''}>${esc(t.tag)} · ${esc(t.descripcion || '')}</option>`).join('');
+  };
+  fm.central.onchange = cargar; await cargar();
+}
 $('pillPendientes').onclick = () => { const s = registro.find(e => e.estado === 'sin_enviar'); if (s) abrirInforme(s.id); else { $('regFiltro').value = 'pendiente'; location.hash = '#/pruebas'; pintarRegistro(registro, true); } };
 $('pillRechazadas').onclick = () => { $('regFiltro').value = 'rechazada_ing'; location.hash = '#/pruebas'; pintarRegistro(registro, true); };
 $('regFiltro').onchange = () => pintarRegistro(registro, true);
