@@ -221,7 +221,10 @@ app.MapGet("/api/registro/{id}/json", (string id) =>
 });
 /* ---------- Etiqueta del sensor (impresora de etiquetas de Windows, p. ej. Brady M511; ver Etiquetas.cs) ---------- */
 // La imprime este proceso en la cola de Windows, sin diálogo. No toca el pozo: se puede imprimir aunque haya una prueba en curso.
-var etiquetadora = new Etiquetadora(cfgEtiqueta, app.Services.GetRequiredService<ILogger<Etiquetadora>>());
+// Catálogo de cartuchos: el de la Estación (cartuchos.json, en el repositorio) y los registrados en esta PC (datos\cartuchos_locales.json).
+var catalogoCartuchos = new CatalogoCartuchos(Path.Combine(raiz, "cartuchos.json"), Path.Combine(ajustesIniciales.Datos, "cartuchos_locales.json"),
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Cartuchos"));
+var etiquetadora = new Etiquetadora(cfgEtiqueta, catalogoCartuchos, app.Services.GetRequiredService<ILogger<Etiquetadora>>());
 (EntradaRegistro? e, IResult? error) PruebaParaEtiqueta(string id)
 {
     var e = registro.Lista().FirstOrDefault(x => x.Id == id);
@@ -229,24 +232,34 @@ var etiquetadora = new Etiquetadora(cfgEtiqueta, app.Services.GetRequiredService
     if (e.Estado == "descartada" || e.Terminacion != "completa") return (null, Error("La prueba no está completa o fue descartada: no lleva etiqueta."));
     return (e, null);
 }
+// Estado: impresora, cartucho puesto (código y tamaño que informa el controlador, y su ficha si está en el catálogo) y catálogo.
 app.MapGet("/api/etiqueta/estado", () => Results.Ok(etiquetadora.Estado()));
+// Registrar (o corregir) en esta PC el cartucho puesto: número de parte, descripción, diseño, marco y alto imprimible.
+app.MapPost("/api/etiqueta/cartuchos", (Cartucho c) =>
+{
+    try { return Results.Ok(etiquetadora.Catalogo.Registrar(c)); }
+    catch (Exception ex) { return Error(ex.Message); }
+});
 // Valores por defecto de la etiqueta de una prueba, más datos para los atajos del editor (fecha de la prueba, hoy, serie, ID del tag).
 app.MapGet("/api/registro/{id}/etiqueta", (string id) =>
 {
     var (e, err) = PruebaParaEtiqueta(id); if (err != null) return err;
-    var d = Etiquetadora.Armar(e!);
+    var d = Etiquetadora.Armar(e!, etiquetadora.MarcoPorDefecto());
     return Results.Ok(new { d.Linea1, d.Linea2, d.Linea3, d.Marco, fechaPrueba = (e!.Fin ?? e.Inicio).ToString("dd/MM/yyyy"), hoy = DateTime.Now.ToString("dd/MM/yyyy"),
         tag = e.Tag, tid = e.Tid, serie = Etiquetadora.SerieDe(e), simulada = e.Simulada });
 });
 // Vista previa en vivo del editor: dibuja exactamente lo que se imprimiría. X-Letra-Legible=0 si algún texto quedó muy pequeño.
-app.MapGet("/api/etiqueta/vista.png", (HttpContext ctx, string? l1, string? l2, string? l3, bool? marco) =>
+// simAncho/simAlto (mm) y simCodigo: ver cómo quedaría en otro cartucho sin tenerlo puesto.
+app.MapGet("/api/etiqueta/vista.png", (HttpContext ctx, string? l1, string? l2, string? l3, bool? marco, string? diseno, float? simAncho, float? simAlto, string? simCodigo) =>
 {
     try
     {
-        var (png, min, legible) = etiquetadora.Png(DatosEtiqueta.Libre(l1, l2, l3, marco ?? true));
+        (float, float, string?)? sim = simAncho is float sw && simAlto is float sh ? (sw, sh, simCodigo) : null;
+        var (png, min, legible, usado) = etiquetadora.Png(DatosEtiqueta.Libre(l1, l2, l3, marco ?? true), diseno, sim);
         ctx.Response.Headers.CacheControl = "no-store";
         ctx.Response.Headers["X-Letra-Minima"] = min.ToString("0.##", CultureInfo.InvariantCulture);
         ctx.Response.Headers["X-Letra-Legible"] = legible ? "1" : "0";
+        ctx.Response.Headers["X-Diseno"] = usado;
         return Results.File(png, "image/png");
     }
     catch (Exception ex) { return Error(ex.Message); }
@@ -257,9 +270,9 @@ app.MapPost("/api/registro/{id}/etiqueta", async (string id, ImprimirEtiquetaDto
     try
     {
         // Lo que editó el técnico en el diálogo; lo que no tocó queda con el valor por defecto.
-        var datos = Etiquetadora.Armar(e!).Con(d?.Linea1, d?.Linea2, d?.Linea3, d?.Marco);
-        await etiquetadora.Imprimir(datos, d?.Copias ?? 1);
-        return Results.Ok(new { impresa = true, impresora = etiquetadora.Impresora, etiqueta = datos });
+        var datos = Etiquetadora.Armar(e!, etiquetadora.MarcoPorDefecto()).Con(d?.Linea1, d?.Linea2, d?.Linea3, d?.Marco);
+        var diseno = await etiquetadora.Imprimir(datos, d?.Copias ?? 1, d?.Diseno);
+        return Results.Ok(new { impresa = true, impresora = etiquetadora.Impresora, diseno, etiqueta = datos });
     }
     catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
 });

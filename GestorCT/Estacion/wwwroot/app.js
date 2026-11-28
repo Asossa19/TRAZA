@@ -1074,6 +1074,7 @@ function pintarEnvio(id) {
    de Windows; no toca el pozo. Por defecto: nombre del tag · «Verificado el:» · fecha de la prueba. El técnico puede editar
    las tres líneas, con atajos y vista previa en vivo (la dibuja la Estación: lo que se ve es lo que sale). */
 const ETQ_TEXTO2 = ['Verificado el:', 'Calibrado el:', 'Probado el:', 'Instalado el:'];
+const ETQ_DISENOS = { auto: 'Automático', compacto: 'Compacto (etiqueta pequeña)', ajustar: 'Ajustar al área', una_linea: 'Una línea (mangas, cintas angostas)' };
 async function imprimirEtiqueta(e) {
   if (!e) return;
   // La primera consulta a la impresora tarda unos segundos (Windows pregunta al controlador): el botón lo indica.
@@ -1097,7 +1098,7 @@ async function imprimirEtiqueta(e) {
     <div class="etq-editor">
       <div class="etq-vista">
         <div class="etq-papel"><img id="etqImg" alt="Vista previa de la etiqueta"></div>
-        <div class="etq-medida">${est.anchoMm} × ${est.altoMm} mm · ${esc(est.impresora)}</div>
+        <div class="etq-cartucho" id="etqCartucho"></div>
         <div class="etq-aviso" id="etqAviso" hidden></div>
       </div>
       <div class="etq-campos">
@@ -1110,6 +1111,7 @@ async function imprimirEtiqueta(e) {
         <div class="etq-chips">${chips3}</div>
         <div class="etq-fila">
           <label class="check"><input type="checkbox" name="marco" ${def.marco ? 'checked' : ''}> Marco</label>
+          <label class="etq-copias">Diseño<select name="diseno" id="etqDiseno"></select></label>
           <label class="etq-copias">Copias<input name="copias" type="number" min="1" max="5" value="1" required></label>
           <button type="button" class="etq-chip" id="etqRestablecer" title="Volver al texto por defecto">↺ Restablecer</button>
         </div>
@@ -1120,7 +1122,7 @@ async function imprimirEtiqueta(e) {
       const linea = n => String(fd.get(n) ?? '');
       if (!(linea('l1') + linea('l2') + linea('l3')).trim()) throw new Error('La etiqueta está vacía: escriba al menos una línea.');
       const r = await api(`/api/registro/${e.id}/etiqueta`, { copias: Math.max(1, Math.min(5, +fd.get('copias') || 1)),
-        linea1: linea('l1'), linea2: linea('l2'), linea3: linea('l3'), marco: fd.get('marco') === 'on' });
+        linea1: linea('l1'), linea2: linea('l2'), linea3: linea('l3'), marco: fd.get('marco') === 'on', diseno: fd.get('diseno') || 'auto' });
       aviso('ok', `🏷 Etiqueta enviada a la impresora ${r.impresora}.`, 4000);
     }
   });
@@ -1130,7 +1132,7 @@ async function imprimirEtiqueta(e) {
     clearTimeout(t);
     t = setTimeout(async () => {
       ctrl?.abort(); ctrl = new AbortController();
-      const q = new URLSearchParams({ l1: fm.l1.value, l2: fm.l2.value, l3: fm.l3.value, marco: fm.marco.checked });
+      const q = new URLSearchParams({ l1: fm.l1.value, l2: fm.l2.value, l3: fm.l3.value, marco: fm.marco.checked, diseno: fm.diseno.value });
       try {
         const r = await fetch('/api/etiqueta/vista.png?' + q, { signal: ctrl.signal });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
@@ -1146,6 +1148,53 @@ async function imprimirEtiqueta(e) {
   $('etqRestablecer').onclick = () => { fm.l1.value = def.linea1; fm.l2.value = def.linea2; fm.l3.value = def.linea3; fm.marco.checked = def.marco; pintar(); };
   ['l1', 'l2', 'l3'].forEach(n => fm[n].addEventListener('input', pintar));
   fm.marco.addEventListener('change', pintar);
+  fm.diseno.addEventListener('change', pintar);
+  /* Cartucho puesto: lo informa la impresora (chip del cartucho). Si no está en el catálogo, se puede registrar aquí una vez:
+     queda en esta PC (datos\cartuchos_locales.json) con su número de parte y el diseño que mejor le queda. */
+  const pintarCartucho = () => {
+    const c = est.cartucho || {}, medida = `${est.anchoMm} × ${est.altoMm} mm`, previo = fm.diseno.value || 'auto';
+    fm.diseno.innerHTML = (est.disenos || ['auto']).map(d => `<option value="${d}">${esc(d === 'auto'
+      ? `Automático: ${ETQ_DISENOS[c.diseno && c.diseno !== 'auto' ? c.diseno : c.disenoAuto] || ''}` : ETQ_DISENOS[d] || d)}</option>`).join('');
+    fm.diseno.value = previo;
+    $('etqCartucho').innerHTML = !c.reconocido
+      ? `<div class="etq-cart warn">⚠ La impresora no reconoce el cartucho (${medida}). Revise que esté bien puesto y la impresora encendida.</div>`
+      : c.registrado
+        ? `<div class="etq-cart ok">🎞 <b>${esc(c.parte)}</b> · ${medida}<span>${esc(c.descripcion || '')}</span>
+             <button type="button" class="etq-enlace" id="etqCartEditar">Editar ficha del cartucho</button></div>`
+        : `<div class="etq-cart warn">🎞 Cartucho <b>${esc(c.codigo)}</b> no registrado · ${medida}<span>Se usa el diseño automático.</span>
+             <button type="button" class="etq-enlace" id="etqCartEditar">Registrar este cartucho</button></div>`;
+    const be = $('etqCartEditar'); if (be) be.onclick = () => fichaCartucho(c);
+  };
+  const fichaCartucho = c => {
+    $('etqCartEditar').hidden = true;
+    $('etqCartucho').insertAdjacentHTML('beforeend', `<div class="etq-registro" id="etqRegistro">
+      <div class="nota">Código que informa la impresora: <b>${esc(c.codigo)}</b> (${est.anchoMm} × ${est.altoMm} mm)</div>
+      <label>N.º de parte <span class="nota">(etiqueta del cartucho)</span><input id="etqRegParte" maxlength="40" placeholder="M4-131-499" value="${esc(c.parte || '')}"></label>
+      <label>Descripción<input id="etqRegDesc" maxlength="120" placeholder="Material, tamaño, cantidad, temperatura" value="${esc(c.descripcion || '')}"></label>
+      <div class="etq-fila">
+        <label class="etq-copias">Diseño<select id="etqRegDiseno">${(est.disenos || ['auto']).map(d => `<option value="${d}" ${d === (c.diseno || 'auto') ? 'selected' : ''}>${esc(ETQ_DISENOS[d] || d)}</option>`).join('')}</select></label>
+        <label class="check"><input type="checkbox" id="etqRegMarco" ${c.marco !== false ? 'checked' : ''}> Marco</label>
+      </div>
+      <label title="Solo para envolventes autolaminables: alto de la parte blanca que se imprime (el resto es la cola transparente)">Alto imprimible en mm <span class="nota">(solo autolaminables; vacío = todo)</span>
+        <input id="etqRegAlto" type="number" min="3" max="100" step="0.1" value="${c.altoImprimibleMm ?? ''}"></label>
+      <div class="etq-fila"><button type="button" class="primario" id="etqRegGuardar">Guardar cartucho</button><button type="button" id="etqRegCancelar">Cancelar</button></div>
+    </div>`);
+    // Enter en estos campos no debe imprimir (están dentro del formulario de la etiqueta): guarda el cartucho.
+    $('etqRegistro').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); $('etqRegGuardar').click(); } });
+    $('etqRegCancelar').onclick = pintarCartucho;
+    $('etqRegGuardar').onclick = async () => {
+      try {
+        const alto = $('etqRegAlto').value.trim();
+        await api('/api/etiqueta/cartuchos', { codigo: c.codigo, parte: $('etqRegParte').value, descripcion: $('etqRegDesc').value,
+          diseno: $('etqRegDiseno').value, marco: $('etqRegMarco').checked, altoImprimibleMm: alto ? +alto : null });
+        est = await api('/api/etiqueta/estado');
+        fm.marco.checked = est.cartucho?.marco !== false;
+        pintarCartucho(); pintar();
+        aviso('ok', `🎞 Cartucho ${est.cartucho?.parte || c.codigo} registrado en esta PC.`, 4000);
+      } catch (er) { aviso('error', er.message); }
+    };
+  };
+  pintarCartucho();
   $('dlgCT').addEventListener('close', () => { clearTimeout(t); ctrl?.abort(); if (url) URL.revokeObjectURL(url); }, { once: true });
   pintar();
   return fm;

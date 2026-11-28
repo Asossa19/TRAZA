@@ -1,0 +1,12 @@
+{
+  "cartuchos": [
+    {
+      "codigo": "5072964",
+      "parte": "M4-131-499",
+      "descripcion": "Tela de nailon B-499, 12,7 × 25,4 mm, 180 etiquetas (−40 a 90 °C)",
+      "diseno": "compacto",
+      "marco": true,
+      "notas": "Probado en la M511 el 2026-11-28: centrado y legible."
+    }
+  ]
+}
