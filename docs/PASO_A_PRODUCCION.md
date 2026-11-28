@@ -276,3 +276,15 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Estación reiniciada (pestaña «Estacion 5081», misma configuración: `Servidor__Url` y `Pozo__Datos`) para el Excel en pulgadas |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `beb090e` y arrancar (las columnas en pulgadas quedan y no estorban; las _mm conservan los valores de antes).
+
+## Publicación · corrección de pruebas (revisiones e intercambio), diámetro de vaina en mm y «¿se cambió el sensor?» · 28-11-2026, 13:00–13:08 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación conectada al pozo, sin barrido ni calibración. Pruebas oficiales: CHOCO2_U1_CEG_RH_TEMP_METAL (aprobada) y CHOCO2_U1_CEG_TEMP_ACEITE (por aprobar) |
+| 1 | Respaldo nativo verificado (`RESTORE VERIFYONLY`): `MSSQL\Backup\GestorCT_antes_correcciones_20261128_1300.bak` |
+| 2 | `detener.ps1 -Que traza` (PID 37940), `publicar.ps1` con la rama `portal` en el commit `2ad03a5` y `arrancar.ps1`. **TRAZA en producción, PID 49812.** Calibraciones migró `GestorCT` a la versión 4 (`sensores.diametro_vaina_mm`) y 5 (`pruebas.rev` y tabla `correcciones`) |
+| 3 | Verificación: `/ct` carga sin errores, sirve `app.js?v=32` e `informe.js?v=13`; las dos pruebas oficiales siguen iguales (rev 0); 0 correcciones. Probado antes en la instancia de desarrollo (5070, `GestorCT_prueba`): intercambio de dos pruebas aprobadas con su aprobación, corrección inmediata, archivo en `Sustituidos` |
+| 4 | Pendiente: sensores 131 y 132 tienen diámetro solo en pulgadas (0.24″), sin `diametro_vaina_mm` |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `c8f9f0e` y arrancar (la columna `rev` y la tabla `correcciones` quedan y no estorban mientras no haya correcciones aplicadas).
