@@ -159,6 +159,22 @@ function filasPorUnidad(ts, cols, fila, conCentral = false) {
   return html;
 }
 
+/* Pestañas por unidad (28-11-2026): se ve una unidad a la vez. Grupos en orden (U1, U2…, comunes, sin unidad; en CHAZ por casa
+   de máquinas). La pestaña elegida se recuerda por central en el navegador. */
+function gruposUnidad(ts) {
+  const casa = casasDe(ts), m = new Map();
+  for (const t of ordenarPorUnidad(ts)) {
+    const k = casa(t) + '|' + (t.unidad_gen || '');
+    if (!m.has(k)) m.set(k, { k, titulo: [casa(t), t.unidad_gen === 'COM' ? 'Comunes' : t.unidad_gen || 'Sin unidad'].filter(Boolean).join(' · '), tags: [] });
+    m.get(k).tags.push(t);
+  }
+  return [...m.values()];
+}
+const leerPestana = c => { try { return localStorage.getItem('ct.unidad.' + c); } catch { return null; } };
+const guardarPestana = (c, k) => { try { localStorage.setItem('ct.unidad.' + c, k); } catch { } };
+// Barra de pestañas: «U1 · 3/23» (realizadas/total si se da hecho()).
+const barraPestanas = (grupos, sel, hecho) => grupos.length < 2 ? '' : `<div class="pestanas-unidad" role="tablist">${grupos.map(g => `<button type="button" role="tab" aria-selected="${g.k === sel}" class="pestana-unidad${g.k === sel ? ' activa' : ''}" data-unidad="${esc(g.k)}">${esc(g.titulo)} <span>${hecho ? `${g.tags.filter(hecho).length}/` : ''}${g.tags.length}</span></button>`).join('')}</div>`;
+
 /* ================= Inicio ================= */
 async function pintarInicio() {
   const v = $('pgInicio');
@@ -181,26 +197,35 @@ async function pintarInicio() {
   if (!r) return;
   const d = await datosRonda(r).catch(e => ({ error: e.message }));
   if (d.error) { $('inRonda').innerHTML = `<p class="no">${esc(d.error)}</p>`; return; }
-  const pend = ordenarPorUnidad(d.tags.filter(t => !t.hecho)), sig = pend[0];
-  $('inRonda').innerHTML = `<div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>
-    <p class="nota">${esc(r.central)} · ${fechaCorta(r.inicio)} – ${fechaCorta(r.fin)}${r.notas ? ' · ' + esc(r.notas) : ''}</p>
-    ${barra(d)}
-    ${sig ? `<div class="botones"><button class="primario" id="inSiguiente">Preparar el siguiente tag: ${esc(sig.tag)}</button></div>` : '<p class="ok-txt"><b>✔ Todos los tags de la ronda tienen su prueba realizada.</b></p>'}
-    <div class="dos-col">
-      <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true)}</div>
-      <div><h3>Realizados en la ronda (${d.hechos})</h3>${tablaTagsCorta(ordenarPorUnidad(d.tags.filter(t => t.hecho)), false)}</div>
-    </div>`;
-  const bs = $('inSiguiente'); if (bs) bs.onclick = () => probarTag(sig.tid);
-  v.querySelectorAll('[data-probar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); probarTag(b.dataset.probar); });
-  v.querySelectorAll('tr[data-ficha]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.ficha)));
+  // Pestañas por unidad: pendientes, realizados y «siguiente tag» son los de la unidad elegida. La barra de avance es de toda la ronda.
+  const grupos = gruposUnidad(d.tags);
+  const pintar = () => {
+    let sel = leerPestana(r.central); if (!grupos.some(g => g.k === sel)) sel = grupos[0]?.k;
+    const g = grupos.find(x => x.k === sel), ts = g ? g.tags : d.tags;
+    const pend = ts.filter(t => !t.hecho), hechos = ts.filter(t => t.hecho), sig = pend[0];
+    $('inRonda').innerHTML = `<div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>
+      <p class="nota">${esc(r.central)} · ${fechaCorta(r.inicio)} – ${fechaCorta(r.fin)}${r.notas ? ' · ' + esc(r.notas) : ''}</p>
+      ${barra(d)}
+      ${barraPestanas(grupos, sel, t => t.hecho)}
+      ${sig ? `<div class="botones"><button class="primario" id="inSiguiente">Preparar el siguiente tag: ${esc(sig.tag)}</button></div>` : `<p class="ok-txt"><b>✔ Todos los tags${grupos.length > 1 && g ? ' de ' + esc(g.titulo) : ' de la ronda'} tienen su prueba realizada.</b></p>`}
+      <div class="dos-col">
+        <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true)}</div>
+        <div><h3>Realizados en la ronda (${hechos.length})</h3>${tablaTagsCorta(hechos, false)}</div>
+      </div>`;
+    const bs = $('inSiguiente'); if (bs) bs.onclick = () => probarTag(sig.tid);
+    v.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { guardarPestana(r.central, b.dataset.unidad); pintar(); });
+    v.querySelectorAll('[data-probar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); probarTag(b.dataset.probar); });
+    v.querySelectorAll('#inRonda tr[data-ficha]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.ficha)));
+  };
+  pintar();
 }
 function tablaTagsCorta(ts, conBoton) {
   if (!ts.length) return '<p class="nota">—</p>';
   // Pendientes: botón Preparar (y aviso si fue rechazada). Realizados: el estado (aprobada, por aprobar o sin enviar).
-  // Separados por unidad (U1, U2, comunes), como en la página Tags.
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${filasPorUnidad(ordenarPorUnidad(ts), 3, t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
+  // Ya vienen de una sola unidad (la pestaña elegida).
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
     <td>${t.sensor_serie ? `<span class="mono">${esc(t.sensor_serie)}</span>` : '<span class="no">sin sensor</span>'}</td>
-    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`)}</tbody></table></div>`;
+    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function pintarResumenMisPruebas() {
   const box = $('inResumen'); if (!box) return;
@@ -242,16 +267,20 @@ async function pintarTagsPagina(prm) {
   const r = central ? misRondas.en_curso.find(x => x.central === central) : null;
   const d = r ? await datosRonda(r).catch(() => null) : null;
   const estR = new Map((d?.tags || []).map(t => [t.tid, t.estadoRonda]));
-  // Ordenados y separados por unidad (U1, U2, comunes); con «Todas», primero por central.
+  // Con una central: pestañas por unidad (una a la vez). Con «Todas»: todas, separadas por central y unidad.
   const ncols = 6 + (central ? 0 : 1) + (d ? 1 : 0);
-  const filas = filasPorUnidad(ordenarPorUnidad(lista, !central), ncols, t => `<tr class="clic" data-ficha="${esc(t.tid)}">
+  const grupos = central ? gruposUnidad(lista) : [];
+  let sel = leerPestana(central); if (!grupos.some(g => g.k === sel)) sel = grupos[0]?.k;
+  const vis = grupos.find(g => g.k === sel)?.tags || lista;
+  const fila = t => `<tr class="clic" data-ficha="${esc(t.tid)}">
       <td class="mono">${esc(t.tid)}</td><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
       ${central ? '' : `<td>${esc(t.central)}</td>`}
       <td>${t.sensor_id ? `${esc(t.sensor_modelo || '')}<div class="nota mono">${esc(t.sensor_serie)}</div>` : '<span class="no">Sin sensor registrado</span>'}</td>
       <td>${fechaCorta(t.ultima_aprobada)}</td>
       <td>${t.vence ? `${fechaCorta(t.vence)}<div class="nota">${t.dias_para_vencer < 0 ? `hace ${-t.dias_para_vencer} días` : `en ${t.dias_para_vencer} días`}</div>` : '—'}</td>
       <td>${chipCal(t.estado_cal)}${t.pendientes ? ` <span class="pill warn">${t.pendientes} por aprobar</span>` : ''}${textoProxima(t, rondas)}</td>
-      ${d ? `<td>${t.estado_cal === 'no_aplica' || !estR.has(t.tid) ? '' : chipRonda(estR.get(t.tid)) || '<span class="pill">Pendiente</span>'}</td>` : ''}</tr>`, !central);
+      ${d ? `<td>${t.estado_cal === 'no_aplica' || !estR.has(t.tid) ? '' : chipRonda(estR.get(t.tid)) || '<span class="pill">Pendiente</span>'}</td>` : ''}</tr>`;
+  const filas = central ? vis.map(fila).join('') : filasPorUnidad(ordenarPorUnidad(lista, true), ncols, fila, true);
   v.innerHTML = `<div class="pg-cab"><h2>Tags de temperatura${central ? ' · ' + esc(central) : ''}</h2></div>
     ${d ? `<div class="tarjeta"><div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>${barra(d)}</div>` : ''}
     <form class="tarjeta filtros-tags" id="tgFiltros">
@@ -260,9 +289,10 @@ async function pintarTagsPagina(prm) {
       <label class="crece">Buscar<input name="q" type="search" value="${esc(q)}" placeholder="Tag, descripción, ID o serie del sensor"></label>
       <button class="primario">Filtrar</button><span class="nota">${lista.length} tags</span>
     </form>
-    <div class="tarjeta"><div class="tabla-scroll sin-limite"><table class="tabla compacta lista-tags">
+    <div class="tarjeta">${barraPestanas(grupos, sel)}<div class="tabla-scroll sin-limite"><table class="tabla compacta lista-tags">
       <thead><tr><th>ID</th><th>Tag</th>${central ? '' : '<th>Central</th>'}<th>Sensor instalado</th><th>Última aprobada</th><th>Vence</th><th>Estado</th>${d ? '<th>Ronda</th>' : ''}</tr></thead>
       <tbody>${filas || '<tr><td colspan="8" class="nota">Sin resultados.</td></tr>'}</tbody></table></div></div>`;
+  v.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { guardarPestana(central, b.dataset.unidad); pintarTagsPagina(prm); });
   const fm = $('tgFiltros');
   // La central va siempre en la dirección (también vacía = Todas), así el filtro elegido se respeta al volver.
   fm.onsubmit = ev => { ev.preventDefault(); const fd = new FormData(fm); irA('#/tags?' + new URLSearchParams([['central', fd.get('central') || ''], ...[...fd].filter(([k, x]) => k !== 'central' && x)])); };

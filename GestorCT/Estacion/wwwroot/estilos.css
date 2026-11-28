@@ -643,3 +643,11 @@ table.revision td.opciones { white-space: nowrap; text-align: right; }
 /* Separador por unidad generadora en las listas de tags (U1, U2, comunes) */
 .lista-tags tr.fila-unidad td { background: var(--acento-bg); color: var(--acento); font-weight: 600; font-size: 12.5px; padding: 6px 10px; border-top: 2px solid var(--acento); letter-spacing: .02em; }
 .lista-tags tr.fila-unidad .nota { color: var(--texto2); font-weight: 400; }
+
+/* Pestañas por unidad (U1, U2, comunes): una unidad a la vez en Inicio y Tags */
+.pestanas-unidad { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid var(--borde); margin: 12px 0 10px; }
+.pestana-unidad { font: inherit; font-weight: 600; padding: 7px 16px; border: 1px solid var(--borde); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--superficie2); color: var(--texto2); cursor: pointer; margin-bottom: -2px; }
+.pestana-unidad span { font-weight: 400; font-size: 12px; color: var(--tenue); margin-left: 4px; }
+.pestana-unidad:hover { color: var(--acento); }
+.pestana-unidad.activa { background: var(--superficie); color: var(--acento); border-color: var(--acento); border-bottom: 2px solid var(--superficie); }
+.pestana-unidad.activa span { color: var(--acento); }
