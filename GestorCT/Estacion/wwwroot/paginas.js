@@ -120,6 +120,45 @@ const barra = d => {
     <span><b>${d.hechos}</b> de ${d.total} realizadas · ${pr} % · <b>${d.aprobados}</b> aprobada${d.aprobados === 1 ? '' : 's'}</span></div>`;
 };
 
+/* ---- Tags ordenados y separados por unidad generadora (28-11-2026): U1, U2…, luego los comunes de la central y al final los
+   que no tienen unidad asignada. La unidad viene de la clasificación de TRAZA (campo unidad_gen de cada tag). ---- */
+const ordenUnidad = u => !u ? 99 : u === 'COM' ? 90 : /^U\d+$/.test(u) ? +u.slice(1) : 50;
+const textoUnidad = u => !u ? 'Sin unidad asignada' : u === 'COM' ? 'Comunes de la central' : /^U\d+$/.test(u) ? `Unidad ${u.slice(1)} · ${u}` : u;
+/* Casa de máquinas: en una central con más de una (hoy CHAZ: CHAZ1 con su U1, CHAZ2 con U1 y U2), la U1 de cada casa es otro
+   generador, así que se separan. Sale del nombre propuesto (CHAZ1_U1_…); si el tag no tiene, de su nombre (CHAZ_S2_… → CHAZ2).
+   En las demás centrales la casa es la central y no se muestra. */
+const casaPropuesta = t => { const c = String(t.central || ''), p = String(t.nombre_propuesto || '').split('_')[0]; return p !== c && p.startsWith(c) && /^\d+$/.test(p.slice(c.length)) ? p : null; };
+function casasDe(ts) {
+  const con = new Set(ts.filter(casaPropuesta).map(t => t.central));   // centrales con varias casas de máquinas
+  return t => { if (!con.has(t.central)) return ''; const p = casaPropuesta(t); if (p) return p; const m = String(t.tag || '').match(/_S(\d+)_/); return m ? t.central + m[1] : t.central; };
+}
+// Orden: (central con «Todas») → casa de máquinas → unidad (U1, U2…, comunes, sin unidad) → tag.
+function ordenarPorUnidad(ts, conCentral = false) {
+  const casa = casasDe(ts);
+  return [...ts].sort((a, b) => (conCentral ? String(a.central || '').localeCompare(String(b.central || '')) : 0)
+    || casa(a).localeCompare(casa(b))
+    || ordenUnidad(a.unidad_gen) - ordenUnidad(b.unidad_gen) || String(a.unidad_gen || '').localeCompare(String(b.unidad_gen || ''))
+    || String(a.tag).localeCompare(String(b.tag)));
+}
+// Filas de una tabla con una fila-título antes de cada unidad («Unidad 1 · U1 · 12 tags»). ts ya ordenados con ordenarPorUnidad.
+function filasPorUnidad(ts, cols, fila, conCentral = false) {
+  const casa = casasDe(ts);
+  const clave = t => (conCentral ? (t.central || '') + '|' : '') + casa(t) + '|' + (t.unidad_gen || '');
+  const cuenta = new Map(); ts.forEach(t => cuenta.set(clave(t), (cuenta.get(clave(t)) || 0) + 1));
+  let prev = null, html = '';
+  for (const t of ts) {
+    const k = clave(t);
+    if (k !== prev) {
+      const n = cuenta.get(k), cm = casa(t);
+      const titulo = [conCentral && !cm ? t.central || '—' : '', cm, textoUnidad(t.unidad_gen)].filter(Boolean).join(' · ');
+      html += `<tr class="fila-unidad"><td colspan="${cols}">${esc(titulo)} <span class="nota">· ${n} tag${n === 1 ? '' : 's'}</span></td></tr>`;
+      prev = k;
+    }
+    html += fila(t);
+  }
+  return html;
+}
+
 /* ================= Inicio ================= */
 async function pintarInicio() {
   const v = $('pgInicio');
@@ -142,14 +181,14 @@ async function pintarInicio() {
   if (!r) return;
   const d = await datosRonda(r).catch(e => ({ error: e.message }));
   if (d.error) { $('inRonda').innerHTML = `<p class="no">${esc(d.error)}</p>`; return; }
-  const pend = d.tags.filter(t => !t.hecho), sig = pend[0];
+  const pend = ordenarPorUnidad(d.tags.filter(t => !t.hecho)), sig = pend[0];
   $('inRonda').innerHTML = `<div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>
     <p class="nota">${esc(r.central)} · ${fechaCorta(r.inicio)} – ${fechaCorta(r.fin)}${r.notas ? ' · ' + esc(r.notas) : ''}</p>
     ${barra(d)}
     ${sig ? `<div class="botones"><button class="primario" id="inSiguiente">Preparar el siguiente tag: ${esc(sig.tag)}</button></div>` : '<p class="ok-txt"><b>✔ Todos los tags de la ronda tienen su prueba realizada.</b></p>'}
     <div class="dos-col">
       <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true)}</div>
-      <div><h3>Realizados en la ronda (${d.hechos})</h3>${tablaTagsCorta(d.tags.filter(t => t.hecho), false)}</div>
+      <div><h3>Realizados en la ronda (${d.hechos})</h3>${tablaTagsCorta(ordenarPorUnidad(d.tags.filter(t => t.hecho)), false)}</div>
     </div>`;
   const bs = $('inSiguiente'); if (bs) bs.onclick = () => probarTag(sig.tid);
   v.querySelectorAll('[data-probar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); probarTag(b.dataset.probar); });
@@ -158,9 +197,10 @@ async function pintarInicio() {
 function tablaTagsCorta(ts, conBoton) {
   if (!ts.length) return '<p class="nota">—</p>';
   // Pendientes: botón Preparar (y aviso si fue rechazada). Realizados: el estado (aprobada, por aprobar o sin enviar).
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
+  // Separados por unidad (U1, U2, comunes), como en la página Tags.
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${filasPorUnidad(ordenarPorUnidad(ts), 3, t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
     <td>${t.sensor_serie ? `<span class="mono">${esc(t.sensor_serie)}</span>` : '<span class="no">sin sensor</span>'}</td>
-    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`).join('')}</tbody></table></div>`;
+    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`)}</tbody></table></div>`;
 }
 function pintarResumenMisPruebas() {
   const box = $('inResumen'); if (!box) return;
@@ -202,14 +242,16 @@ async function pintarTagsPagina(prm) {
   const r = central ? misRondas.en_curso.find(x => x.central === central) : null;
   const d = r ? await datosRonda(r).catch(() => null) : null;
   const estR = new Map((d?.tags || []).map(t => [t.tid, t.estadoRonda]));
-  const filas = lista.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}">
+  // Ordenados y separados por unidad (U1, U2, comunes); con «Todas», primero por central.
+  const ncols = 6 + (central ? 0 : 1) + (d ? 1 : 0);
+  const filas = filasPorUnidad(ordenarPorUnidad(lista, !central), ncols, t => `<tr class="clic" data-ficha="${esc(t.tid)}">
       <td class="mono">${esc(t.tid)}</td><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
       ${central ? '' : `<td>${esc(t.central)}</td>`}
       <td>${t.sensor_id ? `${esc(t.sensor_modelo || '')}<div class="nota mono">${esc(t.sensor_serie)}</div>` : '<span class="no">Sin sensor registrado</span>'}</td>
       <td>${fechaCorta(t.ultima_aprobada)}</td>
       <td>${t.vence ? `${fechaCorta(t.vence)}<div class="nota">${t.dias_para_vencer < 0 ? `hace ${-t.dias_para_vencer} días` : `en ${t.dias_para_vencer} días`}</div>` : '—'}</td>
       <td>${chipCal(t.estado_cal)}${t.pendientes ? ` <span class="pill warn">${t.pendientes} por aprobar</span>` : ''}${textoProxima(t, rondas)}</td>
-      ${d ? `<td>${t.estado_cal === 'no_aplica' || !estR.has(t.tid) ? '' : chipRonda(estR.get(t.tid)) || '<span class="pill">Pendiente</span>'}</td>` : ''}</tr>`).join('');
+      ${d ? `<td>${t.estado_cal === 'no_aplica' || !estR.has(t.tid) ? '' : chipRonda(estR.get(t.tid)) || '<span class="pill">Pendiente</span>'}</td>` : ''}</tr>`, !central);
   v.innerHTML = `<div class="pg-cab"><h2>Tags de temperatura${central ? ' · ' + esc(central) : ''}</h2></div>
     ${d ? `<div class="tarjeta"><div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>${barra(d)}</div>` : ''}
     <form class="tarjeta filtros-tags" id="tgFiltros">

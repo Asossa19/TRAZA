@@ -911,6 +911,9 @@ namespace GestorCT
             // Rondas puntuales (solo los tags elegidos); las de antes son completas (todos los tags de la central).
             if (!c.Query<string>("SELECT name FROM pragma_table_info('rondas')").Contains("tipo"))
                 c.Execute("ALTER TABLE rondas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'completa'");
+            // Unidad generadora de cada tag (U1, U2, COM), copiada de TRAZA (28-11-2026).
+            if (!c.Query<string>("SELECT name FROM pragma_table_info('tags')").Contains("unidad_gen"))
+                c.Execute("ALTER TABLE tags ADD COLUMN unidad_gen TEXT");
         }
         public DbConnection Open()
         {
@@ -1438,10 +1441,10 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 var t = Ahora();
                 foreach (var x in lista)
                     c.Execute(@"UPDATE tags SET tag=@Tag, nombre_propuesto=@NombrePropuesto, central=@Central, descripcion=@Descripcion, unidad=@Unidad,
-                        min_eu=@MinEu, max_eu=@MaxEu, estado_gestor=@Estado, baja=@Baja, en_alcance=1, sincronizado=@t WHERE tid=@Id;
-                        INSERT INTO tags (tid, tag, nombre_propuesto, central, descripcion, unidad, min_eu, max_eu, estado_gestor, baja, en_alcance, sincronizado)
-                        SELECT @Id,@Tag,@NombrePropuesto,@Central,@Descripcion,@Unidad,@MinEu,@MaxEu,@Estado,@Baja,1,@t WHERE NOT EXISTS (SELECT 1 FROM tags WHERE tid=@Id)",
-                        new { x.Id, x.Tag, x.NombrePropuesto, x.Central, x.Descripcion, x.Unidad, MinEu = Num(x.MinEU), MaxEu = Num(x.MaxEU), x.Estado, Baja = x.Baja ? 1 : 0, t }, tx);
+                        min_eu=@MinEu, max_eu=@MaxEu, estado_gestor=@Estado, baja=@Baja, en_alcance=1, sincronizado=@t, unidad_gen=@Ug WHERE tid=@Id;
+                        INSERT INTO tags (tid, tag, nombre_propuesto, central, descripcion, unidad, min_eu, max_eu, estado_gestor, baja, en_alcance, sincronizado, unidad_gen)
+                        SELECT @Id,@Tag,@NombrePropuesto,@Central,@Descripcion,@Unidad,@MinEu,@MaxEu,@Estado,@Baja,1,@t,@Ug WHERE NOT EXISTS (SELECT 1 FROM tags WHERE tid=@Id)",
+                        new { x.Id, x.Tag, x.NombrePropuesto, x.Central, x.Descripcion, x.Unidad, MinEu = Num(x.MinEU), MaxEu = Num(x.MaxEU), x.Estado, Baja = x.Baja ? 1 : 0, t, Ug = string.IsNullOrWhiteSpace(x.UnidadGeneradora) ? null : x.UnidadGeneradora.Trim().ToUpperInvariant() }, tx);
                 var ids = lista.Select(x => x.Id).ToHashSet();
                 var fuera = antes.Where(a => !ids.Contains(a)).ToList();
                 foreach (var f in fuera) c.Execute("UPDATE tags SET en_alcance=0, sincronizado=@t WHERE tid=@f", new { f, t }, tx);
@@ -1467,6 +1470,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         public string Id { get; set; } = ""; public string Tag { get; set; } = ""; public string? NombrePropuesto { get; set; } public string? Central { get; set; }
         public string? Descripcion { get; set; } public string? Unidad { get; set; } public string? MinEU { get; set; } public string? MaxEU { get; set; }
         public string? Estado { get; set; } public bool Baja { get; set; }
+        public string? UnidadGeneradora { get; set; }   // U1, U2 o COM (clasificación de TRAZA); null si el tag no está clasificado
     }
     public sealed class RespuestaGestor { public int Version { get; set; } public int Total { get; set; } public List<TagGestor> Tags { get; set; } = new(); }
 

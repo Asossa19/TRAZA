@@ -557,7 +557,7 @@ La lista de lo que hay que pedir a TI está en [FICHA_TECNICA_TI.md](FICHA_TECNI
 
 | Pedido | Respuesta |
 |---|---|
-| `GET /api/v1/tags` | Todos los tags vigentes, con estos campos: `id`, `tag` (nombre actual en Historian), `nombrePropuesto`, `central`, `descripcion`, `unidad`, `minEU`, `maxEU`, `estado`, `ruta` y `baja` |
+| `GET /api/v1/tags` | Todos los tags vigentes, con estos campos: `id`, `tag` (nombre actual en Historian), `nombrePropuesto`, `central`, `descripcion`, `unidad` (de ingeniería, °C), `minEU`, `maxEU`, `estado`, `ruta`, `baja` y `unidadGeneradora` (U1, U2 o COM, de la clasificación del catálogo; desde el 28-11-2026, la usa Calibraciones para separar los tags por unidad) |
 | `GET /api/v1/tags?unidad=°C&central=CHDJ&q=texto` | Los mismos datos con filtros opcionales. Con `incluirBajas=true` también salen los tags eliminados |
 | `GET /api/v1/tags/TG-000123` | Un solo tag |
 | `GET /api/v1/tags/TG-000123/versiones` | Etapa 6. La historia de sus atributos: cada versión con su vigencia desde–hasta, su origen (revisión diaria o historia del Historian), sus atributos y qué cambió |

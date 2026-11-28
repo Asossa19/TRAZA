@@ -200,7 +200,16 @@ namespace GestorCT
                 }) Exec(c, t, sql);
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 2) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (2, ...) }
+            if (actual < 2)
+            {
+                // Versión 2 (28-11-2026): unidad generadora de cada tag (U1, U2 o COM), copiada de TRAZA al sincronizar.
+                // Va al final de la tabla (el SQLite la agrega con ALTER en el mismo lugar), así las columnas siguen en el mismo orden.
+                using var t = c.BeginTransaction();
+                Exec(c, t, $"ALTER TABLE dbo.tags ADD unidad_gen nvarchar(20) {Bin} NULL");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (2, N'Unidad generadora de los tags (U1, U2, COM)')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 3) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (3, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 

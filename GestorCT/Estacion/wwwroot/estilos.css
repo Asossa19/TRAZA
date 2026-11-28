@@ -639,3 +639,7 @@ table.revision td.opciones { white-space: nowrap; text-align: right; }
 .cal-vivo tr.cal-actual td { background: var(--acento-bg); }
 .franja-prueba.pide { background: var(--warn-bg); border-color: var(--warn); color: var(--texto); }
 .franja-prueba.pide b { color: var(--warn); }
+
+/* Separador por unidad generadora en las listas de tags (U1, U2, comunes) */
+.lista-tags tr.fila-unidad td { background: var(--acento-bg); color: var(--acento); font-weight: 600; font-size: 12.5px; padding: 6px 10px; border-top: 2px solid var(--acento); letter-spacing: .02em; }
+.lista-tags tr.fila-unidad .nota { color: var(--texto2); font-weight: 400; }

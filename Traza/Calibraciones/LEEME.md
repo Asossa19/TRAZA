@@ -136,7 +136,7 @@ Si una prueba cambia de ronda (la ronda se movió o se renombró), sus archivos 
 
 ## Base en SQL Server
 
-La aplicación crea sola la base la primera vez y aplica las migraciones pendientes al iniciar. Cada versión queda anotada en `dbo.version_esquema` (hoy: versión 1). La base nueva:
+La aplicación crea sola la base la primera vez y aplica las migraciones pendientes al iniciar. Cada versión queda anotada en `dbo.version_esquema` (hoy: versión 2; la 2, del 28-11-2026, agrega `tags.unidad_gen`: U1, U2 o COM, copiada de TRAZA al sincronizar). La base nueva:
 - usa la intercalación `Modern_Spanish_CI_AS`;
 - tiene nivel de compatibilidad 140 (SQL Server 2017), así se puede mudar a la instancia de TI (ficha #500001123);
 - usa recuperación simple, `AUTO_CLOSE` desactivado y lecturas sin bloqueo (`READ_COMMITTED_SNAPSHOT`), como el modo WAL de SQLite.

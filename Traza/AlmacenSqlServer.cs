@@ -461,11 +461,13 @@ public sealed class AlmacenSqlServer : IAlmacen
     {
         using var c = Open();
         // La API v1 sigue siendo la de las fichas: los tags que solo están en el Historian (col vacío) no aparecen aquí.
-        using var k = Cmd(c, null, "SELECT t.tid, t.col, t.doc, d.data FROM catalogo.tag t LEFT JOIN gestion.docs d ON d.col = t.col AND d.id = t.doc WHERE t.col IS NOT NULL" +
+        // Con la unidad generadora (U1, U2, COM) de la clasificación del catálogo, si la tiene.
+        using var k = Cmd(c, null, "SELECT t.tid, t.col, t.doc, d.data, cl.unidad FROM catalogo.tag t LEFT JOIN gestion.docs d ON d.col = t.col AND d.id = t.doc LEFT JOIN catalogo.clasificacion cl ON cl.num = t.num WHERE t.col IS NOT NULL" +
             (tid != null ? " AND t.tid = @t" : "") + " ORDER BY t.num");
         if (tid != null) k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
         var r = new List<TagApi>(); using var rd = k.ExecuteReader();
-        while (rd.Read()) r.Add(ReglasTag.Construir(rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3)));
+        while (rd.Read()) r.Add(ReglasTag.Construir(rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3))
+            with { UnidadGeneradora = rd.IsDBNull(4) ? null : rd.GetString(4) });
         return r;
     }
 

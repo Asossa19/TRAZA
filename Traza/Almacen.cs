@@ -28,8 +28,10 @@ public interface IAlmacen
 
 public sealed record DocRow(string Id, long Seq, string Data);
 
+/* UnidadGeneradora (28-11-2026): U1, U2 o COM (comunes de la central), de la clasificación del catálogo (catalogo.clasificacion.unidad).
+   "Unidad" sigue siendo la unidad de ingeniería (°C). Solo la entrega el motor SQL Server; con SQLite queda vacía. */
 public sealed record TagApi(string Id, string Tag, string? NombrePropuesto, string? Central, string? Descripcion, string? Unidad,
-    string? MinEU, string? MaxEU, string? Estado, string[]? Ruta, bool Baja, string Coleccion);
+    string? MinEU, string? MaxEU, string? Estado, string[]? Ruta, bool Baja, string Coleccion, string? UnidadGeneradora = null);
 
 public sealed record FilaDoc(string Col, string Id, long Seq, DateTime At, string? By, string Data);
 public sealed record FilaCambio(long Seq, string Col, string Id, string Tipo, DateTime At, string? By);
