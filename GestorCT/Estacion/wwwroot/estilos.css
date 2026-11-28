@@ -651,3 +651,8 @@ table.revision td.opciones { white-space: nowrap; text-align: right; }
 .pestana-unidad:hover { color: var(--acento); }
 .pestana-unidad.activa { background: var(--superficie); color: var(--acento); border-color: var(--acento); border-bottom: 2px solid var(--superficie); }
 .pestana-unidad.activa span { color: var(--acento); }
+
+/* Buscador de la ronda en Inicio */
+.buscador-ronda { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; padding: 6px 12px; border: 1px solid var(--borde); border-radius: 8px; background: var(--superficie2); }
+.buscador-ronda:focus-within { border-color: var(--acento); box-shadow: 0 0 0 2px var(--acento-bg); }
+.buscador-ronda input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--texto); font: inherit; padding: 4px 0; }

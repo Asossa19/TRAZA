@@ -199,31 +199,49 @@ async function pintarInicio() {
   if (d.error) { $('inRonda').innerHTML = `<p class="no">${esc(d.error)}</p>`; return; }
   // Pestañas por unidad: pendientes, realizados y «siguiente tag» son los de la unidad elegida. La barra de avance es de toda la ronda.
   const grupos = gruposUnidad(d.tags);
+  // Buscador: con texto busca en TODAS las unidades de la ronda (tag, descripción, ID o serie del sensor); cada fila dice su unidad.
+  let filtro = '';
+  const unidadDe = new Map(grupos.flatMap(gr => gr.tags.map(t => [t.tid, gr.titulo])));
+  const coincide = (t, f) => `${t.tag} ${t.descripcion || ''} ${t.tid} ${t.sensor_serie || ''} ${t.nombre_propuesto || ''}`.toLowerCase().includes(f);
+  const listas = ts => {
+    const f = filtro.trim().toLowerCase(), ver = f ? grupos.flatMap(gr => gr.tags).filter(t => coincide(t, f)) : ts;
+    const pend = ver.filter(t => !t.hecho), hechos = ver.filter(t => t.hecho), conU = f && grupos.length > 1 ? unidadDe : null;
+    return `${f ? `<p class="nota">${ver.length} coincidencia${ver.length === 1 ? '' : 's'} en toda la ronda${ver.length ? '' : ' · pruebe con otra parte del nombre, la descripción o la serie'}</p>` : ''}
+      <div class="dos-col">
+        <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true, conU)}</div>
+        <div><h3>Realizados en la ronda (${hechos.length})</h3>${tablaTagsCorta(hechos, false, conU)}</div>
+      </div>`;
+  };
+  const enlazarListas = () => {
+    v.querySelectorAll('#inListas [data-probar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); probarTag(b.dataset.probar); });
+    v.querySelectorAll('#inListas tr[data-ficha]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.ficha)));
+  };
   const pintar = () => {
     let sel = leerPestana(r.central); if (!grupos.some(g => g.k === sel)) sel = grupos[0]?.k;
     const g = grupos.find(x => x.k === sel), ts = g ? g.tags : d.tags;
-    const pend = ts.filter(t => !t.hecho), hechos = ts.filter(t => t.hecho), sig = pend[0];
+    const pend = ts.filter(t => !t.hecho), sig = pend[0];
     $('inRonda').innerHTML = `<div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>
       <p class="nota">${esc(r.central)} · ${fechaCorta(r.inicio)} – ${fechaCorta(r.fin)}${r.notas ? ' · ' + esc(r.notas) : ''}</p>
       ${barra(d)}
       ${barraPestanas(grupos, sel, t => t.hecho)}
       ${sig ? `<div class="botones"><button class="primario" id="inSiguiente">Preparar el siguiente tag: ${esc(sig.tag)}</button></div>` : `<p class="ok-txt"><b>✔ Todos los tags${grupos.length > 1 && g ? ' de ' + esc(g.titulo) : ' de la ronda'} tienen su prueba realizada.</b></p>`}
-      <div class="dos-col">
-        <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true)}</div>
-        <div><h3>Realizados en la ronda (${hechos.length})</h3>${tablaTagsCorta(hechos, false)}</div>
-      </div>`;
+      <label class="buscador-ronda"><span aria-hidden="true">🔍</span><input id="inBuscar" type="search" value="${esc(filtro)}" placeholder="Buscar en la ronda: tag, descripción, TG- o serie del sensor…" autocomplete="off"></label>
+      <div id="inListas">${listas(ts)}</div>`;
     const bs = $('inSiguiente'); if (bs) bs.onclick = () => probarTag(sig.tid);
     v.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { guardarPestana(r.central, b.dataset.unidad); pintar(); });
-    v.querySelectorAll('[data-probar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); probarTag(b.dataset.probar); });
-    v.querySelectorAll('#inRonda tr[data-ficha]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.ficha)));
+    // Al escribir solo se rehacen las listas (el cuadro de búsqueda no pierde el foco). Esc borra la búsqueda.
+    const bi = $('inBuscar');
+    bi.oninput = () => { filtro = bi.value; $('inListas').innerHTML = listas(ts); enlazarListas(); };
+    bi.onkeydown = ev => { if (ev.key === 'Escape' && bi.value) { ev.preventDefault(); ev.stopPropagation(); bi.value = ''; bi.oninput(); } };
+    enlazarListas();
   };
   pintar();
 }
-function tablaTagsCorta(ts, conBoton) {
+function tablaTagsCorta(ts, conBoton, unidadDe = null) {
   if (!ts.length) return '<p class="nota">—</p>';
   // Pendientes: botón Preparar (y aviso si fue rechazada). Realizados: el estado (aprobada, por aprobar o sin enviar).
-  // Ya vienen de una sola unidad (la pestaña elegida).
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
+  // Vienen de una sola unidad (la pestaña elegida); al buscar, de todas, y cada fila muestra su unidad (unidadDe: tid → título).
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div></td>
     <td>${t.sensor_serie ? `<span class="mono">${esc(t.sensor_serie)}</span>` : '<span class="no">sin sensor</span>'}</td>
     <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`).join('')}</tbody></table></div>`;
 }
