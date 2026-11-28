@@ -37,7 +37,7 @@ const ROL = { owner: 'Owner', admin: 'Administrador', tecnico: 'Técnico', sin_a
 const TIPO_SENSOR = { RTD: 'RTD (termorresistencia)', TERMOPAR: 'Termopar', TRANSMISOR: 'Transmisor con sensor', CARATULA: 'Termómetro de carátula' };
 const chip = (clase, txt) => `<span class="chip ${esc(clase)}">${esc(txt)}</span>`;
 const chipCal = e => chip(e, EST_CAL[e] || e);
-const chipPr = p => chip(p.estado, EST_PR[p.estado] || p.estado);
+const chipPr = p => chip(p.estado, EST_PR[p.estado] || p.estado) + (p.correccion_pendiente > 0 ? ' ' + chip('recibida', 'Corrección por aprobar') : '') + (p.rev > 0 ? ' ' + chip('info', 'Rev. ' + p.rev) : '');
 const chipRes = r => r ? chip(r, RES[r] || r) : '';
 const tipoTxt = p => (TIPO[p.tipo] || p.tipo) + (p.momento ? ` · ${MOMENTO[p.momento] || p.momento}` : '');
 // Avance de una ronda: verde = aprobadas; ámbar claro = realizadas que esperan la revisión del ingeniero (mismo criterio que la Estación).
@@ -139,7 +139,13 @@ async function inicio(v) {
       <td>${fDia(c.proximo_vencimiento)}</td>
       ${YO.admin ? `<td><a href="#/informe?central=${esc(c.central)}" onclick="event.stopPropagation()">Informe</a></td>` : ''}</tr>`;
   }).join('');
+  const corr = YO.admin ? await api('api/correcciones?pendientes=true').catch(() => []) : [];
   const porAprobar = YO.admin ? `<section class="tarjeta"><h3>Pruebas por aprobar (${d.por_aprobar.length})</h3>${tablaPruebas(d.por_aprobar, true)}</section>` : '';
+  const corrAprobar = corr.length ? `<section class="tarjeta"><h3>Correcciones por aprobar (${corr.length})</h3><div class="tabla-env"><table>
+      <thead><tr><th>Prueba</th><th>Cambios</th><th>Motivo</th><th>Solicitada</th></tr></thead><tbody>
+      ${corr.map(k => `<tr class="clic" data-ir="#/prueba/${k.prueba_id}"><td><b>${esc(k.tag_nombre || 'Prueba libre')}</b><div class="sub">${fFecha(k.prueba_inicio)}</div></td>
+        <td>${cambiosTxt(k.cambios_json)}</td><td>${esc(k.motivo)}</td><td>${esc(k.solicitante_nombre || k.solicitante)}<div class="sub">${fFecha(k.solicitada)}</div></td></tr>`).join('')}
+      </tbody></table></div></section>` : '';
   const misRondas = d.mis_rondas.length ? d.mis_rondas.map(r => `<div class="tarjeta">
       <div class="fila"><b style="margin-right:auto">${esc(r.nombre)}</b>${r.tipo === 'puntual' ? chip('info', `Puntual · ${r.tags.length} tags`) + ' ' : ''}${chip(r.estado, EST_RONDA[r.estado])}</div>
       <div class="sub">${esc(r.central)} · ${fDia(r.inicio)} – ${fDia(r.fin)}</div>
@@ -157,6 +163,7 @@ async function inicio(v) {
     </div>
     ${avisoPozos(d.pozos)}
     <section><h3>Rondas abiertas</h3><div class="rejilla">${misRondas}</div></section>
+    ${corrAprobar}
     ${porAprobar}
     <section class="tarjeta"><h3>Por central</h3><div class="tabla-env"><table>
       <thead><tr><th>Central</th><th class="num">Tags</th><th class="num">Con sensor</th><th class="num">Al día</th><th class="num">Por vencer</th><th class="num">Vencidos</th>
@@ -502,9 +509,81 @@ function paqueteServidor(d) {
     fuera_ronda: !!p.fuera_ronda, motivo_fuera_ronda: p.motivo_fuera_ronda, ficha: jsonSeguro(p.ficha_json),
     puntos: d.puntos, muestras: d.muestras || [] };
 }
-const extraServidor = p => ({ tag: p.tag_nombre, tid: p.tid, central: p.central, descripcion: p.tag_descripcion, tecnico: p.tecnico_nombre || p.tecnico,
+const extraServidor = (p, cs = []) => ({ tag: p.tag_nombre, tid: p.tid, central: p.central, descripcion: p.tag_descripcion, tecnico: p.tecnico_nombre || p.tecnico,
   ronda: p.ronda_nombre, estado: p.estado, revisor: p.revisor_nombre || p.revisor, revisada: p.revisada, observaciones_ingeniero: p.observaciones, hash: p.hash,
+  rev: p.rev || 0, correccion: cs.filter(k => k.estado === 'aplicada').slice(-1)[0] || null,
   urlFoto: n => `api/pruebas/${p.id}/fotos/${n}` });
+/* ---- Corrección de pruebas (28-11-2026): tag equivocado, clase u observaciones. Lo medido no cambia; cada corrección es una revisión. ---- */
+const ESTADO_CORR = { aplicada: 'Aplicada', pendiente: 'Por aprobar', rechazada: 'Rechazada' };
+const RES_TXT = { cumple: 'Cumple', no_cumple: 'No cumple', sin_veredicto: 'Sin veredicto' };
+function cambiosTxt(json) {
+  let cs = []; try { cs = JSON.parse(json || '[]'); } catch { }
+  return cs.map(([campo, antes, despues]) => {
+    const f = x => x == null || x === '' ? '—' : campo === 'Resultado' ? (RES_TXT[x] || x) : x;
+    return `<div><b>${esc(campo)}:</b> ${esc(f(antes))} → <b>${esc(f(despues))}</b></div>`;
+  }).join('');
+}
+function correccionesHtml(p, cs) {
+  const pend = cs.filter(k => k.estado === 'pendiente');
+  const aviso = pend.length ? `<div class="aviso warn"><b>Corrección por aprobar</b>, solicitada por ${esc(pend[0].solicitante_nombre || pend[0].solicitante)} el ${fFecha(pend[0].solicitada)}.
+      <div style="margin:6px 0">${cambiosTxt(pend[0].cambios_json)}</div><div>Motivo: ${esc(pend[0].motivo)}</div>
+      <div class="sub" id="corrGrupo"></div>
+      <div class="sub">La versión aprobada sigue vigente hasta que el ingeniero apruebe la corrección.</div></div>
+      ${YO.admin ? `<form id="fCorr" data-grupo="${esc(pend[0].grupo)}"><label>Observaciones (obligatorias para rechazar)<textarea name="observaciones" maxlength="2000"></textarea></label>
+        <div class="acciones"><button value="rechazar" class="peligro">Rechazar corrección</button><button value="aprobar" class="ok">Aprobar corrección</button></div></form>` : ''}` : '';
+  const hist = cs.length ? `<div class="tabla-env"><table><thead><tr><th>Rev.</th><th>Estado</th><th>Cambios</th><th>Motivo</th><th>Solicitó</th><th>Revisó</th></tr></thead><tbody>
+      ${cs.map(k => `<tr><td>${k.rev ?? '—'}</td><td>${chip(k.estado === 'aplicada' ? 'aprobada' : k.estado === 'pendiente' ? 'recibida' : 'rechazada', ESTADO_CORR[k.estado] || k.estado)}</td>
+        <td>${cambiosTxt(k.cambios_json)}</td><td>${esc(k.motivo)}</td><td>${esc(k.solicitante_nombre || k.solicitante)}<div class="sub">${fFecha(k.solicitada)}</div></td>
+        <td>${k.revisor ? `${esc(k.revisor_nombre || k.revisor)}<div class="sub">${fFecha(k.revisada)}</div>${k.observaciones ? `<div class="sub">${esc(k.observaciones)}</div>` : ''}` : '<span class="tenue">—</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : '';
+  const puede = YO.tecnico && p.estado !== 'rechazada' && !pend.length;
+  return `${aviso}${hist}${!cs.length && !puede ? '<div class="sub">Sin correcciones.</div>' : ''}
+    ${puede ? `<div class="acciones" style="justify-content:flex-start"><button id="btnCorregir">Corregir prueba…</button>
+      <span class="sub">Tag equivocado, clase del sensor u observaciones. ${p.estado === 'aprobada' ? 'Como ya está aprobada, la corrección necesita la aprobación del ingeniero.' : 'Se aplica de una vez.'}</span></div>` : ''}`;
+}
+async function corregirPrueba(p) {
+  const centrales = await api('api/centrales');
+  const f = dialogo('Corregir la prueba', `<div class="form">
+      <div class="ancho sub">Lo medido no cambia. La corrección queda registrada como una revisión nueva, con su motivo.</div>
+      <label>Central<select name="central">${centrales.map(c => `<option${c.central === p.central ? ' selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
+      <label class="ancho">Tag correcto<select name="tid" required></select></label>
+      <label>Clase objetivo<select name="clase">${['AA', 'A', 'B', 'C', 'NA'].map(c => `<option${c === p.clase_objetivo ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+      <div class="sub">NA (no aplica) se evalúa como clase C. Al cambiar de tag, la prueba toma el sensor instalado en ese tag y su clase.</div>
+      <label class="ancho">Observaciones del técnico<textarea name="notas" maxlength="2000">${esc(p.notas || '')}</textarea></label>
+      <label class="ancho obligatorio">Motivo de la corrección<textarea name="motivo" required minlength="5" maxlength="1000" placeholder="Ej.: se confundieron los sensores de METAL y ACEITE al asignar la prueba"></textarea></label></div>`, {
+    ok: 'Corregir', ancho: '640px',
+    alGuardar: async fd => {
+      const tid = fd.get('tid'), clase = fd.get('clase'), notas = (fd.get('notas') || '').trim(), cuerpo = { motivo: (fd.get('motivo') || '').trim() };
+      if (tid && tid !== p.tid) cuerpo.tid = tid;
+      else if (clase !== p.clase_objetivo) cuerpo.clase = clase;   // con cambio de tag, la clase viene del sensor de ese tag
+      if (tid && tid !== p.tid && f.dataset.claseTocada === '1') cuerpo.clase = clase;
+      if (notas !== (p.notas || '')) cuerpo.notas = notas;
+      const enviar = async c => {
+        const r = await fetch(`api/pruebas/${p.id}/corregir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cuerpo, conflicto: c }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 409 && d.conflicto && !c) {
+          const o = d.conflicto, dest = f.tid.selectedOptions[0]?.dataset.tag || 'ese tag';
+          if (confirm(`${dest} ya tiene otra prueba en esta ronda (${fFecha(o.inicio)}, ${EST_PR[o.estado] || o.estado}).\n\nAceptar = INTERCAMBIAR: esa prueba pasa a ${d.tag_anterior || 'el tag actual'} (lo típico cuando se confundieron dos tags).\nCancelar = ver la otra opción.`))
+            return enviar('intercambiar');
+          if (confirm(`¿Dejar las dos pruebas en ${dest}?`)) return enviar('dejar');
+          return false;
+        }
+        if (!r.ok) throw new Error(d.error || 'Error ' + r.status);
+        return d;
+      };
+      const d = await enviar(null);
+      if (d === false) return false;
+      toast(d.estado === 'pendiente' ? 'Corrección enviada: espera la aprobación del ingeniero.' : d.pruebas > 1 ? 'Pruebas intercambiadas y corregidas.' : 'Prueba corregida.');
+      navegar();
+    }
+  });
+  f.clase.onchange = () => f.dataset.claseTocada = '1';
+  const cargar = async () => {
+    const ts = await api('api/tags?central=' + encodeURIComponent(f.central.value));
+    f.tid.innerHTML = ts.map(t => `<option value="${t.tid}" data-tag="${esc(t.tag)}"${t.tid === p.tid ? ' selected' : ''}>${esc(t.tag)} · ${esc(t.descripcion || '')}</option>`).join('');
+  };
+  f.central.onchange = cargar; await cargar();
+}
 async function prueba(v, [id]) {
   const d = await api('api/pruebas/' + id + '?muestras=true');
   const p = d.prueba, pq = paqueteServidor(d), ultimo = d.envios[d.envios.length - 1];
@@ -518,9 +597,27 @@ async function prueba(v, [id]) {
       (${previos.filter(x => x.resultado === 'no_cumple').length} con resultado “no cumple”). Ver detalle</summary>${tablaDescartes(previos)}</details>` : ''}
     ${p.previa_instalacion ? '<div class="aviso info">Prueba <b>previa a la instalación</b>: el sensor se instaló en el tag después de esta prueba.</div>' : ''}
     <div class="sub">${p.tid ? `<a href="#/tag/${p.tid}">Ver el tag</a> · ` : ''}<a href="#/sensor/${p.sensor_id}">Ver el sensor</a> · Recibida ${fFecha(p.recibida)} · ${d.envios.length} envío${d.envios.length === 1 ? '' : 's'}${ultimo ? ` (último: ${fFecha(ultimo.recibido)}, ${esc(ultimo.resultado)})` : ''}</div>
-    <div class="informe-ct">${GestorCTInforme.html(pq, extraServidor(p))}</div>
-    <section class="tarjeta" id="revision"><h3>Revisión del ingeniero</h3>${revisionHtml(p)}</section>`;
-  $('#btnImprimir').onclick = () => GestorCTInforme.imprimir(pq, extraServidor(p));
+    ${(d.correcciones || []).some(k => k.estado === 'pendiente') ? '<div class="aviso warn no-imprimir"><b>Esta prueba tiene una corrección por aprobar</b>: vea “Correcciones” abajo.</div>' : ''}
+    <div class="informe-ct">${GestorCTInforme.html(pq, extraServidor(p, d.correcciones || []))}</div>
+    <section class="tarjeta" id="revision"><h3>Revisión del ingeniero</h3>${revisionHtml(p)}</section>
+    <section class="tarjeta no-imprimir" id="correcciones"><h3>Correcciones</h3>${correccionesHtml(p, d.correcciones || [])}</section>`;
+  $('#btnImprimir').onclick = () => GestorCTInforme.imprimir(pq, extraServidor(p, d.correcciones || []));
+  const bc = $('#btnCorregir'); if (bc) bc.onclick = () => corregirPrueba(p).catch(e => toast(e.message, true));
+  const fc = $('#fCorr');
+  if (fc) {
+    // Intercambio: se revisa junto con la corrección de la otra prueba.
+    api('api/correcciones?pendientes=true').then(ks => {
+      const otras = ks.filter(k => k.grupo === fc.dataset.grupo && k.prueba_id !== id);
+      if (otras.length) $('#corrGrupo').innerHTML = `Se revisa junto con la corrección de: ${otras.map(k => `<a href="#/prueba/${k.prueba_id}">${esc(k.tag_nombre || 'otra prueba')}</a>`).join(', ')} (intercambio).`;
+    }).catch(() => { });
+    fc.onsubmit = async e => {
+      e.preventDefault();
+      const decision = e.submitter.value, obs = fc.observaciones.value.trim();
+      if (decision === 'aprobar' && !confirm('¿Aprobar la corrección? El informe pasa a una revisión nueva y el anterior queda como sustituido.')) return;
+      try { await api(`api/correcciones/${fc.dataset.grupo}/revisar`, { json: { decision, observaciones: obs } }); toast(decision === 'aprobar' ? 'Corrección aprobada.' : 'Corrección rechazada.'); navegar(); }
+      catch (er) { toast(er.message, true); }
+    };
+  }
   const fr = $('#fRev');
   if (fr) fr.onsubmit = async e => {
     e.preventDefault();

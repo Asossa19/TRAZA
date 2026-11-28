@@ -419,7 +419,8 @@ g.MapGet("/api/pruebas/{id}", (string id, bool? muestras) =>
     var sensor = db.Q("SELECT * FROM sensores WHERE id=@s", new { s = p["sensor_id"] }).FirstOrDefault();
     object? m = muestras == true ? db.Q("SELECT i, t, hora, bloque, consigna, calor, estable_eq, t_ref, t_sen, r_sen FROM muestras WHERE prueba_id=@id ORDER BY i", new { id }) : null;
     var envios = db.Q("SELECT recibido, hash, bytes, cuenta, resultado FROM envios WHERE prueba_id=@id ORDER BY recibido", new { id });
-    return Results.Json(new { prueba = p, puntos, sensor, muestras = m, envios });
+    var correcciones = db.Q(db.SqlCorrecciones + " WHERE k.prueba_id=@id ORDER BY k.solicitada", new { id });
+    return Results.Json(new { prueba = p, puntos, sensor, muestras = m, envios, correcciones });
 });
 /* Descartes: la Estación avisa cada prueba que no se envió (descartada por el técnico, detenida o interrumpida), con su motivo.
    Es idempotente (el mismo id se acepta una sola vez) para que la Estación pueda reintentar sin duplicar. */
@@ -610,6 +611,60 @@ g.MapPost("/api/pruebas/{id}/asociar", (HttpContext ctx, string id, AsociarDto d
     archivero.Avisar();
     return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
+/* Corregir una prueba ya enviada (28-11-2026): tag equivocado, clase u observaciones del técnico. Ver Db.CalcularCorreccion.
+   Si el tag nuevo ya tiene una prueba en la misma ronda, responde 409 con "conflicto" para que se elija: intercambiar o dejar las dos. */
+g.MapPost("/api/pruebas/{id}/corregir", (HttpContext ctx, string id, CorregirDto d) =>
+{
+    var u = U(ctx); if (!u.Tecnico) return SoloTec();
+    var motivo = (d.Motivo ?? "").Trim();
+    if (motivo.Length < 5) return Err("Indique el motivo de la corrección (al menos 5 caracteres).");
+    if (motivo.Length > 1000) motivo = motivo[..1000];
+    var est = db.Q1<string>("SELECT estado FROM pruebas WHERE id=@id", new { id });
+    if (est == null) return Err("No existe esa prueba.", 404);
+    if (est == "rechazada") return Err("Una prueba rechazada no se corrige: hay que repetirla.", 409);
+    try
+    {
+        var obj = new Db.ObjetivoCorreccion(d.Tid, d.Clase, d.Notas);
+        var k = db.CalcularCorreccion(id, obj, motivo);
+        if (k.Cambios.Count == 0) return Err("No hay nada que corregir: los datos son iguales a los actuales.");
+        var items = new List<(Db.CalculoCorreccion, Db.ObjetivoCorreccion)> { (k, obj) };
+        if (k.CambiaTag && k.RondaId != null)
+        {
+            var otra = db.Q("SELECT id, tag_nombre, estado, inicio, resultado FROM pruebas WHERE tid=@t AND id<>@id AND ronda_id=@r AND estado IN ('recibida','aprobada') ORDER BY inicio DESC" + db.Lim("1"),
+                new { t = k.Tid, id, r = k.RondaId }).FirstOrDefault();
+            if (otra != null)
+            {
+                if (d.Conflicto is not ("intercambiar" or "dejar"))
+                    return Results.Json(new { error = $"El tag {k.TagNombre} ya tiene una prueba en esta ronda.", conflicto = otra, tag_anterior = db.Q1<string>("SELECT tag_nombre FROM pruebas WHERE id=@id", new { id }) }, statusCode: 409);
+                if (d.Conflicto == "intercambiar")
+                {
+                    if (k.TidAnterior == null) return Err("Esta prueba no tenía tag: no hay con qué intercambiar.");
+                    var obj2 = new Db.ObjetivoCorreccion(k.TidAnterior, null, null);
+                    items.Add((db.CalcularCorreccion((string)otra["id"]!, obj2, motivo), obj2));
+                }
+            }
+        }
+        var r = db.RegistrarCorreccion(items, motivo, u.Cuenta);
+        archivero.Avisar();
+        return Results.Json(new { r.grupo, r.estado, pruebas = items.Count });
+    }
+    catch (ArgumentException e) { return Err(e.Message); }
+    catch (InvalidOperationException e) { return Err(e.Message, 409); }
+});
+// El ingeniero aprueba o rechaza una corrección pendiente (de una prueba que ya estaba aprobada); un intercambio se revisa junto.
+g.MapPost("/api/correcciones/{grupo}/revisar", (HttpContext ctx, string grupo, RevisarDto d) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    bool? aprobar = d.Decision switch { "aprobar" => true, "rechazar" => false, _ => null };
+    if (aprobar == null) return Err("Decisión no válida (aprobar o rechazar).");
+    var obs = (d.Observaciones ?? "").Trim(); if (obs.Length > 2000) obs = obs[..2000];
+    if (aprobar == false && obs.Length < 3) return Err("Indique el motivo del rechazo en las observaciones.");
+    try { var n = db.RevisarCorreccion(grupo, aprobar.Value, obs, u.Cuenta); archivero.Avisar(); return Results.Json(new { n }); }
+    catch (ArgumentException e) { return Err(e.Message); }
+    catch (InvalidOperationException e) { return Err(e.Message, 409); }
+});
+g.MapGet("/api/correcciones", (bool? pendientes) =>
+    Results.Json(db.Q(db.SqlCorrecciones + (pendientes == true ? " WHERE k.estado='pendiente'" : "") + " ORDER BY k.solicitada DESC" + db.Lim("300"))));
 
 /* ================= Rondas, calendario y tableros ================= */
 g.MapGet("/api/rondas", (string? central, bool? cerradas) =>
@@ -747,6 +802,8 @@ namespace GestorCT
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
     public sealed record AsociarDto(string? Tid, bool Instalar);
+    // Corrección de una prueba: solo lo que cambia (null = igual). Conflicto: "intercambiar" o "dejar", si el tag nuevo ya tiene prueba en la ronda.
+    public sealed record CorregirDto(string? Tid, string? Clase, string? Notas, string? Motivo, string? Conflicto);
     public sealed class RondaDto
     {
         public string? Central { get; set; } public string? Nombre { get; set; } public string? Inicio { get; set; } public string? Fin { get; set; }
@@ -935,6 +992,13 @@ namespace GestorCT
             if (!cols.Contains("fuera_ronda")) c.Execute("ALTER TABLE pruebas ADD COLUMN fuera_ronda INTEGER NOT NULL DEFAULT 0");
             if (!cols.Contains("motivo_fuera_ronda")) c.Execute("ALTER TABLE pruebas ADD COLUMN motivo_fuera_ronda TEXT");
             if (!cols.Contains("ficha_json")) c.Execute("ALTER TABLE pruebas ADD COLUMN ficha_json TEXT");   // ficha del sensor (sin las fotos)
+            // Corrección de pruebas (28-11-2026): revisión de la prueba y registro de cada corrección (ver BaseSqlServer, versión 5).
+            if (!cols.Contains("rev")) c.Execute("ALTER TABLE pruebas ADD COLUMN rev INTEGER NOT NULL DEFAULT 0");
+            c.Execute(@"CREATE TABLE IF NOT EXISTS correcciones (id INTEGER PRIMARY KEY, grupo TEXT NOT NULL, prueba_id TEXT NOT NULL REFERENCES pruebas(id), rev INTEGER,
+                estado TEXT NOT NULL CHECK (estado IN ('aplicada','pendiente','rechazada')), objetivo_json TEXT NOT NULL, cambios_json TEXT, motivo TEXT NOT NULL,
+                solicitante TEXT NOT NULL, solicitada TEXT NOT NULL, revisor TEXT, revisada TEXT, observaciones TEXT);
+                CREATE INDEX IF NOT EXISTS ix_correcciones_prueba ON correcciones (prueba_id);
+                CREATE INDEX IF NOT EXISTS ix_correcciones_grupo ON correcciones (grupo);");
             // Rondas puntuales (solo los tags elegidos); las de antes son completas (todos los tags de la central).
             if (!c.Query<string>("SELECT name FROM pragma_table_info('rondas')").Contains("tipo"))
                 c.Execute("ALTER TABLE rondas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'completa'");
@@ -1125,6 +1189,142 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             }
         }
 
+        /* ---- Corrección de pruebas (28-11-2026) ----
+           El técnico (o el ingeniero) corrige una prueba ya enviada: tag equivocado, clase del sensor u observaciones. Lo medido y el cuerpo
+           original (pruebas_crudo, con su huella) NUNCA cambian: la corrección es una revisión nueva (pruebas.rev) registrada en correcciones.
+           - Prueba por aprobar: la corrección se aplica de una vez (y el ingeniero la ve al revisar).
+           - Prueba aprobada: queda pendiente; la versión aprobada sigue vigente hasta que el ingeniero apruebe la corrección.
+           - Al cambiar de tag, la prueba toma el sensor instalado en el tag nuevo y su ronda; tolerancias y veredicto se recalculan. */
+        public sealed record ObjetivoCorreccion(string? Tid, string? Clase, string? Notas);
+        public sealed record PuntoCorregido(long N, double? Tolerancia, long? Cumple);
+        public sealed record CalculoCorreccion(string Id, string Estado, int Rev, string? Tid, string? TidAnterior, string? TagNombre, string? Central, long? RondaId,
+            long FueraRonda, string? MotivoFueraRonda, long SensorId, string? SensorJson, string? Clase, string? Notas, string Resultado,
+            List<PuntoCorregido> Puntos, List<string?[]> Cambios, bool CambiaTag);
+        static readonly Dictionary<string, (double a, double b)> TolIec = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01) };
+        public static string? ClaseEvaluada(string? c) => c == "NA" ? "C" : c;   // clase NA (no aplica): se evalúa como clase C (decisión del usuario, 28-11-2026)
+        static double? Dbl(object? v) => v == null || v is DBNull ? null : Convert.ToDouble(v, CultureInfo.InvariantCulture);
+        static long? Lng(object? v) => v == null || v is DBNull ? null : Convert.ToInt64(v, CultureInfo.InvariantCulture);
+        string? DescSensor(long id) => Q("SELECT fabricante, modelo, serie FROM sensores WHERE id=@id", new { id }).FirstOrDefault() is { } s ? $"{s["fabricante"]} {s["modelo"]} · serie {s["serie"]}" : null;
+
+        /* Cómo quedaría la prueba con el objetivo (no escribe nada). Lanza ArgumentException si el objetivo no es válido. */
+        public CalculoCorreccion CalcularCorreccion(string id, ObjetivoCorreccion o, string motivo)
+        {
+            var p = Q("SELECT id, estado, rev, tid, tag_nombre, central, ronda_id, fuera_ronda, motivo_fuera_ronda, sensor_id, sensor_json, clase_objetivo, notas, resultado, inicio FROM pruebas WHERE id=@id",
+                new { id }).FirstOrDefault() ?? throw new ArgumentException("No existe esa prueba.");
+            string? tidAnt = (string?)p["tid"], tid = string.IsNullOrWhiteSpace(o.Tid) ? tidAnt : o.Tid.Trim();
+            var cambiaTag = !string.Equals(tid, tidAnt, StringComparison.Ordinal);
+            string? tagAnt = (string?)p["tag_nombre"], tagNombre = tagAnt, central = (string?)p["central"], sensorJson = (string?)p["sensor_json"];
+            long sensorAnt = Convert.ToInt64(p["sensor_id"]), sensorId = sensorAnt;
+            long? rondaAnt = Lng(p["ronda_id"]), rondaId = rondaAnt;
+            long fuera = Lng(p["fuera_ronda"]) ?? 0; string? motivoFuera = (string?)p["motivo_fuera_ronda"];
+            string? claseSensor = null;
+            if (cambiaTag)
+            {
+                if (tid == null) throw new ArgumentException("Elija el tag correcto.");
+                var t = Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = tid }).FirstOrDefault() ?? throw new ArgumentException("No existe ese tag.");
+                tagNombre = (string?)t["tag"]; central = (string?)t["central"];
+                sensorId = Q1<long?>("SELECT sensor_id FROM instalaciones WHERE tid=@t AND hasta IS NULL ORDER BY desde DESC" + Lim("1"), new { t = tid })
+                    ?? throw new ArgumentException($"El tag {tagNombre} no tiene un sensor instalado: regístrelo primero en el tag (Instalar sensor) y vuelva a corregir.");
+                var s = Q("SELECT * FROM sensores WHERE id=@s", new { s = sensorId }).First();
+                claseSensor = (string?)s["clase"];
+                // Misma forma que el sensor que manda la Estación: la ficha del catálogo más el tag donde está instalado.
+                s["tid"] = tid; s["tag"] = tagNombre; s["central"] = central;
+                sensorJson = JsonSerializer.Serialize(s);
+                rondaId = RondaPara(central, tid, (string)p["inicio"]!);
+                fuera = rondaId == null ? 1 : 0;
+                motivoFuera = rondaId == null ? motivoFuera ?? "Reasignada a este tag por una corrección: " + motivo : null;
+            }
+            var claseAnt = (string?)p["clase_objetivo"];
+            var pedida = string.IsNullOrWhiteSpace(o.Clase) ? null : o.Clase.Trim().ToUpperInvariant();
+            if (pedida != null && pedida is not ("AA" or "A" or "B" or "C" or "NA")) throw new ArgumentException("Clase no válida (AA, A, B, C o NA).");
+            var clase = ClaseEvaluada(pedida ?? (cambiaTag ? claseSensor ?? claseAnt : claseAnt));
+            var notasAnt = (string?)p["notas"];
+            var notas = o.Notas == null ? notasAnt : o.Notas.Trim().Length == 0 ? null : o.Notas.Trim()[..Math.Min(2000, o.Notas.Trim().Length)];
+            // Tolerancia IEC 60751 de la clase en la temperatura de referencia de cada punto (igual que la Estación) y veredicto.
+            var puntos = new List<PuntoCorregido>();
+            foreach (var r in Q("SELECT n, t_ref, consigna, error FROM puntos WHERE prueba_id=@id ORDER BY n", new { id }))
+            {
+                var tref = Dbl(r["t_ref"]) ?? Dbl(r["consigna"]); var err = Dbl(r["error"]);
+                double? tol = clase != null && tref != null && TolIec.TryGetValue(clase, out var k) ? Math.Round(k.a + k.b * Math.Abs(tref.Value), 6) : null;
+                long? cumple = err == null || tol == null ? null : Math.Abs(err.Value) <= tol ? 1 : 0;
+                puntos.Add(new PuntoCorregido(Convert.ToInt64(r["n"]), tol, cumple));
+            }
+            var resultado = puntos.Count == 0 || puntos.Any(x => x.Cumple == null) ? "sin_veredicto" : puntos.All(x => x.Cumple == 1) ? "cumple" : "no_cumple";
+            var cambios = new List<string?[]>();
+            if (cambiaTag) cambios.Add(["Tag", tagAnt ?? "(sin tag)", tagNombre]);
+            if (sensorId != sensorAnt) cambios.Add(["Sensor", DescSensor(sensorAnt), DescSensor(sensorId)]);
+            if (rondaId != rondaAnt)
+            {
+                string? N(long? r) => r == null ? "(fuera de ronda)" : Q1<string>("SELECT nombre FROM rondas WHERE id=@r", new { r });
+                cambios.Add(["Ronda", N(rondaAnt), N(rondaId)]);
+            }
+            if (!string.Equals(clase, claseAnt, StringComparison.Ordinal)) cambios.Add(["Clase objetivo", claseAnt, clase]);
+            if (!string.Equals(notas, notasAnt, StringComparison.Ordinal)) cambios.Add(["Observaciones del técnico", notasAnt, notas]);
+            if (cambios.Count > 0 && resultado != (string?)p["resultado"]) cambios.Add(["Resultado", (string?)p["resultado"], resultado]);
+            return new CalculoCorreccion(id, (string)p["estado"]!, Convert.ToInt32(p["rev"] ?? 0), tid, tidAnt, tagNombre, central, rondaId, fuera, motivoFuera,
+                sensorId, sensorJson, clase, notas, resultado, puntos, cambios, cambiaTag);
+        }
+        static void AplicarCorreccion(DbConnection c, DbTransaction tx, CalculoCorreccion k, int rev)
+        {
+            c.Execute(@"UPDATE pruebas SET tid=@Tid, tag_nombre=@TagNombre, central=@Central, ronda_id=@RondaId, fuera_ronda=@FueraRonda, motivo_fuera_ronda=@MotivoFueraRonda,
+                sensor_id=@SensorId, sensor_json=@SensorJson, clase_objetivo=@Clase, notas=@Notas, resultado=@Resultado, rev=@rev WHERE id=@Id",
+                new { k.Tid, k.TagNombre, k.Central, k.RondaId, k.FueraRonda, k.MotivoFueraRonda, k.SensorId, k.SensorJson, k.Clase, k.Notas, k.Resultado, rev, k.Id }, tx);
+            foreach (var pt in k.Puntos)
+                c.Execute("UPDATE puntos SET tolerancia=@t, cumple=@c WHERE prueba_id=@id AND n=@n", new { t = pt.Tolerancia, c = pt.Cumple, id = k.Id, n = pt.N }, tx);
+        }
+        /* Registra una corrección (una o dos pruebas: intercambio) como un grupo. Si alguna está aprobada, todo el grupo espera al ingeniero. */
+        public (string grupo, string estado) RegistrarCorreccion(List<(CalculoCorreccion calc, ObjetivoCorreccion obj)> items, string motivo, string cuenta)
+        {
+            var pendiente = items.Any(x => x.calc.Estado == "aprobada");
+            var grupo = Guid.NewGuid().ToString("D"); var ahora = Ahora();
+            lock (wlock)
+            {
+                using var c = Open(); using var tx = c.BeginTransaction();
+                foreach (var (k, o) in items)
+                {
+                    if (c.ExecuteScalar<long>("SELECT COUNT(*) FROM correcciones WHERE prueba_id=@id AND estado='pendiente'", new { id = k.Id }, tx) > 0)
+                        throw new InvalidOperationException($"La prueba de {k.TagNombre ?? "este tag"} ya tiene una corrección esperando al ingeniero: espere a que la revise.");
+                    c.Execute(@"INSERT INTO correcciones (grupo, prueba_id, rev, estado, objetivo_json, cambios_json, motivo, solicitante, solicitada)
+                        VALUES (@g, @id, @rev, @e, @o, @cj, @m, @s, @t)",
+                        new { g = grupo, id = k.Id, rev = pendiente ? (int?)null : k.Rev + 1, e = pendiente ? "pendiente" : "aplicada", o = JsonSerializer.Serialize(o),
+                              cj = JsonSerializer.Serialize(k.Cambios), m = motivo, s = cuenta, t = ahora }, tx);
+                    if (!pendiente) AplicarCorreccion(c, tx, k, k.Rev + 1);
+                    c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)",
+                        new { a = ahora, c = cuenta, ac = pendiente ? "prueba.correccion_solicitada" : "prueba.corregida", o = k.Id,
+                              d = string.Join("; ", k.Cambios.Select(x => $"{x[0]}: {x[1]} → {x[2]}")) + " · motivo: " + motivo }, tx);
+                }
+                tx.Commit();
+            }
+            return (grupo, pendiente ? "pendiente" : "aplicada");
+        }
+        /* El ingeniero aprueba o rechaza una corrección pendiente (todo el grupo junto). Al aprobar se recalcula con los datos de hoy. */
+        public int RevisarCorreccion(string grupo, bool aprobar, string obs, string cuenta)
+        {
+            var items = Q("SELECT id, prueba_id, objetivo_json, motivo FROM correcciones WHERE grupo=@g AND estado='pendiente'", new { g = grupo });
+            if (items.Count == 0) throw new InvalidOperationException("No hay ninguna corrección pendiente con ese número (¿ya se revisó?).");
+            var calcs = aprobar ? items.Select(i => CalcularCorreccion((string)i["prueba_id"]!, JsonSerializer.Deserialize<ObjetivoCorreccion>((string)i["objetivo_json"]!)!, (string)i["motivo"]!)).ToList() : [];
+            var ahora = Ahora();
+            lock (wlock)
+            {
+                using var c = Open(); using var tx = c.BeginTransaction();
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var rev = aprobar ? calcs[i].Rev + 1 : (int?)null;
+                    var n = c.Execute("UPDATE correcciones SET estado=@e, rev=@rev, cambios_json=COALESCE(@cj, cambios_json), revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND estado='pendiente'",
+                        new { e = aprobar ? "aplicada" : "rechazada", rev, cj = aprobar ? JsonSerializer.Serialize(calcs[i].Cambios) : null, r = cuenta, t = ahora, o = obs.Length > 0 ? obs : null, id = items[i]["id"] }, tx);
+                    if (n == 0) throw new InvalidOperationException("La corrección cambió mientras se revisaba: vuelva a cargar la página.");
+                    if (aprobar) AplicarCorreccion(c, tx, calcs[i], rev!.Value);
+                    c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)",
+                        new { a = ahora, c = cuenta, ac = aprobar ? "prueba.correccion_aprobada" : "prueba.correccion_rechazada", o = items[i]["prueba_id"], d = obs }, tx);
+                }
+                tx.Commit();
+            }
+            return items.Count;
+        }
+        public string SqlCorrecciones => @"SELECT k.id, k.grupo, k.prueba_id, k.rev, k.estado, k.cambios_json, k.motivo, k.solicitante, us.nombre AS solicitante_nombre, k.solicitada,
+            k.revisor, ur.nombre AS revisor_nombre, k.revisada, k.observaciones, p.tag_nombre, p.central, p.inicio AS prueba_inicio, p.estado AS prueba_estado
+            FROM correcciones k JOIN pruebas p ON p.id=k.prueba_id LEFT JOIN usuarios us ON us.cuenta=k.solicitante LEFT JOIN usuarios ur ON ur.cuenta=k.revisor";
+
         /* ---- Rondas ---- */
         // Ronda de una prueba: la de su central que abarca la fecha. Una ronda puntual solo cuenta para sus tags.
         const string RondaIncluyeTag = "(r.tipo='completa' OR EXISTS (SELECT 1 FROM ronda_tags rt WHERE rt.ronda_id=r.id AND rt.tid=@t))";
@@ -1310,6 +1510,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         public string SqlPruebas => @"SELECT p.id, p.tipo, p.momento, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, p.tecnico, ut.nombre AS tecnico_nombre,
             p.estacion, p.version_estacion, p.inicio, p.fin, p.terminacion, p.simulada, p.clase_objetivo, p.resultado, p.n_puntos, p.n_muestras, p.hash, p.bytes,
             p.recibida, p.estado, p.fuera_ronda, p.motivo_fuera_ronda, p.ficha_json, p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, p.notas, p.equipo_json, p.config_json, p.sensor_json,
+            p.rev, (SELECT COUNT(*) FROM correcciones k WHERE k.prueba_id=p.id AND k.estado='pendiente') AS correccion_pendiente,
             s.serie AS sensor_serie, " + SensorModelo + @" AS sensor_modelo, r.nombre AS ronda_nombre, tg.descripcion AS tag_descripcion,
             CASE WHEN p.tid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM instalaciones i WHERE i.tid=p.tid AND i.sensor_id=p.sensor_id AND i.desde <= COALESCE(p.fin,p.inicio))
                  THEN 1 ELSE 0 END AS previa_instalacion

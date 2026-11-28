@@ -135,12 +135,15 @@
     const revision = ex.estado === 'aprobada' || ex.estado === 'rechazada'
       ? `<b>${ex.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'}</b> por ${esc(ex.revisor || '—')} el ${fecha(ex.revisada)}.${ex.observaciones_ingeniero ? `<div class="ict-obs">${esc(ex.observaciones_ingeniero)}</div>` : ''}`
       : pq.simulada ? 'Prueba simulada: sin revisión del ingeniero.' : ex.estado === 'descartada' ? 'Descartada por el técnico: no se envió al servidor.' : 'Pendiente de revisión por el ingeniero.';
+    // Prueba corregida después de enviada (tag, clase u observaciones): revisión N, con su motivo. Lo medido no cambia.
+    const k = ex.rev > 0 ? ex.correccion : null;
+    const notaRev = ex.rev > 0 ? `<div class="ict-obs"><b>Revisión ${ex.rev}</b> (sustituye a la revisión ${ex.rev - 1})${k ? `: corregida el ${fecha(k.revisada || k.solicitada)}${k.revisor_nombre || k.revisor ? ', aprobada por ' + esc(k.revisor_nombre || k.revisor) : ''}. Motivo: ${esc(k.motivo)}` : ''}. Las mediciones son las originales.</div>` : '';
     const revisado = ex.estado === 'aprobada' || ex.estado === 'rechazada';
     return `<article class="ict">
       <header class="ict-cab">
         <img class="ict-logo" src="comun/logo-coopelesca-electricidad.png" alt="Coopelesca Electricidad">
         <div class="ict-cab-der"><div class="ict-titulo">Informe de calibración por comparación</div>
-          <div class="ict-sub">${esc(TIPO[pq.tipo] || pq.tipo)}${pq.momento ? ' · ' + esc(MOMENTO[pq.momento] || pq.momento) : ''} · ${fecha(pq.inicio)}</div>
+          <div class="ict-sub">${esc(TIPO[pq.tipo] || pq.tipo)}${pq.momento ? ' · ' + esc(MOMENTO[pq.momento] || pq.momento) : ''} · ${fecha(pq.inicio)}${ex.rev > 0 ? ' · Rev. ' + ex.rev : ''}</div>
           <div class="ict-emisor">Generación · Unidad de Automatización · Gestor de Calibraciones de Temperatura</div></div>
       </header>
       <div class="ict-franja"><i></i><i></i></div>
@@ -173,7 +176,7 @@
             <td><b>${fs(p.error)}</b></td><td>±${f(p.u_exp)}</td><td>±${f(p.tolerancia)}</td><td><span class="ict-chip ${c[1]}">${c[0]}</span></td></tr>`; }).join('')}
       </tbody></table></section>
       <section class="ict-obs-sec"><h3>Observaciones del técnico</h3><div class="ict-obs">${pq.notas ? esc(pq.notas) : '<span class="ict-tenue">Sin observaciones.</span>'}</div></section>
-      <section class="ict-obs-sec"><h3>Revisión del ingeniero</h3><div class="ict-obs">${revision}</div></section>
+      <section class="ict-obs-sec"><h3>Revisión del ingeniero</h3><div class="ict-obs">${revision}</div>${notaRev}</section>
       <section class="ict-firmas">
         <div class="ict-firma">
           <div class="ict-firma-espacio"></div>

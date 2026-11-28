@@ -88,6 +88,15 @@ namespace GestorCT
                 var rel = Path.Combine(CarpetaDe(p), BaseDe(p));
                 string json = Abs(rel + ".json"), html = Abs(rel + ".html"), pdfF = Abs(rel + ".pdf");
                 var previos = hay.TryGetValue(id, out var l) ? l : new();
+                // Prueba corregida (otra revisión): el informe y el PDF de la revisión anterior no se borran, pasan a "Sustituidos".
+                var revActual = Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0);
+                foreach (var hv in previos.Where(x => x.EndsWith(".html", StringComparison.OrdinalIgnoreCase)).ToList())
+                {
+                    var rv = LeerRev(hv); if (rv == revActual) continue;
+                    var pv = Path.ChangeExtension(hv, ".pdf");
+                    Sustituir(hv, rv); if (File.Exists(pv)) Sustituir(pv, rv);
+                    previos.Remove(hv); previos.Remove(pv);
+                }
                 if (File.Exists(json) && File.Exists(html))
                 {
                     // PDF que falta (p. ej. aprobada antes de que hubiera PDF): se genera del HTML ya guardado.
@@ -147,6 +156,39 @@ namespace GestorCT
             return string.Join(", ", new[] { nuevas > 0 ? $"{nuevas} pruebas aprobadas guardadas" : "", movidas > 0 ? $"{movidas} movidas de carpeta" : "", generales > 0 ? $"{generales} informes generales" : "", pdfs > 0 ? $"{pdfs} PDF de pruebas" : "" }.Where(x => x.Length > 0));
         }
         static void Escribir(string f, byte[] b) { var tmp = f + ".tmp"; File.WriteAllBytes(tmp, b); File.Move(tmp, f, true); }
+        static readonly Regex MetaRev = new(@"name=""gestorct-rev"" content=""(\d+)""", RegexOptions.Compiled);
+        static int LeerRev(string html)
+        {
+            try { using var r = new StreamReader(html, Encoding.UTF8); var buf = new char[4096]; var n = r.Read(buf, 0, buf.Length); var m = MetaRev.Match(new string(buf, 0, n)); return m.Success ? int.Parse(m.Groups[1].Value) : 0; }
+            catch (IOException) { return 0; }
+        }
+        // Informe de una revisión anterior: <carpeta>\Sustituidos\<nombre>.revN.html (el nombre ya no coincide con ArchivoPrueba: no se borra ni se mueve).
+        void Sustituir(string f, int rev)
+        {
+            var dir = Path.Combine(Path.GetDirectoryName(f)!, "Sustituidos"); Directory.CreateDirectory(dir);
+            File.Move(f, Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(f)}.rev{rev}{Path.GetExtension(f)}"), true);
+            log.LogInformation("Informe sustituido por una corrección: {f} (rev {r})", Path.GetFileName(f), rev);
+        }
+        /* Paquete con las correcciones aplicadas: el cuerpo original (lo medido) con el tag, sensor, clase, tolerancias, veredicto y
+           observaciones de la revisión actual. El JSON archivado sigue siendo el original (su huella es la del acuse). */
+        string PaqueteActual(Dictionary<string, object?> p, byte[] crudo)
+        {
+            var texto = Encoding.UTF8.GetString(crudo);
+            if (Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0) == 0) return texto;
+            var n = System.Text.Json.Nodes.JsonNode.Parse(texto)!.AsObject();
+            n["tid"] = (string?)p["tid"]; n["sensor_id"] = Convert.ToInt64(p["sensor_id"]);
+            if (p["sensor_json"] is string sj) n["sensor"] = System.Text.Json.Nodes.JsonNode.Parse(sj);
+            n["clase_objetivo"] = (string?)p["clase_objetivo"]; n["resultado"] = (string?)p["resultado"]; n["notas"] = (string?)p["notas"];
+            n["fuera_ronda"] = Convert.ToInt64(p["fuera_ronda"] ?? 0) == 1; n["motivo_fuera_ronda"] = (string?)p["motivo_fuera_ronda"];
+            var bd = db.Q("SELECT n, tolerancia, cumple FROM puntos WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["n"]));
+            foreach (var pt in n["puntos"]?.AsArray() ?? [])
+                if (pt?["n"] is { } nn && bd.TryGetValue(nn.GetValue<long>(), out var r))
+                {
+                    pt["tolerancia"] = r["tolerancia"] == null ? null : Convert.ToDouble(r["tolerancia"]);
+                    pt["cumple"] = r["cumple"] == null ? null : Convert.ToInt64(r["cumple"]) == 1;
+                }
+            return n.ToJsonString();
+        }
         byte[] Crudo(string id)
         {
             var gz = db.Q1<byte[]>("SELECT cuerpo_gz FROM pruebas_crudo WHERE prueba_id=@id", new { id }) ?? throw new InvalidDataException("Falta el cuerpo de la prueba " + id);
@@ -206,15 +248,16 @@ namespace GestorCT
             {
                 ["tag"] = p["tag_nombre"], ["tid"] = p["tid"], ["central"] = p["central"], ["descripcion"] = p["tag_descripcion"], ["tecnico"] = p["tecnico_nombre"] ?? p["tecnico"],
                 ["ronda"] = p["ronda_nombre"], ["estado"] = p["estado"], ["revisor"] = p["revisor_nombre"] ?? p["revisor"], ["revisada"] = p["revisada"],
-                ["observaciones_ingeniero"] = p["observaciones"], ["hash"] = p["hash"],
+                ["observaciones_ingeniero"] = p["observaciones"], ["hash"] = p["hash"], ["rev"] = p.GetValueOrDefault("rev"),
+                ["correccion"] = db.Q(db.SqlCorrecciones + " WHERE k.prueba_id=@id AND k.estado='aplicada' ORDER BY k.solicitada DESC" + db.Lim("1"), new { id = p["id"] }).FirstOrDefault(),
             };
             var titulo = $"{p["tag_nombre"] ?? "Prueba libre"} · {(string)p["inicio"]!}";
             return $@"<!doctype html><html lang=""es""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width, initial-scale=1"">
-<meta name=""gestorct-prueba"" content=""{H((string)p["id"]!)}""><title>{H(titulo)}</title>{Barra}</head><body>
+<meta name=""gestorct-prueba"" content=""{H((string)p["id"]!)}""><meta name=""gestorct-rev"" content=""{Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0)}""><title>{H(titulo)}</title>{Barra}</head><body>
 <div class=""gct-barra""><button onclick=""print()"">Imprimir / Guardar PDF</button><span>Copia archivada por el Gestor CT · prueba aprobada · huella SHA-256 {H((string?)p["hash"])}</span></div>
 <div class=""gct-hoja"" id=""informe""></div>
 <script>{File.ReadAllText(Comun("informe.js"), Encoding.UTF8)}</script>
-<script type=""application/json"" id=""paquete"">{JsonEnHtml(Encoding.UTF8.GetString(crudo))}</script>
+<script type=""application/json"" id=""paquete"">{JsonEnHtml(PaqueteActual(p, crudo))}</script>
 <script type=""application/json"" id=""extra"">{JsonEnHtml(JsonSerializer.Serialize(extra))}</script>
 <script>
   const LOGO = '{Logo()}';

@@ -231,7 +231,28 @@ namespace GestorCT
                 Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (4, N'Diámetro de vaina en mm (o NA)')");
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 5) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (5, ...) }
+            if (actual < 5)
+            {
+                // Versión 5 (28-11-2026): corrección de pruebas ya enviadas (tag equivocado, clase, observaciones). Lo medido y el cuerpo
+                // original (pruebas_crudo, con su huella) nunca cambian: cada corrección es una revisión (pruebas.rev) con su registro aquí.
+                // Si la prueba ya estaba aprobada, la corrección queda "pendiente" hasta que el ingeniero la apruebe.
+                using var t = c.BeginTransaction();
+                Exec(c, t, "ALTER TABLE dbo.pruebas ADD rev int NOT NULL CONSTRAINT DF_pruebas_rev DEFAULT 0");
+                Exec(c, t, $@"CREATE TABLE dbo.correcciones (
+                        id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_correcciones PRIMARY KEY,
+                        grupo nvarchar(64) {Bin} NOT NULL,
+                        prueba_id nvarchar(64) {Bin} NOT NULL CONSTRAINT FK_correcciones_pruebas REFERENCES dbo.pruebas(id),
+                        rev int NULL,
+                        estado nvarchar(20) {Bin} NOT NULL CONSTRAINT CK_correcciones_estado CHECK (estado IN ('aplicada','pendiente','rechazada')),
+                        objetivo_json nvarchar(max) NOT NULL, cambios_json nvarchar(max) NULL, motivo nvarchar(max) NOT NULL,
+                        solicitante nvarchar(128) {Bin} NOT NULL, solicitada nvarchar(40) {Bin} NOT NULL,
+                        revisor nvarchar(128) {Bin} NULL, revisada nvarchar(40) {Bin} NULL, observaciones nvarchar(max) NULL)");
+                Exec(c, t, "CREATE INDEX IX_correcciones_prueba ON dbo.correcciones (prueba_id)");
+                Exec(c, t, "CREATE INDEX IX_correcciones_grupo ON dbo.correcciones (grupo)");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (5, N'Corrección de pruebas: revisiones y tabla correcciones')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 6) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (6, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 
