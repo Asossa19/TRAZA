@@ -199,17 +199,20 @@ async function pintarInicio() {
   if (d.error) { $('inRonda').innerHTML = `<p class="no">${esc(d.error)}</p>`; return; }
   // Pestañas por unidad: pendientes, realizados y «siguiente tag» son los de la unidad elegida. La barra de avance es de toda la ronda.
   const grupos = gruposUnidad(d.tags);
-  // Buscador: con texto busca en TODAS las unidades de la ronda (tag, descripción, ID o serie del sensor); cada fila dice su unidad.
+  // Buscador: busca dentro de la unidad elegida (pestaña). Palabras separadas deben aparecer todas, en cualquier orden y por partes:
+  // «CEG Metal» encuentra CHOCO2_U1_CEG_RH_TEMP_METAL. Mira tag, descripción, TG-, serie del sensor y nombre propuesto.
   let filtro = '';
-  const unidadDe = new Map(grupos.flatMap(gr => gr.tags.map(t => [t.tid, gr.titulo])));
-  const coincide = (t, f) => `${t.tag} ${t.descripcion || ''} ${t.tid} ${t.sensor_serie || ''} ${t.nombre_propuesto || ''}`.toLowerCase().includes(f);
-  const listas = ts => {
-    const f = filtro.trim().toLowerCase(), ver = f ? grupos.flatMap(gr => gr.tags).filter(t => coincide(t, f)) : ts;
-    const pend = ver.filter(t => !t.hecho), hechos = ver.filter(t => t.hecho), conU = f && grupos.length > 1 ? unidadDe : null;
-    return `${f ? `<p class="nota">${ver.length} coincidencia${ver.length === 1 ? '' : 's'} en toda la ronda${ver.length ? '' : ' · pruebe con otra parte del nombre, la descripción o la serie'}</p>` : ''}
+  // Las palabras se separan solo por espacios; una palabra con «_» o «-» («w_3») se busca tal cual o con espacios en su lugar.
+  const plano = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const espaciado = s => s.replace(/[_\-.·]+/g, ' ');
+  const coincide = (t, palabras) => { const x = plano(`${t.tag} ${t.descripcion} ${t.tid} ${t.sensor_serie} ${t.nombre_propuesto}`), xe = espaciado(x); return palabras.every(p => x.includes(p) || xe.includes(espaciado(p))); };
+  const listas = (ts, titulo) => {
+    const palabras = plano(filtro).split(/\s+/).filter(Boolean), ver = palabras.length ? ts.filter(t => coincide(t, palabras)) : ts;
+    const pend = ver.filter(t => !t.hecho), hechos = ver.filter(t => t.hecho);
+    return `${palabras.length ? `<p class="nota">${ver.length} coincidencia${ver.length === 1 ? '' : 's'}${titulo ? ' en ' + esc(titulo) : ''}${ver.length ? '' : ' · pruebe con otra parte del nombre, la descripción o la serie'}</p>` : ''}
       <div class="dos-col">
-        <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true, conU)}</div>
-        <div><h3>Realizados en la ronda (${hechos.length})</h3>${tablaTagsCorta(hechos, false, conU)}</div>
+        <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true)}</div>
+        <div><h3>Realizados en la ronda (${hechos.length})</h3>${tablaTagsCorta(hechos, false)}</div>
       </div>`;
   };
   const enlazarListas = () => {
@@ -225,13 +228,13 @@ async function pintarInicio() {
       ${barra(d)}
       ${barraPestanas(grupos, sel, t => t.hecho)}
       ${sig ? `<div class="botones"><button class="primario" id="inSiguiente">Preparar el siguiente tag: ${esc(sig.tag)}</button></div>` : `<p class="ok-txt"><b>✔ Todos los tags${grupos.length > 1 && g ? ' de ' + esc(g.titulo) : ' de la ronda'} tienen su prueba realizada.</b></p>`}
-      <label class="buscador-ronda"><span aria-hidden="true">🔍</span><input id="inBuscar" type="search" value="${esc(filtro)}" placeholder="Buscar en la ronda: tag, descripción, TG- o serie del sensor…" autocomplete="off"></label>
-      <div id="inListas">${listas(ts)}</div>`;
+      <label class="buscador-ronda"><span aria-hidden="true">🔍</span><input id="inBuscar" type="search" value="${esc(filtro)}" placeholder="Buscar en ${grupos.length > 1 && g ? esc(g.titulo) : "la ronda"}: tag, descripción, TG- o serie (varias palabras)…" autocomplete="off"></label>
+      <div id="inListas">${listas(ts, grupos.length > 1 ? g?.titulo : null)}</div>`;
     const bs = $('inSiguiente'); if (bs) bs.onclick = () => probarTag(sig.tid);
     v.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { guardarPestana(r.central, b.dataset.unidad); pintar(); });
     // Al escribir solo se rehacen las listas (el cuadro de búsqueda no pierde el foco). Esc borra la búsqueda.
     const bi = $('inBuscar');
-    bi.oninput = () => { filtro = bi.value; $('inListas').innerHTML = listas(ts); enlazarListas(); };
+    bi.oninput = () => { filtro = bi.value; $('inListas').innerHTML = listas(ts, grupos.length > 1 ? g?.titulo : null); enlazarListas(); };
     bi.onkeydown = ev => { if (ev.key === 'Escape' && bi.value) { ev.preventDefault(); ev.stopPropagation(); bi.value = ''; bi.oninput(); } };
     enlazarListas();
   };

@@ -447,13 +447,13 @@
 <script src="app.js?v=ct22"></script>
 <!-- Cámara de la PC para la foto del sensor (Preparar prueba). -->
 <dialog id="dlgCamara" class="modal modal-camara" aria-labelledby="camTitulo">
-  <div class="tarjeta-cab"><h2 id="camTitulo">Foto del sensor</h2></div>
+  <div class="tarjeta-cab"><h2 id="camTitulo">Foto del sensor</h2><label class="filtro-inline" id="camElegir" hidden>Cámara<select id="camSelect"></select></label></div>
   <video id="camVideo" autoplay playsinline muted></video>
   <p class="nota" id="camMsg"></p>
   <div class="botones"><button id="btnCamCancelar">Cancelar</button><button id="btnCamCapturar" class="primario">Tomar foto</button></div>
 </dialog>
-<script src="paginas.js?v=16"></script>
+<script src="paginas.js?v=18"></script>
 <script src="calibracion.js?v=1"></script>
-<script src="preparar.js?v=2"></script>
+<script src="preparar.js?v=3"></script>
 </body>
 </html>
