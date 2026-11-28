@@ -198,7 +198,9 @@ async function abrirStream(deviceId) {
   for (const tam of CAM_TAMANOS) {
     const t = tam ? { width: { ideal: tam[0] }, height: { ideal: tam[1] } } : {};
     let s;
-    try { s = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...t } : { facingMode: 'environment', ...t }, audio: false }); }
+    // Si Windows no entrega la cámara en 10 s (controlador trabado), no se queda pegado: se avisa.
+    const pedido = navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...t } : { facingMode: 'environment', ...t }, audio: false });
+    try { s = await Promise.race([pedido, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('la cámara no respondió en 10 s: desconecte y vuelva a conectar la webcam USB'), { name: 'NotAllowedError' })), 10000))]); }
     catch (e) { ultimoError = e; if (e.name === 'NotAllowedError' || e.name === 'NotFoundError' || e.name === 'OverconstrainedError') throw e; continue; }
     if (!$('dlgCamara').open) { s.getTracks().forEach(x => x.stop()); throw new Error('ventana cerrada'); }   // se cerró mientras se probaba
     camStream = s; v.srcObject = s; await v.play().catch(() => { });
@@ -221,6 +223,7 @@ async function listarCamaras(actual) {
 async function abrirCamara() {
   const d = $('dlgCamara'); $('camMsg').textContent = 'Abriendo la cámara… (comprobando la imagen)'; d.showModal();
   let pref = null; try { pref = localStorage.getItem(CAM_CLAVE); } catch { }
+  await listarCamaras(pref).catch(() => { });   // la lista se ve desde el inicio, para poder cambiar si una cámara no responde
   try {
     let actual;
     try { actual = await abrirStream(pref); } catch { actual = await abrirStream(null); }   // la recordada ya no está: la de siempre
