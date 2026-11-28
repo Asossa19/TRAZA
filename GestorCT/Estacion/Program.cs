@@ -1166,7 +1166,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         ctsBarrido?.Cancel();
     }
 
-    const double VelocidadMaxCPorMin = 200;   // SOUR:RATE normal del 9143 (sin freno de rampa)
+    const double VelocidadMaxCPorMin = 50;    // SOUR:RATE por gradas (decisión del usuario 28-11-2026: 50 °C/min)
     async Task EjecutarBarrido(ConfigBarrido c, double[] pts, CancellationToken ct)
     {
         double rateOriginal = double.NaN;
@@ -1181,18 +1181,18 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
             }
             else
             {
-                // Por gradas, el pozo debe ir a su máxima velocidad: un SOUR:RATE bajo (p. ej. 1 °C/min, dejado por una rampa cortada)
+                // Por gradas, el pozo va a 50 °C/min: un SOUR:RATE bajo (p. ej. 1 °C/min, dejado por una rampa cortada)
                 // frena cada cambio de consigna. Si el equipo no lo acepta, solo se avisa: la prueba sigue igual.
                 try
                 {
                     var r = Num(await Consultar("SOUR:RATE?"));
-                    if (double.IsNaN(r) || r < VelocidadMaxCPorMin - 0.01)
+                    if (double.IsNaN(r) || Math.Abs(r - VelocidadMaxCPorMin) > 0.01)
                     {
                         await FijarVelocidad(VelocidadMaxCPorMin);
-                        Aviso("info", $"Velocidad de cambio del pozo: {(double.IsNaN(r) ? "?" : r.ToString("0.##", CI))} → {VelocidadMaxCPorMin:0} °C/min (máxima).");
+                        Aviso("info", $"Velocidad de cambio del pozo: {(double.IsNaN(r) ? "?" : r.ToString("0.##", CI))} → {VelocidadMaxCPorMin:0} °C/min.");
                     }
                 }
-                catch (Exception ex) { Aviso("warn", $"No se pudo poner la velocidad del pozo al máximo ({ex.Message}); la prueba sigue."); }
+                catch (Exception ex) { Aviso("warn", $"No se pudo poner la velocidad del pozo en {VelocidadMaxCPorMin:0} °C/min ({ex.Message}); la prueba sigue."); }
             }
             for (var i = 0; i < pts.Length; i++)
             {
