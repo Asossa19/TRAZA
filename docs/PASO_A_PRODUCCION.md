@@ -252,3 +252,16 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 4 | Comparación: **18 de 18** iguales en TRAZA y **843 de 843** en `/ct`. Se sirve `informe.js` nuevo (v=11), y `/ct/comun/logo-coopelesca-electricidad.png` responde 200 |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `4adf074` y arrancar.
+
+## Publicación · Estación: tags separados por unidad (U1, U2, comunes) · 28-11-2026, 07:51–07:58 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Datos oficiales de Calibraciones desde hoy (práctica borrada, commit `4aeeb2c`). Estación desconectada del pozo, sin calibración ni barrido. Ronda en curso: CHOCO2 2026-S2 |
+| 1 | Respaldos nativos verificados: `MSSQL\Backup\GestorCT_antes_publicacion_20261128_0751.bak` (7,6 MB) y `GestorTags_antes_publicacion_20261128_0751.bak` (82,7 MB) |
+| 2 | Captura «antes» en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261128_0751`: 18 respuestas de TRAZA y 821 de `/ct` |
+| 3 | `detener.ps1 -Que traza` (PID 33520), `publicar.ps1` con la rama `portal` en el commit `7afb5d0` y `arrancar.ps1`. **TRAZA en producción, PID 45892.** Fuera de servicio 19 s. Calibraciones migró la base `GestorCT` a la versión 2 (`tags.unidad_gen`) |
+| 4 | **Estación:** ahora corre desde `C:\Users\asossa\Documents\TRAZA\GestorCT\Estacion` (rama `portal`), con `Servidor__Url=http://localhost:5080/ct` y `Pozo__Datos=C:\Users\asossa\Documents\Proyectos\GestorCT\Estacion\datos` (sus datos de siempre). Pestaña de terminal «Estacion 5081» |
+| 5 | Comparación sin contar el campo nuevo (`unidadGeneradora` en la API v1, `unidad_gen` en los tags de `/ct`): **18 de 18** en TRAZA y **820 de 820** en `/ct`. Unidades: U1 146, U2 101, COM 14. La Estación muestra CHOCO2 2026-S2 separada en U1 (23) y U2 (20) |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `4aeeb2c` y arrancar (la columna `unidad_gen` queda y no estorba); la Estación se puede volver a correr desde `Proyectos\GestorCT\Estacion` con `Servidor__Url`.
