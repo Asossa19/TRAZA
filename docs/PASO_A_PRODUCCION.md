@@ -265,3 +265,14 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 5 | Comparación sin contar el campo nuevo (`unidadGeneradora` en la API v1, `unidad_gen` en los tags de `/ct`): **18 de 18** en TRAZA y **820 de 820** en `/ct`. Unidades: U1 146, U2 101, COM 14. La Estación muestra CHOCO2 2026-S2 separada en U1 (23) y U2 (20) |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `4aeeb2c` y arrancar (la columna `unidad_gen` queda y no estorba); la Estación se puede volver a correr desde `Proyectos\GestorCT\Estacion` con `Servidor__Url`.
+
+## Publicación · dimensiones del sensor en pulgadas (o NA), clase NA y sonido de cámara · 28-11-2026, 09:24–09:27 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Estación desconectada del pozo, sin calibración ni barrido |
+| 1 | Respaldo nativo verificado: `MSSQL\Backup\GestorCT_antes_pulgadas_20261128_0924.bak` |
+| 2 | `detener.ps1 -Que traza` (PID 45892), `publicar.ps1` con la rama `portal` en el commit `2e10bcf` y `arrancar.ps1`. **TRAZA en producción, PID 37940.** Fuera de servicio 15 s. Calibraciones migró `GestorCT` a la versión 3: `sensores.diametro_pulg`, `longitud_pulg` e `insercion_pulg` (texto), con las medidas en mm convertidas (200 de 265 sensores tenían diámetro) |
+| 3 | Estación reiniciada (pestaña «Estacion 5081», misma configuración: `Servidor__Url` y `Pozo__Datos`) para el Excel en pulgadas |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `beb090e` y arrancar (las columnas en pulgadas quedan y no estorban; las _mm conservan los valores de antes).
