@@ -622,7 +622,13 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
             new object?[] { "Tag", e.Tag ?? "Prueba libre (sin tag)" }, new object?[] { "ID del tag", e.Tid }, new object?[] { "Central", e.Central }, new object?[] { "Descripción", e.Descripcion },
             new object?[] { "Sensor", $"{T(s, "fabricante")} {T(s, "modelo")}" }, new object?[] { "Serie", T(s, "serie") }, new object?[] { "Elemento", T(s, "elemento") },
             new object?[] { "R0 (Ω)", T(s, "r0") }, new object?[] { "Hilos", T(s, "hilos") }, new object?[] { "Clase objetivo", T(r, "clase_objetivo") }, new object?[] { "R de cable (Ω)", T(s, "r_cable_ohm") },
-            new object?[] { "Diámetro (mm)", T(s, "diametro_mm") }, new object?[] { "Longitud (mm)", T(s, "longitud_mm") }, new object?[] { "Inserción (mm)", T(s, "insercion_mm") },
+            // Dimensiones en pulgadas desde el 28-11-2026 (las pruebas anteriores traen las de mm).
+            T(s, "diametro_pulg") != null || T(s, "diametro_mm") == null
+                ? new object?[] { "Diámetro (pulg)", T(s, "diametro_pulg") } : new object?[] { "Diámetro (mm)", T(s, "diametro_mm") },
+            T(s, "longitud_pulg") != null || T(s, "longitud_mm") == null
+                ? new object?[] { "Longitud (pulg)", T(s, "longitud_pulg") } : new object?[] { "Longitud (mm)", T(s, "longitud_mm") },
+            T(s, "insercion_pulg") != null || T(s, "insercion_mm") == null
+                ? new object?[] { "Inserción (pulg)", T(s, "insercion_pulg") } : new object?[] { "Inserción (mm)", T(s, "insercion_mm") },
             new object?[] { "Inicio", e.Inicio.ToString("yyyy-MM-dd HH:mm:ss") }, new object?[] { "Fin", e.Fin?.ToString("yyyy-MM-dd HH:mm:ss") },
             new object?[] { "Terminación", e.Terminacion }, new object?[] { "Resultado", e.Resultado }, new object?[] { "Técnico", e.TecnicoNombre },
             new object?[] { "Equipo", T(eq, "idn") }, new object?[] { "Referencia CH1", T(eq, "sonda_ref") },

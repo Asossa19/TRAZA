@@ -200,8 +200,26 @@ navigator.mediaDevices?.addEventListener?.('devicechange', () => { if ($('dlgCam
 function cerrarCamara() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('camVideo').srcObject = null; if ($('dlgCamara').open) $('dlgCamara').close(); }
 $('btnCamCancelar').onclick = cerrarCamara;
 $('dlgCamara').addEventListener('close', () => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; });
+/* Sonido de obturador al tomar la foto (28-11-2026): un "clic-clac" sintetizado (ruido breve), sin archivos de sonido. */
+let audioCam = null;
+function sonidoFoto() {
+  try {
+    audioCam ??= new (window.AudioContext || window.webkitAudioContext)();
+    const ac = audioCam, n = Math.floor(ac.sampleRate * 0.16), b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      const t = i / ac.sampleRate;
+      // Dos golpes de ruido: apertura (0 ms) y cierre (75 ms), cada uno con caída rápida.
+      const env = Math.exp(-t * 90) + (t > 0.075 ? 0.7 * Math.exp(-(t - 0.075) * 110) : 0);
+      x[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 0.8; g.gain.value = 0.9;
+    src.buffer = b; src.connect(f).connect(g).connect(ac.destination); src.start();
+  } catch { /* sin audio: la foto se toma igual */ }
+}
 $('btnCamCapturar').onclick = () => {
   const vd = $('camVideo'); if (!camStream || !vd.videoWidth) return;
+  sonidoFoto();
   prep.fotos.push(reducir(vd, vd.videoWidth, vd.videoHeight)); cerrarCamara(); pintarFotos(); actualizarFaltan(); guardarBorrador();
 };
 
@@ -210,7 +228,7 @@ function leerSensorForm() {
   const fm = $('ppForm'), o = {};
   for (const [, cs] of CAMPOS_SENSOR) for (const [k] of cs) o[k] = String(fm.querySelector(`[name="${k}"]`)?.value ?? '').trim();
   o.notas = String(fm.querySelector('[name=notas]')?.value ?? '').trim();
-  for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'diametro_mm', 'longitud_mm', 'insercion_mm', 'rango_min', 'rango_max']) o[k] = o[k] === '' ? null : Number(o[k].replace(',', '.'));
+  for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'rango_min', 'rango_max']) o[k] = o[k] === '' ? null : Number(o[k].replace(',', '.'));
   return o;
 }
 function faltantesFicha() {

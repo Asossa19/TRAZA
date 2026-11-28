@@ -336,9 +336,9 @@ g.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
     if (db.Q1<long?>($"SELECT id FROM sensores WHERE fabricante=@f{db.Nocase} AND serie=@s{db.Nocase}", new { f = d.Fabricante, s = d.Serie }) is long ya)
         return Results.Json(new { error = $"Ya existe un sensor {d.Fabricante} con la serie {d.Serie}.", id = ya }, statusCode: 409);
     var id = db.Insertar(@"INSERT INTO sensores (serie, tipo, elemento, fabricante, modelo, r0, hilos, clase, diametro_mm, longitud_mm, insercion_mm,
-        material_vaina, cabezal, cable_m, r_cable_ohm, rango_min, rango_max, notas, creado, creado_por, modificado, modificado_por)
+        material_vaina, cabezal, cable_m, r_cable_ohm, rango_min, rango_max, notas, creado, creado_por, modificado, modificado_por, diametro_pulg, longitud_pulg, insercion_pulg)
         VALUES (@Serie,@Tipo,@Elemento,@Fabricante,@Modelo,@R0,@Hilos,@Clase,@DiametroMm,@LongitudMm,@InsercionMm,@MaterialVaina,@Cabezal,@CableM,@RCableOhm,
-        @RangoMin,@RangoMax,@Notas,@t,@u,@t,@u)", d.Param(Db.Ahora(), u.Cuenta));
+        @RangoMin,@RangoMax,@Notas,@t,@u,@t,@u,@DiametroPulg,@LongitudPulg,@InsercionPulg)", d.Param(Db.Ahora(), u.Cuenta));
     db.Bitacora(u.Cuenta, "sensor.crear", id.ToString(), $"{d.Fabricante} {d.Modelo} · {d.Serie}");
     return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
 });
@@ -353,6 +353,7 @@ g.MapPut("/api/sensores/{id:long}", (HttpContext ctx, long id, SensorDto d) =>
     var p = d.Param(Db.Ahora(), u.Cuenta); p.Add("id", id);
     db.X(@"UPDATE sensores SET serie=@Serie, tipo=@Tipo, elemento=@Elemento, fabricante=@Fabricante, modelo=@Modelo, r0=@R0, hilos=@Hilos, clase=@Clase,
         diametro_mm=@DiametroMm, longitud_mm=@LongitudMm, insercion_mm=@InsercionMm, material_vaina=@MaterialVaina, cabezal=@Cabezal, cable_m=@CableM,
+        diametro_pulg=@DiametroPulg, longitud_pulg=@LongitudPulg, insercion_pulg=@InsercionPulg,
         r_cable_ohm=@RCableOhm, rango_min=@RangoMin, rango_max=@RangoMax, notas=@Notas, modificado=@t, modificado_por=@u WHERE id=@id", p);
     db.Bitacora(u.Cuenta, "sensor.editar", id.ToString(), JsonSerializer.Serialize(antes));
     return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
@@ -797,7 +798,19 @@ namespace GestorCT
         public string? Serie { get; set; } public string? Tipo { get; set; } public string? Elemento { get; set; }
         public string? Fabricante { get; set; } public string? Modelo { get; set; }
         public double? R0 { get; set; } public int? Hilos { get; set; } public string? Clase { get; set; }
-        public double? DiametroMm { get; set; } public double? LongitudMm { get; set; } public double? InsercionMm { get; set; }
+        public double? DiametroMm { get; set; } public double? LongitudMm { get; set; } public double? InsercionMm { get; set; }   // ya no se usan (antes del 28-11-2026)
+        // Dimensiones en pulgadas: número ("0.25"), fracción ("1/4", "3 1/2") o "NA" (no aplica).
+        public string? DiametroPulg { get; set; } public string? LongitudPulg { get; set; } public string? InsercionPulg { get; set; }
+        static readonly System.Text.RegularExpressions.Regex Pulgadas = new(@"^(\d+(\.\d+)?|\d+/\d+|\d+ \d+/\d+)$");
+        static string? Pulg(string? s, string nombre, out string? error)
+        {
+            error = null; s = s?.Trim(); if (string.IsNullOrEmpty(s)) return null;
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*(pulgadas|pulgada|pulg\.?|in\.?|"")\s*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Replace(",", ".").Trim();
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ");
+            if (s.ToUpperInvariant() is "NA" or "N/A" or "N.A." or "NO APLICA") return "NA";
+            if (!Pulgadas.IsMatch(s)) { error = $"{nombre}: escriba pulgadas como número (0.25), fracción (1/4 o 3 1/2) o NA."; return null; }
+            return s;
+        }
         public string? MaterialVaina { get; set; } public string? Cabezal { get; set; } public double? CableM { get; set; } public double? RCableOhm { get; set; }
         public double? RangoMin { get; set; } public double? RangoMax { get; set; } public string? Notas { get; set; }
         public static readonly string[] Tipos = ["RTD", "TERMOPAR", "TRANSMISOR", "CARATULA"];
@@ -806,7 +819,10 @@ namespace GestorCT
             static string? T(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > max ? s[..max] : s; }
             Serie = T(Serie, 60); Fabricante = T(Fabricante, 60); Modelo = T(Modelo, 80); Elemento = T(Elemento, 40); Tipo = T(Tipo, 20)?.ToUpperInvariant();
             Clase = T(Clase, 4)?.ToUpperInvariant(); MaterialVaina = T(MaterialVaina, 60); Cabezal = T(Cabezal, 60); Notas = T(Notas, 1000);
-            if (new[] { R0, DiametroMm, LongitudMm, InsercionMm, CableM, RCableOhm, RangoMin, RangoMax }.Any(x => x is double v && !double.IsFinite(v)))
+            DiametroPulg = Pulg(DiametroPulg, "Diámetro de vaina", out var e1); LongitudPulg = Pulg(LongitudPulg, "Longitud total", out var e2); InsercionPulg = Pulg(InsercionPulg, "Inserción", out var e3);
+            if ((e1 ?? e2 ?? e3) is string ep) return ep;
+            DiametroMm = LongitudMm = InsercionMm = null;
+            if (new[] { R0, CableM, RCableOhm, RangoMin, RangoMax }.Any(x => x is double v && !double.IsFinite(v)))
                 return "Hay un valor numérico no válido (NaN o infinito).";
             if (Serie == null) return "El número de serie es obligatorio (si el sensor no tiene, asígnele una etiqueta interna).";
             if (Fabricante == null) return "El fabricante es obligatorio.";
@@ -816,10 +832,10 @@ namespace GestorCT
             {
                 if (R0 is not (100 or 1000)) return "R0 obligatorio para RTD: 100 Ω (Pt100) o 1000 Ω (Pt1000).";
                 if (Hilos is not (2 or 3 or 4)) return "Número de hilos obligatorio para RTD: 2, 3 o 4.";
-                if (Clase is not ("AA" or "A" or "B" or "C")) return "Clase IEC 60751 obligatoria para RTD: AA, A, B o C.";
+                if (Clase is not ("AA" or "A" or "B" or "C" or "NA")) return "Clase IEC 60751 obligatoria para RTD: AA, A, B, C o NA (no aplica: la prueba queda sin veredicto).";
                 Elemento ??= R0 == 1000 ? "Pt1000" : "Pt100";
             }
-            foreach (var (v, n, max) in new[] { (DiametroMm, "Diámetro", 100.0), (LongitudMm, "Longitud", 10000.0), (InsercionMm, "Inserción", 10000.0), (CableM, "Largo del cable", 1000.0), (RCableOhm, "Resistencia del cable", 50.0) })
+            foreach (var (v, n, max) in new[] { (CableM, "Largo del cable", 1000.0), (RCableOhm, "Resistencia del cable", 50.0) })
                 if (v is < 0 || v > max) return $"{n} fuera de rango (0–{max}).";
             if (RangoMin != null && RangoMax != null && RangoMax <= RangoMin) return "El rango de operación está invertido.";
             return null;
@@ -914,6 +930,13 @@ namespace GestorCT
             // Unidad generadora de cada tag (U1, U2, COM), copiada de TRAZA (28-11-2026).
             if (!c.Query<string>("SELECT name FROM pragma_table_info('tags')").Contains("unidad_gen"))
                 c.Execute("ALTER TABLE tags ADD COLUMN unidad_gen TEXT");
+            // Dimensiones del sensor en pulgadas, como texto (28-11-2026): se convierten las que había en mm.
+            if (!c.Query<string>("SELECT name FROM pragma_table_info('sensores')").Contains("diametro_pulg"))
+                foreach (var col in new[] { "diametro", "longitud", "insercion" })
+                {
+                    c.Execute($"ALTER TABLE sensores ADD COLUMN {col}_pulg TEXT");
+                    c.Execute($"UPDATE sensores SET {col}_pulg = printf('%g', round({col}_mm / 25.4, 2)) WHERE {col}_mm IS NOT NULL");
+                }
         }
         public DbConnection Open()
         {

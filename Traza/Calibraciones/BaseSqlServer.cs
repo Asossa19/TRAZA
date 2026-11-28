@@ -209,7 +209,19 @@ namespace GestorCT
                 Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (2, N'Unidad generadora de los tags (U1, U2, COM)')");
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 3) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (3, ...) }
+            if (actual < 3)
+            {
+                // Versión 3 (28-11-2026): las dimensiones del sensor pasan a PULGADAS, como texto: número ("0.25"), fracción ("1/4",
+                // "3 1/2") o "NA" (no aplica). Las medidas en mm que ya había se convierten (mm / 25,4, dos decimales); las columnas _mm quedan.
+                using var t = c.BeginTransaction();
+                foreach (var col in new[] { "diametro", "longitud", "insercion" })
+                    Exec(c, t, $"ALTER TABLE dbo.sensores ADD {col}_pulg nvarchar(20) NULL");
+                foreach (var col in new[] { "diametro", "longitud", "insercion" })
+                    Exec(c, t, $"UPDATE dbo.sensores SET {col}_pulg = CONVERT(nvarchar(20), CAST(ROUND({col}_mm / 25.4, 2) AS float)) WHERE {col}_mm IS NOT NULL");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (3, N'Dimensiones del sensor en pulgadas (o NA)')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 4) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (4, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 
