@@ -198,3 +198,23 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 .tabla-rev { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
 .tabla-rev td { padding: 6px 4px; border-bottom: 1px solid var(--borde, #333); vertical-align: top; }
 .tabla-rev label.check { display: inline-flex; margin-right: 10px; }
+
+/* Fotos: se pueden ampliar con un clic (visor de fotos, app.js). */
+.ict-fotos img, .fotos-corr img { cursor: zoom-in; transition: filter .15s; }
+.ict-fotos img:hover, .fotos-corr img:hover { filter: brightness(1.08); outline: 2px solid var(--acento); outline-offset: 1px; }
+.visor-foto { width: 96vw; height: 94vh; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 10px; background: #0c0d0f; color: #e8eaed;
+  display: none; grid-template-columns: 56px 1fr 56px; grid-template-rows: auto 1fr; overflow: hidden; }
+.visor-foto[open] { display: grid; }
+.visor-foto::backdrop { background: rgba(0,0,0,.7); }
+.vf-barra { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(255,255,255,.06); font-size: 13px; }
+.vf-barra .crece { flex: 1; }
+.vf-barra button { background: rgba(255,255,255,.1); color: #e8eaed; border: 1px solid rgba(255,255,255,.2); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.vf-barra button:hover { background: rgba(255,255,255,.2); }
+.vf-marco { grid-row: 2; grid-column: 2; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 0; cursor: zoom-out; }
+.vf-marco img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; box-shadow: 0 4px 24px rgba(0,0,0,.6); }
+.vf-marco.real { display: block; overflow: auto; cursor: default; }
+.vf-marco.real img { max-width: none; max-height: none; cursor: zoom-out; }
+.vf-nav { grid-row: 2; align-self: center; justify-self: center; width: 44px; height: 64px; font-size: 34px; line-height: 1; border: 0; border-radius: 8px;
+  background: rgba(255,255,255,.08); color: #fff; cursor: pointer; }
+.vf-nav:hover { background: rgba(255,255,255,.2); }
+.vf-ant { grid-column: 1; } .vf-sig { grid-column: 3; }

@@ -1112,3 +1112,55 @@ async function informe(v, _, prm) {
   api('api/sincronizacion').then(s => { $('#sincro').textContent = s.ok ? `Tags sincronizados con TRAZA · ${fFecha(s.ultima_ok)}` : s.mensaje; $('#sincro').style.color = s.ok ? '' : 'var(--err)'; }).catch(() => { });
   navegar();
 })();
+
+/* ---------- Visor de fotos: clic en una foto para verla grande (fotos de la ficha en los informes y en «Corregir prueba») ----------
+   Igual que en la Estación: ← → (o las flechas de los lados) para pasar, «100 %» o clic en la foto para verla a tamaño real,
+   Esc / ✕ / clic fuera para cerrar. No sale de la página (antes las fotos abrían otra pestaña). */
+const visorFotos = { lista: [], i: 0 };
+const vf = id => document.getElementById(id);
+function abrirVisorFotos(lista, i = 0) {
+  if (!lista.length) return;
+  let dlg = vf('dlgFoto');
+  if (!dlg) {
+    dlg = document.createElement('dialog'); dlg.id = 'dlgFoto'; dlg.className = 'visor-foto';
+    dlg.innerHTML = `<div class="vf-barra"><span id="vfTxt"></span><span class="crece"></span>
+        <button type="button" id="vfZoom" title="Ver a tamaño real (también con clic en la foto)">100 %</button>
+        <button type="button" id="vfCerrar" title="Cerrar (Esc)" aria-label="Cerrar">✕</button></div>
+      <button type="button" class="vf-nav vf-ant" id="vfAnt" title="Foto anterior (←)" aria-label="Foto anterior">‹</button>
+      <div class="vf-marco" id="vfMarco"><img id="vfImg" alt=""></div>
+      <button type="button" class="vf-nav vf-sig" id="vfSig" title="Foto siguiente (→)" aria-label="Foto siguiente">›</button>`;
+    document.body.append(dlg);
+    const zoom = on => { vf('vfMarco').classList.toggle('real', on ?? !vf('vfMarco').classList.contains('real')); vf('vfZoom').textContent = vf('vfMarco').classList.contains('real') ? 'Ajustar' : '100 %'; };
+    vf('vfZoom').onclick = () => zoom();
+    vf('vfImg').onclick = ev => { ev.stopPropagation(); zoom(); };
+    vf('vfCerrar').onclick = () => dlg.close();
+    vf('vfAnt').onclick = () => mostrarFotoVisor(visorFotos.i - 1);
+    vf('vfSig').onclick = () => mostrarFotoVisor(visorFotos.i + 1);
+    vf('vfMarco').onclick = ev => { if (ev.target === vf('vfMarco')) dlg.close(); };   // clic fuera de la foto
+    dlg.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); mostrarFotoVisor(visorFotos.i - 1); }
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); mostrarFotoVisor(visorFotos.i + 1); }
+    });
+    dlg.zoom = zoom;
+  }
+  visorFotos.lista = lista;
+  dlg.zoom(false);
+  mostrarFotoVisor(i);
+  if (!dlg.open) dlg.showModal();
+}
+function mostrarFotoVisor(i) {
+  const n = visorFotos.lista.length; if (!n) return;
+  visorFotos.i = (i + n) % n;
+  const f = visorFotos.lista[visorFotos.i];
+  vf('vfImg').src = f.src; vf('vfImg').alt = f.alt || '';
+  vf('vfTxt').textContent = `${f.alt || 'Foto'}${n > 1 ? ` · ${visorFotos.i + 1} de ${n}` : ''}`;
+  vf('vfAnt').hidden = vf('vfSig').hidden = n < 2;
+  vf('vfMarco').scrollTo(0, 0);
+}
+// Fotos de la ficha en un informe (.ict-fotos) o en «Corregir prueba» (.fotos-corr): se abren con las demás de su grupo.
+document.addEventListener('click', ev => {
+  const img = ev.target.closest?.('.ict-fotos img, .fotos-corr img'); if (!img || img.id === 'vfImg') return;
+  ev.preventDefault(); ev.stopPropagation();   // las fotos guardadas venían en un enlace a otra pestaña
+  const grupo = [...img.closest('.ict-fotos, .fotos-corr').querySelectorAll('img')];
+  abrirVisorFotos(grupo.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), grupo.indexOf(img));
+}, true);
