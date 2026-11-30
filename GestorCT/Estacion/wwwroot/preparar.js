@@ -179,7 +179,7 @@ function camposSensorPreparar(s) {
 /* ---------- Fotos: archivo o cámara de la PC; se reducen a 1600 px (JPEG) antes de guardarlas ---------- */
 function pintarFotos() {
   const box = $('ppFotos'); if (!box) return;
-  box.innerHTML = prep.fotos.length ? prep.fotos.map((u, i) => `<figure><img src="${u}" alt="Foto ${i + 1} del sensor"><button type="button" class="btn-icono" data-quitar="${i}" title="Quitar la foto" aria-label="Quitar la foto ${i + 1}">✕</button></figure>`).join('')
+  box.innerHTML = prep.fotos.length ? prep.fotos.map((u, i) => `<figure><img src="${u}" alt="Foto ${i + 1} del sensor" title="Clic para ver la foto grande"><button type="button" class="btn-icono" data-quitar="${i}" title="Quitar la foto" aria-label="Quitar la foto ${i + 1}">✕</button></figure>`).join('')
     : '<p class="nota">Sin fotos todavía.</p>';
   box.querySelectorAll('[data-quitar]').forEach(x => x.onclick = () => { prep.fotos.splice(+x.dataset.quitar, 1); pintarFotos(); actualizarFaltan(); guardarBorrador(); });
   $('ppFotoArchivo').disabled = $('ppFotoCamara').disabled = prep.fotos.length >= MAX_FOTOS;

@@ -1653,3 +1653,54 @@ const AYUDA_FILAS = {
   conectarStream();
   iniciarTrabajo();
 })();
+
+/* ---------- Visor de fotos: clic en una foto para verla grande (Preparar prueba, ficha de la prueba en curso e informes) ----------
+   Pasar con ← → o las flechas de los lados; «100 %» (o clic en la foto) para verla a tamaño real y recorrerla; Esc, ✕ o clic
+   fuera de la foto para cerrar. No sale de la página: las fotos nuevas todavía no están guardadas en ningún lado. */
+const visorFotos = { lista: [], i: 0 };
+function abrirVisorFotos(lista, i = 0) {
+  if (!lista.length) return;
+  let dlg = $('dlgFoto');
+  if (!dlg) {
+    dlg = document.createElement('dialog'); dlg.id = 'dlgFoto'; dlg.className = 'visor-foto';
+    dlg.innerHTML = `<div class="vf-barra"><span id="vfTxt"></span><span class="crece"></span>
+        <button type="button" id="vfZoom" title="Ver a tamaño real (también con clic en la foto)">100 %</button>
+        <button type="button" id="vfCerrar" title="Cerrar (Esc)" aria-label="Cerrar">✕</button></div>
+      <button type="button" class="vf-nav vf-ant" id="vfAnt" title="Foto anterior (←)" aria-label="Foto anterior">‹</button>
+      <div class="vf-marco" id="vfMarco"><img id="vfImg" alt=""></div>
+      <button type="button" class="vf-nav vf-sig" id="vfSig" title="Foto siguiente (→)" aria-label="Foto siguiente">›</button>`;
+    document.body.append(dlg);
+    const zoom = on => { $('vfMarco').classList.toggle('real', on ?? !$('vfMarco').classList.contains('real')); $('vfZoom').textContent = $('vfMarco').classList.contains('real') ? 'Ajustar' : '100 %'; };
+    $('vfZoom').onclick = () => zoom();
+    $('vfImg').onclick = ev => { ev.stopPropagation(); zoom(); };
+    $('vfCerrar').onclick = () => dlg.close();
+    $('vfAnt').onclick = () => mostrarFotoVisor(visorFotos.i - 1);
+    $('vfSig').onclick = () => mostrarFotoVisor(visorFotos.i + 1);
+    $('vfMarco').onclick = ev => { if (ev.target === $('vfMarco')) dlg.close(); };   // clic fuera de la foto
+    dlg.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); mostrarFotoVisor(visorFotos.i - 1); }
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); mostrarFotoVisor(visorFotos.i + 1); }
+    });
+    dlg.zoom = zoom;
+  }
+  visorFotos.lista = lista;
+  dlg.zoom(false);
+  mostrarFotoVisor(i);
+  if (!dlg.open) dlg.showModal();
+}
+function mostrarFotoVisor(i) {
+  const n = visorFotos.lista.length; if (!n) return;
+  visorFotos.i = (i + n) % n;
+  const f = visorFotos.lista[visorFotos.i];
+  $('vfImg').src = f.src; $('vfImg').alt = f.alt || '';
+  $('vfTxt').textContent = `${f.alt || 'Foto'}${n > 1 ? ` · ${visorFotos.i + 1} de ${n}` : ''}`;
+  $('vfAnt').hidden = $('vfSig').hidden = n < 2;
+  $('vfMarco').scrollTo(0, 0);
+}
+// Cualquier foto de una galería (.fotos) o de la ficha de un informe (.ict-fotos): se abre en el visor con las demás de su grupo.
+document.addEventListener('click', ev => {
+  const img = ev.target.closest?.('.fotos img, .ict-fotos img'); if (!img || img.id === 'vfImg') return;
+  ev.preventDefault(); ev.stopPropagation();   // las fotos de una prueba guardada venían en un enlace a otra pestaña
+  const grupo = [...img.closest('.fotos, .ict-fotos').querySelectorAll('img')];
+  abrirVisorFotos(grupo.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), grupo.indexOf(img));
+}, true);
