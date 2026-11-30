@@ -126,19 +126,6 @@ Para cada técnico, una ronda está "en curso" si no está cerrada, el día de h
   - Opción de marco, copias (1 a 5) y **↺ Restablecer**. Si una línea queda vacía, las otras usan su espacio.
   - Si el texto es tan largo que sale con letra de menos de 5 pt, el diálogo lo avisa.
 - Las pruebas libres (sin tag) llevan «Prueba libre» y la serie del sensor. Las simuladas dicen «SIMULADA» junto a la fecha. Las descartadas o incompletas no llevan etiqueta.
-- **Cartucho:** la impresora lee el chip del cartucho y el controlador informa su **código** y su **tamaño**. La Estación los usa en cada etiqueta, así que con otro cartucho no hay que configurar nada.
-  - El diálogo muestra el cartucho puesto. Si está en el catálogo, muestra su número de parte y descripción; si no, «Cartucho … no registrado».
-  - **Catálogo**:
-    - `cartuchos.json`, en el repositorio, para toda la Estación;
-    - `datos\cartuchos_locales.json`, para los cartuchos registrados en esa PC desde el diálogo con «Registrar este cartucho».
-    - Cada entrada tiene `codigo` (el que informa la impresora), `parte`, `descripcion`, `diseno`, `marco` y `altoImprimibleMm` (solo para las autolaminables: la parte blanca que se imprime).
-  - **Diseños:**
-    - **Compacto** (el probado en 12,7 × 25,4 mm);
-    - **Ajustar al área** (llena cualquier tamaño; en etiquetas cuadradas el tag puede ir en tres líneas);
-    - **Una línea** (mangas termocontraíbles y cintas angostas);
-    - **Automático**: el del catálogo o, si no, según la forma (alto < 8 mm → una línea; ≈ 2 : 1 y ≤ 14 mm → compacto; si no → ajustar). En el diálogo se puede cambiar para una impresión.
-  - `/api/etiqueta/vista.png` acepta `simAncho`, `simAlto` (mm) y `simCodigo` para ver cómo quedaría en otro cartucho sin tenerlo puesto.
-  - Sin un cartucho distinto no se ha comprobado que el controlador cambie el código. Hay que verificarlo la primera vez que se cambie.
 - La imprime la Estación en la cola de Windows, **sin diálogo** (`Etiquetas.cs`). No toca el pozo ni el COM. El diálogo muestra una vista previa al tamaño real.
 - **Instalación, una vez por PC:**
   1. Desconectar la impresora.
