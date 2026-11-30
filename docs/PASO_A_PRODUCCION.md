@@ -299,3 +299,15 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `app.js?v=33`, `estilos.css?v=15`; la página `#/corregir/ID` carga con sus 4 secciones y la foto de la prueba; sin errores en la consola; las pruebas oficiales siguen en Rev. 1. Probado antes en desarrollo (5070 + Estación 5091): corrección con ficha y foto nueva aprobada (Rev. 2, `Sustituidos`), rechazo sin cambios |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, volver a publicar el commit `0db957b` y arrancar (la Estación seguiría mostrando la pantalla nueva: volver también sus archivos `wwwroot` a ese commit).
+
+## Publicación · sensores: marca, modelo y serie opcionales (seguimiento por tag) · 30-11-2026, 17:31–17:36 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Decisión del usuario: en planta los sensores casi nunca traen marca ni serie; exigirlas obligaba a inventar («NA», «NA.», «NA1»). Estación sin barrido ni calibración, pozo desconectado |
+| 1 | Respaldo nativo verificado (`RESTORE VERIFYONLY`): `MSSQL\Backup\GestorCT_antes_sinserie_publicacion_20261130_1731.bak` (y otro de las 17:25, usado para la copia de prueba `GestorCT_sinserie`) |
+| 2 | Probado antes en el portal 5072 sobre `GestorCT_sinserie` y la Estación 5091 simulada: alta y edición de sensores sin marca/serie, rellenos a vacío, serie repetida rechazada (con y sin marca), «Preparar prueba» aceptada con un sensor sin serie. La prueba simulada de punta a punta no se terminó (el responsable pidió publicar) |
+| 3 | `detener.ps1 -Que traza` (PID 42904), `publicar.ps1` con la rama `portal` en el commit `0ac84e5` y `arrancar.ps1`. **TRAZA en producción, PID 48516.** Fuera de servicio 15 s. Calibraciones migró `GestorCT` a la versión 6: `sensores.serie`, `fabricante` y `modelo` admiten NULL, índice `UX_sensores_serie` filtrado (`serie IS NOT NULL`); 265 de 265 sensores quedaron sin serie y sin marca (261 «GEN-…» y 4 «NA»/«NA.»/«NA1»); el modelo se conservó |
+| 4 | Verificación: `/ct` sirve `app.js?v=34` e `informe.js?v=14`; API de sensores con `serie: null`; las 4 pruebas oficiales iguales (METAL y ACEITE aprobadas Rev. 1; A1 y CGT recibidas). Estación reiniciada (pestaña «Estacion 5081», misma configuración) |
+
+**Vuelta atrás de esta publicación:** detener TRAZA, restaurar `GestorCT` desde `GestorCT_antes_sinserie_publicacion_20261130_1731.bak` (la versión 6 no se deshace sola: las series quedaron en NULL), volver a publicar el commit `33559ab` y arrancar; la Estación, a sus archivos de ese commit.
