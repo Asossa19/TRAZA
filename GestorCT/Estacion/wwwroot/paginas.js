@@ -263,8 +263,9 @@ function tablaTagsCorta(ts, conBoton, unidadDe = null) {
   // Texto corto debajo del estado (sin más pastillas, para que la columna quede ordenada): «Rev. 1 · corrección por aprobar».
   const corr = t => t.rev > 0 || t.corrPendiente ? `<div class="corr-ronda">${[t.rev > 0 && `Rev. ${t.rev}`, t.corrPendiente && '<span class="corr-pend">corrección por aprobar</span>'].filter(Boolean).join(' · ')}</div>` : '';
   const notaCorr = t => `${t.antes ? `<div class="nota">corregida · antes: ${esc(t.antes)}</div>` : ''}${t.movida && !t.hecho ? `<div class="nota">su prueba del ${fechaCorta(t.movida.inicio)} se corrigió a ${esc(t.movida.a)}</div>` : ''}`;
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div>${notaCorr(t)}</td>
-    <td>${t.sensor_serie ? `<span class="mono">${esc(t.sensor_serie)}</span>` : '<span class="no">sin sensor</span>'}</td>
+  // Sin columna de serie (más espacio para el nombre): la serie va bajo la descripción solo si es real (no «NA»).
+  const serie = t => !t.sensor_serie ? '<div class="nota no">sin sensor</div>' : serieValida(t.sensor_serie) ? `<div class="nota">S/N <span class="mono">${esc(t.sensor_serie)}</span></div>` : '';
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div>${serie(t)}${notaCorr(t)}</td>
     <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)}${corr(t)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda) + corr(t)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function pintarResumenMisPruebas() {
