@@ -1070,30 +1070,77 @@ function pintarEnvio(id) {
   const bp = $('btnInfPdf'); if (bp) bp.onclick = () => infActual && GestorCTInforme.imprimir(infActual.pq, extraInforme(registro.find(x => x.id === id) || e));
   const be = $('btnInfEtiqueta'); if (be) be.onclick = () => imprimirEtiqueta(registro.find(x => x.id === id) || e);
 }
-/* Imprimir la etiqueta del sensor (Brady M511 u otra impresora de etiquetas de Windows). La imprime la Estación, sin diálogo
-   de Windows; no toca el pozo. Por defecto: nombre del tag · «Verificado el:» · fecha de la prueba. El técnico puede editar
-   las tres líneas, con atajos y vista previa en vivo (la dibuja la Estación: lo que se ve es lo que sale). */
+/* Etiqueta (Brady M511 u otra impresora de etiquetas de Windows). La imprime la Estación, sin diálogo de Windows; no toca el pozo.
+   El mismo editor sirve para cuatro casos:
+   - una prueba de esta PC (informe → «Imprimir etiqueta»): nombre del tag · «Verificado el:» · fecha de la prueba;
+   - cualquier tag (ficha del tag): nombre del tag · «Verificado el:» · fecha de su última prueba aprobada (vacía si no tiene);
+   - cualquier sensor (ficha del sensor): su tag actual (o su serie) · «Verificado el:» · su última prueba aprobada;
+   - una etiqueta libre (Mis pruebas): las líneas en blanco.
+   Las tres líneas se editan, con atajos y vista previa en vivo (la dibuja la Estación: lo que se ve es lo que sale). */
 const ETQ_TEXTO2 = ['Verificado el:', 'Calibrado el:', 'Probado el:', 'Instalado el:'];
+const fechaEtq = iso => { if (!iso) return ''; const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso); return isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
+const serieValida = s => !!s && !/^(N\.?\s*\/?\s*A\.?|S\/?N|-+|—)$/i.test(String(s).trim());
+// Consulta la impresora (la primera vez tarda unos segundos: el botón lo indica) y, si se pide, los valores por defecto.
+async function prepararEtiqueta(boton, pedirDef) {
+  const txt = boton?.textContent;
+  if (boton) { boton.disabled = true; boton.textContent = '⏳ Consultando la impresora…'; }
+  try { return await Promise.all([api('/api/etiqueta/estado').catch(er => ({ lista: false, mensaje: er.message })), pedirDef ? pedirDef() : null]); }
+  finally { if (boton?.isConnected) { boton.disabled = false; boton.textContent = txt; } }
+}
+// Desde el informe de una prueba de esta PC.
 async function imprimirEtiqueta(e) {
   if (!e) return;
-  // La primera consulta a la impresora tarda unos segundos (Windows pregunta al controlador): el botón lo indica.
-  const b = $('btnInfEtiqueta'), txt = b?.textContent;
-  if (b) { b.disabled = true; b.textContent = '⏳ Consultando la impresora…'; }
   let est, def;
-  try { [est, def] = await Promise.all([api('/api/etiqueta/estado').catch(er => ({ lista: false, mensaje: er.message })), api(`/api/registro/${e.id}/etiqueta`)]); }
-  catch (er) { aviso('error', er.message); return; }
-  finally { if (b?.isConnected) { b.disabled = false; b.textContent = txt; } }
-  const cab = `<p class="nota" style="margin:0 0 10px"><b>${e.tag ? esc(e.tag) : 'Prueba libre'}</b> · ${new Date(e.fin || e.inicio).toLocaleString()}${e.simulada ? ' · simulada' : ''}</p>`;
+  try { [est, def] = await prepararEtiqueta($('btnInfEtiqueta'), () => api(`/api/registro/${e.id}/etiqueta`)); } catch (er) { aviso('error', er.message); return; }
+  editorEtiqueta({
+    est, def: { ...def, fechas: [[def.fechaPrueba, `Fecha de la prueba (${def.fechaPrueba})`]] },
+    cab: `<b>${e.tag ? esc(e.tag) : 'Prueba libre'}</b> · prueba del ${new Date(e.fin || e.inicio).toLocaleString()}${e.simulada ? ' · simulada' : ''}`,
+    imprimir: cuerpo => api(`/api/registro/${e.id}/etiqueta`, cuerpo)
+  });
+}
+// Etiqueta sin prueba de por medio (ficha de un tag, de un sensor o libre).
+async function etiquetaSuelta(boton, { cab, def }) {
+  let est; try { [est] = await prepararEtiqueta(boton); } catch (er) { aviso('error', er.message); return; }
+  editorEtiqueta({ est, cab, def: { linea1: '', linea2: '', linea3: '', marco: true, fechas: [], ...def }, imprimir: cuerpo => api('/api/etiqueta/imprimir', cuerpo) });
+}
+function etiquetaDeTag(boton, t, sensorActual) {
+  const ult = fechaEtq(t.ultima_aprobada);
+  etiquetaSuelta(boton, {
+    cab: `<b>${esc(t.tag)}</b> · ${esc(t.tid)} · ${ult ? `última prueba aprobada: ${ult}` : 'sin pruebas aprobadas: escriba la fecha o use «Hoy»'}`,
+    def: { linea1: t.tag, linea2: 'Verificado el:', linea3: ult, tag: t.tag, tid: t.tid, serie: serieValida(sensorActual?.serie) ? sensorActual.serie : '',
+      fechas: ult ? [[ult, `Última aprobada (${ult})`]] : [] }
+  });
+}
+function etiquetaDeSensor(boton, s, instalaciones, pruebas) {
+  const inst = instalaciones.find(i => !i.hasta), serie = serieValida(s.serie) ? s.serie : '';
+  const ap = (pruebas || []).filter(p => p.estado === 'aprobada').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)))[0];
+  const ult = fechaEtq(ap?.inicio);
+  etiquetaSuelta(boton, {
+    cab: `<b>${esc(s.fabricante)} ${esc(s.modelo)}</b> · serie ${esc(s.serie || '—')}${inst ? ` · instalado en ${esc(inst.tag)}` : ' · libre'} · ${ult ? `última prueba aprobada: ${ult}` : 'sin pruebas aprobadas'}`,
+    def: { linea1: inst?.tag || (serie ? 'S/N ' + serie : ''), linea2: 'Verificado el:', linea3: ult, tag: inst?.tag, tid: inst?.tid, serie,
+      fechas: ult ? [[ult, `Última aprobada (${ult})`]] : [] }
+  });
+}
+function etiquetaLibre(boton) {
+  etiquetaSuelta(boton, { cab: 'Etiqueta libre: escriba lo que necesite (por ejemplo, para un patrón, el pozo o una caja).', def: {} });
+}
+$('btnEtqLibre').onclick = () => etiquetaLibre($('btnEtqLibre'));
+/* El editor: vista previa en vivo, tres líneas con atajos, marco, copias y «Restablecer».
+   def: { linea1, linea2, linea3, marco, tag?, tid?, serie?, fechas: [[valor, rótulo]] }; imprimir(cuerpo) hace el envío. */
+function editorEtiqueta({ est, def, cab, imprimir }) {
+  const cabecera = `<p class="nota" style="margin:0 0 10px">${cab}</p>`;
   if (!est.lista) {
-    dialogoCT('Imprimir etiqueta', cab + `<p class="no" style="margin:0 0 8px">${esc(est.mensaje || 'La impresora de etiquetas no está disponible.')}</p>`, { ok: 'Cerrar', alGuardar: async () => { } });
+    dialogoCT('Imprimir etiqueta', cabecera + `<p class="no" style="margin:0 0 8px">${esc(est.mensaje || 'La impresora de etiquetas no está disponible.')}</p>`, { ok: 'Cerrar', alGuardar: async () => { } });
     return;
   }
+  const hoy = fechaEtq(new Date().toISOString());
   const chip = (campo, valor, rotulo) => `<button type="button" class="etq-chip" data-campo="${campo}" data-valor="${esc(valor)}">${esc(rotulo ?? valor)}</button>`;
   const chips1 = [def.tag && chip('l1', def.tag, 'Nombre del tag'), def.tid && chip('l1', def.tid, 'ID ' + def.tid),
     def.tag && def.tid && chip('l1', `${def.tag} ${def.tid}`, 'Nombre + ID'), def.serie && chip('l1', 'S/N ' + def.serie, 'Serie del sensor')].filter(Boolean).join('');
   const chips2 = ETQ_TEXTO2.map(t => chip('l2', t)).join('') + chip('l2', '', 'Sin texto');
-  const chips3 = chip('l3', def.fechaPrueba, `Fecha de la prueba (${def.fechaPrueba})`) + (def.hoy !== def.fechaPrueba ? chip('l3', def.hoy, `Hoy (${def.hoy})`) : '') + chip('l3', '', 'Sin fecha');
-  const fm = dialogoCT('Imprimir etiqueta', cab + `
+  const fechas = (def.fechas || []).filter(([v]) => v);
+  const chips3 = fechas.map(([v, r]) => chip('l3', v, r)).join('') + (fechas.some(([v]) => v === hoy) ? '' : chip('l3', hoy, `Hoy (${hoy})`)) + chip('l3', '', 'Sin fecha');
+  const fm = dialogoCT('Imprimir etiqueta', cabecera + `
     <div class="etq-editor">
       <div class="etq-vista">
         <div class="etq-papel"><img id="etqImg" alt="Vista previa de la etiqueta"></div>
@@ -1103,7 +1150,7 @@ async function imprimirEtiqueta(e) {
       <div class="etq-campos">
         <label>Línea 1 <span class="nota">(negrita; si es larga va en dos líneas)</span>
           <input name="l1" maxlength="${est.max1}" value="${esc(def.linea1)}" autocomplete="off"></label>
-        <div class="etq-chips">${chips1}</div>
+        ${chips1 ? `<div class="etq-chips">${chips1}</div>` : ''}
         <label>Línea 2<input name="l2" maxlength="${est.max2}" value="${esc(def.linea2)}" autocomplete="off"></label>
         <div class="etq-chips">${chips2}</div>
         <label>Línea 3 <span class="nota">(negrita)</span><input name="l3" maxlength="${est.max3}" value="${esc(def.linea3)}" autocomplete="off"></label>
@@ -1119,8 +1166,7 @@ async function imprimirEtiqueta(e) {
     ok: '🏷 Imprimir', alGuardar: async fd => {
       const linea = n => String(fd.get(n) ?? '');
       if (!(linea('l1') + linea('l2') + linea('l3')).trim()) throw new Error('La etiqueta está vacía: escriba al menos una línea.');
-      const r = await api(`/api/registro/${e.id}/etiqueta`, { copias: Math.max(1, Math.min(5, +fd.get('copias') || 1)),
-        linea1: linea('l1'), linea2: linea('l2'), linea3: linea('l3'), marco: fd.get('marco') === 'on' });
+      const r = await imprimir({ copias: Math.max(1, Math.min(5, +fd.get('copias') || 1)), linea1: linea('l1'), linea2: linea('l2'), linea3: linea('l3'), marco: fd.get('marco') === 'on' });
       aviso('ok', `🏷 Etiqueta enviada a la impresora ${r.impresora}.`, 4000);
     }
   });
@@ -1149,7 +1195,8 @@ async function imprimirEtiqueta(e) {
   $('dlgCT').addEventListener('close', () => { clearTimeout(t); ctrl?.abort(); if (url) URL.revokeObjectURL(url); }, { once: true });
   pintar();
   return fm;
-}/* Descartar una prueba que no se va a enviar: confirmación con motivo obligatorio. La prueba no se borra (queda en la PC como
+}
+/* Descartar una prueba que no se va a enviar: confirmación con motivo obligatorio. La prueba no se borra (queda en la PC como
    descartada) y el servidor recibe un aviso con el motivo, para que el ingeniero vea también lo que no se envió. */
 const MOTIVOS_DESCARTE = ['Prueba de práctica', 'Sensor mal colocado o mal conectado', 'Falla del pozo o de la conexión', 'Se repetirá la prueba'];
 function pedirDescarte(e, despues) {

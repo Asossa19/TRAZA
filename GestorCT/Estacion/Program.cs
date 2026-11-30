@@ -263,6 +263,17 @@ app.MapPost("/api/registro/{id}/etiqueta", async (string id, ImprimirEtiquetaDto
     }
     catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
 });
+// Etiqueta sin prueba de por medio: desde la ficha de un tag o de un sensor, o libre. El texto lo arma la página.
+app.MapPost("/api/etiqueta/imprimir", async (ImprimirEtiquetaDto? d) =>
+{
+    try
+    {
+        var datos = DatosEtiqueta.Libre(d?.Linea1, d?.Linea2, d?.Linea3, d?.Marco ?? true);
+        await etiquetadora.Imprimir(datos, d?.Copias ?? 1);
+        return Results.Ok(new { impresa = true, impresora = etiquetadora.Impresora, etiqueta = datos });
+    }
+    catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
+});
 
 // Puente al servidor central: la página de la Estación solo habla con esta PC; desde aquí se llama al servidor
 // con la cuenta de Windows de quien usa la Estación. Solo se permiten estas rutas.

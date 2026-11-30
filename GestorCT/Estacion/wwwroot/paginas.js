@@ -329,6 +329,7 @@ async function pintarFichaTag(tid) {
   const t = d.tag, actual = d.instalaciones.find(i => !i.hasta), enRonda = centralesRonda().includes(t.central);
   v.innerHTML = `<div class="migas"><a href="javascript:history.back()">← Volver</a></div>
     <div class="pg-cab"><h2 class="mono">${esc(t.tag)}</h2>${chipCal(t.estado_cal)}
+      <button id="ftEtiqueta" title="Etiqueta para este tag (sin hacer una prueba)">🏷 Imprimir etiqueta</button>
       <button class="primario" id="ftProbar">${enRonda ? 'Preparar prueba' : 'Preparar prueba (fuera de ronda)…'}</button></div>
     <div class="dos-col">
       <div class="tarjeta"><h3>Tag</h3><dl class="kv">
@@ -347,6 +348,7 @@ async function pintarFichaTag(tid) {
         <td>${esc(i.fabricante)} ${esc(i.modelo)}</td><td class="mono">${esc(i.serie)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="nota">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="nota">Sin registros.</p>'}</div>`;
   $('ftProbar').onclick = () => probarTag(t.tid);
+  $('ftEtiqueta').onclick = () => etiquetaDeTag($('ftEtiqueta'), t, actual);
   enlazarPruebasServ(v);
   // Gráficas de la última prueba del tag (la más reciente), con el mismo dibujo del informe.
   if (d.pruebas.length) ct('pruebas/' + d.pruebas[0].id + '?muestras=true')
@@ -421,6 +423,7 @@ async function pintarFichaSensor(id) {
   const s = d.sensor, dd = (k, t, u = '') => s[k] != null && s[k] !== '' ? `<dt>${t}</dt><dd>${esc(s[k])}${u}</dd>` : '';
   v.innerHTML = `<div class="migas"><a href="javascript:history.back()">← Volver</a></div>
     <div class="pg-cab"><h2>${esc(s.fabricante)} ${esc(s.modelo)} · <span class="mono">${esc(s.serie)}</span></h2><button id="fsEditar">Editar datos</button>
+      <button id="fsEtiqueta" title="Etiqueta para este sensor (sin hacer una prueba)">🏷 Imprimir etiqueta</button>
       ${d.instalaciones.some(i => !i.hasta) ? '' : `<a class="boton primario" href="#/preparar/libre/${s.id}">Prueba libre con este sensor</a>`}</div>
     <div class="dos-col">
       <div class="tarjeta"><h3>Datos del sensor</h3><dl class="kv"><dt>Tipo</dt><dd>${esc(TIPO_SENSOR[s.tipo] || s.tipo)}</dd>${dd('elemento', 'Elemento')}${dd('r0', 'R0', ' Ω')}${dd('hilos', 'Hilos')}
@@ -432,6 +435,7 @@ async function pintarFichaSensor(id) {
     </div>
     <div class="tarjeta"><h3>Pruebas de este sensor</h3>${tablaPruebasServ(d.pruebas)}</div>`;
   $('fsEditar').onclick = () => formSensor(s, () => mostrarPagina());
+  $('fsEtiqueta').onclick = () => etiquetaDeSensor($('fsEtiqueta'), s, d.instalaciones, d.pruebas);
   enlazarPruebasServ(v);
   v.querySelectorAll('tr[data-tag]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.tag)));
 }

@@ -126,6 +126,10 @@ Para cada técnico, una ronda está "en curso" si no está cerrada, el día de h
   - Opción de marco, copias (1 a 5) y **↺ Restablecer**. Si una línea queda vacía, las otras usan su espacio.
   - Si el texto es tan largo que sale con letra de menos de 5 pt, el diálogo lo avisa.
 - Las pruebas libres (sin tag) llevan «Prueba libre» y la serie del sensor. Las simuladas dicen «SIMULADA» junto a la fecha. Las descartadas o incompletas no llevan etiqueta.
+- **Etiquetas sin hacer una prueba** (mismo diálogo; se imprimen con `POST /api/etiqueta/imprimir`):
+  - **Ficha de un tag** (Tags → tag → 🏷 Imprimir etiqueta): nombre del tag · «Verificado el:» · fecha de su **última prueba aprobada** en el servidor. Si nunca se aprobó una, la fecha queda vacía, para escribirla o usar el atajo «Hoy».
+  - **Ficha de un sensor** (Sensores → sensor → 🏷 Imprimir etiqueta): su tag actual (o «S/N serie» si está libre) · «Verificado el:» · fecha de su última prueba aprobada.
+  - **Etiqueta libre** (Mis pruebas → 🏷 Etiqueta libre…): las tres líneas en blanco.
 - La imprime la Estación en la cola de Windows, **sin diálogo** (`Etiquetas.cs`). No toca el pozo ni el COM. El diálogo muestra una vista previa al tamaño real.
 - **Instalación, una vez por PC:**
   1. Desconectar la impresora.
