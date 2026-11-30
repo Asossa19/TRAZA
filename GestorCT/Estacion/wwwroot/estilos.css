@@ -545,6 +545,7 @@ nav.menu a[aria-current="page"] { background: var(--acento-bg); color: var(--ace
 .avance-barra i { display: block; height: 100%; background: var(--ok); flex: none; }
 .avance-barra i.realizada { background: var(--warn); opacity: .55; }
 .lista-tags td.acc-ronda { text-align: right; white-space: nowrap; }
+.lista-tags .corr-ronda { margin-top: 4px; }   /* Rev. N y «Corrección por aprobar», debajo del estado de la ronda */
 .avisos-in { display: flex; gap: 8px; flex-wrap: wrap; }
 .aviso-in { padding: 8px 12px; border-radius: 8px; text-decoration: none; font-size: 13px; }
 .aviso-in.warn { background: var(--warn-bg); color: var(--warn); } .aviso-in.err { background: var(--err-bg); color: var(--err); }

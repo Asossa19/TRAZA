@@ -98,11 +98,16 @@ const EST_RONDA = { aprobada: ['Aprobada', 'ok'], por_aprobar: ['Realizada · po
 const chipRonda = e => { const [t, c] = EST_RONDA[e] || ['', '']; return t ? `<span class="pill ${c}">${t}</span>` : ''; };
 async function datosRonda(r) {
   const [ts, ps] = await Promise.all([ct('tags?central=' + enc(r.central)), ct(`pruebas?central=${enc(r.central)}&simuladas=true&limite=2000`)]);
-  const practica = !!YO?.aprobar_simuladas, ult = new Map();   // tid → { estado, inicio } de la prueba más reciente
-  const anotar = (tid, estado, inicio) => { const t = new Date(inicio).getTime(), a = ult.get(tid); if (!a || t > a.t) ult.set(tid, { estado, t }); };
+  const practica = !!YO?.aprobar_simuladas, ult = new Map();   // tid → { estado, inicio, prueba } de la prueba más reciente
+  const anotar = (tid, estado, inicio, p = null) => { const t = new Date(inicio).getTime(), a = ult.get(tid); if (!a || t > a.t) ult.set(tid, { estado, t, p }); };
+  // Correcciones (como en «Mis pruebas»): una prueba de esta PC que el servidor ya tiene con otro tag se corrigió de tag.
+  // movidas: tag original → a qué tag pasó su prueba (para que el tag original no quede «pendiente» sin explicación).
+  const local = new Map(registro.map(e => [e.id, e])), movidas = new Map();
   for (const p of ps) {
     if (p.ronda_id !== r.id || !p.tid || (p.simulada && !practica)) continue;
-    anotar(p.tid, p.estado === 'aprobada' ? 'aprobada' : p.estado === 'rechazada' ? 'rechazada' : 'por_aprobar', p.inicio);
+    anotar(p.tid, p.estado === 'aprobada' ? 'aprobada' : p.estado === 'rechazada' ? 'rechazada' : 'por_aprobar', p.inicio, p);
+    const e = local.get(p.id);
+    if (e?.tid && e.tid !== p.tid) movidas.set(e.tid, { a: p.tag_nombre || p.tid, inicio: p.inicio });
   }
   // Pruebas guardadas en esta PC que todavía no llegan al servidor (dentro de las fechas de la ronda).
   const desde = new Date(r.inicio + 'T00:00:00').getTime(), hasta = new Date(r.fin + 'T23:59:59').getTime();
@@ -112,7 +117,14 @@ async function datosRonda(r) {
     anotar(e.tid, 'sin_enviar', e.inicio);
   }
   const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)));   // ronda puntual: solo sus tags
-  tags.forEach(t => { t.estadoRonda = ult.get(t.tid)?.estado || ''; t.hecho = ['aprobada', 'por_aprobar', 'sin_enviar'].includes(t.estadoRonda); });
+  tags.forEach(t => {
+    const u = ult.get(t.tid), p = u?.p, e = p && local.get(p.id);
+    t.estadoRonda = u?.estado || ''; t.hecho = ['aprobada', 'por_aprobar', 'sin_enviar'].includes(t.estadoRonda);
+    // Lo mismo que muestra «Mis pruebas»: revisión, corrección por aprobar y, si se cambió el tag, cuál era antes.
+    t.rev = p?.rev || 0; t.corrPendiente = (p?.correccion_pendiente || 0) > 0;
+    t.antes = e?.tid && e.tid !== p.tid ? (e.tag || 'prueba libre') : null;
+    t.movida = movidas.get(t.tid) || null;
+  });
   return { tags, hechos: tags.filter(t => t.hecho).length, aprobados: tags.filter(t => t.estadoRonda === 'aprobada').length, total: tags.length };
 }
 // Avance de la ronda: verde = aprobadas; claro = realizadas que esperan revisión o envío.
@@ -246,9 +258,14 @@ function tablaTagsCorta(ts, conBoton, unidadDe = null) {
   if (!ts.length) return '<p class="nota">—</p>';
   // Pendientes: botón Preparar (y aviso si fue rechazada). Realizados: el estado (aprobada, por aprobar o sin enviar).
   // Vienen de una sola unidad (la pestaña elegida); al buscar, de todas, y cada fila muestra su unidad (unidadDe: tid → título).
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div></td>
+  // Correcciones (igual que «Mis pruebas»): «corregida · antes: …», Rev. N y «Corrección por aprobar»; y, en el tag original,
+  // a qué tag se pasó su prueba.
+  // En una segunda línea, debajo del estado, para no ensanchar la columna.
+  const corr = t => t.rev > 0 || t.corrPendiente ? `<div class="corr-ronda">${t.rev > 0 ? `<span class="pill">Rev. ${t.rev}</span>` : ''}${t.corrPendiente ? ' <span class="pill warn">Corrección por aprobar</span>' : ''}</div>` : '';
+  const notaCorr = t => `${t.antes ? `<div class="nota">corregida · antes: ${esc(t.antes)}</div>` : ''}${t.movida && !t.hecho ? `<div class="nota">su prueba del ${fechaCorta(t.movida.inicio)} se corrigió a ${esc(t.movida.a)}</div>` : ''}`;
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div>${notaCorr(t)}</td>
     <td>${t.sensor_serie ? `<span class="mono">${esc(t.sensor_serie)}</span>` : '<span class="no">sin sensor</span>'}</td>
-    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`).join('')}</tbody></table></div>`;
+    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)}${corr(t)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda) + corr(t)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function pintarResumenMisPruebas() {
   const box = $('inResumen'); if (!box) return;
