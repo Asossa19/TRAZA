@@ -354,8 +354,8 @@ async function pintarFichaTag(tid) {
         <dt>ID</dt><dd class="mono">${esc(t.tid)}</dd><dt>Central</dt><dd>${esc(t.central)}${enRonda ? '' : ' <span class="pill warn">fuera de su ronda</span>'}</dd>
         <dt>Descripción</dt><dd>${esc(t.descripcion || '—')}</dd><dt>Rango Historian</dt><dd>${t.min_eu ?? '—'} a ${t.max_eu ?? '—'} ${esc(t.unidad || '')}</dd>
         <dt>Última aprobada</dt><dd>${fechaCorta(t.ultima_aprobada)}</dd><dt>Vence</dt><dd>${fechaCorta(t.vence)}</dd></dl></div>
-      <div class="tarjeta"><h3>Sensor instalado</h3>${actual ? `<dl class="kv"><dt>Sensor</dt><dd><a href="#/sensores/${actual.sensor_id}">${esc(actual.fabricante)} ${esc(actual.modelo)}</a></dd>
-          <dt>Serie</dt><dd class="mono">${esc(actual.serie)}</dd><dt>Tipo</dt><dd>${esc(actual.elemento || actual.tipo)}${actual.clase ? ' · clase ' + esc(actual.clase) : ''}</dd>
+      <div class="tarjeta"><h3>Sensor instalado</h3>${actual ? `<dl class="kv"><dt>Sensor</dt><dd><a href="#/sensores/${actual.sensor_id}">${esc(nombreSensor(actual))}</a></dd>
+          <dt>Serie</dt><dd class="mono">${serieTxt(actual)}</dd><dt>Tipo</dt><dd>${esc(actual.elemento || actual.tipo)}${actual.clase ? ' · clase ' + esc(actual.clase) : ''}</dd>
           <dt>Desde</dt><dd>${fechaCorta(actual.desde)}</dd></dl>` : '<p class="no">Sin sensor registrado.</p>'}</div>
     </div>
     ${d.pruebas.length ? `<div class="tarjeta"><div class="cabecera-tarjeta"><h3>Última prueba</h3><button data-infserv="${d.pruebas[0].id}">Informe</button></div>
@@ -363,7 +363,7 @@ async function pintarFichaTag(tid) {
     <div class="tarjeta"><h3>Historial de pruebas</h3>${tablaPruebasServ(d.pruebas)}</div>
     <div class="tarjeta"><h3>Sensores que tuvo este tag</h3>${d.instalaciones.length ? `<div class="tabla-scroll"><table class="tabla compacta"><thead><tr><th>Desde</th><th>Hasta</th><th>Sensor</th><th>Serie</th><th>Motivo</th></tr></thead><tbody>
       ${d.instalaciones.map(i => `<tr class="clic" data-sensor="${i.sensor_id}"><td>${fechaCorta(i.desde)}</td><td>${i.hasta ? fechaCorta(i.hasta) : '<span class="pill ok">Instalado</span>'}</td>
-        <td>${esc(i.fabricante)} ${esc(i.modelo)}</td><td class="mono">${esc(i.serie)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="nota">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td></tr>`).join('')}
+        <td>${esc(nombreSensor(i))}</td><td class="mono">${serieTxt(i)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="nota">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="nota">Sin registros.</p>'}</div>`;
   $('ftProbar').onclick = () => probarTag(t.tid);
   $('ftEtiqueta').onclick = () => etiquetaDeTag($('ftEtiqueta'), t, actual);
@@ -424,9 +424,9 @@ async function pintarSensoresPagina(prm) {
       .sort((a, b) => b.length - a.length);
     $('snLista').innerHTML = `<p class="nota">${grupos.length} tipos · ${fil.length} sensores</p><div class="tabla-scroll sin-limite"><table class="tabla compacta"><thead><tr><th>Tipo de sensor</th><th>Elemento</th><th>Clase</th><th>Cantidad</th><th>Instalados</th><th>Libres</th></tr></thead><tbody>
       ${grupos.map((g, i) => { const s0 = g[0], inst = g.filter(s => s.tid).length;
-        return `<tr class="clic grupo" data-grupo="${i}"><td><span class="flecha-grupo">▸</span> <b>${esc(s0.fabricante)} ${esc(s0.modelo)}</b></td><td>${esc(s0.elemento || s0.tipo)}${s0.hilos ? ` · ${s0.hilos} hilos` : ''}</td>
+        return `<tr class="clic grupo" data-grupo="${i}"><td><span class="flecha-grupo">▸</span> <b>${esc(nombreSensor(s0))}</b></td><td>${esc(s0.elemento || s0.tipo)}${s0.hilos ? ` · ${s0.hilos} hilos` : ''}</td>
           <td>${esc(s0.clase || '—')}</td><td><b>${g.length}</b></td><td>${inst}</td><td>${g.length - inst || ''}</td></tr>
-          <tr class="detalle-grupo" data-detalle="${i}" hidden><td colspan="6"><table class="tabla compacta"><tbody>${g.map(s => `<tr class="clic" data-sensor="${s.id}"><td class="mono">${esc(s.serie)}</td>
+          <tr class="detalle-grupo" data-detalle="${i}" hidden><td colspan="6"><table class="tabla compacta"><tbody>${g.map(s => `<tr class="clic" data-sensor="${s.id}"><td class="mono">${serieTxt(s)} <span class="nota">n.º ${s.id}</span></td>
             <td>${s.tid ? `<span class="mono">${esc(s.tag)}</span> · ${esc(s.central)}` : '<span class="pill">Libre</span>'}</td></tr>`).join('')}</tbody></table></td></tr>`; }).join('') || '<tr><td colspan="6" class="nota">Sin sensores.</td></tr>'}
       </tbody></table></div>`;
     $('snLista').querySelectorAll('tr.grupo').forEach(tr => tr.onclick = () => { const d = $('snLista').querySelector(`[data-detalle="${tr.dataset.grupo}"]`); d.hidden = !d.hidden; tr.querySelector('.flecha-grupo').textContent = d.hidden ? '▸' : '▾'; });
@@ -440,7 +440,7 @@ async function pintarFichaSensor(id) {
   let d; try { d = await ct('sensores/' + id); } catch (e) { v.innerHTML = `<p class="no">${esc(e.message)}</p>`; return; }
   const s = d.sensor, dd = (k, t, u = '') => s[k] != null && s[k] !== '' ? `<dt>${t}</dt><dd>${esc(s[k])}${u}</dd>` : '';
   v.innerHTML = `<div class="migas"><a href="javascript:history.back()">← Volver</a></div>
-    <div class="pg-cab"><h2>${esc(s.fabricante)} ${esc(s.modelo)} · <span class="mono">${esc(s.serie)}</span></h2><button id="fsEditar">Editar datos</button>
+    <div class="pg-cab"><h2>${esc(nombreSensor(s))} · <span class="mono">${serieTxt(s)}</span> <span class="nota">n.º ${s.id}</span></h2><button id="fsEditar">Editar datos</button>
       <button id="fsEtiqueta" title="Etiqueta para este sensor (sin hacer una prueba)">🏷 Imprimir etiqueta</button>
       ${d.instalaciones.some(i => !i.hasta) ? '' : `<a class="boton primario" href="#/preparar/libre/${s.id}">Prueba libre con este sensor</a>`}</div>
     <div class="dos-col">

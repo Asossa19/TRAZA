@@ -252,7 +252,27 @@ namespace GestorCT
                 Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (5, N'Corrección de pruebas: revisiones y tabla correcciones')");
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 6) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (6, ...) }
+            if (actual < 6)
+            {
+                // Versión 6 (30-11-2026): marca, modelo y serie del sensor son OPCIONALES (decisión del usuario: en planta los sensores
+                // casi nunca traen esos datos). El seguimiento es por tag (instalaciones). La serie solo es única cuando existe
+                // (índice filtrado). Los valores de relleno no identificaban nada y pasan a NULL («sin serie», «sin marca»):
+                // series «GEN-…» (provisionales) y «NA»/«NA.»/«NA1»…, y la marca «Genérico»/«NA». Las pruebas guardan su propia copia
+                // del sensor (sensor_json), así que lo que dicen los informes ya emitidos no cambia.
+                using var t = c.BeginTransaction();
+                Exec(c, t, "DROP INDEX UX_sensores_serie ON dbo.sensores");
+                Exec(c, t, "ALTER TABLE dbo.sensores ALTER COLUMN serie nvarchar(100) NULL");
+                Exec(c, t, "ALTER TABLE dbo.sensores ALTER COLUMN fabricante nvarchar(100) NULL");
+                Exec(c, t, "ALTER TABLE dbo.sensores ALTER COLUMN modelo nvarchar(100) NULL");
+                Exec(c, t, @"UPDATE dbo.sensores SET serie = NULL
+                    WHERE serie LIKE 'GEN-%' OR LTRIM(RTRIM(serie)) IN ('', '-', N'—', 'NA', 'NA.', 'N/A', 'N.A.', 'NA1', 'S/N', 'SN')");
+                Exec(c, t, @"UPDATE dbo.sensores SET fabricante = NULL WHERE LTRIM(RTRIM(fabricante)) IN ('', '-', N'—', 'NA', 'N/A', N'Genérico', 'Generico')");
+                Exec(c, t, "UPDATE dbo.sensores SET modelo = NULL WHERE LTRIM(RTRIM(modelo)) IN ('', '-', N'—', 'NA', 'N/A')");
+                Exec(c, t, "CREATE UNIQUE INDEX UX_sensores_serie ON dbo.sensores (fabricante, serie) WHERE serie IS NOT NULL");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (6, N'Sensor: marca, modelo y serie opcionales; series de relleno a NULL')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 7) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (7, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 

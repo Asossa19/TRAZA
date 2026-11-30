@@ -2,9 +2,10 @@
 /* Gestor CT · Estación · "Preparar prueba" y franja del trabajo en la página Prueba.
    Flujo: Inicio / Tags → Preparar prueba (#/preparar/TID, o #/preparar/libre[/ID] para una prueba libre) → Prueba.
    Antes de probar es obligatoria la ficha del sensor:
-     1. Datos técnicos (se revisan y corrigen; la serie solo se cambia si es genérica GEN-…; si es otro sensor físico, es un cambio de sensor).
+     1. Datos técnicos (se revisan y corrigen; marca, modelo y serie son OPCIONALES desde el 30-11-2026: casi nunca vienen en el sensor.
+        Si el sensor ya tiene serie, no se cambia aquí: otro sensor físico es un cambio de sensor; si no tiene, se puede escribir si se encuentra).
      2. Inspección: 1 a 3 fotos, revisión visual (vaina, cabezal, cable) y observaciones. (Sin as-found / as-left: el elemento no se ajusta.)
-     3. Confirmaciones: la serie del sensor físico coincide y las dimensiones corresponden.
+     3. Confirmaciones: la serie del sensor físico coincide (solo si tiene serie) y las dimensiones corresponden.
    Al guardar se fija el trabajo en el motor (POST /api/trabajo con la ficha). La ficha viaja dentro del JSON de la prueba (fotos incluidas,
    cubiertas por la huella SHA-256) y el servidor la vuelve a validar. Lo escrito se guarda como borrador en esta PC hasta terminar. */
 
@@ -14,7 +15,6 @@ const REVISION_VISUAL = [
   ['cable', 'Cable y conexión', 'Aislamiento sin cortes; conexión firme']];
 const OPC_REVISION = [['bien', 'Bien'], ['danado', 'Con daño'], ['na', 'No aplica']];
 const MAX_FOTOS = 3, LADO_FOTO = 1600, CALIDAD_FOTO = 0.85;
-const esGenerica = s => /^GEN-/i.test(s?.serie || '');
 let prep = null;   // { tid, libre, tag, sensor, asig, libres, fotos: [dataURL] }
 
 /* ---------- Borrador local (por tag, o por sensor en prueba libre) ---------- */
@@ -25,7 +25,7 @@ function leerFormFicha() {
   return {
     revision: Object.fromEntries(REVISION_VISUAL.map(([k]) => [k, fm.querySelector(`[name="rev_${k}"]:checked`)?.value || ''])),
     observaciones: val('observaciones')?.value || '', motivo: val('motivo')?.value || '',
-    serieOk: !!val('serieOk')?.checked, dimOk: !!val('dimOk')?.checked,
+    serieOk: val('serieOk') ? val('serieOk').checked : null, dimOk: !!val('dimOk')?.checked,   // serieOk: null si el sensor no tiene serie (no se pregunta)
     sensorCambio: fm.querySelector('[name="sensorCambio"]:checked')?.value || '',   // 'mismo' | 'cambiado' | '' (sin responder)
     notasCorr: val('notasCorr')?.value ?? null, motivoCorr: val('motivoCorr')?.value ?? null   // solo al corregir una prueba
   };
@@ -99,7 +99,7 @@ function pintarFormPreparar(b) {
             ${corr ? '' : prep.libre ? '<button type="button" id="ppNuevo">Nuevo sensor…</button>' : `<button type="button" id="ppCambio">${s ? 'Es otro sensor (cambio)…' : 'Registrar sensor…'}</button>`}</div>
           ${corr && s ? '<p class="nota">Si corrige un dato del sensor, se corrige también en el <b>catálogo</b> (afecta las pruebas futuras de este sensor). La clase de aquí es la que se usa para evaluar la prueba (NA = clase C).</p>' : ''}
           ${prep.libre ? `<label class="bloque">Sensor libre (sin tag)<select id="ppLibre"><option value="">— Elija el sensor —</option>
-            ${prep.libres.map(x => `<option value="${x.id}" ${x.id === s?.id ? 'selected' : ''}>${esc(x.fabricante)} ${esc(x.modelo)} · ${esc(x.serie)}</option>`).join('')}</select></label>` : ''}
+            ${prep.libres.map(x => `<option value="${x.id}" ${x.id === s?.id ? 'selected' : ''}>${esc(nombreSensor(x))} · ${esc(x.serie || 'sin serie')} (n.º ${x.id})</option>`).join('')}</select></label>` : ''}
           ${s ? camposSensorPreparar(s) : `<p class="no">${prep.libre ? 'Elija el sensor o registre uno nuevo.' : 'Este tag no tiene sensor registrado. Use “Registrar sensor…”.'}</p>`}
         </section>
         <section class="tarjeta">
@@ -128,7 +128,7 @@ function pintarFormPreparar(b) {
       </div>
     </form>`;
   const fm = $('ppForm');
-  if (s && b) { fm.serieOk.checked = !!b.serieOk; fm.dimOk.checked = !!b.dimOk; const rc = fm.querySelector(`[name="sensorCambio"][value="${b.sensorCambio}"]`); if (rc) rc.checked = true; }
+  if (s && b) { if (fm.serieOk) fm.serieOk.checked = !!b.serieOk; fm.dimOk.checked = !!b.dimOk; const rc = fm.querySelector(`[name="sensorCambio"][value="${b.sensorCambio}"]`); if (rc) rc.checked = true; }
   // «Se cambió por otro»: recuerda registrar el cambio y abre el diálogo de cambio de sensor (una vez por elección).
   const verCambio = () => { const n = $('ppCambioNota'); if (n) n.hidden = leerFormFicha()?.sensorCambio !== 'cambiado'; };
   fm.querySelectorAll('[name="sensorCambio"]').forEach(r => r.addEventListener('change', () => { verCambio(); if (!corr && r.checked && r.value === 'cambiado') { guardarBorrador(); cambiarSensorTag(); } }));
@@ -151,26 +151,27 @@ function pintarFormPreparar(b) {
   const sl = $('ppLibre'); if (sl) sl.onchange = () => irA('#/preparar/libre' + (sl.value ? '/' + sl.value : ''));
   const bn = $('ppNuevo'); if (bn) bn.onclick = () => formSensor(null, r => irA('#/preparar/libre/' + r.id));
   const bc = $('ppCambio'); if (bc) bc.onclick = cambiarSensorTag;
-  const se = fm.querySelector('[name=serie]'); if (se) se.oninput = () => { $('ppSerieTxt').textContent = se.value.trim() || '—'; };
+  const se = fm.querySelector('[name=serie]'), st = $('ppSerieTxt'); if (se && st) se.oninput = () => { st.textContent = se.value.trim() || '—'; };
 }
 
-/* Datos técnicos dentro de la página (los mismos campos del formulario del sensor). La serie solo se edita si es genérica. */
+/* Datos técnicos dentro de la página (los mismos campos del formulario del sensor). Marca, modelo y serie son opcionales: si el sensor
+   ya tiene una serie registrada, no se cambia aquí (otro sensor físico = «Es otro sensor (cambio)»); si no tiene, se puede escribir. */
 function camposSensorPreparar(s) {
-  const gen = esGenerica(s);
+  const conSerie = serieValida(s.serie);
   const grupos = CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => {
     let h = campoSensor(c, s);
-    if (c[0] === 'serie' && !gen) h = h.replace('<input ', '<input readonly title="Para otro sensor físico use “Es otro sensor (cambio)”" ');
+    if (c[0] === 'serie' && conSerie) h = h.replace('<input ', '<input readonly title="Para otro sensor físico use “Es otro sensor (cambio)”" ');
     return h;
   }).join('')}</fieldset>`).join('');
-  return `${gen ? `<div class="aviso-fuera"><b>Sensor genérico (${esc(s.serie)}).</b> Es un registro provisional: escriba los datos reales del sensor físico
-      (fabricante, modelo, <b>serie</b> y dimensiones) antes de probarlo.</div>` : ''}
+  return `
     <div class="ct-form">${grupos}<label class="ancho">Notas del sensor<textarea name="notas" maxlength="1000">${esc(s.notas || '')}</textarea></label></div>
     <div class="confirmaciones">
       ${prep.libre ? '' : `<div class="pregunta-cambio obligatorio"><b>¿Se cambió el sensor o es el mismo que tenía el tag?</b>
         <div class="opciones-cambio"><label class="opcion"><input type="radio" name="sensorCambio" value="mismo"> Es el mismo sensor</label>
           <label class="opcion"><input type="radio" name="sensorCambio" value="cambiado"> Se cambió por otro</label></div>
         <div class="nota" id="ppCambioNota" hidden>Registre el sensor nuevo con «Es otro sensor (cambio)…» (arriba): el anterior queda en el historial del tag.</div></div>`}
-      <label class="check"><input type="checkbox" name="serieOk"> Verifiqué en el sensor físico que su serie es <b class="mono" id="ppSerieTxt">${esc(s.serie)}</b></label>
+      ${conSerie ? `<label class="check"><input type="checkbox" name="serieOk"> Verifiqué en el sensor físico que su serie es <b class="mono" id="ppSerieTxt">${esc(s.serie)}</b></label>`
+        : '<p class="nota" style="margin:0">Este sensor no tiene serie registrada (es opcional: casi nunca viene en el sensor). Si la encuentra, escríbala arriba.</p>'}
       <label class="check"><input type="checkbox" name="dimOk"> Las dimensiones de arriba corresponden al sensor (las medí o las corregí)</label>
     </div>`;
 }
@@ -302,12 +303,10 @@ function faltantesFicha() {
   const s = prep.sensor, fm = $('ppForm'), d = leerFormFicha(), fa = [];
   if (!s) return [prep.libre ? 'Elija el sensor' : 'Registre el sensor del tag'];
   const o = leerSensorForm();
-  if (!o.fabricante || !o.modelo || !o.serie) fa.push('Fabricante, modelo y serie del sensor');
-  if (/^GEN-/i.test(o.serie)) fa.push('La serie real del sensor (no la genérica GEN-…)');
   if (o.tipo !== 'RTD') fa.push('Tipo RTD (por ahora la Estación solo prueba RTD)');
   if (o.tipo === 'RTD' && (o.r0 == null || o.hilos == null || !o.clase)) fa.push('R0, hilos y clase IEC 60751');
   if (!prep.libre && !d.sensorCambio) fa.push('Responder si se cambió el sensor o es el mismo que tenía');
-  if (!d.serieOk) fa.push('Confirmar la serie del sensor físico');
+  if (d.serieOk === false) fa.push('Confirmar la serie del sensor físico');
   if (!d.dimOk) fa.push('Confirmar las dimensiones');
   if (!prep.fotos.length && !prep.corr?.ficha?.fotos?.length) fa.push('Al menos una foto del sensor');
   if (prep.corr && !prep.tid) fa.push('Elegir el tag correcto');
@@ -338,7 +337,8 @@ async function guardarFicha() {
     const d = leerFormFicha();
     await api('/api/trabajo', {
       tid: prep.libre ? null : prep.tid, libre: prep.libre, sensorId: prep.sensor.id, momento: '', motivoFueraRonda: $('ppForm').motivo ? d.motivo.trim() : null,
-      ficha: { observaciones: d.observaciones.trim(), revision: d.revision, serieConfirmada: d.serieOk, dimensionesConfirmadas: d.dimOk, sensorCambiado: prep.libre ? null : d.sensorCambio === 'cambiado', fotos: prep.fotos.map(u => ({ datos: u })) }
+      // serieConfirmada: la casilla, o la serie recién escrita (la leyó del sensor físico); sin serie no se confirma nada.
+      ficha: { observaciones: d.observaciones.trim(), revision: d.revision, serieConfirmada: d.serieOk ?? (serieValida(o.serie) && !serieValida(s.serie)), dimensionesConfirmadas: d.dimOk, sensorCambiado: prep.libre ? null : d.sensorCambio === 'cambiado', fotos: prep.fotos.map(u => ({ datos: u })) }
     });
     borrarBorrador();
     aviso('ok', '✓ Ficha guardada. Ahora conecte el pozo y configure la prueba.', 4000);
@@ -352,16 +352,17 @@ async function cambiarSensorTag() {
   const t = prep.tag, s = prep.sensor;
   const libres = await ct('sensores?libres=true').catch(() => []);
   dialogoCT(`${s ? 'Cambiar' : 'Registrar'} el sensor de ${t.tag}`, `
-    <p class="nota" style="margin:0 0 10px">${s ? `Sensor actual: ${esc(s.fabricante)} ${esc(s.modelo)} · ${esc(s.serie)}. Use esto solo si el sensor físico es <b>otro</b>: el actual queda en el historial del tag.` : 'Este tag todavía no tiene sensor en el Gestor CT.'}</p>
-    <div class="ct-form"><label class="ancho">Sensor<select name="sensor"><option value="">— Registrar un sensor nuevo —</option>
-      ${libres.map(x => `<option value="${x.id}">${esc(x.fabricante)} ${esc(x.modelo)} · ${esc(x.serie)} (libre)</option>`).join('')}</select></label>
+    <p class="nota" style="margin:0 0 10px">${s ? `Sensor actual: ${esc(nombreSensor(s))} · ${esc(s.serie || 'sin serie')} (n.º ${s.id}). Use esto solo si el sensor físico es <b>otro</b>: el actual queda en el historial del tag.` : 'Este tag todavía no tiene sensor en el Gestor CT.'}</p>
+    <div class="ct-form"><label class="ancho">Sensor<select name="sensor"><option value="">— Registrar un sensor nuevo${s ? ' (con los mismos datos técnicos del actual)' : ''} —</option>
+      ${libres.map(x => `<option value="${x.id}">${esc(nombreSensor(x))} · ${esc(x.serie || 'sin serie')} (n.º ${x.id}, libre)</option>`).join('')}</select></label>
     <label class="ancho">Motivo<input name="motivo" maxlength="200" placeholder="${s ? 'Reemplazo por falla, cambio de modelo…' : 'Alta inicial'}"></label></div>`, {
     ok: 'Continuar', alGuardar: async fd => {
       const sid = fd.get('sensor'), motivo = String(fd.get('motivo') || '').trim() || (s ? 'Cambio de sensor' : 'Alta inicial');
       const instalar = async id => { await ct('instalaciones', { json: { tid: t.tid, sensor_id: Number(id), motivo } }); aviso('ok', 'Sensor registrado en el tag.', 3500); mostrarPagina(); };
       if (sid) { await instalar(sid); return; }
       $('dlgCT').close();
-      formSensor(null, r => instalar(r.id));
+      // Sensor nuevo: se proponen los datos técnicos del actual (tipo, R0, hilos, clase, dimensiones); marca, modelo y serie quedan vacíos.
+      formSensor(null, r => instalar(r.id), s ? { ...s, fabricante: '', modelo: '', serie: '', notas: '' } : null);
       return false;
     }
   });
@@ -383,7 +384,7 @@ function pintarFranjaTrabajo() {
   const fi = t.ficha;
   box.innerHTML = `${volver}
     <span class="ft-tag"><b class="mono">${t.libre ? 'Prueba libre' : esc(t.tag)}</b>${t.central ? ` · ${esc(t.central)}` : ''}</span>
-    <span>${esc(t.perfil?.nombre || '')} · serie <b class="mono">${esc(t.perfil?.serie || '')}</b>${t.momento ? ' · ' + MOMENTO[t.momento] : ''}</span>
+    <span>${esc(t.perfil?.nombre || '')} · ${t.perfil?.serie ? `serie <b class="mono">${esc(t.perfil.serie)}</b>` : 'sin serie'}${t.momento ? ' · ' + MOMENTO[t.momento] : ''}</span>
     ${t.fueraRonda ? `<span class="pill warn" title="${esc(t.motivoFueraRonda || '')}">Fuera de ronda</span>` : ''}
     ${fi ? `<button type="button" class="pill ok" id="ftVerFicha" title="Ver la ficha del sensor">✔ Ficha ${new Date(fi.preparada).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${fi.fotos.length} foto${fi.fotos.length === 1 ? '' : 's'}</button>` : '<span class="pill err">Sin ficha</span>'}
     <span class="crece"></span>
@@ -395,7 +396,7 @@ function verFichaActual() {
   const et = Object.fromEntries(REVISION_VISUAL.map(([k, x]) => [k, x])), op = Object.fromEntries(OPC_REVISION);
   dialogoCT(`Ficha del sensor · ${t.libre ? 'prueba libre' : t.tag}`, `
     <div class="fotos">${fi.fotos.map(x => `<figure><a href="/api/trabajo/fotos/${x.n}" target="_blank" rel="noopener"><img src="/api/trabajo/fotos/${x.n}" alt="Foto ${x.n}"></a></figure>`).join('')}</div>
-    <dl class="kv"><dt>Sensor</dt><dd>${esc(t.perfil?.nombre || '')} · serie <span class="mono">${esc(t.perfil?.serie || '')}</span></dd>
+    <dl class="kv"><dt>Sensor</dt><dd>${esc(t.perfil?.nombre || '')} · ${t.perfil?.serie ? `serie <span class="mono">${esc(t.perfil.serie)}</span>` : 'sin serie'}</dd>
       ${Object.entries(fi.revision).map(([k, x]) => `<dt>${et[k] || k}</dt><dd>${op[x] || x}</dd>`).join('')}
       <dt>Observaciones</dt><dd>${esc(fi.observaciones)}</dd><dt>Guardada</dt><dd>${new Date(fi.preparada).toLocaleString()}</dd></dl>`, { ok: 'Cerrar', alGuardar: () => { } });
 }
@@ -458,7 +459,7 @@ async function enviarCorreccion() {
     if (d.observaciones.trim() !== (f0.observaciones || '')) fi.observaciones = d.observaciones.trim();
     for (const [k] of REVISION_VISUAL) if (d.revision[k] && d.revision[k] !== f0.revision?.[k]) rev[k] = d.revision[k];
     if (Object.keys(rev).length) fi.revision = rev;
-    if (d.serieOk !== !!f0.serie_confirmada) fi.serie_confirmada = d.serieOk;
+    if (d.serieOk != null && d.serieOk !== !!f0.serie_confirmada) fi.serie_confirmada = d.serieOk;
     if (d.dimOk !== !!f0.dimensiones_confirmadas) fi.dimensiones_confirmadas = d.dimOk;
     const sc = d.sensorCambio ? d.sensorCambio === 'cambiado' : null; if (sc !== null && sc !== f0.sensor_cambiado) fi.sensor_cambiado = sc;
     if (Object.keys(fi).length) cuerpo.ficha = fi;

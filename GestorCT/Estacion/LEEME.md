@@ -25,10 +25,12 @@ La prueba la ejecuta el motor, así que **cambiar de página no la interrumpe**.
 Flujo: **Inicio / Tags → Preparar prueba → Prueba**. Sin ficha no hay trabajo y no se puede iniciar. Para cambiar de tag se vuelve a Inicio.
 
 1. **Datos técnicos del sensor.** Vienen precargados y se revisan y corrigen; se guardan en el servidor (con bitácora).
-   - La **serie** solo se edita si es **genérica (GEN-…)**: un sensor genérico no se puede probar hasta escribir sus datos reales.
-   - Si el sensor físico es **otro**, se usa **"Es otro sensor (cambio)…"**: queda como cambio de sensor en el historial del tag.
+   - **Marca, modelo y serie son opcionales** (desde el 30-11-2026). En planta los sensores casi nunca los traen, así que el seguimiento es **por tag**: qué sensor estuvo instalado y desde cuándo. Sin esos datos, el sensor se muestra como «sin serie», con su **n.º interno** (por ejemplo, n.º 122). Lo obligatorio es lo que la medición necesita: tipo, R0, hilos y clase.
+   - Si el sensor ya tiene una serie registrada, no se cambia aquí. Si no tiene, se puede escribir cuando se encuentre.
+   - Los valores de relleno («NA», «N/A», «NA1», «S/N», «Genérico», «GEN-…») se guardan como vacíos.
+   - Si el sensor físico es **otro**, se usa **"Es otro sensor (cambio)…"**: queda como cambio de sensor en el historial del tag. Un sensor nuevo se propone con los mismos datos técnicos del anterior, sin marca, modelo ni serie.
 2. **Inspección:** de **1 a 3 fotos** (archivo o cámara; con varias cámaras, por ejemplo la de la PC y una USB, se elige en la lista «Cámara» de la ventana y queda recordada; se reducen a 1600 px JPEG), **revisión visual** (vaina / funda, cabezal y borneras, cable y conexión: bien, con daño o no aplica), **observaciones** (botón "Sin observaciones"; si hay un daño hay que describirlo) y, si aplica, as-found / as-left.
-3. **Confirmaciones:** la serie del sensor físico coincide y las dimensiones corresponden.
+3. **Confirmaciones:** las dimensiones corresponden y, **solo si el sensor tiene serie**, que la serie del sensor físico coincide.
 
 La lista "Falta para poder probar" se actualiza en vivo. Lo escrito queda como **borrador** en el navegador hasta guardar.
 La ficha queda en el trabajo (se puede reusar si la prueba se repite) y viaja **dentro del JSON de la prueba**, con las fotos, cubierta por la huella SHA-256. El servidor la vuelve a validar (pruebas `formato: 2`), guarda las fotos en `fotos_prueba` y el informe muestra la sección **"Ficha del sensor"**.

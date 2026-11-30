@@ -432,7 +432,7 @@ function banner() {
   $('banda').classList.toggle('en-prueba', on);
   document.body.classList.toggle('en-prueba', on);
   const tr = on ? b.trabajo : estado?.trabajo, s = tr ? (on ? b.sensor : estado.sensor) : null;
-  $('brSensor').innerHTML = s ? `<b>${tr.libre ? 'Prueba libre' : esc(tr.tag)}</b> ${esc(s.nombre)} · ${esc(s.serie)} · Pt${s.r0} · ${s.hilos} hilos · obj. ${s.claseObjetivo}` : '<b>Tag</b> sin elegir';
+  $('brSensor').innerHTML = s ? `<b>${tr.libre ? 'Prueba libre' : esc(tr.tag)}</b> ${esc(s.nombre)} · ${s.serie ? esc(s.serie) : 'sin serie'} · Pt${s.r0} · ${s.hilos} hilos · obj. ${s.claseObjetivo}` : '<b>Tag</b> sin elegir';
   if (!on) {
     document.title = TITULO; $('brTitulo').textContent = 'Sin prueba en curso';
     const r = b?.resultados?.length ? `última: ${(FASES[b.fase] || [b.fase])[0].toLowerCase()} · ${b.resultados.length} gradas` : '';
@@ -853,8 +853,12 @@ const SUGERENCIAS = {
   mat: ['Acero inoxidable 316', 'Acero inoxidable 304', 'Inconel 600', 'Latón', 'NA'],
   cab: ['Cabezal DIN B (aluminio)', 'Cabezal DIN A', 'Cabezal miniatura (MA)', 'Sin cabezal: cable de 3 conductores', 'Sin cabezal: cable de 4 conductores', 'Conector', 'NA']
 };
-const conPulg = v => v == null || v === '' ? '' : /^na$/i.test(String(v)) ? 'NA' : `${v} pulg`;const CAMPOS_SENSOR = [
-  ['Identificación', [['tipo', 'Tipo', 'sel', true], ['elemento', 'Elemento (Pt100…)'], ['fabricante', 'Fabricante', 't', true], ['modelo', 'Modelo', 't', true], ['serie', 'N.º de serie', 't', true]]],
+const conPulg = v => v == null || v === '' ? '' : /^na$/i.test(String(v)) ? 'NA' : `${v} pulg`;
+// Marca, modelo y serie son OPCIONALES desde el 30-11-2026 (en planta casi nunca se encuentran): el seguimiento es por tag.
+const nombreSensor = s => [s?.fabricante, s?.modelo].filter(Boolean).join(' ') || (s?.elemento ? `${s.elemento} sin marca ni modelo` : 'Sensor sin marca ni modelo');
+const serieTxt = s => serieValida(s?.serie) ? esc(s.serie) : '<span class="nota">sin serie</span>';
+const CAMPOS_SENSOR = [
+  ['Identificación', [['tipo', 'Tipo', 'sel', true], ['elemento', 'Elemento (Pt100…)'], ['fabricante', 'Fabricante (si se conoce)'], ['modelo', 'Modelo (si se conoce)'], ['serie', 'N.º de serie (si el sensor la trae)']]],
   ['Eléctrico', [['r0', 'R0 (Ω)', 'r0', true], ['hilos', 'Hilos', 'hilos', true], ['clase', 'Clase IEC 60751', 'clase', true], ['r_cable_ohm', 'R de cable a restar (Ω)', 'n'], ['cable_m', 'Largo del cable (m)', 'n']]],
   ['Dimensiones', [['diametro_vaina_mm', 'Diámetro de vaina (mm)', 'mm'], ['longitud_pulg', 'Longitud total (pulg)', 'pulg'], ['insercion_pulg', 'Long. de inserción en la funda (pulg)', 'pulg'], ['material_vaina', 'Material vaina / funda', 'mat'], ['cabezal', 'Cabezal / conexión', 'cab']]],
   ['Operación', [['rango_min', 'Rango mín. (°C)', 'n'], ['rango_max', 'Rango máx. (°C)', 'n']]]];
@@ -867,10 +871,12 @@ function campoSensor([k, et, tipo = 't', req], s) {
     : `<input name="${k}" ${tipo === 'n' ? 'inputmode="decimal"' : ''} value="${esc(val)}" ${req ? 'required' : ''} maxlength="80">`;
   return `<label class="${req ? 'obligatorio' : ''}">${et}${ctl}</label>`;
 }
-function formSensor(s, despues) {
-  const fm = dialogoCT(s ? 'Editar datos del sensor' : 'Registrar sensor', `<p class="nota" style="margin:0 0 10px">Los campos con * son obligatorios. Los datos quedan en el servidor del Gestor CT y en el historial del sensor.</p>
-    <div class="ct-form">${CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => campoSensor(c, s)).join('')}</fieldset>`).join('')}
-    <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(s?.notas || '')}</textarea></label></div>`, {
+// plantilla: datos con los que se propone un sensor NUEVO (p. ej. los técnicos del sensor que se reemplaza).
+function formSensor(s, despues, plantilla = null) {
+  const base = s || plantilla;
+  const fm = dialogoCT(s ? 'Editar datos del sensor' : 'Registrar sensor', `<p class="nota" style="margin:0 0 10px">Los campos con * son obligatorios. Marca, modelo y serie son opcionales: escríbalos solo si el sensor los trae. Los datos quedan en el servidor del Gestor CT y en el historial del sensor.</p>
+    <div class="ct-form">${CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => campoSensor(c, base)).join('')}</fieldset>`).join('')}
+    <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(base?.notas || '')}</textarea></label></div>`, {
     alGuardar: async fd => {
       const o = Object.fromEntries([...fd.entries()].map(([k, v]) => [k, String(v).trim()]));
       for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'rango_min', 'rango_max']) o[k] = o[k] === '' || o[k] == null ? null : Number(o[k].replace(',', '.'));
@@ -1079,7 +1085,8 @@ function pintarEnvio(id) {
    Las tres líneas se editan, con atajos y vista previa en vivo (la dibuja la Estación: lo que se ve es lo que sale). */
 const ETQ_TEXTO2 = ['Verificado el:', 'Calibrado el:', 'Probado el:', 'Instalado el:'];
 const fechaEtq = iso => { if (!iso) return ''; const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso); return isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
-const serieValida = s => !!s && !/^(N\.?\s*\/?\s*A\.?|S\/?N|-+|—)$/i.test(String(s).trim());
+// Serie real: no vacía, ni de relleno («NA», «N/A», «NA1», «S/N», «-») ni provisional «GEN-…».
+const serieValida = s => !!s && !/^(N\.?\s*\/?\s*A\.?\d*|S\s*\/?\s*N|-+|—|GEN-.*)$/i.test(String(s).trim());
 // Consulta la impresora (la primera vez tarda unos segundos: el botón lo indica) y, si se pide, los valores por defecto.
 async function prepararEtiqueta(boton, pedirDef) {
   const txt = boton?.textContent;
@@ -1116,7 +1123,7 @@ function etiquetaDeSensor(boton, s, instalaciones, pruebas) {
   const ap = (pruebas || []).filter(p => p.estado === 'aprobada').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)))[0];
   const ult = fechaEtq(ap?.inicio);
   etiquetaSuelta(boton, {
-    cab: `<b>${esc(s.fabricante)} ${esc(s.modelo)}</b> · serie ${esc(s.serie || '—')}${inst ? ` · instalado en ${esc(inst.tag)}` : ' · libre'} · ${ult ? `última prueba aprobada: ${ult}` : 'sin pruebas aprobadas'}`,
+    cab: `<b>${esc(nombreSensor(s))}</b> · ${serie ? 'serie ' + esc(serie) : 'sin serie'}${inst ? ` · instalado en ${esc(inst.tag)}` : ' · libre'} · ${ult ? `última prueba aprobada: ${ult}` : 'sin pruebas aprobadas'}`,
     def: { linea1: inst?.tag || (serie ? 'S/N ' + serie : ''), linea2: 'Verificado el:', linea3: ult, tag: inst?.tag, tid: inst?.tid, serie,
       fechas: ult ? [[ult, `Última aprobada (${ult})`]] : [] }
   });

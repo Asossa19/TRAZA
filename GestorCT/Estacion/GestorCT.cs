@@ -143,7 +143,8 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
             Tecnico = S(yo, "cuenta"), TecnicoNombre = S(yo, "nombre"),
             Perfil = new PerfilSensor
             {
-                Id = "ct-" + d.SensorId, Nombre = $"{S(s, "fabricante")} {S(s, "modelo")}".Trim(), Serie = S(s, "serie") ?? "",
+                // Marca, modelo y serie son opcionales (30-11-2026): sin ellos, el nombre es el elemento y el n.º interno del sensor.
+                Id = "ct-" + d.SensorId, Nombre = NombreSensor(s, d.SensorId), Serie = SinRelleno(S(s, "serie")) ?? "",
                 R0 = D(s, "r0") ?? 100, Hilos = (int)(L(s, "hilos") ?? 3), RCableOhm = D(s, "r_cable_ohm") ?? 0, ClaseObjetivo = S(s, "clase") is "NA" ? "C" : S(s, "clase") ?? "B",   // clase NA (no aplica): se evalúa como clase C
                 Notas = S(s, "notas") ?? ""
             }
@@ -173,15 +174,23 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
         return t;
     }
 
+    // «NA», «N/A», «NA1», «S/N», «GEN-…», «Genérico»…: el dato no existe (marca, modelo y serie son opcionales desde el 30-11-2026).
+    public static string? SinRelleno(string? s) => s == null || s.Trim().Length == 0 || s.Trim().StartsWith("GEN-", StringComparison.OrdinalIgnoreCase)
+        || System.Text.RegularExpressions.Regex.IsMatch(s.Trim(), @"^(N\.?\s*/?\s*A\.?\d*|S\s*/?\s*N|-+|—|gen[eé]rico|no\s+aplica|sin\s+(serie|marca|modelo))$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? null : s.Trim();
+    static string NombreSensor(JsonElement s, long id)
+    {
+        var n = string.Join(' ', new[] { SinRelleno(S(s, "fabricante")), SinRelleno(S(s, "modelo")) }.Where(x => x != null));
+        return n.Length > 0 ? n : $"{S(s, "elemento") ?? "Sensor"} n.º {id}";
+    }
     static readonly string[] ItemsRevision = ["vaina", "cabezal", "cable"];
     static readonly string[] ValoresRevision = ["bien", "danado", "na"];
     /* La ficha es obligatoria: sin ella no hay trabajo y no se puede iniciar la prueba. El servidor vuelve a validarla al recibir la prueba. */
     static Ficha ValidarFicha(FichaDto? f, string serie)
     {
         if (f == null) throw new InvalidOperationException("Falta la ficha del sensor: complete “Preparar prueba” (revisión, observaciones y foto).");
-        if (serie.StartsWith("GEN-", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"El sensor tiene una serie genérica ({serie}). Escriba los datos reales del sensor físico (fabricante, modelo y serie).");
-        if (!f.SerieConfirmada) throw new InvalidOperationException("Confirme que la serie del sensor físico coincide con la registrada.");
+        // La serie es opcional: solo si el sensor tiene una se pide confirmarla en el sensor físico.
+        var conSerie = serie.Length > 0;
+        if (conSerie && !f.SerieConfirmada) throw new InvalidOperationException("Confirme que la serie del sensor físico coincide con la registrada.");
         if (!f.DimensionesConfirmadas) throw new InvalidOperationException("Confirme las dimensiones del sensor.");
         var rev = f.Revision ?? new();
         var falta = ItemsRevision.FirstOrDefault(k => !rev.TryGetValue(k, out var v) || !ValoresRevision.Contains(v));
@@ -194,7 +203,7 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
         var r = new Ficha
         {
             Observaciones = obs.Length > 2000 ? obs[..2000] : obs, Revision = ItemsRevision.ToDictionary(k => k, k => rev[k]),
-            SerieConfirmada = true, DimensionesConfirmadas = true, SensorCambiado = f.SensorCambiado
+            SerieConfirmada = conSerie, DimensionesConfirmadas = true, SensorCambiado = f.SensorCambiado
         };
         foreach (var x in fotos)
         {
@@ -400,13 +409,13 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var inicio = b.Inicio ?? DateTime.Now;
         var nombre = CarpetaDe(t.Libre ? null : t.Tid, t.Central, t.Ronda, t.FueraRonda) + "/"
-            + $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? "LIBRE_" + t.Perfil.Serie : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
+            + $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? "LIBRE_" + (t.Perfil.Serie.Length > 0 ? t.Perfil.Serie : "sensor" + t.SensorId) : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
         Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, nombre))!);
         File.WriteAllBytes(Path.Combine(dir, nombre + ".json"), bytes);
         var e = new EntradaRegistro
         {
             Id = id, Archivo = nombre, Inicio = inicio, Fin = b.Fin, Tid = t.Libre ? null : t.Tid, Tag = t.Libre ? null : t.Tag, Central = t.Central,
-            Sensor = $"{t.Perfil.Nombre} · {t.Perfil.Serie}", Tipo = tipo, Momento = t.Momento, Resultado = resultado, Terminacion = terminacion,
+            Sensor = t.Perfil.Serie.Length > 0 ? $"{t.Perfil.Nombre} · {t.Perfil.Serie}" : t.Perfil.Nombre, Tipo = tipo, Momento = t.Momento, Resultado = resultado, Terminacion = terminacion,
             Simulada = pc.Simulado, Hash = hash, Bytes = bytes.Length, NPuntos = puntos.Count, NMuestras = pc.Muestras.Count,
             TecnicoNombre = t.TecnicoNombre ?? t.Tecnico, Descripcion = t.Descripcion,
             FueraRonda = t.FueraRonda, MotivoFueraRonda = t.MotivoFueraRonda, Ronda = t.Ronda
@@ -621,7 +630,8 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
             new object?[] { "Id de la prueba", e.Id }, new object?[] { "Huella SHA-256 del envío", e.Hash },
             new object?[] { "Tipo", e.Tipo + (string.IsNullOrEmpty(e.Momento) ? "" : " · " + e.Momento) },
             new object?[] { "Tag", e.Tag ?? "Prueba libre (sin tag)" }, new object?[] { "ID del tag", e.Tid }, new object?[] { "Central", e.Central }, new object?[] { "Descripción", e.Descripcion },
-            new object?[] { "Sensor", $"{T(s, "fabricante")} {T(s, "modelo")}" }, new object?[] { "Serie", T(s, "serie") }, new object?[] { "Elemento", T(s, "elemento") },
+            new object?[] { "Sensor", $"{T(s, "fabricante")} {T(s, "modelo")}".Trim() is { Length: > 0 } nom ? nom : "Sin marca ni modelo" },
+            new object?[] { "Serie", ServidorCT.SinRelleno(T(s, "serie")) ?? "sin serie" }, new object?[] { "Elemento", T(s, "elemento") },
             new object?[] { "R0 (Ω)", T(s, "r0") }, new object?[] { "Hilos", T(s, "hilos") }, new object?[] { "Clase objetivo", T(r, "clase_objetivo") }, new object?[] { "R de cable (Ω)", T(s, "r_cable_ohm") },
             // Dimensiones en pulgadas desde el 28-11-2026 (las pruebas anteriores traen las de mm).
             new object?[] { "Diámetro de vaina (mm)", T(s, "diametro_vaina_mm") ?? T(s, "diametro_mm") },

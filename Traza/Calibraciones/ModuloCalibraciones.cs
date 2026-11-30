@@ -333,21 +333,22 @@ g.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
-    if (db.Q1<long?>($"SELECT id FROM sensores WHERE fabricante=@f{db.Nocase} AND serie=@s{db.Nocase}", new { f = d.Fabricante, s = d.Serie }) is long ya)
-        return Results.Json(new { error = $"Ya existe un sensor {d.Fabricante} con la serie {d.Serie}.", id = ya }, statusCode: 409);
+    // La serie es opcional: solo se controla que no se repita cuando existe (misma marca, o los dos sin marca).
+    if (d.Serie != null && db.Q1<long?>($"SELECT id FROM sensores WHERE (fabricante=@f{db.Nocase} OR (fabricante IS NULL AND @f IS NULL)) AND serie=@s{db.Nocase}", new { f = d.Fabricante, s = d.Serie }) is long ya)
+        return Results.Json(new { error = $"Ya existe un sensor {d.Fabricante ?? "sin marca"} con la serie {d.Serie}.", id = ya }, statusCode: 409);
     var id = db.Insertar(@"INSERT INTO sensores (serie, tipo, elemento, fabricante, modelo, r0, hilos, clase, diametro_mm, longitud_mm, insercion_mm,
         material_vaina, cabezal, cable_m, r_cable_ohm, rango_min, rango_max, notas, creado, creado_por, modificado, modificado_por, diametro_vaina_mm, longitud_pulg, insercion_pulg)
         VALUES (@Serie,@Tipo,@Elemento,@Fabricante,@Modelo,@R0,@Hilos,@Clase,@DiametroMm,@LongitudMm,@InsercionMm,@MaterialVaina,@Cabezal,@CableM,@RCableOhm,
         @RangoMin,@RangoMax,@Notas,@t,@u,@t,@u,@DiametroVainaMm,@LongitudPulg,@InsercionPulg)", d.Param(Db.Ahora(), u.Cuenta));
-    db.Bitacora(u.Cuenta, "sensor.crear", id.ToString(), $"{d.Fabricante} {d.Modelo} · {d.Serie}");
+    db.Bitacora(u.Cuenta, "sensor.crear", id.ToString(), $"{d.Fabricante} {d.Modelo} · {d.Serie ?? "sin serie"}".Trim());
     return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
 });
 g.MapPut("/api/sensores/{id:long}", (HttpContext ctx, long id, SensorDto d) =>
 {
     var u = U(ctx); if (!u.Tecnico) return SoloTec();
     var e = d.Validar(); if (e != null) return Err(e);
-    if (db.Q1<long?>($"SELECT id FROM sensores WHERE fabricante=@f{db.Nocase} AND serie=@s{db.Nocase} AND id<>@id", new { f = d.Fabricante, s = d.Serie, id }) != null)
-        return Err($"Ya existe otro sensor {d.Fabricante} con la serie {d.Serie}.", 409);
+    if (d.Serie != null && db.Q1<long?>($"SELECT id FROM sensores WHERE (fabricante=@f{db.Nocase} OR (fabricante IS NULL AND @f IS NULL)) AND serie=@s{db.Nocase} AND id<>@id", new { f = d.Fabricante, s = d.Serie, id }) != null)
+        return Err($"Ya existe otro sensor {d.Fabricante ?? "sin marca"} con la serie {d.Serie}.", 409);
     var antes = db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).FirstOrDefault();
     if (antes == null) return Err("No existe ese sensor.", 404);
     var p = d.Param(Db.Ahora(), u.Cuenta); p.Add("id", id);
@@ -882,6 +883,9 @@ namespace GestorCT
         public string? MaterialVaina { get; set; } public string? Cabezal { get; set; } public double? CableM { get; set; } public double? RCableOhm { get; set; }
         public double? RangoMin { get; set; } public double? RangoMax { get; set; } public string? Notas { get; set; }
         public static readonly string[] Tipos = ["RTD", "TERMOPAR", "TRANSMISOR", "CARATULA"];
+        // «NA», «N/A», «NA1», «S/N», «-», «Genérico»…: el dato no existe.
+        public static string? SinRelleno(string? s) =>
+            s == null || System.Text.RegularExpressions.Regex.IsMatch(s.Trim(), @"^(N\.?\s*/?\s*A\.?\d*|S\s*/?\s*N|-+|—|gen[eé]rico|no\s+aplica|sin\s+(serie|marca|modelo))$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? null : s;
         public string? Validar()
         {
             static string? T(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > max ? s[..max] : s; }
@@ -892,9 +896,10 @@ namespace GestorCT
             DiametroMm = LongitudMm = InsercionMm = null;
             if (new[] { R0, CableM, RCableOhm, RangoMin, RangoMax }.Any(x => x is double v && !double.IsFinite(v)))
                 return "Hay un valor numérico no válido (NaN o infinito).";
-            if (Serie == null) return "El número de serie es obligatorio (si el sensor no tiene, asígnele una etiqueta interna).";
-            if (Fabricante == null) return "El fabricante es obligatorio.";
-            if (Modelo == null) return "El modelo es obligatorio.";
+            // Marca, modelo y serie son OPCIONALES (versión 6, 30-11-2026): en planta los sensores casi nunca los traen.
+            // Los valores de relleno («NA», «N/A», «Genérico»…) se guardan como vacíos: no identifican nada.
+            Serie = SinRelleno(Serie); Fabricante = SinRelleno(Fabricante); Modelo = SinRelleno(Modelo);
+            if (Serie != null && Serie.StartsWith("GEN-", StringComparison.OrdinalIgnoreCase)) Serie = null;
             if (Tipo == null || !Tipos.Contains(Tipo)) return "Tipo de sensor no válido (RTD, TERMOPAR, TRANSMISOR o CARATULA).";
             if (Tipo == "RTD")
             {
@@ -1030,7 +1035,9 @@ namespace GestorCT
         public string Lim(string n) => Sql ? $" OFFSET 0 ROWS FETCH NEXT {n} ROWS ONLY" : $" LIMIT {n}";   // siempre después de ORDER BY
         public string Nocase => Sql ? "" : " COLLATE NOCASE";    // en SQL Server, fabricante y serie ya usan la intercalación de la base (sin mayúsculas)
         string IdNuevo => Sql ? "; SELECT CAST(SCOPE_IDENTITY() AS bigint);" : "; SELECT last_insert_rowid();";
-        string SensorModelo => Sql ? "s.fabricante + ' ' + s.modelo" : "s.fabricante || ' ' || s.modelo";   // NULL si falta el sensor, en los dos
+        // «Marca modelo» del sensor; marca y modelo son opcionales (desde la versión 6). NULL si falta el sensor o los dos datos.
+        string SensorModelo => Sql ? "NULLIF(LTRIM(RTRIM(COALESCE(s.fabricante + ' ', '') + COALESCE(s.modelo, ''))), '')"
+            : "NULLIF(TRIM(COALESCE(s.fabricante || ' ', '') || COALESCE(s.modelo, '')), '')";
         /* INSERT de una fila con id automático; devuelve el id. */
         public long Insertar(string sql, object? p) { lock (wlock) { using var c = Open(); return c.ExecuteScalar<long>(sql + IdNuevo, p); } }
         // SQL Server no guarda NaN ni infinito; SQLite convertía NaN en NULL. Se guardan como NULL en los dos.
@@ -1046,7 +1053,7 @@ CREATE TABLE IF NOT EXISTS usuarios (cuenta TEXT PRIMARY KEY, nombre TEXT, corre
 CREATE TABLE IF NOT EXISTS tags (tid TEXT PRIMARY KEY, tag TEXT NOT NULL, nombre_propuesto TEXT, central TEXT, descripcion TEXT, unidad TEXT,
   min_eu REAL, max_eu REAL, estado_gestor TEXT, baja INTEGER NOT NULL DEFAULT 0, en_alcance INTEGER NOT NULL DEFAULT 1,
   aplica INTEGER NOT NULL DEFAULT 1, motivo_no_aplica TEXT, sincronizado TEXT);
-CREATE TABLE IF NOT EXISTS sensores (id INTEGER PRIMARY KEY, serie TEXT NOT NULL, tipo TEXT NOT NULL, elemento TEXT, fabricante TEXT NOT NULL, modelo TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS sensores (id INTEGER PRIMARY KEY, serie TEXT, tipo TEXT NOT NULL, elemento TEXT, fabricante TEXT, modelo TEXT,
   r0 REAL, hilos INTEGER, clase TEXT, diametro_mm REAL, longitud_mm REAL, insercion_mm REAL, material_vaina TEXT, cabezal TEXT, cable_m REAL, r_cable_ohm REAL,
   rango_min REAL, rango_max REAL, notas TEXT, creado TEXT, creado_por TEXT, modificado TEXT, modificado_por TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sensor_serie ON sensores (fabricante COLLATE NOCASE, serie COLLATE NOCASE);
@@ -1180,7 +1187,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 var ya = c.QueryFirstOrDefault<long?>("SELECT id FROM instalaciones WHERE tid=@t AND sensor_id=@s AND hasta IS NULL", new { t = tid, s = sensorId }, tx);
                 if (ya != null) return (ya.Value, null);
                 var ahora = Ahora();
-                var serie = c.ExecuteScalar<string>("SELECT serie FROM sensores WHERE id=@s", new { s = sensorId }, tx);
+                var serie = c.ExecuteScalar<string?>("SELECT serie FROM sensores WHERE id=@s", new { s = sensorId }, tx) ?? $"n.º {sensorId} (sin serie)";
                 c.Execute("UPDATE instalaciones SET hasta=@h, motivo_retiro=@m WHERE tid=@t AND hasta IS NULL", new { h = ahora, m = "Reemplazado por el sensor " + serie, t = tid }, tx);
                 c.Execute("UPDATE instalaciones SET hasta=@h, motivo_retiro=@m WHERE sensor_id=@s AND hasta IS NULL", new { h = ahora, m = "Trasladado a " + tid, s = sensorId }, tx);
                 var id = c.ExecuteScalar<long>("INSERT INTO instalaciones (tid, sensor_id, desde, motivo, por) VALUES (@t,@s,@d,@m,@p)" + IdNuevo,
@@ -1217,7 +1224,14 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         public static string? ClaseEvaluada(string? c) => c == "NA" ? "C" : c;   // clase NA (no aplica): se evalúa como clase C (decisión del usuario, 28-11-2026)
         static double? Dbl(object? v) => v == null || v is DBNull ? null : Convert.ToDouble(v, CultureInfo.InvariantCulture);
         static long? Lng(object? v) => v == null || v is DBNull ? null : Convert.ToInt64(v, CultureInfo.InvariantCulture);
-        string? DescSensor(long id) => Q("SELECT fabricante, modelo, serie FROM sensores WHERE id=@id", new { id }).FirstOrDefault() is { } s ? $"{s["fabricante"]} {s["modelo"]} · serie {s["serie"]}" : null;
+        string? DescSensor(long id) => Q("SELECT fabricante, modelo, serie FROM sensores WHERE id=@id", new { id }).FirstOrDefault() is { } s ? TextoSensor(s, id) : null;
+        // «Marca modelo · serie X», con «sin serie» y sin la marca/modelo si faltan (desde la versión 6 son opcionales).
+        public static string TextoSensor(IDictionary<string, object?> s, long id)
+        {
+            string? V(string k) => s.TryGetValue(k, out var v) && v is not null and not DBNull && v.ToString()!.Trim() is { Length: > 0 } x ? x : null;
+            var nombre = string.Join(' ', new[] { V("fabricante"), V("modelo") }.Where(x => x != null));
+            return $"{(nombre.Length > 0 ? nombre : "sensor n.º " + id)} · {(V("serie") is string se ? "serie " + se : "sin serie")}";
+        }
 
         /* Cómo quedaría la prueba con el objetivo (no escribe nada). Lanza ArgumentException si el objetivo no es válido. */
         public CalculoCorreccion CalcularCorreccion(string id, ObjetivoCorreccion o, string motivo)
@@ -1645,9 +1659,10 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             if (p.Formato < 2 && p.Ficha == null) return (null, null, fotos);
             var f = p.Ficha;
             if (f == null) return ("Falta la ficha del sensor (inspección, observaciones y foto). Prepare la prueba desde la Estación.", null, fotos);
-            var serie = p.Sensor is JsonElement s && s.ValueKind == JsonValueKind.Object && s.TryGetProperty("serie", out var sv) ? sv.GetString() ?? "" : "";
-            if (serie.StartsWith("GEN-", StringComparison.OrdinalIgnoreCase)) return ($"El sensor tiene una serie genérica ({serie}): registre los datos reales del sensor antes de la prueba.", null, fotos);
-            if (!f.SerieConfirmada) return ("La ficha no confirma que la serie del sensor físico coincide con la registrada.", null, fotos);
+            // La serie es opcional (versión 6): solo si el sensor tiene una se exige confirmarla en el sensor físico.
+            var serie = p.Sensor is JsonElement s && s.ValueKind == JsonValueKind.Object && s.TryGetProperty("serie", out var sv) && sv.ValueKind == JsonValueKind.String ? sv.GetString() ?? "" : "";
+            var conSerie = SensorDto.SinRelleno(serie.Trim()) is { Length: > 0 } serieReal && !serieReal.StartsWith("GEN-", StringComparison.OrdinalIgnoreCase);
+            if (conSerie && !f.SerieConfirmada) return ("La ficha no confirma que la serie del sensor físico coincide con la registrada.", null, fotos);
             var obs = (f.Observaciones ?? "").Trim();
             if (obs.Length < 3) return ("La ficha del sensor no tiene observaciones.", null, fotos);
             var rev = f.Revision ?? new();

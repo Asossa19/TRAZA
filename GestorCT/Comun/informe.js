@@ -157,7 +157,7 @@
           ['Central', esc(ex.central || '')], ['Descripción', esc(ex.descripcion || '')], ['Técnico', esc(ex.tecnico || '')],
           ['Ronda', pq.fuera_ronda ? `<b>Fuera de ronda</b>${pq.motivo_fuera_ronda ? ' · ' + esc(pq.motivo_fuera_ronda) : ''}` : esc(ex.ronda || '')],
           ['Inicio · fin', `${fecha(pq.inicio)} → ${fecha(pq.fin)}${dur ? ` (${hms(dur)})` : ''}`], ['Terminación', esc(pq.terminacion || '')]])}</dl>
-        <dl>${kv([['Sensor', `${esc(s.fabricante || '')} ${esc(s.modelo || '')}`], ['Serie', `<span class="ict-mono">${esc(s.serie || '')}</span>`],
+        <dl>${kv([['Sensor', esc([s.fabricante, s.modelo].filter(Boolean).join(' ') || 'Sin marca ni modelo')], ['Serie', s.serie ? `<span class="ict-mono">${esc(s.serie)}</span>` : '<span class="ict-tenue">sin serie</span>'],
           ['Elemento', `${esc(s.elemento || s.tipo || '')}${s.hilos ? ` · ${s.hilos} hilos` : ''}${num(s.r_cable_ohm) ? ` · R cable ${f(s.r_cable_ohm, 3)} Ω` : ''}`],
           ['Patrón', `${esc([eq.fabricante, eq.modelo].filter(Boolean).join(' '))} serie ${esc(eq.serie || '—')}`], ['Referencia CH1', esc(eq.sonda_ref || '')],
           ['U referencia', num(eq.incert_ref_k2_c) !== null ? `±${f(eq.incert_ref_k2_c, 3)} °C (k=2)` : ''], ['Estación', `${esc(pq.estacion || '')}${pq.version_estacion ? ' · v' + esc(pq.version_estacion) : ''}`]])}</dl>

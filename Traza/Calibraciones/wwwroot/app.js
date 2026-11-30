@@ -269,8 +269,8 @@ async function tag(v, [tid]) {
           : `<dt>No se calibra</dt><dd>${esc(t.motivo_no_aplica)}</dd>`}
       </dl></section>
       <section class="tarjeta"><h3>Sensor instalado</h3>${actual ? `<dl class="kv">
-          <dt>Sensor</dt><dd><a href="#/sensor/${actual.sensor_id}">${esc(actual.fabricante)} ${esc(actual.modelo)}</a></dd>
-          <dt>Serie</dt><dd class="mono">${esc(actual.serie)}</dd><dt>Tipo</dt><dd>${esc(TIPO_SENSOR[actual.tipo] || actual.tipo)} ${esc(actual.elemento || '')} ${actual.clase ? '· clase ' + esc(actual.clase) : ''}</dd>
+          <dt>Sensor</dt><dd><a href="#/sensor/${actual.sensor_id}">${esc(nombreSensor(actual))}</a></dd>
+          <dt>Serie</dt><dd class="mono">${serieTxt(actual)}</dd><dt>Tipo</dt><dd>${esc(TIPO_SENSOR[actual.tipo] || actual.tipo)} ${esc(actual.elemento || '')} ${actual.clase ? '· clase ' + esc(actual.clase) : ''}</dd>
           <dt>Desde</dt><dd>${fFecha(actual.desde)} · ${esc(actual.por_nombre || actual.por)}</dd></dl>`
         : '<div class="aviso warn">Este tag todavía no tiene un sensor registrado. Se registra desde la Estación, antes de la primera prueba.</div>'}
         ${YO.tecnico ? `<div class="acciones"><button id="btnInstalar">${actual ? 'Cambiar sensor' : 'Registrar sensor'}</button>${actual ? '<button id="btnRetirar" class="peligro">Retirar sensor</button>' : ''}</div>` : ''}
@@ -284,7 +284,7 @@ async function tag(v, [tid]) {
     <section class="tarjeta"><h3>Historial de sensores en este tag</h3>${d.instalaciones.length ? `<div class="tabla-env"><table>
       <thead><tr><th>Desde</th><th>Hasta</th><th>Sensor</th><th>Serie</th><th>Motivo</th><th>Registró</th></tr></thead><tbody>
       ${d.instalaciones.map(i => `<tr class="clic" data-ir="#/sensor/${i.sensor_id}"><td>${fFecha(i.desde)}</td><td>${i.hasta ? fFecha(i.hasta) : chip('al_dia', 'Instalado')}</td>
-        <td>${esc(i.fabricante)} ${esc(i.modelo)}</td><td class="mono">${esc(i.serie)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="sub">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td><td>${esc(i.por_nombre || i.por)}</td></tr>`).join('')}
+        <td>${esc(nombreSensor(i))}</td><td class="mono">${serieTxt(i)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="sub">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td><td>${esc(i.por_nombre || i.por)}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="vacio">Sin registros.</div>'}</section>`;
   clicFilas(v);
   // Gráficas de la última prueba (la más reciente, cualquiera sea su estado), con el mismo dibujo del informe.
@@ -299,7 +299,7 @@ async function tag(v, [tid]) {
     : api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: true } }).then(navegar).catch(e => toast(e.message, true));
   const bi = $('#btnInstalar'); if (bi) bi.onclick = () => elegirSensor(t);
   const br = $('#btnRetirar');
-  if (br) br.onclick = () => dialogo('Retirar el sensor del tag', `<p class="sub">El sensor ${esc(actual.serie)} queda libre (sin tag). Su historial se conserva.</p>
+  if (br) br.onclick = () => dialogo('Retirar el sensor del tag', `<p class="sub">El sensor ${esc(nombreSensor(actual))} (${actual.serie ? 'serie ' + esc(actual.serie) : 'sin serie'}) queda libre (sin tag). Su historial se conserva.</p>
       <label class="obligatorio">Motivo<input name="motivo" required minlength="3" maxlength="200" placeholder="Dañado, enviado a reparación…"></label>`,
     { ok: 'Retirar', alGuardar: async fd => { await api(`api/instalaciones/${actual.id}/retirar`, { json: { motivo: fd.get('motivo') } }); navegar(); } });
 }
@@ -309,7 +309,7 @@ async function elegirSensor(t) {
   dialogo(`Sensor para ${t.tag}`, `
     <p class="sub">Elija un sensor ya registrado que esté libre, o registre uno nuevo con sus datos físicos.</p>
     <label>Sensor libre<select name="sensor"><option value="">— Registrar uno nuevo —</option>
-      ${libres.map(s => `<option value="${s.id}">${esc(s.fabricante)} ${esc(s.modelo)} · ${esc(s.serie)}</option>`).join('')}</select></label>
+      ${libres.map(s => `<option value="${s.id}">${esc(nombreSensor(s))} · ${esc(s.serie || 'sin serie')} (n.º ${s.id})</option>`).join('')}</select></label>
     <label>Motivo del cambio<input name="motivo" maxlength="200" placeholder="Alta inicial, reemplazo por falla…"></label>`, {
     ok: 'Continuar', alGuardar: async fd => {
       const sid = fd.get('sensor'), motivo = fd.get('motivo');
@@ -329,8 +329,12 @@ const SUGERENCIAS = {
   mat: ['Acero inoxidable 316', 'Acero inoxidable 304', 'Inconel 600', 'Latón', 'NA'],
   cab: ['Cabezal DIN B (aluminio)', 'Cabezal DIN A', 'Cabezal miniatura (MA)', 'Sin cabezal: cable de 3 conductores', 'Sin cabezal: cable de 4 conductores', 'Conector', 'NA']
 };
-const conPulg = v => v == null || v === '' ? '' : /^na$/i.test(String(v)) ? 'NA' : `${v} pulg`;const CAMPOS_SENSOR = [
-  ['Identificación', [['tipo', 'Tipo', 'sel', true], ['elemento', 'Elemento (Pt100, K…)'], ['fabricante', 'Fabricante', 't', true], ['modelo', 'Modelo', 't', true], ['serie', 'N.º de serie', 't', true]]],
+const conPulg = v => v == null || v === '' ? '' : /^na$/i.test(String(v)) ? 'NA' : `${v} pulg`;
+// Marca, modelo y serie son OPCIONALES desde el 30-11-2026 (en planta casi nunca se encuentran): el seguimiento es por tag.
+const nombreSensor = s => [s?.fabricante, s?.modelo].filter(Boolean).join(' ') || (s?.elemento ? `${s.elemento} sin marca ni modelo` : 'Sensor sin marca ni modelo');
+const serieTxt = s => s?.serie ? esc(s.serie) : '<span class="tenue">sin serie</span>';
+const CAMPOS_SENSOR = [
+  ['Identificación', [['tipo', 'Tipo', 'sel', true], ['elemento', 'Elemento (Pt100, K…)'], ['fabricante', 'Fabricante (si se conoce)'], ['modelo', 'Modelo (si se conoce)'], ['serie', 'N.º de serie (si el sensor la trae)']]],
   ['Eléctrico (RTD)', [['r0', 'R0 (Ω)', 'r0', true], ['hilos', 'Hilos', 'hilos', true], ['clase', 'Clase IEC 60751', 'clase', true], ['r_cable_ohm', 'R de cable (Ω)', 'n'], ['cable_m', 'Largo del cable (m)', 'n']]],
   ['Dimensiones', [['diametro_vaina_mm', 'Diámetro de vaina (mm)', 'mm'], ['longitud_pulg', 'Longitud total (pulg)', 'pulg'], ['insercion_pulg', 'Long. de inserción en la funda (pulg)', 'pulg'], ['material_vaina', 'Material de la vaina/funda', 'mat'], ['cabezal', 'Cabezal / conexión', 'cab']]],
   ['Operación', [['rango_min', 'Rango mín. (°C)', 'n'], ['rango_max', 'Rango máx. (°C)', 'n']]]];
@@ -363,18 +367,18 @@ function formSensor(s, despues) {
 async function sensores(v, _, prm) {
   const lista = await api('api/sensores?' + new URLSearchParams({ q: prm.q || '' }));
   const porTipo = prm.vista !== 'todos';
-  const filaSensor = s => `<tr class="clic" data-ir="#/sensor/${s.id}"><td>${esc(s.fabricante)} ${esc(s.modelo)}</td><td class="mono">${esc(s.serie)}</td><td>${esc(s.elemento || s.tipo)}${s.hilos ? ` · ${s.hilos} hilos` : ''}</td>
+  const filaSensor = s => `<tr class="clic" data-ir="#/sensor/${s.id}"><td>${esc(nombreSensor(s))}</td><td class="mono">${serieTxt(s)}</td><td>${esc(s.elemento || s.tipo)}${s.hilos ? ` · ${s.hilos} hilos` : ''}</td>
       <td>${esc(s.clase || '—')}</td><td>${s.tid ? `<span class="mono">${esc(s.tag)}</span><div class="sub">${esc(s.central)}</div>` : chip('sin_prueba', 'Libre')}</td><td>${fFecha(s.modificado)}</td></tr>`;
   // Por tipo: fabricante + modelo + elemento + hilos + clase. Cada tipo se despliega para ver sus sensores.
   const grupos = [...lista.reduce((m, s) => { const k = [s.fabricante, s.modelo, s.elemento || s.tipo, s.hilos, s.clase].join('|'); (m.get(k) || m.set(k, []).get(k)).push(s); return m; }, new Map()).values()]
-    .sort((a, b) => b.length - a.length || `${a[0].fabricante} ${a[0].modelo}`.localeCompare(`${b[0].fabricante} ${b[0].modelo}`));
+    .sort((a, b) => b.length - a.length || nombreSensor(a[0]).localeCompare(nombreSensor(b[0])));
   const tablaTipos = grupos.map((g, i) => {
     const s0 = g[0], inst = g.filter(s => s.tid), centrales = [...new Set(inst.map(s => s.central))].sort();
-    return `<tr class="clic grupo" data-grupo="${i}"><td><span class="flecha-grupo">▸</span> <b>${esc(s0.fabricante)} ${esc(s0.modelo)}</b></td>
+    return `<tr class="clic grupo" data-grupo="${i}"><td><span class="flecha-grupo">▸</span> <b>${esc(nombreSensor(s0))}</b></td>
         <td>${esc(s0.elemento || TIPO_SENSOR[s0.tipo] || s0.tipo)}${s0.hilos ? ` · ${s0.hilos} hilos` : ''}</td><td>${esc(s0.clase || '—')}</td>
         <td class="num"><b>${g.length}</b></td><td class="num">${inst.length}</td><td class="num">${g.length - inst.length || ''}</td><td class="sub">${centrales.map(esc).join(', ') || '—'}</td></tr>
       <tr class="detalle-grupo" data-detalle="${i}" hidden><td colspan="7"><table><thead><tr><th>Serie</th><th>Instalado en</th><th>Central</th><th>Modificado</th></tr></thead>
-        <tbody>${g.map(s => `<tr class="clic" data-ir="#/sensor/${s.id}"><td class="mono">${esc(s.serie)}</td>
+        <tbody>${g.map(s => `<tr class="clic" data-ir="#/sensor/${s.id}"><td class="mono">${serieTxt(s)}</td>
           <td>${s.tid ? `<span class="mono">${esc(s.tag)}</span>` : chip('sin_prueba', 'Libre')}</td><td>${esc(s.central || '')}</td><td>${fFecha(s.modificado)}</td></tr>`).join('')}</tbody></table></td></tr>`;
   }).join('');
   v.innerHTML = `<div class="cabecera"><h2>Sensores</h2>${YO.tecnico ? '<button class="primario" id="btnNuevo">Nuevo sensor</button>' : ''}</div>
@@ -399,9 +403,9 @@ async function sensor(v, [id]) {
   const d = await api('api/sensores/' + id);
   const s = d.sensor;
   const dd = (k, t, u = '') => s[k] != null && s[k] !== '' ? `<dt>${t}</dt><dd>${esc(s[k])}${u}</dd>` : '';
-  tituloVista = `Sensor ${s.serie}`;
+  tituloVista = `Sensor ${s.serie || 'n.º ' + s.id}`;
   v.innerHTML = `${migas('#/sensores', 'Sensores')}
-    <div class="cabecera"><h2>${esc(s.fabricante)} ${esc(s.modelo)} · <span class="mono">${esc(s.serie)}</span></h2>${YO.tecnico ? '<button id="btnEditar">Editar datos</button>' : ''}</div>
+    <div class="cabecera"><h2>${esc(nombreSensor(s))} · <span class="mono">${serieTxt(s)}</span></h2>${YO.tecnico ? '<button id="btnEditar">Editar datos</button>' : ''}</div>
     <div class="rejilla">
       <section class="tarjeta"><h3>Datos del sensor</h3><dl class="kv">
         <dt>Tipo</dt><dd>${esc(TIPO_SENSOR[s.tipo] || s.tipo)}</dd>${dd('elemento', 'Elemento')}${dd('r0', 'R0', ' Ω')}${dd('hilos', 'Hilos')}${dd('clase', 'Clase IEC 60751')}
@@ -597,7 +601,7 @@ async function corregir(v, [id]) {
           <div class="form" style="margin-top:8px">
             <div class="ancho"><b>¿Se cambió el sensor o es el mismo que tenía el tag?</b>
               ${[['mismo', 'Es el mismo sensor'], ['cambiado', 'Se cambió por otro']].map(([x, t]) => `<label class="check"><input type="radio" name="sensorCambio" value="${x}" ${val('sensorCambio', f0.sensor_cambiado == null ? '' : f0.sensor_cambiado ? 'cambiado' : 'mismo') === x ? 'checked' : ''}> ${t}</label>`).join('')}</div>
-            <label class="check ancho"><input type="checkbox" name="serieOk" ${val('serieOk', !!f0.serie_confirmada) ? 'checked' : ''}> Se verificó en el sensor físico que su serie es la de arriba</label>
+            <label class="check ancho"><input type="checkbox" name="serieOk" ${val('serieOk', !!f0.serie_confirmada) ? 'checked' : ''}> Se verificó en el sensor físico que su serie es la de arriba <span class="sub">(solo si el sensor trae serie)</span></label>
             <label class="check ancho"><input type="checkbox" name="dimOk" ${val('dimOk', !!f0.dimensiones_confirmadas) ? 'checked' : ''}> Las dimensiones corresponden al sensor</label></div></section>
         <section class="tarjeta"><h3>2 · Inspección del sensor</h3>
           <div class="sub">Fotos de la prueba (no se pueden quitar: son evidencia)</div>
