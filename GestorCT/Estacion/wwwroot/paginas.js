@@ -260,8 +260,8 @@ function tablaTagsCorta(ts, conBoton, unidadDe = null) {
   // Vienen de una sola unidad (la pestaña elegida); al buscar, de todas, y cada fila muestra su unidad (unidadDe: tid → título).
   // Correcciones (igual que «Mis pruebas»): «corregida · antes: …», Rev. N y «Corrección por aprobar»; y, en el tag original,
   // a qué tag se pasó su prueba.
-  // En una segunda línea, debajo del estado, para no ensanchar la columna.
-  const corr = t => t.rev > 0 || t.corrPendiente ? `<div class="corr-ronda">${t.rev > 0 ? `<span class="pill">Rev. ${t.rev}</span>` : ''}${t.corrPendiente ? ' <span class="pill warn">Corrección por aprobar</span>' : ''}</div>` : '';
+  // Texto corto debajo del estado (sin más pastillas, para que la columna quede ordenada): «Rev. 1 · corrección por aprobar».
+  const corr = t => t.rev > 0 || t.corrPendiente ? `<div class="corr-ronda">${[t.rev > 0 && `Rev. ${t.rev}`, t.corrPendiente && '<span class="corr-pend">corrección por aprobar</span>'].filter(Boolean).join(' · ')}</div>` : '';
   const notaCorr = t => `${t.antes ? `<div class="nota">corregida · antes: ${esc(t.antes)}</div>` : ''}${t.movida && !t.hecho ? `<div class="nota">su prueba del ${fechaCorta(t.movida.inicio)} se corrigió a ${esc(t.movida.a)}</div>` : ''}`;
   return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div>${notaCorr(t)}</td>
     <td>${t.sensor_serie ? `<span class="mono">${esc(t.sensor_serie)}</span>` : '<span class="no">sin sensor</span>'}</td>
