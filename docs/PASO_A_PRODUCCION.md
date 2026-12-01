@@ -322,3 +322,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `app.js?v=35` y `estilos.css?v=16`; en el informe real de CHOCO2_U1_CEG_RH_TEMP_METAL la foto abre en el visor (1600 × 720). TRAZA sigue con el PID 48516 (sin interrupción) |
 
 **Vuelta atrás:** copiar de vuelta los 3 archivos de `respaldo_publicacion_traza_20261130_1759_web_ct` a `publicar\ct\wwwroot` (sin reiniciar).
+
+## Arranque automático al iniciar sesión · 01-12-2026, 08:05 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | La PC se reinició (Windows, 07:41) y ni TRAZA ni la Estación volvieron a arrancar. Se levantaron a mano: TRAZA PID 41404 (`arrancar.ps1`) |
+| 1 | `produccion\instalar_arranque.ps1` creó dos tareas en `\TRAZA\` del Programador de tareas, al iniciar sesión `COOPELESCA\asossa`, sin límite de tiempo: **«TRAZA · Portal 5080»** (`arrancar.ps1` oculto, 1 min de espera) y **«TRAZA · Estación 5081»** (`arrancar_estacion.ps1` en ventana minimizada titulada «Estacion 5081 (TRAZA)», 2 min de espera, con `Pozo__Datos` de siempre). Sin contraseña ni administrador |
+| 2 | Prueba con todo corriendo: las dos tareas no cambiaron nada (mismos PID; la del portal termina con 0x1 porque `arrancar.ps1` avisa «puerto ocupado», es lo esperado). Prueba en frío de la Estación: detenida (sin prueba en curso) y levantada por su tarea, con sus 5 pruebas locales |
+
+**Cómo se maneja ahora:** la Estación corre en la ventana minimizada «Estacion 5081 (TRAZA)»; cerrarla la detiene (nunca durante una prueba). Para reiniciarla: cerrar esa ventana (o detener `GestorCT.Estacion.exe`) y `Start-ScheduledTask -TaskPath '\TRAZA\' -TaskName 'TRAZA · Estación 5081'`. Quitar el arranque automático: `instalar_arranque.ps1 -Quitar`.
