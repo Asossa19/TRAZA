@@ -354,3 +354,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `informe.js?v=16` e `informe_ronda.js?v=5`; `/api/rondas/1/informe` trae `firma` (vacía: CHOCO2 2026-S2 está abierta). Estación: sirve `informe.js?v=13` desde la rama sin reiniciar. Los informes individuales ya archivados no cambian |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `953ace2` y arrancar; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot\index.html` a ese commit.
+## Publicación · encabezado de tablas legible y firma del ingeniero según quien inicia sesión · 01-12-2026, 12:54 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | `informe.js`: encabezado de las tablas con fondo claro y texto oscuro propios (no hereda el tema oscuro de la página). Informe general de ronda: firma el administrador que lo abre o descarga (un técnico, sin nombre); la copia archivada lleva a quien cerró la ronda; la fecha siempre llena (emisión o cierre). Commits `9c5171d` y `bc7cb06` |
+| 1 | Probado con datos de ejemplo (encabezado sobre fondo oscuro; firma: administrador, técnico, sin datos, copia archivada). Estación sin barrido, pozo desconectado |
+| 2 | `detener.ps1 -Que traza` (PID 25976), `publicar.ps1` con la rama `portal` en el commit `bc7cb06` y `arrancar.ps1`. **TRAZA en producción, PID 38196.** Sin cambios de esquema |
+| 3 | Verificación: `/ct` sirve `informe.js?v=17` e `informe_ronda.js?v=6`; `/api/rondas/1/informe` trae la firma del usuario que consulta. Estación: `informe.js?v=14` desde la rama, sin reiniciar |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `2f10481` y arrancar; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot\index.html` a ese commit.
