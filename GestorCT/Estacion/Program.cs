@@ -469,6 +469,9 @@ public class EstadoBarrido
     public DateTime? InicioRegistro { get; set; }
     public double RegistroS { get; set; }
     public List<ResultadoPunto> Resultados { get; set; } = [];
+    // Revisión de la referencia (CH1): avisos al iniciar (configuración del 9143) y de los puntos donde se separó del bloque.
+    public List<string> AvisosReferencia { get; set; } = [];
+    public double?[]? CoefReferencia { get; set; }      // R0, α, δ, β que tenía cargados el 9143 (solo con CVD)
     public ConfigBarrido? Config { get; set; }
     public PerfilSensor? Sensor { get; set; }            // sensor con el que se hizo la prueba
     public Trabajo? Trabajo { get; set; }                // tag y sensor del servidor (Gestor CT)
@@ -554,6 +557,8 @@ public class ConfigSim
     public double BloqueHisteresisC { get; set; } = 0;
     public double GradAxial350C { get; set; } = 0;
     // Fallas
+    // Referencia mal configurada como el 28-11-2026: el 9143 en ITS-90 (I90) con una Pt100 común lee ~1,95 % de menos (se ve al reconectar).
+    public bool ReferenciaI90 { get; set; }
     public bool FallaSensorAbierto { get; set; }
     public bool FallaComunicacion { get; set; }
 
@@ -658,8 +663,8 @@ public sealed class Simulador(Func<ConfigSim> cfg) : ITransporte
 
     // Lecturas de los canales según el modelo de error configurado.
     // La referencia mide el bloque REAL; si el operador la sube, mide el gradiente axial (proporcional a T − ambiente y a la altura).
-    double RefC(ConfigSim c) => refT + c.RefOffsetC - c.RefInmersionPct / 100 * (refT - c.AmbienteC)
-                                + c.GradAxial350C * (refT - c.AmbienteC) / (350 - c.AmbienteC) * posRefMm / 40 + Ruido(c.RuidoRefC);
+    double RefC(ConfigSim c) => (refT + c.RefOffsetC - c.RefInmersionPct / 100 * (refT - c.AmbienteC)
+                                + c.GradAxial350C * (refT - c.AmbienteC) / (350 - c.AmbienteC) * posRefMm / 40) * (c.ReferenciaI90 ? 0.9805 : 1) + Ruido(c.RuidoRefC);
     double UutVerdC(ConfigSim c) => uutT - c.UutInmersionPct / 100 * (uutT - c.AmbienteC)
                                      + (tasaC > 1e-4 ? -1 : tasaC < -1e-4 ? 1 : 0) * c.UutHisteresisC / 2;   // retrasa en el sentido del cambio
     double UutR(ConfigSim c)
@@ -695,7 +700,7 @@ public sealed class Simulador(Func<ConfigSim> cfg) : ITransporte
             "SENS1:DATA?" => Pt100.R(RefC(c)).ToString("F4", ci),
             "CALC2:DATA?" => c.FallaSensorAbierto ? Abierto : Pt100.T(UutR(c)).ToString("F2", ci),   // el equipo convierte con PT_A385 estándar
             "SENS2:DATA?" => c.FallaSensorAbierto ? Abierto : UutR(c).ToString("F4", ci),
-            "CALC1:CONV:NAME?" => "CVD",
+            "CALC1:CONV:NAME?" => c.ReferenciaI90 ? "I90" : "CVD",
             "CALC1:CONV:SNUM?" => "SIM-REF",
             "CALC2:CONV:NAME?" => "PT_A385",
             _ => constantes.TryGetValue(k, out var cv) ? cv : null
@@ -881,6 +886,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         finally { bus.Release(); }
         NuevaSesion();
         Aviso("ok", $"Conectado: {idn} ({(aj.Simulado ? "simulado" : $"{aj.Puerto} {aj.Baudios} bps")})");
+        foreach (var a in refAvisos) Aviso("warn", a);
         Publicar("estado", Estado());
     }
 
@@ -888,9 +894,11 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
     // Un comando no soportado no tiene respuesta (timeout), así que se prueba una vez al conectar y se limpia la cola de errores.
     bool proceso;
     string ch1Conv = "", ch1Serie = "", ch2Conv = "";
+    double ch1R0 = double.NaN, ch1Alfa = double.NaN, ch1Delta = double.NaN, ch1Beta = double.NaN;
+    List<string> refAvisos = [];
     void DetectarCanales(ITransporte t)
     {
-        proceso = false; ch1Conv = ch1Serie = ch2Conv = "";
+        proceso = false; ch1Conv = ch1Serie = ch2Conv = ""; ch1R0 = ch1Alfa = ch1Delta = ch1Beta = double.NaN;
         try
         {
             proceso = !double.IsNaN(Num(t.Consultar("CALC2:DATA?")));
@@ -899,11 +907,36 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 ch1Conv = t.Consultar("CALC1:CONV:NAME?");
                 ch1Serie = t.Consultar("CALC1:CONV:SNUM?");
                 ch2Conv = t.Consultar("CALC2:CONV:NAME?");
+                if (ch1Conv.Trim().Equals("CVD", StringComparison.OrdinalIgnoreCase))
+                {
+                    ch1R0 = Num(t.Consultar("CALC1:CONV:PAR:VAL? R0")); ch1Alfa = Num(t.Consultar("CALC1:CONV:PAR:VAL? AL"));
+                    ch1Delta = Num(t.Consultar("CALC1:CONV:PAR:VAL? DE")); ch1Beta = Num(t.Consultar("CALC1:CONV:PAR:VAL? BE"));
+                }
             }
         }
         catch (TimeoutException) { }
         try { for (var i = 0; i < 5 && !t.Consultar("SYST:ERR?").StartsWith("0"); i++) { } } catch (TimeoutException) { }
+        refAvisos = proceso ? RevisarReferencia(ch1Conv, ch1R0, ch1Alfa) : [];
     }
+
+    /* Revisión de la sonda de referencia (CH1) al conectar. El 28-11-2026 el 9143 estaba en ITS-90 (I90) con una sonda
+       Pt100 común: la referencia leyó ~2 % de menos (−1,9 °C a 100 °C) y tres sensores salieron «no cumple» sin serlo. */
+    public static List<string> RevisarReferencia(string conv, double r0, double alfa)
+    {
+        var l = new List<string>();
+        var c = (conv ?? "").Trim().ToUpperInvariant();
+        if (c.Contains("I90") || c.Contains("ITS"))
+            l.Add("La referencia (CH1) está en ITS-90 (I90). Esa conversión es para sondas de platino puro; con una sonda Pt100 común lee " +
+                  "alrededor de 2 % de menos (≈ −1,9 °C a 100 °C) y los errores de los sensores salen mal. Si la sonda es Pt100, en el 9143 " +
+                  "(CONFIG. SONDA REFERENCIA) ponga el tipo CVD con los coeficientes de su certificado.");
+        else if (c == "CVD" && double.IsFinite(r0) && double.IsFinite(alfa) && Math.Abs(r0 - 100) < 0.00005 && Math.Abs(alfa - 0.00385055) < 0.00000001)
+            l.Add("La referencia (CH1) usa los coeficientes genéricos de la norma (R0 = 100,0000 Ω, α = 0,00385055), no los del certificado " +
+                  "de la sonda. Puede errar varias décimas de grado y la prueba pierde trazabilidad: cargue en el 9143 los coeficientes del certificado vigente.");
+        return l;
+    }
+    static double? Nn(double v) => double.IsFinite(v) ? v : null;
+    // Referencia − bloque admisible en un punto estable: el doble de la exactitud del bloque (Fluke: ±0,2 °C → 0,4 °C).
+    double UmbralRefBloque => Math.Max(0.3, 2 * aj.ExactitudEquipoC);
 
     public async Task Desconectar()
     {
@@ -1207,13 +1240,15 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         foreach (var p in pts.Append(c.AlTerminar == "consigna" ? c.ConsignaFinal : pts[0]))
             if (p < aj.ConsignaMinC || p > aj.ConsignaMaxC) throw new ArgumentException($"El punto {p} °C está fuera de los límites configurados ({aj.ConsignaMinC}–{aj.ConsignaMaxC} °C).");
         barrido = new EstadoBarrido { Activo = true, Fase = "calentando", Puntos = pts, Config = c, RegistroS = c.RegistroS, Inicio = DateTime.Now, Sensor = SensorActivo,
-            Trabajo = trabajo, Id = Guid.NewGuid().ToString("D") };
+            Trabajo = trabajo, Id = Guid.NewGuid().ToString("D"), AvisosReferencia = [.. refAvisos],
+            CoefReferencia = double.IsFinite(ch1R0) ? [Nn(ch1R0), Nn(ch1Alfa), Nn(ch1Delta), Nn(ch1Beta)] : null };
         archivoBarrido = null;
         NuevaSesion();   // cada prueba arranca con la gráfica limpia y su propio archivo de sesión (el anterior queda en el historial)
         ctsBarrido = new CancellationTokenSource();
         var ct = ctsBarrido.Token;
         _ = Task.Run(() => EjecutarBarrido(c, pts, ct));
         Aviso("info", $"Barrido iniciado: {pts.Length} puntos ({string.Join(" → ", pts.Select(x => x.ToString("0.##", CI)))} °C)");
+        foreach (var a in refAvisos) Aviso("warn", a);
         Publicar("estado", Estado());
     }
 
@@ -1275,6 +1310,14 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 var asS = est.Sensor is { } se ? Asentamiento(grada, x => x.Uut - x.Ref, se.Error, aj.CriterioSensorC, t0) : double.NaN;
                 barrido.Resultados.Add(new ResultadoPunto(i + 1, pts[i], inicio, estable, DateTime.Now, (estable - inicio).TotalSeconds, est, t0, asB, asS));
                 if (!double.IsNaN(asS)) Aviso("info", $"{pts[i]:0.##} °C: Δt de asentamiento — bloque {asB:0} s, error del sensor {asS:0} s; error {est.Sensor!.Error:+0.000;-0.000} °C");
+                // Referencia contra bloque: con el pozo estable no deberían separarse más que la exactitud del bloque.
+                if (est.Sensor is { } sr && double.IsFinite(sr.MediaRef) && double.IsFinite(est.Media) && Math.Abs(sr.MediaRef - est.Media) > UmbralRefBloque)
+                {
+                    var txt = $"{pts[i]:0.##} °C: la referencia (CH1) difiere del bloque {sr.MediaRef - est.Media:+0.00;-0.00} °C (lo esperable es ±{aj.ExactitudEquipoC:0.0#} °C). " +
+                              "Revise la configuración de la sonda de referencia: el error del sensor de este punto puede estar mal.";
+                    if (!barrido.AvisosReferencia.Contains(txt)) barrido.AvisosReferencia.Add(txt);
+                    Aviso("warn", txt);
+                }
                 GuardarResultados();
                 Publicar("estado", Estado());
             }
@@ -1466,7 +1509,8 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
             conectado = tr != null, idn, simulado = aj.Simulado, ajustes = aj, ultima = ult, muestras = n,
             inicioSesion, archivoSesion, corteSoft = double.IsNaN(corteSoft) ? (double?)null : corteSoft,
             corteHard = double.IsNaN(corteHard) ? (double?)null : corteHard, ultimoError, barrido,
-            canales = new { proceso, ch1Conv, ch1Serie, ch2Conv }, sensor = SensorActivo, trabajo, calibracion = cal
+            canales = new { proceso, ch1Conv, ch1Serie, ch2Conv, ch1R0 = Nn(ch1R0), ch1Alfa = Nn(ch1Alfa), ch1Delta = Nn(ch1Delta), ch1Beta = Nn(ch1Beta), refAvisos },
+            sensor = SensorActivo, trabajo, calibracion = cal
         };
     }
 }

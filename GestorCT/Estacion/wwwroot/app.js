@@ -411,6 +411,10 @@ function aplicarEstado(s) {
   document.querySelectorAll('.sensor').forEach(el => el.hidden = !hay);
   $('sCanales').textContent = hay ? `CH1: ${ch.ch1Conv} (serie ${ch.ch1Serie}) · CH2: ${ch.ch2Conv}` : '';
   $('sCanalesBanda').textContent = !s.conectado ? '' : hay ? `Canales: CH1 ${ch.ch1Conv} (serie ${ch.ch1Serie}) · CH2 ${ch.ch2Conv}` : 'Sin electrónica de proceso: solo se mide el bloque.';
+  // Aviso de la referencia: el de la configuración del 9143 y, durante la prueba, los de puntos donde CH1 se separó del bloque.
+  const avR = (s.conectado && hay ? (s.barrido?.activo ? s.barrido.avisosReferencia : ch.refAvisos) : null) || [];
+  $('avisoRef').hidden = !avR.length;
+  $('avisoRef').innerHTML = avR.length ? `<b>⚠ Revise la sonda de referencia (CH1)</b><ul>${avR.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : '';
   $('bandaCfg').disabled = enPrueba;   // toda la banda queda en solo lectura durante la prueba
   if (primera) cargarFormularios(s.ajustes);
   if (!primera) {
@@ -1378,14 +1382,14 @@ let simCfg = null;
 function llenarSim(c) {
   simCfg = c;
   for (const [id, k] of Object.entries(SIM)) $(id).value = c[k];
-  $('sFallaAbierto').checked = c.fallaSensorAbierto; $('sFallaCom').checked = c.fallaComunicacion;
+  $('sFallaAbierto').checked = c.fallaSensorAbierto; $('sFallaCom').checked = c.fallaComunicacion; $('sRefI90').checked = !!c.referenciaI90;
   $('sPreset').value = ['real', 'ideal', 'claseA', 'claseB', 'fuera'].includes(c.preset) ? c.preset : 'personalizado';
   notaSim(); estadoSim();
 }
 function leerSim() {
   const c = { ...simCfg };
   for (const [id, k] of Object.entries(SIM)) c[k] = +$(id).value;
-  c.fallaSensorAbierto = $('sFallaAbierto').checked; c.fallaComunicacion = $('sFallaCom').checked;
+  c.fallaSensorAbierto = $('sFallaAbierto').checked; c.fallaComunicacion = $('sFallaCom').checked; c.referenciaI90 = $('sRefI90').checked;
   c.preset = $('sPreset').value;
   return c;
 }

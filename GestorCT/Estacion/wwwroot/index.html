@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gestor CT · Estación</title>
-<link rel="stylesheet" href="estilos.css?v=ct25">
+<link rel="stylesheet" href="estilos.css?v=ct26">
 </head>
 <body>
 <header class="barra">
@@ -35,6 +35,9 @@
 
 <!-- Qué se va a probar: tag, sensor y ficha. Para cambiar de tag se vuelve a Inicio. La arma paginas.js (pintarFranjaTrabajo). -->
 <div class="franja-trabajo" id="franjaTrabajo"></div>
+
+<!-- Revisión de la sonda de referencia (CH1): configuración del 9143 al conectar y separación referencia − bloque en cada punto. -->
+<div class="aviso-ref" id="avisoRef" role="alert" hidden></div>
 
 <!-- Banda superior: configuración de Prueba, Pozo y Sensor. Durante una prueba se contrae a una barra de estado
      y la configuración queda en solo lectura (fieldset deshabilitado). -->
@@ -336,6 +339,7 @@
         <div class="subtitulo">Fallas</div>
         <label class="check"><input id="sFallaAbierto" type="checkbox"> PT100 desconectado (circuito abierto)</label>
         <label class="check"><input id="sFallaCom" type="checkbox"> Sin comunicación con el pozo</label>
+        <label class="check" title="Como el 28-11-2026: la referencia lee ~2 % de menos. Se nota al volver a conectar el pozo."><input id="sRefI90" type="checkbox"> Referencia en ITS-90 (I90) con una Pt100 común</label>
       </div>
       <div class="botones">
         <button id="btnSimAplicar" class="primario">Aplicar</button>
@@ -451,8 +455,8 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="comun/informe.js?v=15"></script>
-<script src="app.js?v=ct28"></script>
+<script src="comun/informe.js?v=16"></script>
+<script src="app.js?v=ct29"></script>
 <!-- Cámara de la PC para la foto del sensor (Preparar prueba). -->
 <dialog id="dlgCamara" class="modal modal-camara" aria-labelledby="camTitulo">
   <div class="tarjeta-cab"><h2 id="camTitulo">Foto del sensor</h2><label class="filtro-inline" id="camElegir" hidden>Cámara<select id="camSelect"></select></label></div>

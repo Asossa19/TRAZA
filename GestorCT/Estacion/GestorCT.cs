@@ -364,7 +364,8 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
                 inicio = Iso(r.Inicio), estable = Iso(r.Estable), fin = Iso(r.Fin),
                 t_ref = s == null ? null : N(s.MediaRef), t_sen = s == null ? null : N(s.MediaUut), r_sen = s == null ? null : N(s.MediaR),
                 error = s == null ? null : N(s.Error), desv_est = s == null ? null : N(s.DesvEst), u_exp = s == null ? null : N(s.UExpandida),
-                k = s == null ? null : N(s.K), tolerancia = tol is double x ? N(x) : null, cumple, n_muestras = s?.N
+                k = s == null ? null : N(s.K), tolerancia = tol is double x ? N(x) : null, cumple, n_muestras = s?.N,
+                bloque = N(r.Est.Media), ref_menos_bloque = s == null ? null : N(s.MediaRef - r.Est.Media)
             };
         }).ToList();
         var resultado = puntos.Count == 0 || puntos.Any(p => p.cumple == null) ? "sin_veredicto" : puntos.All(p => p.cumple == true) ? "cumple" : "no_cumple";
@@ -380,7 +381,10 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
                 fabricante = idn.Length > 0 ? CultureInfo.CurrentCulture.TextInfo.ToTitleCase(idn[0].Trim().ToLowerInvariant()) : "", modelo = idn.ElementAtOrDefault(1)?.Trim(),
                 serie = idn.ElementAtOrDefault(2)?.Trim(), firmware = idn.ElementAtOrDefault(3)?.Trim(), idn = pc.Idn,
                 sonda_ref = string.IsNullOrEmpty(pc.Ch1Serie) ? null : $"serie {pc.Ch1Serie} ({pc.Ch1Conv})", conversion_ch2 = pc.Ch2Conv,
-                incert_ref_k2_c = pc.Ajustes.IncertReferenciaC, simulado = pc.Simulado
+                incert_ref_k2_c = pc.Ajustes.IncertReferenciaC, simulado = pc.Simulado,
+                // Coeficientes de la referencia en el 9143 y avisos de su revisión (van al informe).
+                coef_ref = b.CoefReferencia is { } cr ? new { r0 = cr[0], alfa = cr[1], delta = cr[2], beta = cr[3] } : null,
+                avisos_ref = b.AvisosReferencia.Count > 0 ? b.AvisosReferencia : null
             },
             config = new
             {
