@@ -384,3 +384,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `app.js?v=37` y `estilos.css?v=17`. TRAZA sigue con el PID 42796 (sin interrupción) |
 
 **Vuelta atrás:** copiar de vuelta los 3 archivos de `respaldo_publicacion_traza_20261201_1309_flechas` a `publicar\ct\wwwroot` (sin reiniciar).
+## Publicación · informe 1.4 sin la gráfica «Error del sensor en cada punto» (solo archivos web, sin reiniciar) · 01-12-2026, 13:18 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Decisión del responsable: la gráfica por punto (eje de temperatura) confundía con la del error en el tiempo (orden distinto, sin rótulos P1…P4). Se quita del informe y de la vista compacta; los valores siguen en «Resultados por punto». Commit `ac90140` |
+| 1 | Revisado con datos de ejemplo: el informe queda con «Temperaturas», «Error del sensor durante la prueba», «Resultados por punto», observaciones y revisión |
+| 2 | Copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_1318_sin_grafica_punto\`; copiados `publicar\comun\informe.js` y `publicar\ct\wwwroot\index.html` (`informe.js?v=18`). Estación: sirve la rama `portal` directamente (`informe.js?v=15`). Ninguno se reinició (TRAZA sigue con el PID 42796) |
+| 3 | Verificación: portal y Estación sirven `informe.js` 1.4 sin la gráfica. Los informes ya archivados de pruebas aprobadas no cambian |
+
+**Vuelta atrás:** copiar de vuelta los 2 archivos de `respaldo_publicacion_traza_20261201_1318_sin_grafica_punto` al portal publicado; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot\index.html` al commit `57b68da`.
