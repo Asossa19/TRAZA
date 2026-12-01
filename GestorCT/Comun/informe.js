@@ -175,7 +175,7 @@
           <div class="ict-res-det">Clase ${esc(pq.clase_objetivo || '—')} · IEC 60751</div>
         </div>
       </section>
-      <section class="ict-bloques">
+      <section><h3>Datos de la prueba</h3><div class="ict-bloques">
         <div class="ict-bloque"><div class="ict-bloque-tit">Sensor</div><dl>${kv([
           ['Modelo', esc([s.fabricante, s.modelo].filter(Boolean).join(' ') || 'Sin marca ni modelo')],
           ['Serie', s.serie ? `<span class="ict-mono">${esc(s.serie)}</span>` : '<span class="ict-tenue">Sin serie</span>'],
@@ -191,7 +191,7 @@
           ['Referencia', esc(eq.sonda_ref || '—') + (eq.coef_ref && num(eq.coef_ref.r0) !== null ? `<div class="ict-tenue">R0 ${f(eq.coef_ref.r0, 4)} Ω · α ${esc(eq.coef_ref.alfa)}</div>` : '')],
           ['U referencia', num(eq.incert_ref_k2_c) !== null ? `±${f(eq.incert_ref_k2_c, 3)} °C (k = 2)` : ''],
           ['Estación', `${esc(pq.estacion || '')}${pq.version_estacion ? ' · v' + esc(pq.version_estacion) : ''}`]])}</dl></div>
-      </section>
+      </div></section>
       ${(eq.avisos_ref || []).length ? `<div class="ict-nota-ref"><b>Nota sobre la referencia (CH1):</b> ${eq.avisos_ref.map(esc).join(' ')}</div>` : ''}
       ${r ? `<section><h3>Resumen de resultados</h3><div class="ict-resumen">
         <div><span>Error máximo</span><b>±${f(r.max)} °C</b></div>
@@ -208,8 +208,10 @@
           return `<tr><td>${p.n}</td><td>${p.sentido === 'baja' ? '↓ baja' : '↑ sube'}</td><td>${f(p.consigna, 1)}</td><td>${f(p.t_ref)}</td><td>${f(p.t_sen)}</td><td>${f(p.r_sen, 3)}</td>
             <td><b>${fs(p.error)}</b></td><td>±${f(p.u_exp)}</td><td>±${f(p.tolerancia)}</td><td><span class="ict-chip ${c[1]}">${c[0]}</span></td></tr>`; }).join('')}
       </tbody></table></section>
-      <section class="ict-obs-sec"><h3>Observaciones del técnico</h3><div class="ict-obs">${pq.notas ? esc(pq.notas) : '<span class="ict-tenue">Sin observaciones.</span>'}</div></section>
-      <section class="ict-obs-sec"><h3>Revisión del ingeniero</h3><div class="ict-obs">${revision}</div>${notaRev}</section>
+      <div class="ict-dos">
+        <section class="ict-obs-sec"><h3>Observaciones del técnico</h3><div class="ict-obs">${pq.notas ? esc(pq.notas) : '<span class="ict-tenue">Sin observaciones.</span>'}</div></section>
+        <section class="ict-obs-sec"><h3>Revisión del ingeniero</h3><div class="ict-obs">${revision}</div>${notaRev}</section>
+      </div>
       <section class="ict-firmas">
         <div class="ict-firma">
           <div class="ict-firma-espacio"></div>
@@ -357,32 +359,35 @@
   }
 
   const CSS = `
-  .ict{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:13px/1.45 "Segoe UI",system-ui,sans-serif;padding:22px 26px;border-radius:8px;max-width:1000px;margin:0 auto;color-scheme:light}
-  .ict *{box-sizing:border-box}.ict h3{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#1f3b2f;margin:0 0 8px;font-weight:700;padding-bottom:4px;border-bottom:1px solid #d9e2dd}
-  .ict-cab2{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding-bottom:12px}
+  .ict{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:12.5px/1.4 "Segoe UI",system-ui,sans-serif;padding:16px 20px;border-radius:8px;max-width:1000px;margin:0 auto;color-scheme:light}
+  .ict *{box-sizing:border-box}.ict h3{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#1f3b2f;margin:0 0 5px;font-weight:700;padding-bottom:3px;border-bottom:1px solid #d9e2dd}
+  /* Secciones numeradas (1. Datos de la prueba, 2. Resumen…): contador automático; la vista compacta no se numera */
+  .ict{counter-reset:ict-sec}.ict:not(.ict-mini) h3{counter-increment:ict-sec}.ict:not(.ict-mini) h3::before{content:counter(ict-sec) ". ";color:var(--verde)}
+  .ict-dos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.ict-dos>section{margin-top:10px}
+  .ict-cab2{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding-bottom:8px}
   .ict-doc{text-align:right}.ict-doc-tipo{font-size:17px;font-weight:700;color:#14213d;letter-spacing:.01em}
   .ict-doc-emisor{font-size:11.5px;color:#5b6470;margin-top:2px}.ict-doc-meta{font-size:11.5px;color:#5b6470;margin-top:2px}
   .ict-eti{font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:#6b7480;font-weight:600}
-  .ict-id{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:stretch;margin-top:16px}
-  .ict-id-tag{font-size:21px;font-weight:700;color:#0f1b2d;margin:2px 0 3px;word-break:break-all}
+  .ict-id{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:stretch;margin-top:10px}
+  .ict-id-tag{font-size:18px;font-weight:700;color:#0f1b2d;margin:2px 0 3px;word-break:break-all}
   .ict-id-desc{color:#3d4652;font-size:12.5px}
   .ict-res{min-width:170px;border:1px solid #d6dbe0;border-left-width:4px;border-radius:6px;padding:8px 14px;display:flex;flex-direction:column;justify-content:center}
   .ict-res-txt{font-size:16px;font-weight:700;margin:2px 0 1px}.ict-res-det{font-size:11px;color:#5b6470}
   .ict-res.ok{border-left-color:#16834a}.ict-res.ok .ict-res-txt{color:#16834a}.ict-res.err{border-left-color:#c0322f}.ict-res.err .ict-res-txt{color:#b42a27}
   .ict-bloques{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-  .ict-bloque{border:1px solid #e1e5e9;border-radius:6px;padding:8px 11px;background:#fbfcfc}
+  .ict-bloque{border:1px solid #e1e5e9;border-radius:6px;padding:6px 10px;background:#fbfcfc}
   .ict-bloque-tit{font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:#6b7480;font-weight:700;margin-bottom:5px}
   .ict-bloque dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 10px;margin:0;font-size:12px}.ict-bloque dt{color:#6b7480}.ict-bloque dd{margin:0;color:#14181f}
   .ict-resumen{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid #e1e5e9;border-radius:6px}
-  .ict-resumen div{padding:7px 12px}.ict-resumen div+div{border-left:1px solid #e1e5e9}
+  .ict-resumen div{padding:5px 10px}.ict-resumen div+div{border-left:1px solid #e1e5e9}
   .ict-resumen span{display:block;font-size:10.5px;color:#6b7480}.ict-resumen b{font-size:14px;font-variant-numeric:tabular-nums;color:#14181f}
-  .ict section{margin-top:14px;break-inside:avoid}.ict-mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}.ict-tenue{color:#777}
+  .ict section{margin-top:10px;break-inside:avoid}.ict-mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}.ict-tenue{color:#777}
   .ict-cab{display:flex;justify-content:space-between;align-items:center;gap:20px;padding-bottom:10px}
-  .ict-logo{height:46px;width:auto;display:block}.ict-cab-der{text-align:right}
+  .ict-logo{height:40px;width:auto;display:block}.ict-cab-der{text-align:right}
   .ict-titulo{font-size:19px;font-weight:700;color:var(--azul)}.ict-sub{color:#333;font-weight:600}.ict-emisor{font-size:11.5px;color:#666}
   .ict-franja{display:flex;height:5px;border-radius:3px;overflow:hidden}.ict-franja i{flex:3;background:var(--verde)}.ict-franja i+i{flex:1;background:var(--azul)}
-  .ict-firmas{display:flex;justify-content:flex-start;margin-top:22px;text-align:left;font-size:12px;break-inside:avoid}
-  .ict-firma{width:min(380px,100%)}.ict-firma-espacio{height:70px}
+  .ict-firmas{display:flex;justify-content:flex-start;margin-top:12px;text-align:left;font-size:12px;break-inside:avoid}
+  .ict-firma{width:min(380px,100%)}.ict-firma-espacio{height:48px}
   .ict-firma-linea{border-top:1px solid #333;margin:0 0 6px}
   .ict-pie-marca{color:var(--verde);font-weight:700;letter-spacing:.04em;margin-bottom:3px}
   .ict-aviso{margin-top:10px;padding:6px 10px;border-radius:6px;font-weight:600;font-size:12px}.ict-aviso.sim{background:#efe7ff;color:#5b21b6}
@@ -395,7 +400,7 @@
   .ict-datos dt{color:#666}.ict-datos dd{margin:0}
   .ict-kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.ict-kpis div{border:1px solid #e2e2e2;border-radius:6px;padding:6px 10px}
   .ict-kpis span{display:block;font-size:11px;color:#666}.ict-kpis b{font-size:15px;font-variant-numeric:tabular-nums}
-  .ict-svg{width:100%;height:auto;display:block;max-height:300px}.ict-svg text{font-size:12px;fill:#555}
+  .ict-svg{width:100%;height:auto;display:block;max-height:230px}.ict-svg text{font-size:12px;fill:#555}
   .ict-ejes line{stroke:#e6e6e6}.ict-cero{stroke:#999;stroke-width:1}.ict-eje-tit{fill:#444!important}
   .ict-l-bloque{fill:none;stroke:#2563eb;stroke-width:2}.ict-l-sp{fill:none;stroke:#888;stroke-width:1.3;stroke-dasharray:5 4}
   .ict-l-ref{fill:none;stroke:#7c3aed;stroke-width:1.6}.ict-l-sen{fill:none;stroke:#db2777;stroke-width:1.6}
@@ -406,19 +411,19 @@
   .ict-leyenda{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:11px;color:#555;margin-top:4px}.ict-leyenda i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
   i.ict-l-bloque{background:#2563eb}i.ict-l-sp{background:#888}i.ict-l-ref{background:#7c3aed}i.ict-l-sen{background:#db2777}i.ict-l-ventana{background:#16834a;opacity:.3;height:9px}
   i.ict-l-tolb{background:#bfe6cf;height:9px}i.ict-l-err{background:#2563eb}i.ict-l-no{background:#c0322f;width:9px;height:9px;border-radius:50%}i.ict-l-pt{background:#2563eb;width:9px;height:9px;border-radius:50%}i.ict-l-baja{border:2px solid #2563eb;width:9px;height:9px;border-radius:50%;background:#fff}
-  .ict-tabla{width:100%;border-collapse:collapse;font-size:12px}.ict-tabla th,.ict-tabla td{padding:4px 6px;border-bottom:1px solid #e6e6e6;text-align:right;white-space:nowrap}
+  .ict-tabla{width:100%;border-collapse:collapse;font-size:12px}.ict-tabla th,.ict-tabla td{padding:3px 6px;border-bottom:1px solid #e6e6e6;text-align:right;white-space:nowrap}
   .ict-tabla th{font-size:10px;text-transform:uppercase;color:#333!important;font-weight:700;background:#eef3f0!important;border-bottom:1px solid #c9d8cf}
   .ict-tabla td{background:#fff;color:#111}.ict-tabla th:nth-child(2),.ict-tabla td:nth-child(2),.ict-tabla th:last-child,.ict-tabla td:last-child{text-align:left}
   .ict-chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid #ccc;color:#333;background:#fff}
   .ict-chip.ok{background:#e5f5ec;color:#16834a;border-color:transparent}.ict-chip.err{background:#fce9e8;color:#c0322f;border-color:transparent}
   .ict-chip.warn{background:#fdf1dc;color:#a86400;border-color:transparent}.ict-chip.sim{background:#efe7ff;color:#5b21b6;border-color:transparent}
-  .ict-obs{border:1px solid #e2e2e2;border-radius:6px;padding:8px 10px;min-height:34px;white-space:pre-wrap}
-  .ict-pie{margin-top:22px;border-top:1px solid #c9d3cd;padding-top:8px;font-size:10px;color:#6b7480;word-break:break-all}
+  .ict-obs{border:1px solid #e2e2e2;border-radius:6px;padding:6px 9px;min-height:28px;white-space:pre-wrap}
+  .ict-pie{margin-top:14px;border-top:1px solid #c9d3cd;padding-top:8px;font-size:10px;color:#6b7480;word-break:break-all}
   .ict-vacio{padding:14px;text-align:center;color:#888}
   .ict-ficha-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:14px;align-items:start}
   .ict-rev{margin-bottom:6px}.ict-rev td{text-align:left!important}.ict-conf{font-size:11.5px;margin-top:4px}
-  .ict-fotos{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.ict-fotos img{width:100%;max-height:220px;object-fit:contain;border:1px solid #e2e2e2;border-radius:6px;background:#fafafa}
-  @media (max-width:720px){.ict-ficha-grid{grid-template-columns:1fr}}
+  .ict-fotos{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.ict-fotos img{width:100%;max-height:170px;object-fit:contain;border:1px solid #e2e2e2;border-radius:6px;background:#fafafa}
+  @media (max-width:720px){.ict-ficha-grid{grid-template-columns:1fr}}@media screen and (max-width:720px){.ict-dos{grid-template-columns:1fr}}
   .ict.ict-mini{max-width:none;padding:12px 16px;margin:0}.ict-mini .ict-graf{margin-top:0}
   .ict-mini-kpis{margin-top:0}.ict-mini-pie{font-size:11.5px;margin:6px 0 12px}
   .ict-kpis .ict-kpi-ok{background:#e9f7ef;border-color:#9fd8b6}.ict-kpis .ict-kpi-ok b{color:#16834a}
@@ -434,5 +439,5 @@
     const st = document.createElement('style'); st.id = 'gestorct-informe-css'; st.textContent = CSS; document.head.appendChild(st); estilosPuestos = true;
   }
 
-  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.7' };
+  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.8' };
 })();
