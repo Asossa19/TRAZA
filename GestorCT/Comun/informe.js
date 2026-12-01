@@ -57,9 +57,55 @@
     <div class="ict-leyenda">${series.map(([, t, c]) => `<span><i class="${c}"></i>${t}</span>`).join('')}<span><i class="ict-l-ventana"></i>Registro de cada punto</span><span class="ict-tenue">Eje horizontal: tiempo desde el inicio (min:s)</span></div>`;
   }
 
-  /* ---------- Gráfica 2: error del sensor contra la temperatura, con la tolerancia de la clase ---------- */
+  // Clase con la que se evalúa: «NA» (no aplica) se evalúa como clase C (decisión del usuario, 28-11-2026).
+  const claseEval = c => c === 'NA' ? 'C' : c;
+
+  /* ---------- Gráfica 2: error del sensor (CH2 − CH1) en el tiempo, como en el graficador de la Estación ----------
+     Cada muestra de la prueba, con la tolerancia de la clase del sensor (según la temperatura de referencia de ese momento),
+     las ventanas de registro de cada punto y, en cada una, el error medio que va a la tabla y a la gráfica por punto.
+     Muestra por qué solo cuenta la ventana de registro: en cada subida el sensor se atrasa respecto de la referencia. */
+  function graficaErrorTiempo(pq) {
+    const ms = (pq.muestras || []).filter(m => m.hora && num(m.t_ref) !== null && num(m.t_sen) !== null);
+    if (ms.length < 2) return '<div class="ict-vacio">Sin muestras del sensor y la referencia para graficar el error.</div>';
+    const clase = claseEval(pq.clase_objetivo);
+    const t0 = new Date((pq.muestras.find(m => m.hora) || ms[0]).hora).getTime();
+    const x = m => (new Date(m.hora).getTime() - t0) / 1000;
+    const paso = Math.max(1, Math.ceil(ms.length / 1200));
+    const sel = ms.filter((_, i) => i % paso === 0 || i === ms.length - 1);
+    const err = m => +m.t_sen - +m.t_ref;
+    const tl = m => tol(clase, +m.t_ref);
+    const vals = sel.map(err).concat(TOL[clase] ? sel.flatMap(m => [tl(m), -tl(m)]) : []);
+    // Arriba se deja lugar para el valor del error medio; abajo, para el rótulo P1, P2… de cada ventana.
+    let y0 = Math.min(...vals, 0), y1 = Math.max(...vals, 0); const my = Math.max(0.2, (y1 - y0) * 0.08); y0 -= my * 2; y1 += my * 2.5;
+    const xMax = Math.max(1, x(ms[ms.length - 1]));
+    const W = 900, H = 220, m = { l: 46, r: 12, t: 16, b: 30 };
+    const X = s => m.l + Math.max(0, Math.min(xMax, s)) / xMax * (W - m.l - m.r), Y = v => m.t + (y1 - v) / (y1 - y0) * (H - m.t - m.b);
+    // Ventanas de registro (debajo de la curva) y, encima, el error medio de cada una (el de la tabla).
+    const vs = (pq.puntos || []).filter(p => p.estable && p.fin).map(p => ({ p, a: (new Date(p.estable).getTime() - t0) / 1000, b: (new Date(p.fin).getTime() - t0) / 1000 })).filter(v => v.b > v.a);
+    const ventanas = vs.map(({ p, a, b }) => `<rect class="ict-ventana" x="${X(a)}" y="${m.t}" width="${Math.max(1, X(b) - X(a))}" height="${H - m.t - m.b}"/>
+        <text class="ict-ventana-txt" x="${(X(a) + X(b)) / 2}" y="${H - m.b - 5}" text-anchor="middle">P${p.n}</text>`).join('');
+    const medias = vs.filter(({ p }) => num(p.error) !== null).map(({ p, a, b }) => { const no = p.cumple === false || p.cumple === 0, xm = (X(a) + X(b)) / 2;
+      return `<circle class="ict-pt ${no ? 'no' : ''}" cx="${xm}" cy="${Y(+p.error)}" r="4"><title>P${p.n} · error medio ${fs(p.error)} °C en el registro</title></circle>
+        <text class="ict-pt-txt" x="${xm}" y="${Y(+p.error) - 8}" text-anchor="middle">${fs(p.error)}</text>`; }).join('');
+    const linea = (fn, cls) => `<polyline class="${cls}" points="${sel.map(s => `${X(x(s)).toFixed(1)},${Y(fn(s)).toFixed(1)}`).join(' ')}"/>`;
+    const banda = TOL[clase] ? `<polygon class="ict-tol" points="${sel.map(s => `${X(x(s)).toFixed(1)},${Y(tl(s)).toFixed(1)}`).join(' ')} ${[...sel].reverse().map(s => `${X(x(s)).toFixed(1)},${Y(-tl(s)).toFixed(1)}`).join(' ')}"/>
+      ${linea(tl, 'ict-tol-borde')}${linea(s => -tl(s), 'ict-tol-borde')}` : '';
+    const xt = ticks(0, xMax, 8), yt = ticks(y0, y1, 6);
+    return `<svg class="ict-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Error del sensor durante la prueba">
+      ${banda}${ventanas}
+      <g class="ict-ejes">${yt.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+      ${xt.map(v => `<text x="${X(v)}" y="${H - m.b + 16}" text-anchor="middle">${hms(v)}</text>`).join('')}</g>
+      <line class="ict-cero" x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}"/>
+      <text class="ict-eje-tit" transform="translate(11 ${(H - m.b) / 2}) rotate(-90)" text-anchor="middle">Error (°C)</text>
+      ${linea(err, 'ict-l-sen')}
+      ${medias}
+    </svg>
+    <div class="ict-leyenda"><span><i class="ict-l-sen"></i>Error del sensor (CH2 − CH1), cada muestra</span>${TOL[clase] ? `<span><i class="ict-l-tolb"></i>Tolerancia clase ${esc(clase)} (IEC 60751)</span>` : ''}<span><i class="ict-l-ventana"></i>Registro de cada punto</span><span><i class="ict-l-pt"></i>Error medio del registro (el de la tabla; en rojo si está fuera de tolerancia)</span><span class="ict-tenue">Eje horizontal: tiempo desde el inicio (min:s)</span></div>`;
+  }
+
+  /* ---------- Gráfica 3: error del sensor contra la temperatura, con la tolerancia de la clase ---------- */
   function graficaError(pq) {
-    const clase = pq.clase_objetivo;
+    const clase = claseEval(pq.clase_objetivo);
     const ps = (pq.puntos || []).filter(p => num(p.t_ref) !== null && num(p.error) !== null);
     if (!ps.length) return '<div class="ict-vacio">Sin puntos con error del sensor.</div>';
     let x0 = Math.min(...ps.map(p => +p.t_ref)), x1 = Math.max(...ps.map(p => +p.t_ref));
@@ -168,7 +214,8 @@
         <div><span>U expandida máx.</span><b>±${f(r.umax)} °C</b></div><div><span>Histéresis</span><b>${r.hist === null ? '—' : f(r.hist) + ' °C'}</b></div>
         <div><span>Peor clase alcanzada</span><b>${esc(r.peor)}</b></div></section>` : ''}
       <section class="ict-graf"><h3>Temperaturas durante la prueba</h3>${graficaTiempo(pq)}</section>
-      <section class="ict-graf"><h3>Error del sensor</h3>${graficaError(pq)}</section>
+      <section class="ict-graf"><h3>Error del sensor durante la prueba (CH2 − CH1)</h3>${graficaErrorTiempo(pq)}</section>
+      <section class="ict-graf"><h3>Error del sensor en cada punto</h3>${graficaError(pq)}</section>
       <section><h3>Resultados por punto</h3><table class="ict-tabla"><thead><tr><th>#</th><th>Sentido</th><th>Consigna</th><th>T ref (°C)</th><th>T sensor (°C)</th><th>R (Ω)</th>
         <th>Error (°C)</th><th>U k=2 (°C)</th><th>Tolerancia (°C)</th><th>Resultado</th></tr></thead><tbody>
         ${(pq.puntos || []).map(p => { const c = p.cumple === true || p.cumple === 1 ? ['Cumple', 'ok'] : p.cumple === false || p.cumple === 0 ? ['No cumple', 'err'] : ['—', ''];
@@ -209,7 +256,8 @@
       <div class="ict-mini-pie ict-tenue">${fecha(pq.inicio)}${ex.tecnico ? ' · ' + esc(ex.tecnico) : ''}${pq.fuera_ronda ? ' · <b>Fuera de ronda</b>' : ''}</div>
       <div class="ict-mini-graf">
         <section class="ict-graf"><h3>Temperaturas durante la prueba</h3>${graficaTiempo(pq)}</section>
-        <section class="ict-graf"><h3>Error del sensor</h3>${graficaError(pq)}</section>
+        <section class="ict-graf"><h3>Error del sensor durante la prueba (CH2 − CH1)</h3>${graficaErrorTiempo(pq)}</section>
+        <section class="ict-graf"><h3>Error del sensor en cada punto</h3>${graficaError(pq)}</section>
       </div>
     </div>`;
   }
@@ -354,7 +402,7 @@
   .ict-pt-txt{font-size:11px!important;fill:#333!important}.ict-nota-graf{font-size:11px!important;fill:#16834a!important}
   .ict-leyenda{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:11px;color:#555;margin-top:4px}.ict-leyenda i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
   i.ict-l-bloque{background:#2563eb}i.ict-l-sp{background:#888}i.ict-l-ref{background:#7c3aed}i.ict-l-sen{background:#db2777}i.ict-l-ventana{background:#16834a;opacity:.3;height:9px}
-  i.ict-l-tolb{background:#bfe6cf;height:9px}i.ict-l-err{background:#2563eb}i.ict-l-no{background:#c0322f;width:9px;height:9px;border-radius:50%}i.ict-l-baja{border:2px solid #2563eb;width:9px;height:9px;border-radius:50%;background:#fff}
+  i.ict-l-tolb{background:#bfe6cf;height:9px}i.ict-l-err{background:#2563eb}i.ict-l-no{background:#c0322f;width:9px;height:9px;border-radius:50%}i.ict-l-pt{background:#2563eb;width:9px;height:9px;border-radius:50%}i.ict-l-baja{border:2px solid #2563eb;width:9px;height:9px;border-radius:50%;background:#fff}
   .ict-tabla{width:100%;border-collapse:collapse;font-size:12px}.ict-tabla th,.ict-tabla td{padding:4px 6px;border-bottom:1px solid #e6e6e6;text-align:right;white-space:nowrap}
   .ict-tabla th{font-size:10px;text-transform:uppercase;color:#666;font-weight:600}.ict-tabla th:nth-child(2),.ict-tabla td:nth-child(2),.ict-tabla th:last-child,.ict-tabla td:last-child{text-align:left}
   .ict-chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid #ccc;color:#333;background:#fff}
@@ -381,5 +429,5 @@
     const st = document.createElement('style'); st.id = 'gestorct-informe-css'; st.textContent = CSS; document.head.appendChild(st); estilosPuestos = true;
   }
 
-  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.2' };
+  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.3' };
 })();

@@ -91,7 +91,10 @@ const gErr = new Chart($('gErrUut'), {
       label: i => i.datasetIndex === 3 ? `Sensor asentado · Δt ${hms(i.raw.dt)} (grada ${i.raw.sp} °C)` : 'CH2 − CH1: ' + fs(i.parsed.y, 3) + ' °C' } } },
     scales: ejes('error °C') }
 });
-const tolB = t => 0.3 + 0.005 * Math.abs(t);
+// Tolerancia IEC 60751 de la clase del sensor que se está probando (la misma del informe); sin sensor elegido, clase B.
+const TOL_IEC = { AA: [0.10, 0.0017], A: [0.15, 0.002], B: [0.30, 0.005], C: [0.60, 0.01] };
+const claseGraf = () => { const s = estado?.barrido?.activo ? estado.barrido.sensor : estado?.sensor; const c = s?.claseObjetivo; return TOL_IEC[c] ? c : c === 'NA' ? 'C' : 'B'; };
+const tolClase = (c, t) => TOL_IEC[c][0] + TOL_IEC[c][1] * Math.abs(t);
 
 let pendiente = false;
 function redibujar(forzar) {
@@ -107,7 +110,8 @@ function redibujar(forzar) {
     const tFin = z ? z.fin : serie.t[n - 1], tIni = z ? z.ini : v > 0 ? tFin - v : serie.t[0];
     let i0 = 0; while (i0 < n && serie.t[i0] < tIni) i0++;
     let i1 = n; if (z) while (i1 > i0 && serie.t[i1 - 1] > tFin) i1--;
-    const exa = estado?.ajustes?.exactitudEquipoC ?? 0.2, banda = $('gBanda').checked;
+    const exa = estado?.ajustes?.exactitudEquipoC ?? 0.2, banda = $('gBanda').checked, clase = claseGraf();
+    gErr.data.datasets[1].label = `+Tol. ${clase}`; gErr.data.datasets[2].label = `−Tol. ${clase}`;
     const T = [], S = [], Su = [], In = [], E = [], R = [], U = [], D = [], Bp = [], Bm = [];
     for (let i = i0; i < i1; i++) {
       const x = serie.t[i];
@@ -115,7 +119,7 @@ function redibujar(forzar) {
       if (serie.uut[i] !== null) U.push({ x, y: serie.uut[i] });
       if (serie.ref[i] !== null && serie.uut[i] !== null) {
         D.push({ x, y: serie.uut[i] - serie.ref[i] });
-        Bp.push({ x, y: tolB(serie.ref[i]) }); Bm.push({ x, y: -tolB(serie.ref[i]) });
+        Bp.push({ x, y: tolClase(clase, serie.ref[i]) }); Bm.push({ x, y: -tolClase(clase, serie.ref[i]) });
       }
       if (serie.temp[i] !== null) T.push({ x, y: serie.temp[i] });
       if (serie.sp[i] !== null) { S.push({ x, y: serie.sp[i] }); if (banda) { Su.push({ x, y: serie.sp[i] + exa }); In.push({ x, y: serie.sp[i] - exa }); } }
