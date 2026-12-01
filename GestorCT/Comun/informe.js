@@ -16,7 +16,7 @@
   const TOL = { AA: [0.10, 0.0017], A: [0.15, 0.002], B: [0.30, 0.005], C: [0.60, 0.01], 'Estándar': [1.0, 0.015] };
   const tol = (clase, t) => TOL[clase] ? TOL[clase][0] + TOL[clase][1] * Math.abs(t) : null;
   const ORDEN = ['AA', 'A', 'B', 'C', 'Estándar'];
-  const norma = c => c === 'Estándar' ? 'interna Coopelesca' : 'IEC 60751';
+  const conNorma = c => c === 'Estándar' ? esc(c) : `${esc(c || '—')} (IEC 60751)`;   // la Estándar no es de la norma: va sola
   const claseDe = (e, t) => ORDEN.find(c => Math.abs(e) <= tol(c, t)) || 'Fuera de clase';
   const ticks = (a, b, n) => {
     if (!(b > a)) return [a];
@@ -102,7 +102,7 @@
       ${linea(err, 'ict-l-sen')}
       ${medias}
     </svg>
-    <div class="ict-leyenda"><span><i class="ict-l-sen"></i>Error del sensor (CH2 − CH1), cada muestra</span>${TOL[clase] ? `<span><i class="ict-l-tolb"></i>Tolerancia clase ${esc(clase)} (${norma(clase)})</span>` : ''}<span><i class="ict-l-ventana"></i>Registro de cada punto</span><span><i class="ict-l-pt"></i>Error medio del registro (el de la tabla; en rojo si está fuera de tolerancia)</span><span class="ict-tenue">Eje horizontal: tiempo desde el inicio (min:s)</span></div>`;
+    <div class="ict-leyenda"><span><i class="ict-l-sen"></i>Error del sensor (CH2 − CH1), cada muestra</span>${TOL[clase] ? `<span><i class="ict-l-tolb"></i>Tolerancia clase ${conNorma(clase)}</span>` : ''}<span><i class="ict-l-ventana"></i>Registro de cada punto</span><span><i class="ict-l-pt"></i>Error medio del registro (el de la tabla; en rojo si está fuera de tolerancia)</span><span class="ict-tenue">Eje horizontal: tiempo desde el inicio (min:s)</span></div>`;
   }
 
   /* ---------- Resumen ---------- */
@@ -174,7 +174,7 @@
         <div class="ict-res ${veredicto[1]}">
           <div class="ict-eti">Resultado</div>
           <div class="ict-res-txt">${veredicto[0] === 'CUMPLE' ? 'Cumple' : veredicto[0] === 'NO CUMPLE' ? 'No cumple' : veredicto[0] === 'SIN VEREDICTO' ? 'Sin veredicto' : esc(veredicto[0])}</div>
-          <div class="ict-res-det">Clase ${esc(pq.clase_objetivo || '—')} · ${norma(pq.clase_objetivo)}</div>
+          <div class="ict-res-det">Clase del sensor: <b>${esc(pq.clase_objetivo || '—')}</b>${r ? `<br>Clasificación alcanzada: <b>${r.peor === 'Fuera de clase' ? 'fuera de clase' : esc(r.peor)}</b>` : ''}</div>
         </div>
       </section>
       <section><h3>Datos de la prueba</h3><div class="ict-bloques">
@@ -182,7 +182,7 @@
           ['Modelo', esc([s.fabricante, s.modelo].filter(Boolean).join(' ') || 'Sin marca ni modelo')],
           ['Serie', s.serie ? `<span class="ict-mono">${esc(s.serie)}</span>` : '<span class="ict-tenue">Sin serie</span>'],
           ['Elemento', `${esc(s.elemento || s.tipo || '—')}${s.hilos ? ` · ${s.hilos} hilos` : ''}${num(s.r_cable_ohm) ? ` · R cable ${f(s.r_cable_ohm, 3)} Ω` : ''}`],
-          ['Clase exigida', `${esc(pq.clase_objetivo || '—')} (${norma(pq.clase_objetivo)})`]])}</dl></div>
+          ['Clase exigida', conNorma(pq.clase_objetivo)]])}</dl></div>
         <div class="ict-bloque"><div class="ict-bloque-tit">Prueba</div><dl>${kv([
           ['Tipo', `${tipoTxt} · ${nPts} punto${nPts === 1 ? '' : 's'}`],
           ['Ronda', pq.fuera_ronda ? `Fuera de ronda${pq.motivo_fuera_ronda ? ' · ' + esc(pq.motivo_fuera_ronda) : ''}` : esc(ex.ronda || '—')],
@@ -223,7 +223,7 @@
           <div class="ict-tenue">${pq.fin || pq.inicio ? `Prueba realizada el ${fecha(pq.fin || pq.inicio)}` : 'Fecha: ____________'}</div>
         </div>
       </section>
-      <footer class="ict-pie"><div class="ict-pie-marca">COOPELESCA R.L. · Generación</div>Error = media de (sensor − referencia) en la ventana de registro de cada punto. Tolerancias IEC 60751${pq.clase_objetivo === 'Estándar' ? ' y clase Estándar de Coopelesca: ±(1,0 + 0,015·|t|) °C' : ''}; incertidumbre expandida con k = 2 (GUM, JCGM 100).
+      <footer class="ict-pie"><div class="ict-pie-marca">COOPELESCA R.L. · Generación</div>Error = media de (sensor − referencia) en la ventana de registro de cada punto. Tolerancias IEC 60751${pq.clase_objetivo === 'Estándar' ? '; clase Estándar: ±(1,0 + 0,015·|t|) °C' : ''}; incertidumbre expandida con k = 2 (GUM, JCGM 100).
         ${ex.hash ? `<br>Huella SHA-256 de los datos: <span class="ict-mono">${esc(ex.hash)}</span>` : ''}<br>Id de la prueba: <span class="ict-mono">${esc(pq.id || '')}</span></footer>
     </article>`;
   }
@@ -441,5 +441,5 @@
     const st = document.createElement('style'); st.id = 'gestorct-informe-css'; st.textContent = CSS; document.head.appendChild(st); estilosPuestos = true;
   }
 
-  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.9' };
+  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.10' };
 })();

@@ -380,7 +380,7 @@ function tablaSensor(s) {
     ['Clase A · ±' + f(s.tolA, 3) + ' °C', marca(s.tolA), '±(0,15 + 0,002·|t|)'],
     ['Clase B · ±' + f(s.tolB, 3) + ' °C', marca(s.tolB), '±(0,30 + 0,005·|t|)'],
     ['Clase C · ±' + f(s.tolC, 3) + ' °C', marca(s.tolC), '±(0,60 + 0,010·|t|)'],
-    ['Estándar · ±' + f(1.0 + 0.015 * Math.abs(s.mediaRef), 3) + ' °C', marca(1.0 + 0.015 * Math.abs(s.mediaRef)), '±(1,0 + 0,015·|t|) · interna Coopelesca'],
+    ['Estándar · ±' + f(1.0 + 0.015 * Math.abs(s.mediaRef), 3) + ' °C', marca(1.0 + 0.015 * Math.abs(s.mediaRef)), '±(1,0 + 0,015·|t|)'],
     ['Clasificación', `<b>${s.clase}</b>`, 'la mejor clase cuya tolerancia contiene el error medio']
   ];
   $('tSensor').tBodies[0].innerHTML = filas.map(r => `<tr${AYUDA_FILAS[r[0]] ? ` data-fila="${r[0]}"` : ""}><td>${r[0]}</td><td class="v">${r[1]}</td><td class="d">${r[2]}</td></tr>`).join('');
@@ -877,7 +877,7 @@ function campoSensor([k, et, tipo = 't', req], s) {
   const val = s?.[k] ?? (k === 'tipo' ? 'RTD' : '');
   const sel = ops => `<select name="${k}" ${req ? 'required' : ''}><option value=""></option>${ops.map(([v, t]) => `<option value="${v}" ${String(val) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const ctl = tipo === 'sel' ? sel(Object.entries(TIPO_SENSOR)) : tipo === 'r0' ? sel([[100, '100 Ω (Pt100)'], [1000, '1000 Ω (Pt1000)']])
-    : tipo === 'hilos' ? sel([[2, '2 hilos'], [3, '3 hilos'], [4, '4 hilos']]) : tipo === 'clase' ? sel([['AA', 'AA'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['Estándar', 'Estándar (interna, menos exigente que C)'], ['NA', 'NA (no aplica)']])
+    : tipo === 'hilos' ? sel([[2, '2 hilos'], [3, '3 hilos'], [4, '4 hilos']]) : tipo === 'clase' ? sel([['AA', 'AA'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['Estándar', 'Estándar (menos exigente que C)'], ['NA', 'NA (no aplica)']])
     : SUGERENCIAS[tipo] ? `<input name="${k}" list="dl-${k}" value="${esc(val)}" ${req ? 'required' : ''} maxlength="80" ${tipo === 'pulg' ? 'placeholder="0.25, 1/4 o NA"' : tipo === 'mm' ? 'placeholder="6, 6.35 o NA"' : ''}><datalist id="dl-${k}">${SUGERENCIAS[tipo].map(o => `<option value="${esc(o)}">`).join('')}</datalist>`
     : `<input name="${k}" ${tipo === 'n' ? 'inputmode="decimal"' : ''} value="${esc(val)}" ${req ? 'required' : ''} maxlength="80">`;
   return `<label class="${req ? 'obligatorio' : ''}">${et}${ctl}</label>`;
@@ -1616,7 +1616,7 @@ const AYUDA_FILAS = {
   'U expandida': 'u combinada × k. Intervalo de ~95 % de confianza con k = 2.',
   'Error del PT100': 'Media de (CH2 − CH1): desviación del sensor bajo prueba respecto de la referencia.',
   'Error estabilizado': 'Si el error CH2 − CH1 ya dejó de cambiar (dentro de ±criterio del sensor).',
-  'Clasificación': 'Mejor clase cuya tolerancia contiene el error medido: IEC 60751 (AA, A, B, C) o, después de C, la clase Estándar de Coopelesca ±(1,0 + 0,015·|t|).',
+  'Clasificación': 'Mejor clase cuya tolerancia contiene el error medido: IEC 60751 (AA, A, B, C) o, después de C, la clase Estándar ±(1,0 + 0,015·|t|).',
   'Diferencia de resistencia': 'R medida − R esperada de un Pt100 ideal a la temperatura de la referencia. 0,385 Ω ≈ 1 °C.'
 };
 (function iniciarAyuda() {
