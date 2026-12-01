@@ -414,3 +414,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Correcciones enviadas desde el portal para las 4 pruebas de CHOCO2 2026-S2 (clase Estándar, observación del posible desajuste de la referencia por I90, motivo «pruebas iniciales de puesta en marcha»). **Pendientes de aprobación** por el ingeniero |
 
 **Vuelta atrás:** web: copiar de vuelta los archivos de `respaldo_publicacion_traza_20261201_1549_clase_alcanzada`; portal: volver a publicar el commit `1ab44df`; datos: restaurar `GestorCT_antes_correccion_estandar_20261201_1534.bak`.
+## Publicación · informe general de ronda 2.0 · 01-12-2026, 16:0x (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Informe general de ronda 2.0: página 1 con parámetros de la ronda, indicadores (KPIs, mayor |error|, mayor U, distribución de la clase alcanzada) y resultados por tag, con la firma; después, una ficha por sensor (tres por hoja) con gráficas pequeñas de temperaturas y error y su tabla de puntos. El servidor envía puntos completos y muestras reducidas (~240 por prueba); la copia archivada incluye `comun/informe.js` (plantilla 4). Commit `e012db8` |
+| 1 | Probado en el portal 5072 con `GestorCT_prueba` (ronda CHAZ 2026-S2, 4 pruebas): PDF de 4 hojas, 3 fichas por hoja |
+| 2 | `detener.ps1 -Que traza` (PID 48892), `publicar.ps1` con la rama `portal` en el commit `e012db8` y `arrancar.ps1`. **TRAZA en producción, PID 41868.** Sin cambios de esquema. Estación: `informe.js?v=22` desde la rama, sin reiniciar |
+| 3 | Verificación: `/ct` sirve `informe.js?v=25` e `informe_ronda.js?v=9`; `/api/rondas/1/informe` (CHOCO2 2026-S2) trae 4 pruebas con 4 puntos y ~220–240 muestras cada una, y el patrón (9143) |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `6a3e423` y arrancar.
