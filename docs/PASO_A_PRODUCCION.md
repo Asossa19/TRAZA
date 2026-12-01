@@ -364,3 +364,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `informe.js?v=17` e `informe_ronda.js?v=6`; `/api/rondas/1/informe` trae la firma del usuario que consulta. Estación: `informe.js?v=14` desde la rama, sin reiniciar |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `2f10481` y arrancar; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot\index.html` a ese commit.
+## Publicación · correcciones por aprobar contadas aparte en Pruebas · 01-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | En la pestaña Pruebas, la fila del año y la de cada ronda decían «2 por aprobar» aunque además había 1 corrección por aprobar. Ahora van en chips separados: «N pruebas por aprobar» y «N correcciones por aprobar» (nuevo `n_corr_por_aprobar` en `/api/rondas`). Commit `9a13401` |
+| 1 | Compilado; sintaxis de `app.js` revisada; conteo en `GestorCT` (solo lectura): CHOCO2 2026-S2, 2 pruebas y 1 corrección. Estación sin barrido, pozo desconectado |
+| 2 | `detener.ps1 -Que traza` (PID 38196), `publicar.ps1` con la rama `portal` en el commit `9a13401` y `arrancar.ps1`. **TRAZA en producción, PID 42796.** Sin cambios de esquema |
+| 3 | Verificación: `/ct` sirve `app.js?v=36`; `/api/rondas` trae `n_por_aprobar=2` y `n_corr_por_aprobar=1` para CHOCO2 2026-S2 |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `710f954` y arrancar.
