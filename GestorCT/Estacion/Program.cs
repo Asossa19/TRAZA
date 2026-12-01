@@ -400,7 +400,7 @@ public class PerfilSensor
     public double R0 { get; set; } = 100;              // 100 = Pt100, 1000 = Pt1000 (IEC 60751, α = 0,00385)
     public int Hilos { get; set; } = 3;                // 2, 3 o 4
     public double RCableOhm { get; set; }              // resistencia de cable no compensada que se resta de SENS2
-    public string ClaseObjetivo { get; set; } = "B";   // AA, A, B o C (IEC 60751)
+    public string ClaseObjetivo { get; set; } = "B";   // AA, A, B o C (IEC 60751), Estándar (interna) o NA
     public string Notas { get; set; } = "";
 
     public void Validar()
@@ -412,7 +412,7 @@ public class PerfilSensor
         if (Hilos is not (2 or 3 or 4)) throw new ArgumentException("Conexión inválida (2, 3 o 4 hilos).");
         if (Hilos == 4) RCableOhm = 0;   // a 4 hilos la resistencia de los cables no influye
         if (RCableOhm < 0 || RCableOhm > 20) throw new ArgumentException("Resistencia de cable inválida (0–20 Ω).");
-        if (ClaseObjetivo is not ("AA" or "A" or "B" or "C" or "NA")) throw new ArgumentException("Clase objetivo inválida (AA, A, B, C o NA).");
+        if (ClaseObjetivo is not ("AA" or "A" or "B" or "C" or "Estándar" or "NA")) throw new ArgumentException("Clase objetivo inválida (AA, A, B, C, Estándar o NA).");
         if (string.IsNullOrWhiteSpace(Id) || Id.Length > 40) Id = Guid.NewGuid().ToString("N")[..12];
     }
 }
@@ -1193,7 +1193,8 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         var at = Math.Abs(tRef);
         double aa = 0.1 + 0.0017 * at, a = 0.15 + 0.002 * at, b = 0.3 + 0.005 * at, c = 0.6 + 0.01 * at;
         var ae = Math.Abs(e);
-        var clase = ae <= aa ? "AA" : ae <= a ? "A" : ae <= b ? "B" : ae <= c ? "C" : "Fuera de clase";
+        var est = 1.0 + 0.015 * at;   // clase «Estándar» de Coopelesca (interna, menos exigente que C)
+        var clase = ae <= aa ? "AA" : ae <= a ? "A" : ae <= b ? "B" : ae <= c ? "C" : ae <= est ? "Estándar" : "Fuera de clase";
         return new EstadisticaSensor(n, tRef, p.Average(x => x.Uut), rs.Count > 0 ? rs.Average(x => x.RUut) : double.NaN, e, s, uA,
             dif.Max() - dif.Min(), uRef, uRes, uc, aj.FactorK * uc, aj.FactorK, aa, a, b, c, clase, SensorActivo.RCableOhm);
     }

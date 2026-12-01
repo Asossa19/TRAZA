@@ -92,7 +92,7 @@ const gErr = new Chart($('gErrUut'), {
     scales: ejes('error °C') }
 });
 // Tolerancia IEC 60751 de la clase del sensor que se está probando (la misma del informe); sin sensor elegido, clase B.
-const TOL_IEC = { AA: [0.10, 0.0017], A: [0.15, 0.002], B: [0.30, 0.005], C: [0.60, 0.01] };
+const TOL_IEC = { AA: [0.10, 0.0017], A: [0.15, 0.002], B: [0.30, 0.005], C: [0.60, 0.01], 'Estándar': [1.0, 0.015] };   // Estándar: clase interna de Coopelesca
 const claseGraf = () => { const s = estado?.barrido?.activo ? estado.barrido.sensor : estado?.sensor; const c = s?.claseObjetivo; return TOL_IEC[c] ? c : c === 'NA' ? 'C' : 'B'; };
 const tolClase = (c, t) => TOL_IEC[c][0] + TOL_IEC[c][1] * Math.abs(t);
 
@@ -380,6 +380,7 @@ function tablaSensor(s) {
     ['Clase A · ±' + f(s.tolA, 3) + ' °C', marca(s.tolA), '±(0,15 + 0,002·|t|)'],
     ['Clase B · ±' + f(s.tolB, 3) + ' °C', marca(s.tolB), '±(0,30 + 0,005·|t|)'],
     ['Clase C · ±' + f(s.tolC, 3) + ' °C', marca(s.tolC), '±(0,60 + 0,010·|t|)'],
+    ['Estándar · ±' + f(1.0 + 0.015 * Math.abs(s.mediaRef), 3) + ' °C', marca(1.0 + 0.015 * Math.abs(s.mediaRef)), '±(1,0 + 0,015·|t|) · interna Coopelesca'],
     ['Clasificación', `<b>${s.clase}</b>`, 'la mejor clase cuya tolerancia contiene el error medio']
   ];
   $('tSensor').tBodies[0].innerHTML = filas.map(r => `<tr${AYUDA_FILAS[r[0]] ? ` data-fila="${r[0]}"` : ""}><td>${r[0]}</td><td class="v">${r[1]}</td><td class="d">${r[2]}</td></tr>`).join('');
@@ -558,7 +559,7 @@ function resumenGeneral(res) {
   const porSp = {}; pts.forEach(p => (porSp[p.sp] = porSp[p.sp] || []).push(p.e));
   const hist = Object.values(porSp).filter(v => v.length > 1).map(v => Math.max(...v) - Math.min(...v));
   const as = pts.map(p => p.as).filter(v => num(v) !== null), ab = pts.map(p => p.ab).filter(v => num(v) !== null);
-  const orden = ['AA', 'A', 'B', 'C', 'Fuera de clase'];
+  const orden = ['AA', 'A', 'B', 'C', 'Estándar', 'Fuera de clase'];
   const peor = usarSensor ? pts.map(p => p.clase).sort((a, b) => orden.indexOf(b) - orden.indexOf(a))[0] : null;
   return { usarSensor, n: pts.length, media: es.reduce((a, b) => a + b) / es.length, max: Math.max(...abs), rms: Math.sqrt(es.reduce((a, b) => a + b * b, 0) / es.length),
     fit, hist: hist.length ? Math.max(...hist) : null, Umax: Math.max(...pts.map(p => p.U)), asMed: as.length ? as.reduce((a, b) => a + b) / as.length : null,
@@ -609,7 +610,7 @@ function barrido(b) {
   const esRampa = b.config?.modo === 'rampa';
   $('bProgreso').textContent = esRampa && b.puntos?.length ? 'Rampa continua: cada fila es un corte de estadística (la rampa no se detiene).' : '';
   // Gradas en el panel derecho: resultado (error ± U y clase) de las registradas, la actual y las pendientes.
-  const ORD = ['AA', 'A', 'B', 'C', 'Fuera de clase'], obj = b.sensor?.claseObjetivo;
+  const ORD = ['AA', 'A', 'B', 'C', 'Estándar', 'Fuera de clase'], obj = b.sensor?.claseObjetivo;
   $('pGradas').innerHTML = (b.puntos?.length && (b.activo || b.resultados?.length)) ? b.puntos.map((p, i) => {
     const r = esRampa ? b.resultados.find(x => x.consigna === p) : b.resultados[i];
     if (r) {
@@ -876,7 +877,7 @@ function campoSensor([k, et, tipo = 't', req], s) {
   const val = s?.[k] ?? (k === 'tipo' ? 'RTD' : '');
   const sel = ops => `<select name="${k}" ${req ? 'required' : ''}><option value=""></option>${ops.map(([v, t]) => `<option value="${v}" ${String(val) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const ctl = tipo === 'sel' ? sel(Object.entries(TIPO_SENSOR)) : tipo === 'r0' ? sel([[100, '100 Ω (Pt100)'], [1000, '1000 Ω (Pt1000)']])
-    : tipo === 'hilos' ? sel([[2, '2 hilos'], [3, '3 hilos'], [4, '4 hilos']]) : tipo === 'clase' ? sel([['AA', 'AA'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['NA', 'NA (no aplica)']])
+    : tipo === 'hilos' ? sel([[2, '2 hilos'], [3, '3 hilos'], [4, '4 hilos']]) : tipo === 'clase' ? sel([['AA', 'AA'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['Estándar', 'Estándar (interna, menos exigente que C)'], ['NA', 'NA (no aplica)']])
     : SUGERENCIAS[tipo] ? `<input name="${k}" list="dl-${k}" value="${esc(val)}" ${req ? 'required' : ''} maxlength="80" ${tipo === 'pulg' ? 'placeholder="0.25, 1/4 o NA"' : tipo === 'mm' ? 'placeholder="6, 6.35 o NA"' : ''}><datalist id="dl-${k}">${SUGERENCIAS[tipo].map(o => `<option value="${esc(o)}">`).join('')}</datalist>`
     : `<input name="${k}" ${tipo === 'n' ? 'inputmode="decimal"' : ''} value="${esc(val)}" ${req ? 'required' : ''} maxlength="80">`;
   return `<label class="${req ? 'obligatorio' : ''}">${et}${ctl}</label>`;
@@ -1615,7 +1616,7 @@ const AYUDA_FILAS = {
   'U expandida': 'u combinada × k. Intervalo de ~95 % de confianza con k = 2.',
   'Error del PT100': 'Media de (CH2 − CH1): desviación del sensor bajo prueba respecto de la referencia.',
   'Error estabilizado': 'Si el error CH2 − CH1 ya dejó de cambiar (dentro de ±criterio del sensor).',
-  'Clasificación': 'Mejor clase IEC 60751 (AA, A, B, C) cuya tolerancia contiene el error medido.',
+  'Clasificación': 'Mejor clase cuya tolerancia contiene el error medido: IEC 60751 (AA, A, B, C) o, después de C, la clase Estándar de Coopelesca ±(1,0 + 0,015·|t|).',
   'Diferencia de resistencia': 'R medida − R esperada de un Pt100 ideal a la temperatura de la referencia. 0,385 Ω ≈ 1 °C.'
 };
 (function iniciarAyuda() {

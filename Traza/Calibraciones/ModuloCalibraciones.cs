@@ -908,7 +908,7 @@ namespace GestorCT
             {
                 if (R0 is not (100 or 1000)) return "R0 obligatorio para RTD: 100 Ω (Pt100) o 1000 Ω (Pt1000).";
                 if (Hilos is not (2 or 3 or 4)) return "Número de hilos obligatorio para RTD: 2, 3 o 4.";
-                if (Clase is not ("AA" or "A" or "B" or "C" or "NA")) return "Clase IEC 60751 obligatoria para RTD: AA, A, B, C o NA (no aplica: la prueba queda sin veredicto).";
+                if (Clase is not ("AA" or "A" or "B" or "C" or "Estándar" or "NA")) return "Clase obligatoria para RTD: AA, A, B, C (IEC 60751), Estándar (interna, menos exigente que C) o NA (no aplica).";
                 Elemento ??= R0 == 1000 ? "Pt1000" : "Pt100";
             }
             foreach (var (v, n, max) in new[] { (CableM, "Largo del cable", 1000.0), (RCableOhm, "Resistencia del cable", 50.0) })
@@ -1223,7 +1223,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         static readonly Dictionary<string, string> RevParte = new() { ["vaina"] = "vaina / funda", ["cabezal"] = "cabezal y borneras", ["cable"] = "cable y conexión" };
         static string? SiNo(bool? b) => b == null ? null : b.Value ? "Sí" : "No";
         static string? Txt(System.Text.Json.Nodes.JsonNode? n) => n == null ? null : n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : n.ToJsonString();
-        static readonly Dictionary<string, (double a, double b)> TolIec = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01) };
+        static readonly Dictionary<string, (double a, double b)> TolIec = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01), ["Estándar"] = (1.0, 0.015) };   // «Estándar»: clase interna de Coopelesca, menos exigente que C
         public static string? ClaseEvaluada(string? c) => c == "NA" ? "C" : c;   // clase NA (no aplica): se evalúa como clase C (decisión del usuario, 28-11-2026)
         static double? Dbl(object? v) => v == null || v is DBNull ? null : Convert.ToDouble(v, CultureInfo.InvariantCulture);
         static long? Lng(object? v) => v == null || v is DBNull ? null : Convert.ToInt64(v, CultureInfo.InvariantCulture);
@@ -1283,7 +1283,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             }
             var claseAnt = (string?)p["clase_objetivo"];
             var pedida = string.IsNullOrWhiteSpace(o.Clase) ? null : o.Clase.Trim().ToUpperInvariant();
-            if (pedida != null && pedida is not ("AA" or "A" or "B" or "C" or "NA")) throw new ArgumentException("Clase no válida (AA, A, B, C o NA).");
+            if (pedida != null && pedida is not ("AA" or "A" or "B" or "C" or "Estándar" or "NA")) throw new ArgumentException("Clase no válida (AA, A, B, C, Estándar o NA).");
             var clase = ClaseEvaluada(pedida ?? (cambiaTag || o.ActualizarSensor ? claseSensor ?? claseAnt : claseAnt));
             // Ficha del sensor (revisión visual, confirmaciones, ¿se cambió?, observaciones) y fotos agregadas.
             var fichaAntTxt = (string?)p["ficha_json"];
@@ -1495,7 +1495,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
 
         /* Clase IEC 60751 alcanzada por una prueba: para cada punto, la clase más exigente cuya tolerancia cubre su error
            (tolerancia = a + b·|t|); la de la prueba es la peor de sus puntos. Mismo criterio que comun/informe.js. */
-        static readonly (string clase, double a, double b)[] ClasesIec = { ("AA", 0.10, 0.0017), ("A", 0.15, 0.002), ("B", 0.30, 0.005), ("C", 0.60, 0.01) };
+        static readonly (string clase, double a, double b)[] ClasesIec = { ("AA", 0.10, 0.0017), ("A", 0.15, 0.002), ("B", 0.30, 0.005), ("C", 0.60, 0.01), ("Estándar", 1.0, 0.015) };   // después de C, la clase interna «Estándar»
         public static string? ClaseAlcanzada(IEnumerable<(double? error, double? t)> puntos)
         {
             var peor = -1;

@@ -343,7 +343,7 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
 
     /* ---------- Al terminar una prueba: armar el JSON, guardarlo con su Excel y enviarlo ---------- */
     static double? N(double v) => double.IsFinite(v) ? Math.Round(v, 6) : null;
-    static readonly Dictionary<string, (double a, double b)> Tol = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01) };
+    static readonly Dictionary<string, (double a, double b)> Tol = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01), ["Estándar"] = (1.0, 0.015) };   // «Estándar»: clase interna de Coopelesca, menos exigente que C
     static string Iso(DateTime d) => new DateTimeOffset(d).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CI);
 
     public void PruebaTerminada(PruebaCerrada pc)

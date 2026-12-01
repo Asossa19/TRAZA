@@ -15,7 +15,7 @@
   const EST = { programada: 'Programada', en_curso: 'En curso', atrasada: 'Atrasada', cerrada: 'Cerrada' };
   const chip = (txt, cls) => `<span class="irn-chip ${cls || ''}">${esc(txt)}</span>`;
   // Clase alcanzada: verde si es igual o mejor que la del sensor, rojo si es peor (o fuera de clase).
-  const ORDEN = ['AA', 'A', 'B', 'C'];
+  const ORDEN = ['AA', 'A', 'B', 'C', 'Estándar'];
   const claseChip = (alc, obj) => {
     if (!alc) return '<span class="irn-sub">—</span>';
     const ia = ORDEN.indexOf(alc), io = ORDEN.indexOf(obj);
@@ -75,7 +75,7 @@
       <table class="irn-tabla"><thead><tr><th>Tag</th><th>Sensor</th><th>Prueba</th><th title="Clase IEC 60751 del sensor (la que se exige en la prueba)">Clase del sensor</th>
         <th title="Peor clase IEC 60751 que alcanzó la prueba en sus puntos">Clase alcanzada</th><th>Resultado</th><th>|Error| máx. (°C)</th><th>U máx. k=2 (°C)</th><th>Observaciones</th></tr></thead>
         <tbody>${filas || '<tr><td colspan="9" class="irn-sub">La ronda no tiene tags.</td></tr>'}</tbody></table>
-      <div class="irn-nota">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|).
+      <div class="irn-nota">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|). Estándar (interna Coopelesca, menos exigente que C) ±(1,0 + 0,015·|t|).
         «Clase alcanzada» es la peor de los puntos de la prueba.</div>
       ${noAplican.length ? `<h3>Tags que no se calibran (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
       <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
