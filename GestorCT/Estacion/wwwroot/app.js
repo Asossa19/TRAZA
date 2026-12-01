@@ -414,7 +414,9 @@ function aplicarEstado(s) {
   // Aviso de la referencia: el de la configuración del 9143 y, durante la prueba, los de puntos donde CH1 se separó del bloque.
   const avR = (s.conectado && hay ? (s.barrido?.activo ? s.barrido.avisosReferencia : ch.refAvisos) : null) || [];
   $('avisoRef').hidden = !avR.length;
-  $('avisoRef').innerHTML = avR.length ? `<b>⚠ Revise la sonda de referencia (CH1)</b><ul>${avR.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : '';
+  // Discreto: una línea; el detalle se abre al hacer clic (se conserva abierto entre actualizaciones).
+  const abiertoR = $('avisoRef').querySelector('details')?.open;
+  $('avisoRef').innerHTML = avR.length ? `<details ${abiertoR ? 'open' : ''}><summary>ⓘ Revise la configuración de la sonda de referencia (CH1)${avR.length > 1 ? ` · ${avR.length} avisos` : ''}</summary><ul>${avR.map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>` : '';
   $('bandaCfg').disabled = enPrueba;   // toda la banda queda en solo lectura durante la prueba
   if (primera) cargarFormularios(s.ajustes);
   if (!primera) {

@@ -709,6 +709,7 @@ table.revision td.opciones { white-space: nowrap; text-align: right; }
 .vf-ant { grid-column: 1; } .vf-sig { grid-column: 3; }
 
 /* Revisión de la sonda de referencia (CH1) */
-.aviso-ref { margin: 8px 0 10px; padding: 10px 14px; border-radius: 8px; border-left: 4px solid var(--err); background: var(--err-bg); color: var(--err); font-size: 13px; }
-.aviso-ref ul { margin: 6px 0 0 18px; padding: 0; color: inherit; }
+.aviso-ref { margin: 4px 0 8px; padding: 4px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
+.aviso-ref summary { cursor: pointer; }
+.aviso-ref ul { margin: 4px 0 2px 18px; padding: 0; color: var(--texto, inherit); }
 .aviso-ref li { margin: 3px 0; }

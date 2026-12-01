@@ -157,9 +157,7 @@
           <div class="ict-emisor">Generación · Unidad de Automatización · Gestor de Calibraciones de Temperatura</div></div>
       </header>
       <div class="ict-franja"><i></i><i></i></div>
-      ${pq.simulada ? '<div class="ict-aviso sim">PRUEBA SIMULADA (simulador del pozo): sin validez metrológica.</div>' : ''}
-      ${(eq.avisos_ref || []).length ? `<div class="ict-aviso ref"><b>Advertencia sobre la sonda de referencia (CH1):</b> los errores de esta prueba pueden estar afectados.<ul>${eq.avisos_ref.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
-      <section class="ict-veredicto ${veredicto[1]}">
+      ${pq.simulada ? '<div class="ict-aviso sim">PRUEBA SIMULADA (simulador del pozo): sin validez metrológica.</div>' : ''}      <section class="ict-veredicto ${veredicto[1]}">
         <div class="ict-ver-txt">${veredicto[0]}</div>
         <div class="ict-ver-det">Clase objetivo <b>${esc(pq.clase_objetivo || '—')}</b> (IEC 60751)${r ? ` · peor punto: clase ${esc(r.peor)}` : ''} · ${(pq.puntos || []).length} punto${(pq.puntos || []).length === 1 ? '' : 's'}</div>
       </section>
@@ -173,6 +171,7 @@
           ['Patrón', `${esc([eq.fabricante, eq.modelo].filter(Boolean).join(' '))} serie ${esc(eq.serie || '—')}`], ['Referencia CH1', esc(eq.sonda_ref || '') + (eq.coef_ref && num(eq.coef_ref.r0) !== null ? ` <span class="ict-tenue">· R0 ${f(eq.coef_ref.r0, 4)} Ω · α ${esc(eq.coef_ref.alfa)}</span>` : '')],
           ['U referencia', num(eq.incert_ref_k2_c) !== null ? `±${f(eq.incert_ref_k2_c, 3)} °C (k=2)` : ''], ['Estación', `${esc(pq.estacion || '')}${pq.version_estacion ? ' · v' + esc(pq.version_estacion) : ''}`]])}</dl>
       </section>
+      ${(eq.avisos_ref || []).length ? `<div class="ict-nota-ref"><b>Nota sobre la referencia (CH1):</b> ${eq.avisos_ref.map(esc).join(' ')}</div>` : ''}
       ${fichaHtml(pq, ex)}
       ${r ? `<section class="ict-kpis">
         <div><span>Error medio</span><b>${fs(r.media)} °C</b></div><div><span>Error máximo</span><b>±${f(r.max)} °C</b></div>
@@ -347,7 +346,7 @@
   .ict-firma-linea{border-top:1px solid #333;margin:0 0 6px}
   .ict-pie-marca{color:var(--verde);font-weight:700;letter-spacing:.04em;margin-bottom:3px}
   .ict-aviso{margin-top:10px;padding:6px 10px;border-radius:6px;font-weight:600;font-size:12px}.ict-aviso.sim{background:#efe7ff;color:#5b21b6}
-  .ict-aviso.ref{background:#fdecea;color:#9b1c1c;border-left:4px solid #c0322f;font-weight:400}.ict-aviso.ref ul{margin:4px 0 0 18px;padding:0}
+  .ict-nota-ref{margin:6px 0 2px;font-size:11px;line-height:1.4;color:#7a5a12}
   .ict-veredicto{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:10px 14px;border-radius:8px;border:1px solid #ddd}
   .ict-veredicto.ok{background:#e9f7ef;border-color:#9fd8b6}.ict-veredicto.err{background:#fdecea;border-color:#f1a9a3}
   .ict-ver-txt{font-size:20px;font-weight:800;letter-spacing:.03em}.ict-veredicto.ok .ict-ver-txt{color:#16834a}.ict-veredicto.err .ict-ver-txt{color:#c0322f}
@@ -394,5 +393,5 @@
     const st = document.createElement('style'); st.id = 'gestorct-informe-css'; st.textContent = CSS; document.head.appendChild(st); estilosPuestos = true;
   }
 
-  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.5' };
+  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.6' };
 })();
