@@ -280,11 +280,12 @@ namespace GestorCT
         /* ---- Descarga de una ronda: un .zip con una carpeta que trae, en PDF, el informe general y el de cada prueba APROBADA.
            Se arma en el momento (la ronda puede estar abierta). El PDF de cada prueba se toma del archivo del servidor si ya
            existe; si no, se genera. El informe general se genera siempre (al día). ---- */
-        public async Task<(byte[] datos, string nombre)?> Zip(long id)
+        public async Task<(byte[] datos, string nombre)?> Zip(long id, Dictionary<string, object?>? firma = null)
         {
             if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
             var d = db.InformeRonda(cfg, id);
             if (d == null) return null;
+            if (firma != null) d["firma"] = firma;   // quien descarga (la copia archivada en el servidor lleva a quien cerró la ronda)
             var r = (Dictionary<string, object?>)d["ronda"]!;
             // Nombre de la carpeta: el de la ronda (p. ej. "CHAZ 2026-S2"); si no empieza con la central, se le antepone.
             string nom = (string)r["nombre"]!, cen = (string?)r["central"] ?? "";

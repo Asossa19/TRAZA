@@ -188,6 +188,8 @@ app.UseWhen(c => c.Request.Path.StartsWithSegments(Prefijo), rama => rama.Use(as
 Usuario U(HttpContext c) => (Usuario)c.Items["uct"]!;
 IResult Err(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
 IResult SoloAdmin() => Err("Solo los administradores pueden hacer esto.", 403);
+// Firma del informe general de ronda: el ingeniero (administrador) que lo abre o lo descarga; un técnico, sin nombre. La fecha es la de emisión.
+Dictionary<string, object?> FirmaDe(Usuario u) => new() { ["nombre"] = u.Admin ? (string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre) : null, ["cuenta"] = u.Admin ? u.Cuenta : null, ["fecha"] = null };
 IResult SoloTec() => Err("Su rol no permite hacer esto.", 403);
 
 // La página del Gestor CT en /ct/ (archivos de ct\wwwroot) y su API en /ct/api/…
@@ -708,9 +710,10 @@ g.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
 /* ---- Informe general por ronda y archivo de informes en el servidor (solo admins; solo pruebas aprobadas) ---- */
 g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
 {
-    if (!U(ctx).Admin) return SoloAdmin();
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var d = db.InformeRonda(cfg, id);
     if (d == null) return Err("No existe esa ronda.", 404);
+    d["firma"] = FirmaDe(u);
     archivero.AgregarArchivos(d);
     d["archivos"] = archivero.Lista((string)d["carpeta"]!);
     return Results.Json(d);
@@ -718,9 +721,9 @@ g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
 // Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
 g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
 {
-    if (!U(ctx).Admin) return SoloAdmin();
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
     (byte[] datos, string nombre)? z;
-    try { z = await archivero.Zip(id); } catch (Exception e) { return Err("No se pudo armar la descarga: " + e.Message, 500); }
+    try { z = await archivero.Zip(id, FirmaDe(u)); } catch (Exception e) { return Err("No se pudo armar la descarga: " + e.Message, 500); }
     return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/zip", z.Value.nombre);
 });
 g.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());

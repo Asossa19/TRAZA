@@ -80,7 +80,7 @@
       ${noAplican.length ? `<h3>Tags que no se calibran (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
       <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
         <div>${d.firma && d.firma.nombre ? esc(d.firma.nombre) : 'Nombre: ______________________________'}</div>
-        <div class="irn-sub">${d.firma && d.firma.fecha ? `Ronda cerrada en el sistema el ${fecha(d.firma.fecha)}` : 'Fecha: ____________'}</div></div></div>
+        <div class="irn-sub">Fecha: ${dia((d.firma && d.firma.fecha) || d.generado)}</div></div></div>
       <div class="irn-pie">Gestor de Calibraciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).
         Cada prueba aprobada queda registrada con usuario, fecha y huella SHA-256 de los datos; su informe completo está en la carpeta de la ronda.</div>
     </div>`;
