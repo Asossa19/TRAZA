@@ -1529,8 +1529,14 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             var pruebas = Q(SqlPruebas + " WHERE p.ronda_id=@id AND p.estado='aprobada'" + (cfg.PermitirAprobarSimuladas ? "" : " AND p.simulada=0")
                 + " ORDER BY p.tag_nombre, p.inicio", new { id });
             var ids = pruebas.Select(p => (string)p["id"]!).ToList();
-            var pts = Q("SELECT prueba_id, error, u_exp, t_ref, consigna FROM puntos WHERE prueba_id IN @ids", new { ids })
+            var pts = Q("SELECT prueba_id, n, sentido, consigna, estable, fin, t_ref, t_sen, error, u_exp, tolerancia, cumple FROM puntos WHERE prueba_id IN @ids ORDER BY prueba_id, n", new { ids })
                 .GroupBy(x => (string)x["prueba_id"]!).ToDictionary(g => g.Key, g => g.ToList());
+            // Muestras reducidas (a lo sumo ~240 por prueba) para las gráficas pequeñas de cada sensor en el informe general.
+            var mus = Q("SELECT prueba_id, i, hora, bloque, consigna, t_ref, t_sen FROM muestras WHERE prueba_id IN @ids ORDER BY prueba_id, i", new { ids })
+                .GroupBy(x => (string)x["prueba_id"]!).ToDictionary(g => g.Key, g => { var l = g.ToList(); var paso = Math.Max(1, (int)Math.Ceiling(l.Count / 240.0));
+                    return l.Where((_, i) => i % paso == 0 || i == l.Count - 1).Select(m => { m.Remove("prueba_id"); m.Remove("i"); return m; }).ToList(); });
+            // Patrón con que se hicieron las pruebas (el de la más reciente): pozo y sonda de referencia, para los parámetros de la ronda.
+            var eqJson = pruebas.OrderByDescending(p => (string?)p["inicio"], StringComparer.Ordinal).Select(p => p.GetValueOrDefault("equipo_json") as string).FirstOrDefault(s => !string.IsNullOrEmpty(s));
             static double? D(object? v) => v is null ? null : Convert.ToDouble(v);
             foreach (var p in pruebas)
             {
@@ -1542,6 +1548,8 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 p["u_max"] = us.Count > 0 ? us.Max() : null;
                 // Clase alcanzada (IEC 60751): la peor de los puntos, igual que «Peor clase alcanzada» del informe de la prueba.
                 p["clase_alcanzada"] = ClaseAlcanzada(ps.Select(x => (D(x["error"]), D(x["t_ref"]) ?? D(x["consigna"]))));
+                p["puntos"] = ps.Select(x => { var y = new Dictionary<string, object?>(x); y.Remove("prueba_id"); return y; }).ToList();
+                p["muestras"] = mus.TryGetValue((string)p["id"]!, out var ml) ? ml : new();
             }
             // Resumen por tag (de los que se calibran): cuenta la última prueba aprobada de cada uno.
             var aplican = tags.Where(t => Convert.ToInt64(t["aplica"]) == 1).Select(t => (string)t["tid"]!).ToHashSet();
@@ -1562,7 +1570,8 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 if (b != null) firma = new() { ["nombre"] = b["nombre"] ?? b["cuenta"], ["cuenta"] = b["cuenta"], ["fecha"] = b["at"] };
             }
             return new Dictionary<string, object?> { ["ronda"] = r, ["generado"] = Ahora(), ["simuladas_cuentan"] = cfg.PermitirAprobarSimuladas,
-                ["resumen"] = resumen, ["tags"] = tags, ["pruebas"] = pruebas, ["firma"] = firma };
+                ["resumen"] = resumen, ["tags"] = tags, ["pruebas"] = pruebas, ["firma"] = firma,
+                ["equipo"] = eqJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(eqJson) };
         }
 
         /* ---- Rondas sin duplicados: en una central no puede haber dos rondas con el mismo nombre, ni dos rondas abiertas

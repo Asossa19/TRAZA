@@ -217,7 +217,7 @@ namespace GestorCT
             }
         }
         // Cambia si cambian los datos (sin contar la hora de emisión) o la plantilla: así el archivo guardado se rehace solo cuando hace falta.
-        const string VersionPlantilla = "3";
+        const string VersionPlantilla = "4";   // 4: resumen en la primera página y una ficha por sensor con gráficas (usa también comun/informe.js)
         string HuellaInforme(Dictionary<string, object?> d)
         {
             var copia = new Dictionary<string, object?>(d); copia.Remove("generado");
@@ -320,6 +320,7 @@ namespace GestorCT
 <title>Informe general · {H((string?)r["nombre"])}</title>{Barra}</head><body>
 <div class=""gct-barra""><button onclick=""print()"">Imprimir / Guardar PDF</button><span>Copia archivada por el Gestor CT · solo pruebas aprobadas</span></div>
 <div class=""gct-hoja"" id=""informe""></div>
+<script>{File.ReadAllText(Comun("informe.js"), Encoding.UTF8)}</script>
 <script>{File.ReadAllText(Path.Combine(webRoot, "informe_ronda.js"), Encoding.UTF8)}</script>
 <script type=""application/json"" id=""datos"">{JsonEnHtml(JsonSerializer.Serialize(d, Js))}</script>
 <script>
