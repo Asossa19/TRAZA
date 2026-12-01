@@ -78,7 +78,9 @@
       <div class="irn-nota">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|).
         «Clase alcanzada» es la peor de los puntos de la prueba.</div>
       ${noAplican.length ? `<h3>Tags que no se calibran (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
-      <div class="irn-firmas"><div>______________________________<div class="irn-sub">Ingeniero a cargo</div></div></div>
+      <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
+        <div>${d.firma && d.firma.nombre ? esc(d.firma.nombre) : 'Nombre: ______________________________'}</div>
+        <div class="irn-sub">${d.firma && d.firma.fecha ? `Ronda cerrada en el sistema el ${fecha(d.firma.fecha)}` : 'Fecha: ____________'}</div></div></div>
       <div class="irn-pie">Gestor de Calibraciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).
         Cada prueba aprobada queda registrada con usuario, fecha y huella SHA-256 de los datos; su informe completo está en la carpeta de la ronda.</div>
     </div>`;
@@ -106,7 +108,8 @@
   .irn-chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid #ccc;color:#333;background:#fff;margin:1px 2px 1px 0}
   .irn-chip.ok{background:#e5f5ec;color:#16834a;border-color:transparent}.irn-chip.err{background:#fce9e8;color:#c0322f;border-color:transparent}
   .irn-chip.warn{background:#fdf1dc;color:#a86400;border-color:transparent}.irn-chip.sim{background:#efe7ff;color:#5b21b6;border-color:transparent}
-  .irn a{color:var(--azul)}.irn-firmas{display:flex;gap:60px;margin-top:34px}
+  .irn a{color:var(--azul)}.irn-firmas{display:flex;gap:60px;margin-top:34px;break-inside:avoid}
+  .irn-firma{width:min(380px,100%);padding-top:60px}.irn-firma-linea{border-top:1px solid #333;margin:0 0 6px}
   .irn-pie{margin-top:22px;border-top:2px solid var(--verde);padding-top:8px;font-size:10.5px;color:#666}
   @media screen and (max-width:760px){.irn{padding:14px}.irn-kpis{grid-template-columns:repeat(2,1fr)}.irn-cab{flex-direction:column}.irn-der{text-align:left}.irn-tabla{display:block;overflow-x:auto}}
   @media print{.irn{padding:0;max-width:none;border-radius:0;font-size:11.5px}.irn tr{break-inside:avoid}.irn-tabla{font-size:10.5px}.irn-tabla th,.irn-tabla td{padding:4px 5px}.irn-obs{max-width:none}.irn-kpis b{font-size:17px}}`;

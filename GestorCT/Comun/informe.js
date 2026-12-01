@@ -184,7 +184,6 @@
     // Prueba corregida después de enviada (tag, clase u observaciones): revisión N, con su motivo. Lo medido no cambia.
     const k = ex.rev > 0 ? ex.correccion : null;
     const notaRev = ex.rev > 0 ? `<div class="ict-obs"><b>Revisión ${ex.rev}</b> (sustituye a la revisión ${ex.rev - 1})${k ? `: corregida el ${fecha(k.revisada || k.solicitada)}${k.revisor_nombre || k.revisor ? ', aprobada por ' + esc(k.revisor_nombre || k.revisor) : ''}. Motivo: ${esc(k.motivo)}` : ''}. Las mediciones son las originales.</div>` : '';
-    const revisado = ex.estado === 'aprobada' || ex.estado === 'rechazada';
     return `<article class="ict">
       <header class="ict-cab">
         <img class="ict-logo" src="comun/logo-coopelesca-electricidad.png" alt="Coopelesca Electricidad">
@@ -228,9 +227,9 @@
         <div class="ict-firma">
           <div class="ict-firma-espacio"></div>
           <div class="ict-firma-linea"></div>
-          <b>Firma del ingeniero a cargo</b>
-          <div>${revisado && ex.revisor ? esc(ex.revisor) : 'Nombre: ______________________________'}</div>
-          <div class="ict-tenue">${revisado ? `${ex.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'} en el sistema el ${fecha(ex.revisada)}` : 'Fecha: ____________'}</div>
+          <b>Firma del técnico que realizó la prueba</b>
+          <div>${ex.tecnico ? esc(ex.tecnico) : 'Nombre: ______________________________'}</div>
+          <div class="ict-tenue">${pq.fin || pq.inicio ? `Prueba realizada el ${fecha(pq.fin || pq.inicio)}` : 'Fecha: ____________'}</div>
         </div>
       </section>
       <footer class="ict-pie"><div class="ict-pie-marca">COOPELESCA R.L. · Generación</div>Error = media de (sensor − referencia) en la ventana de registro de cada punto. Tolerancias IEC 60751; incertidumbre expandida con k = 2 (GUM, JCGM 100).

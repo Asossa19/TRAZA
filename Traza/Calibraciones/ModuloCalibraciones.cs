@@ -1541,8 +1541,16 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 ["cumplen"] = ultima.Count(p => (string?)p["resultado"] == "cumple"), ["no_cumplen"] = ultima.Count(p => (string?)p["resultado"] == "no_cumple"),
                 ["no_aplican"] = tags.Count - aplican.Count, ["pruebas_aprobadas"] = pruebas.Count,
             };
+            // Firma del ingeniero: quien cerró la ronda (último «ronda.cerrar» de la bitácora). Ronda abierta: firma en blanco.
+            Dictionary<string, object?>? firma = null;
+            if (Convert.ToInt64(r["cerrada"]) == 1)
+            {
+                var b = Q("SELECT b.cuenta, b.at, u.nombre FROM bitacora b LEFT JOIN usuarios u ON u.cuenta=b.cuenta WHERE b.accion='ronda.cerrar' AND b.objeto=@o ORDER BY b.id DESC" + Lim("1"),
+                    new { o = id.ToString() }).FirstOrDefault();
+                if (b != null) firma = new() { ["nombre"] = b["nombre"] ?? b["cuenta"], ["cuenta"] = b["cuenta"], ["fecha"] = b["at"] };
+            }
             return new Dictionary<string, object?> { ["ronda"] = r, ["generado"] = Ahora(), ["simuladas_cuentan"] = cfg.PermitirAprobarSimuladas,
-                ["resumen"] = resumen, ["tags"] = tags, ["pruebas"] = pruebas };
+                ["resumen"] = resumen, ["tags"] = tags, ["pruebas"] = pruebas, ["firma"] = firma };
         }
 
         /* ---- Rondas sin duplicados: en una central no puede haber dos rondas con el mismo nombre, ni dos rondas abiertas
