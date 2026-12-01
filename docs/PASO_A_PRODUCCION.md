@@ -404,3 +404,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Portal 5080: pendiente copiar `comun\informe.js` 1.5 e `index.html` (`informe.js?v=19`) |
 
 **Vuelta atrás:** volver los archivos de la Estación al commit `8b05546` y reiniciarla con su tarea.
+## Publicación · clase «Estándar», informe 1.10 y correcciones de CHOCO2 · 01-12-2026, 15:30–15:50 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Decisión del responsable: nueva clase de sensor «Estándar», menos exigente que C, ±(1,0 + 0,015·|t|) °C (commits `e7419e7` y `973ff1f`: el portal recortaba la clase a 4 letras). Informes 1.7–1.10: encabezado centrado en el tag, secciones numeradas, más compacto, y en el resultado «Clase del sensor» + «Clasificación alcanzada» (commit `9da536b`) |
+| 1 | Respaldo nativo verificado (`RESTORE VERIFYONLY`): `MSSQL\Backup\GestorCT_antes_correccion_estandar_20261201_1534.bak` |
+| 2 | Estación reiniciada con su tarea (PID 49996). Portal: `detener.ps1`, `publicar.ps1` (commit `973ff1f`) y `arrancar.ps1` → **TRAZA PID 48892**. Después, solo archivos web (informe 1.10): copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_1549_clase_alcanzada\`; `/ct` sirve `informe.js?v=24`, `app.js?v=39`, `informe_ronda.js?v=8` |
+| 3 | Correcciones enviadas desde el portal para las 4 pruebas de CHOCO2 2026-S2 (clase Estándar, observación del posible desajuste de la referencia por I90, motivo «pruebas iniciales de puesta en marcha»). **Pendientes de aprobación** por el ingeniero |
+
+**Vuelta atrás:** web: copiar de vuelta los archivos de `respaldo_publicacion_traza_20261201_1549_clase_alcanzada`; portal: volver a publicar el commit `1ab44df`; datos: restaurar `GestorCT_antes_correccion_estandar_20261201_1534.bak`.
