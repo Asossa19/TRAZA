@@ -332,3 +332,14 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | Prueba con todo corriendo: las dos tareas no cambiaron nada (mismos PID; la del portal termina con 0x1 porque `arrancar.ps1` avisa «puerto ocupado», es lo esperado). Prueba en frío de la Estación: detenida (sin prueba en curso) y levantada por su tarea, con sus 5 pruebas locales |
 
 **Cómo se maneja ahora:** la Estación corre en la ventana minimizada «Estacion 5081 (TRAZA)»; cerrarla la detiene (nunca durante una prueba). Para reiniciarla: cerrar esa ventana (o detener `GestorCT.Estacion.exe`) y `Start-ScheduledTask -TaskPath '\TRAZA\' -TaskName 'TRAZA · Estación 5081'`. Quitar el arranque automático: `instalar_arranque.ps1 -Quitar`.
+
+## Publicación · informe con la gráfica del error en el tiempo (solo archivos web, sin reiniciar) · 01-12-2026, 08:19
+
+| Paso | Resultado |
+|---|---|
+| 0 | `informe.js` 1.3 (común): nueva gráfica «Error del sensor durante la prueba (CH2 − CH1)» entre «Temperaturas durante la prueba» y la gráfica por punto (renombrada «Error del sensor en cada punto»). Graficador de la Estación con la tolerancia de la clase del sensor (antes, siempre B). Commit `1ff273a` |
+| 1 | Probado en la Estación 5091 con la prueba real CHOCO2_U1_CGT_RH_TEMP_METAL: las medias de cada ventana (+1,370 · +1,758 · +2,237 · +2,731) coinciden con la tabla |
+| 2 | Portal: copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_0819_informe\`; copiados `publicar\comun\informe.js` y `publicar\ct\wwwroot\index.html` (`informe.js?v=15`). Estación: sirve los archivos de la rama `portal` directamente (`informe.js?v=12`). Ninguno se reinició |
+| 3 | Verificación en producción: el informe de la prueba CGT en `/ct` muestra las 3 gráficas en ese orden. Los informes ya archivados de pruebas aprobadas no cambian (se generan una vez); las nuevas aprobaciones salen con la gráfica nueva |
+
+**Vuelta atrás:** copiar de vuelta los 2 archivos de `respaldo_publicacion_traza_20261201_0819_informe` al portal publicado; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot` al commit `09d1721`.
