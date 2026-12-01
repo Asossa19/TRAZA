@@ -62,7 +62,7 @@
 
   /* ---------- Gráfica 2: error del sensor (CH2 − CH1) en el tiempo, como en el graficador de la Estación ----------
      Cada muestra de la prueba, con la tolerancia de la clase del sensor (según la temperatura de referencia de ese momento),
-     las ventanas de registro de cada punto y, en cada una, el error medio que va a la tabla y a la gráfica por punto.
+     las ventanas de registro de cada punto y, en cada una, el error medio que va a la tabla.
      Muestra por qué solo cuenta la ventana de registro: en cada subida el sensor se atrasa respecto de la referencia. */
   function graficaErrorTiempo(pq) {
     const ms = (pq.muestras || []).filter(m => m.hora && num(m.t_ref) !== null && num(m.t_sen) !== null);
@@ -101,41 +101,6 @@
       ${medias}
     </svg>
     <div class="ict-leyenda"><span><i class="ict-l-sen"></i>Error del sensor (CH2 − CH1), cada muestra</span>${TOL[clase] ? `<span><i class="ict-l-tolb"></i>Tolerancia clase ${esc(clase)} (IEC 60751)</span>` : ''}<span><i class="ict-l-ventana"></i>Registro de cada punto</span><span><i class="ict-l-pt"></i>Error medio del registro (el de la tabla; en rojo si está fuera de tolerancia)</span><span class="ict-tenue">Eje horizontal: tiempo desde el inicio (min:s)</span></div>`;
-  }
-
-  /* ---------- Gráfica 3: error del sensor contra la temperatura, con la tolerancia de la clase ---------- */
-  function graficaError(pq) {
-    const clase = claseEval(pq.clase_objetivo);
-    const ps = (pq.puntos || []).filter(p => num(p.t_ref) !== null && num(p.error) !== null);
-    if (!ps.length) return '<div class="ict-vacio">Sin puntos con error del sensor.</div>';
-    let x0 = Math.min(...ps.map(p => +p.t_ref)), x1 = Math.max(...ps.map(p => +p.t_ref));
-    if (x1 - x0 < 10) { const c = (x0 + x1) / 2; x0 = c - 5; x1 = c + 5; }
-    const dx = (x1 - x0) * 0.08; x0 -= dx; x1 += dx;
-    // Escala vertical: la que deja ver bien los puntos; la tolerancia se muestra entera salvo que sea mucho mayor (se recorta).
-    const datos = Math.max(...ps.map(p => Math.abs(+p.error) + (num(p.u_exp) || 0)), 0.02);
-    const tmax = Math.max(tol(clase, x0) || 0, tol(clase, x1) || 0);
-    const y1 = Math.max(datos * 1.35, Math.min(tmax * 1.12, datos * 4)), y0 = -y1;
-    const W = 900, H = 240, m = { l: 52, r: 12, t: 12, b: 32 };
-    const X = t => m.l + (t - x0) / (x1 - x0) * (W - m.l - m.r), Y = e => m.t + (y1 - Math.max(y0, Math.min(y1, e))) / (y1 - y0) * (H - m.t - m.b);
-    const banda = TOL[clase] ? `<path class="ict-tol" d="M${X(x0)},${Y(tol(clase, x0))} L${X(x1)},${Y(tol(clase, x1))} L${X(x1)},${Y(-tol(clase, x1))} L${X(x0)},${Y(-tol(clase, x0))} Z"/>
-      <path class="ict-tol-borde" d="M${X(x0)},${Y(tol(clase, x0))} L${X(x1)},${Y(tol(clase, x1))} M${X(x0)},${Y(-tol(clase, x0))} L${X(x1)},${Y(-tol(clase, x1))}"/>` : '';
-    const recorte = tmax > y1 ? `<text class="ict-nota-graf" x="${W - m.r - 4}" y="${m.t + 12}" text-anchor="end">Tolerancia clase ${esc(clase)}: ±${f(tol(clase, x0), 2)} a ±${f(tol(clase, x1), 2)} °C (fuera de escala)</text>` : '';
-    const orden = [...ps].sort((a, b) => a.n - b.n);
-    return `<svg class="ict-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Error del sensor contra la temperatura de referencia">
-      ${banda}
-      <g class="ict-ejes">${ticks(y0, y1, 6).map(t => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${t}</text>`).join('')}
-      ${ticks(x0, x1, 9).map(t => `<text x="${X(t)}" y="${H - m.b + 16}" text-anchor="middle">${t}</text>`).join('')}</g>
-      <line class="ict-cero" x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}"/>
-      <text class="ict-eje-tit" x="${(W + m.l) / 2}" y="${H - 2}" text-anchor="middle">Temperatura de referencia (°C)</text>
-      <text class="ict-eje-tit" transform="translate(12 ${(H - m.b) / 2}) rotate(-90)" text-anchor="middle">Error (°C)</text>
-      <polyline class="ict-l-error" points="${orden.map(p => `${X(+p.t_ref)},${Y(+p.error)}`).join(' ')}"/>
-      ${ps.map(p => { const no = p.cumple === false || p.cumple === 0; const u = num(p.u_exp);
-        return `${u ? `<line class="ict-u" x1="${X(+p.t_ref)}" x2="${X(+p.t_ref)}" y1="${Y(+p.error - u)}" y2="${Y(+p.error + u)}"/>` : ''}
-        <circle class="ict-pt ${no ? 'no' : ''} ${p.sentido === 'baja' ? 'baja' : ''}" cx="${X(+p.t_ref)}" cy="${Y(+p.error)}" r="5"><title>P${p.n} · ${f(p.t_ref, 2)} °C · error ${fs(p.error)} ± ${f(u)} °C</title></circle>
-        <text class="ict-pt-txt" x="${X(+p.t_ref)}" y="${Y(+p.error) - 9}" text-anchor="middle">${fs(p.error)}</text>`; }).join('')}
-      ${recorte}
-    </svg>
-    <div class="ict-leyenda"><span><i class="ict-l-tolb"></i>Tolerancia clase ${esc(clase || '—')} (IEC 60751)</span><span><i class="ict-l-err"></i>Error del sensor ± U (k=2)</span><span><i class="ict-l-no"></i>Fuera de tolerancia</span>${ps.some(p => p.sentido === 'baja') ? '<span><i class="ict-l-baja"></i>Bajada (histéresis)</span>' : ''}</div>`;
   }
 
   /* ---------- Resumen ---------- */
@@ -214,7 +179,6 @@
         <div><span>Peor clase alcanzada</span><b>${esc(r.peor)}</b></div></section>` : ''}
       <section class="ict-graf"><h3>Temperaturas durante la prueba</h3>${graficaTiempo(pq)}</section>
       <section class="ict-graf"><h3>Error del sensor durante la prueba (CH2 − CH1)</h3>${graficaErrorTiempo(pq)}</section>
-      <section class="ict-graf"><h3>Error del sensor en cada punto</h3>${graficaError(pq)}</section>
       <section><h3>Resultados por punto</h3><table class="ict-tabla"><thead><tr><th>#</th><th>Sentido</th><th>Consigna</th><th>T ref (°C)</th><th>T sensor (°C)</th><th>R (Ω)</th>
         <th>Error (°C)</th><th>U k=2 (°C)</th><th>Tolerancia (°C)</th><th>Resultado</th></tr></thead><tbody>
         ${(pq.puntos || []).map(p => { const c = p.cumple === true || p.cumple === 1 ? ['Cumple', 'ok'] : p.cumple === false || p.cumple === 0 ? ['No cumple', 'err'] : ['—', ''];
@@ -256,8 +220,7 @@
       <div class="ict-mini-graf">
         <section class="ict-graf"><h3>Temperaturas durante la prueba</h3>${graficaTiempo(pq)}</section>
         <section class="ict-graf"><h3>Error del sensor durante la prueba (CH2 − CH1)</h3>${graficaErrorTiempo(pq)}</section>
-        <section class="ict-graf"><h3>Error del sensor en cada punto</h3>${graficaError(pq)}</section>
-      </div>
+        </div>
     </div>`;
   }
 
@@ -429,5 +392,5 @@
     const st = document.createElement('style'); st.id = 'gestorct-informe-css'; st.textContent = CSS; document.head.appendChild(st); estilosPuestos = true;
   }
 
-  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.3' };
+  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.4' };
 })();
