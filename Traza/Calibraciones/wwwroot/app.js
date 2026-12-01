@@ -443,21 +443,26 @@ async function pruebas(v, _, prm) {
   const abiertas = new Set((prm.abiertas || '').split(',').filter(Boolean));
   const col = YO.admin ? 8 : 7;
   const porAprobar = ps => ps.filter(p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada')).length;
-  const pruebasTxt = (n, pend) => `<b>${n}</b>${pend ? ` ${chip('recibida', pend + ' por aprobar')}` : ''}`;
+  const corrAprobar = ps => ps.filter(p => p.correccion_pendiente > 0).length;
+  // Pendientes del ingeniero: pruebas por aprobar y correcciones por aprobar, cada una en su chip (no se suman).
+  const pendTxt = (pend, corr) => (pend ? ' ' + chip('recibida', `${pend} prueba${pend === 1 ? '' : 's'} por aprobar`) : '')
+    + (corr ? ' ' + chip('recibida', `${corr} correcci${corr === 1 ? 'ón' : 'ones'} por aprobar`) : '');
+  const pruebasTxt = (n, pend, corr) => `<b>${n}</b>${pendTxt(pend, corr)}`;
   const fila = (clave, anio, celdas) => `<tr class="clic grupo" data-grupo="${clave}" data-anio="${anio}" ${aniosAb.has(anio) ? '' : 'hidden'}>
       <td style="padding-left:22px"><span class="flecha-grupo">${abiertas.has(clave) ? '▾' : '▸'}</span></td>${celdas}</tr>
     <tr class="detalle-grupo" data-detalle="${clave}" data-anio="${anio}" ${aniosAb.has(anio) && abiertas.has(clave) ? '' : 'hidden'}><td colspan="${col}"><div class="vacio">Cargando…</div></td></tr>`;
   const bloqueAnio = a => {
     const rs = rondas.filter(r => r.inicio.startsWith(a)), sr = prm.er ? [] : sinRonda.filter(p => anioP(p) === a);
     const n = rs.reduce((s, r) => s + r.n_pruebas, 0) + sr.length, pend = rs.reduce((s, r) => s + r.n_por_aprobar, 0) + porAprobar(sr);
+    const corr = rs.reduce((s, r) => s + (r.n_corr_por_aprobar || 0), 0) + corrAprobar(sr);
     const aprob = rs.reduce((s, r) => s + r.n_aprobadas, 0) + sr.filter(p => p.estado === 'aprobada').length;
     return `<tr class="clic anio" data-anio-grupo="${a}"><td><span class="flecha-grupo">${aniosAb.has(a) ? '▾' : '▸'}</span></td>
-        <td colspan="${col - 1}"><b style="font-size:15px">📁 ${a}</b> <span class="sub">· ${rs.length} ronda${rs.length === 1 ? '' : 's'} · ${n} prueba${n === 1 ? '' : 's'}${aprob ? ` · ${aprob} aprobada${aprob === 1 ? '' : 's'}` : ''}</span>${pend ? ' ' + chip('recibida', pend + ' por aprobar') : ''}</td></tr>
+        <td colspan="${col - 1}"><b style="font-size:15px">📁 ${a}</b> <span class="sub">· ${rs.length} ronda${rs.length === 1 ? '' : 's'} · ${n} prueba${n === 1 ? '' : 's'}${aprob ? ` · ${aprob} aprobada${aprob === 1 ? '' : 's'}` : ''}</span>${pendTxt(pend, corr)}</td></tr>
       ${rs.map(r => fila(String(r.id), a, `<td><b>${esc(r.nombre)}</b><div class="sub">${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div></td>
-        <td>${esc(r.central)}</td><td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td>${pruebasTxt(r.n_pruebas, r.n_por_aprobar)}</td>
+        <td>${esc(r.central)}</td><td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chip(r.estado, EST_RONDA[r.estado])}</td><td>${pruebasTxt(r.n_pruebas, r.n_por_aprobar, r.n_corr_por_aprobar)}</td>
         <td style="min-width:150px">${avanceAprobado(r)}</td>${YO.admin ? `<td><a class="btn-informe" href="#/ronda/${r.id}" onclick="event.stopPropagation()" title="Informe general de la ronda: solo pruebas aprobadas"><span aria-hidden="true">📄</span> Informe general</a></td>` : ''}`)).join('')}
       ${sr.length ? fila('sin' + a, a, `<td><b>Sin ronda</b><div class="sub">Fuera de ronda y pruebas libres de ${a}</div></td><td>${esc(prm.central || '—')}</td><td>—</td><td></td>
-        <td>${pruebasTxt(sr.length, porAprobar(sr))}</td><td></td>${YO.admin ? '<td></td>' : ''}`) : ''}
+        <td>${pruebasTxt(sr.length, porAprobar(sr), corrAprobar(sr))}</td><td></td>${YO.admin ? '<td></td>' : ''}`) : ''}
       ${rs.length || sr.length ? '' : `<tr data-anio="${a}" ${aniosAb.has(a) ? '' : 'hidden'}><td colspan="${col}" class="vacio">Sin rondas.</td></tr>`}`;
   };
   v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2></div>

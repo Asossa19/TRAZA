@@ -1475,6 +1475,8 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id) AS n_pruebas,
                 (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND (p.estado='recibida' OR (@sim=1 AND p.estado='simulada'))) AS n_por_aprobar,
                 (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND p.estado='aprobada') AS n_aprobadas,
+                -- Correcciones por aprobar (de pruebas ya enviadas o aprobadas): se muestran aparte de las pruebas por aprobar.
+                (SELECT COUNT(*) FROM correcciones k JOIN pruebas p ON p.id=k.prueba_id WHERE p.ronda_id=r.id AND k.estado='pendiente') AS n_corr_por_aprobar,
                 (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1
                     AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total
                 FROM rondas r WHERE 1=1" + (central != null ? " AND r.central=@central" : "") + (id != null ? " AND r.id=@id" : "") + " ORDER BY r.inicio DESC",
@@ -1512,7 +1514,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
         public Dictionary<string, object?>? InformeRonda(Config cfg, long id)
         {
             var r = Rondas(cfg, null, id).FirstOrDefault();
-            foreach (var k in new[] { "tags_probados", "n_pruebas", "n_por_aprobar" }) r?.Remove(k);   // cuentan también las realizadas sin aprobar: no van en este informe
+            foreach (var k in new[] { "tags_probados", "n_pruebas", "n_por_aprobar", "n_corr_por_aprobar" }) r?.Remove(k);   // cuentan también las realizadas sin aprobar: no van en este informe
             if (r == null) return null;
             var tags = Q(@"SELECT t.tid, t.tag, t.nombre_propuesto, t.descripcion, t.aplica, t.motivo_no_aplica FROM tags t
                 WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
