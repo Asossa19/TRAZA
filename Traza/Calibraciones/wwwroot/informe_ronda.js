@@ -45,6 +45,14 @@
     const peorErr = ps.filter(p => ok(p.error_max)).sort((a, b) => b.error_max - a.error_max)[0];
     const uMax = ps.filter(p => ok(p.u_max)).reduce((m, p) => Math.max(m, +p.u_max), 0);
     const clases = [...ORDEN, 'Fuera de clase'].map(c => [c, ps.filter(p => p.clase_alcanzada === c).length]).filter(([, n]) => n > 0);
+    // Clase alcanzada FRENTE a la clase de su sensor: lo bueno o malo depende de esa comparación, no de la letra
+    // (un sensor clase C que alcanza C está bien). Mejor = alcanzó una clase más exigente que la suya.
+    const io = p => ORDEN.indexOf(p.clase_objetivo === 'NA' ? 'C' : p.clase_objetivo);
+    const ia = p => p.clase_alcanzada === 'Fuera de clase' ? 99 : ORDEN.indexOf(p.clase_alcanzada);
+    const conClase = ps.filter(p => p.clase_alcanzada && io(p) >= 0);
+    const frente = [['mejor', 'Mejor que su clase', conClase.filter(p => ia(p) >= 0 && ia(p) < io(p)).length],
+      ['igual', 'En su clase', conClase.filter(p => ia(p) === io(p)).length],
+      ['peor', 'Por debajo de su clase', conClase.filter(p => ia(p) > io(p)).length]].filter(([, , n]) => n > 0);
     const tecnicos = [...new Set(ps.map(p => p.tecnico_nombre || p.tecnico).filter(Boolean))];
     const nPruebas = s.pruebas_aprobadas ?? ps.length;
 
@@ -81,7 +89,7 @@
         <div class="irn-der"><b>COOPELESCA R.L.</b><div class="irn-sub">Generación · Unidad de Automatización</div><div class="irn-sub">Emitido: ${fecha(d.generado)}</div></div>
       </div>
       <div class="irn-franja"><i></i><i></i></div>
-      <div class="irn-aviso">Solo se incluyen las pruebas <b>aprobadas</b> por el ingeniero. Las pruebas realizadas que esperan revisión, las rechazadas y las descartadas no aparecen.${d.simuladas_cuentan ? ' <b>Modo práctica:</b> también cuentan las pruebas simuladas aprobadas (marcadas).' : ''}</div>
+      ${d.simuladas_cuentan ? '<div class="irn-aviso"><b>Modo práctica:</b> también cuentan las pruebas simuladas aprobadas (marcadas).</div>' : ''}
 
       <h3>1. Parámetros de la ronda</h3>
       <div class="irn-param">
@@ -108,9 +116,10 @@
       <div class="irn-kpis2">
         <div><span>Mayor |error| de la ronda</span><b>${peorErr ? `${f3(peorErr.error_max)} °C` : '—'}</b>${peorErr ? `<div class="irn-sub irn-mono">${esc(peorErr.tag_nombre || '')}</div>` : ''}</div>
         <div><span>Mayor U expandida (k = 2)</span><b>${uMax ? `±${f3(uMax)} °C` : '—'}</b></div>
-        <div class="irn-dist"><span>Clasificación alcanzada (pruebas)</span>
-          ${clases.length ? `<div class="irn-dist-barra">${clases.map(([c, n]) => `<i class="c-${c === 'Fuera de clase' ? 'fuera' : c === 'Estándar' ? 'est' : c.toLowerCase()}" style="flex:${n}" title="${esc(c)}: ${n}"></i>`).join('')}</div>
-            <div class="irn-dist-ley">${clases.map(([c, n]) => `<span><i class="c-${c === 'Fuera de clase' ? 'fuera' : c === 'Estándar' ? 'est' : c.toLowerCase()}"></i>${esc(c)} <b>${n}</b></span>`).join('')}</div>` : '<b>—</b>'}</div>
+        <div class="irn-dist"><span>Clase alcanzada frente a la clase del sensor (pruebas)</span>
+          ${frente.length ? `<div class="irn-dist-barra">${frente.map(([k, txt, n]) => `<i class="f-${k}" style="flex:${n}" title="${txt}: ${n}"></i>`).join('')}</div>
+            <div class="irn-dist-ley">${frente.map(([k, txt, n]) => `<span><i class="f-${k}"></i>${txt} <b>${n}</b></span>`).join('')}</div>
+            <div class="irn-sub">Clases alcanzadas: ${clases.map(([c, n]) => `${esc(c)} ${n}`).join(' · ')}</div>` : '<b>—</b>'}</div>
       </div>
 
       <h3>3. Resultados por tag</h3>
@@ -179,6 +188,7 @@
   .irn-kpis2 span{display:block;font-size:10px;color:#666;text-transform:uppercase;letter-spacing:.03em}.irn-kpis2 b{font-size:15px}
   .irn-dist-barra{display:flex;height:12px;border-radius:3px;overflow:hidden;margin:4px 0 3px;gap:1px}.irn-dist-ley{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11px}
   .irn-dist-ley i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}.irn-dist-ley b{font-size:11px}
+  .f-mejor{background:#0f766e}.f-igual{background:#16834a}.f-peor{background:#c0322f}
   .c-aa{background:#0f766e}.c-a{background:#16834a}.c-b{background:#65a30d}.c-c{background:#ca8a04}.c-est{background:#ea7a0c}.c-fuera{background:#c0322f}
   .irn-tabla{width:100%;border-collapse:collapse;font-size:11.5px}.irn-tabla th,.irn-tabla td{padding:4px 6px;border-bottom:1px solid #e6e6e6;text-align:left;vertical-align:top}
   .irn-tabla th{font-size:9.5px;text-transform:uppercase;color:#333!important;font-weight:700;background:#eef3f0!important}
@@ -210,5 +220,5 @@
     if (puestos || typeof document === 'undefined' || !document.head) return;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st); puestos = true;
   }
-  window.GestorCTInformeRonda = { html, version: '2.0' };
+  window.GestorCTInformeRonda = { html, version: '2.1' };
 })();
