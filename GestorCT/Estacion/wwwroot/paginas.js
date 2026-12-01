@@ -260,22 +260,27 @@ function tablaTagsCorta(ts, conBoton, unidadDe = null) {
   if (!ts.length) return '<p class="nota">—</p>';
   // Pendientes: botón Preparar (y aviso si fue rechazada). Realizados: el estado (aprobada, por aprobar o sin enviar).
   // Vienen de una sola unidad (la pestaña elegida); al buscar, de todas, y cada fila muestra su unidad (unidadDe: tid → título).
-  // Correcciones (igual que «Mis pruebas»): «corregida · antes: …», Rev. N y «Corrección por aprobar»; y, en el tag original,
-  // a qué tag se pasó su prueba.
-  // Texto corto debajo del estado (sin más pastillas, para que la columna quede ordenada): «Rev. 1 · corrección por aprobar».
-  const corr = t => t.rev > 0 || t.corrPendiente ? `<div class="corr-ronda">${[t.rev > 0 && `Rev. ${t.rev}`, t.corrPendiente && '<span class="corr-pend">corrección por aprobar</span>'].filter(Boolean).join(' · ')}</div>` : '';
-  const notaCorr = t => `${t.antes ? `<div class="nota">corregida · antes: ${esc(t.antes)}</div>` : ''}${t.movida && !t.hecho ? `<div class="nota">su prueba del ${fechaCorta(t.movida.inicio)} se corrigió a ${esc(t.movida.a)}</div>` : ''}`;
-  // Sin columna de serie (más espacio para el nombre): la serie va bajo la descripción solo si es real (no «NA»).
-  // «sin sensor» solo si el tag no tiene sensor instalado (sensor_id); la serie es opcional desde el 30-11-2026.
-  const serie = t => !t.sensor_id ? '<div class="nota no">sin sensor</div>' : serieValida(t.sensor_serie) ? `<div class="nota">S/N <span class="mono">${esc(t.sensor_serie)}</span></div>` : '';
-  // Prueba más reciente de la ronda: fecha y hora, técnico y resultado («28/11/2026 11:52 · Álvaro Sossa · No cumple»).
-  const fh = iso => new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-  const prueba = t => { const p = t.prueba; if (!p?.inicio) return ''; const [rt, rc] = RESULTADO[p.resultado] || ['', ''];
-    return `<div class="prueba-ronda">🕒 ${esc(fh(p.inicio))}${p.tecnico ? ` · ${esc(p.tecnico)}` : ''}${rt ? ` · <span class="res-${rc || 'n'}">${rt}</span>` : ''}</div>`; };
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div>${prueba(t)}${serie(t)}${notaCorr(t)}</td>
-    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)}${corr(t)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda) + corr(t)}</td></tr>`).join('')}</tbody></table></div>`;
-}
-function pintarResumenMisPruebas() {
+  // Fila compacta (a lo sumo 3 líneas, la columna derecha solo con el estado):
+  //   1) TAG
+  //   2) descripción · 🕒 28/11 11:52 · Cumple   (técnico y fecha completa en el aviso al pasar el mouse; «sin sensor» o S/N si aplica)
+  //   3) solo si hubo corrección: Rev. 1 · antes: OTRO_TAG · corrección por aprobar   (o, en el tag original, a dónde pasó su prueba)
+  const fh = iso => new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+  const fl = iso => new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const linea2 = t => {
+    const p = t.prueba, [rt, rc] = p ? RESULTADO[p.resultado] || ['', ''] : ['', ''];
+    const partes = [t.descripcion ? esc(t.descripcion) : '',
+      p?.inicio ? `<span class="prueba-ronda" title="Prueba del ${esc(fl(p.inicio))}${p.tecnico ? ' · ' + esc(p.tecnico) : ''}">🕒 ${esc(fh(p.inicio))}${rt ? ` · <span class="res-${rc || 'n'}">${rt}</span>` : ''}</span>` : '',
+      !t.sensor_id ? '<span class="no">sin sensor</span>' : serieValida(t.sensor_serie) ? `S/N <span class="mono">${esc(t.sensor_serie)}</span>` : ''].filter(Boolean);
+    return partes.length ? `<div class="nota linea-ronda">${partes.join(' · ')}</div>` : '';
+  };
+  const linea3 = t => {
+    const partes = [t.rev > 0 && `Rev. ${t.rev}`, t.antes && `antes: ${esc(t.antes)}`, t.corrPendiente && '<span class="corr-pend">corrección por aprobar</span>',
+      t.movida && !t.hecho && `su prueba del ${fechaCorta(t.movida.inicio)} se corrigió a ${esc(t.movida.a)}`].filter(Boolean);
+    return partes.length ? `<div class="corr-ronda">${partes.join(' · ')}</div>` : '';
+  };
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}${linea2(t)}${linea3(t)}</td>
+    <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`).join('')}</tbody></table></div>`;
+}function pintarResumenMisPruebas() {
   const box = $('inResumen'); if (!box) return;
   const sin = registro.filter(e => e.estado === 'sin_enviar').length, pend = registro.filter(e => ['pendiente', 'enviando', 'rechazada'].includes(e.estado)).length;
   const rep = typeof porRepetir === 'function' ? porRepetir().length : 0;

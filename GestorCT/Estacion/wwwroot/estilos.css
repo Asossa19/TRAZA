@@ -545,9 +545,10 @@ nav.menu a[aria-current="page"] { background: var(--acento-bg); color: var(--ace
 .avance-barra i { display: block; height: 100%; background: var(--ok); flex: none; }
 .avance-barra i.realizada { background: var(--warn); opacity: .55; }
 .lista-tags td.acc-ronda { text-align: right; white-space: nowrap; }
-.lista-tags .corr-ronda { margin: 4px 0 0 2px; font-size: 12px; color: var(--texto2); }   /* «Rev. N · corrección por aprobar», debajo del estado de la ronda */
+.lista-tags .corr-ronda { margin-top: 1px; font-size: 12px; color: var(--texto2); }   /* línea 3: «Rev. 1 · antes: … · corrección por aprobar» */
 .lista-tags .corr-ronda .corr-pend { color: var(--warn); font-weight: 600; }
-.lista-tags .prueba-ronda { font-size: 12px; color: var(--texto2); margin-top: 2px; }   /* fecha y hora, técnico y resultado de la prueba de la ronda */
+.lista-tags .linea-ronda { margin-top: 1px; }   /* línea 2: descripción · fecha y resultado de la prueba */
+.lista-tags .prueba-ronda { white-space: nowrap; }
 .lista-tags .prueba-ronda .res-ok { color: var(--ok); font-weight: 600; } .lista-tags .prueba-ronda .res-err { color: var(--err); font-weight: 600; }
 .avisos-in { display: flex; gap: 8px; flex-wrap: wrap; }
 .aviso-in { padding: 8px 12px; border-radius: 8px; text-decoration: none; font-size: 13px; }
