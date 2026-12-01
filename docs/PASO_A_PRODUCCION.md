@@ -374,3 +374,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `app.js?v=36`; `/api/rondas` trae `n_por_aprobar=2` y `n_corr_por_aprobar=1` para CHOCO2 2026-S2 |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `710f954` y arrancar.
+## Publicación · ← → entre pruebas en el informe (solo archivos web, sin reiniciar) · 01-12-2026, 13:09 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | En el informe de una prueba, las teclas ← → (y los botones ‹ n de N ›) pasan a la prueba anterior o siguiente de la lista desde la que se abrió; por enlace directo, las de su ronda. Sin pasos extra en el historial (Esc y «← Pruebas» vuelven a la lista). Commit `175a763` |
+| 1 | Probado en el portal 5072 sobre `GestorCT_prueba`: ronda de 14 pruebas, 2 → 3 → 4 → 3 de 14; Esc vuelve a la lista con la ronda abierta |
+| 2 | Comparación fuente ↔ publicado: solo `app.js`, `estilos.css` e `index.html` distintos. Copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_1309_flechas\`; copiados los nuevos (rama `portal`, commit `175a763`) |
+| 3 | Verificación: `/ct` sirve `app.js?v=37` y `estilos.css?v=17`. TRAZA sigue con el PID 42796 (sin interrupción) |
+
+**Vuelta atrás:** copiar de vuelta los 3 archivos de `respaldo_publicacion_traza_20261201_1309_flechas` a `publicar\ct\wwwroot` (sin reiniciar).
