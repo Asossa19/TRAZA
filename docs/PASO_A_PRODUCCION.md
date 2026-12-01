@@ -311,3 +311,14 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 4 | Verificación: `/ct` sirve `app.js?v=34` e `informe.js?v=14`; API de sensores con `serie: null`; las 4 pruebas oficiales iguales (METAL y ACEITE aprobadas Rev. 1; A1 y CGT recibidas). Estación reiniciada (pestaña «Estacion 5081», misma configuración) |
 
 **Vuelta atrás de esta publicación:** detener TRAZA, restaurar `GestorCT` desde `GestorCT_antes_sinserie_publicacion_20261130_1731.bak` (la versión 6 no se deshace sola: las series quedaron en NULL), volver a publicar el commit `33559ab` y arrancar; la Estación, a sus archivos de ese commit.
+
+## Publicación · visor de fotos en Calibraciones (solo archivos web, sin reiniciar) · 30-11-2026, 17:59
+
+| Paso | Resultado |
+|---|---|
+| 0 | Cambio solo de la página (`app.js`, `estilos.css`, `index.html`): el módulo sirve `/ct` desde `publicar\ct\wwwroot` con un `PhysicalFileProvider` (`no-cache`), así que no hace falta detener TRAZA |
+| 1 | Probado antes en el portal 5072 sobre `GestorCT_prueba` (informe y «Corregir prueba»: abre el visor, no abre otra pestaña) |
+| 2 | Comparación fuente ↔ publicado: solo esos 3 archivos distintos (`informe_ronda.js` igual). Copia de los publicados anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261130_1759_web_ct\`; copiados los nuevos (rama `portal`, commit `cbf4e65`) |
+| 3 | Verificación: `/ct` sirve `app.js?v=35` y `estilos.css?v=16`; en el informe real de CHOCO2_U1_CEG_RH_TEMP_METAL la foto abre en el visor (1600 × 720). TRAZA sigue con el PID 48516 (sin interrupción) |
+
+**Vuelta atrás:** copiar de vuelta los 3 archivos de `respaldo_publicacion_traza_20261130_1759_web_ct` a `publicar\ct\wwwroot` (sin reiniciar).
