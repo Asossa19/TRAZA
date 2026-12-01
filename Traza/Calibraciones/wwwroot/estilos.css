@@ -54,6 +54,10 @@ nav.menu a[aria-current="page"] { background: var(--acento-bg); color: var(--ace
 main { padding: 16px 18px 40px; max-width: 1400px; margin: 0 auto; display: grid; gap: 14px; }
 .cabecera { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cabecera h2 { margin-right: auto; }
+/* ‹ n de N › en el informe de una prueba (también con las teclas ← →) */
+.nav-pruebas { display: inline-flex; align-items: center; gap: 6px; }
+.nav-pruebas button { min-width: 34px; font-size: 18px; line-height: 1; padding: 4px 8px; }
+.nav-pruebas .sub { min-width: 52px; text-align: center; }
 .migas { font-size: 12px; color: var(--tenue); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .migas .volver { padding: 0; border: 0; background: none; color: var(--acento); font-size: 13px; font-weight: 600; }
 .migas .volver:hover { text-decoration: underline; }

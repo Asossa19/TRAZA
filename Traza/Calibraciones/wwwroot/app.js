@@ -172,7 +172,31 @@ async function inicio(v) {
     ${d.mis_pruebas.length ? `<section class="tarjeta"><h3>Mis pruebas recientes</h3>${tablaPruebas(d.mis_pruebas)}</section>` : ''}`;
   clicFilas(v);
 }
-function clicFilas(v) { v.querySelectorAll('tr[data-ir]').forEach(tr => tr.onclick = () => location.hash = tr.dataset.ir); }
+function clicFilas(v) { v.querySelectorAll('tr[data-ir]').forEach(tr => tr.onclick = () => { recordarListaPruebas(tr); location.hash = tr.dataset.ir; }); }
+/* ← → en el informe de una prueba: recorre las pruebas de la tabla desde la que se abrió, en su orden. Si se abrió por
+   un enlace directo, recorre las de su ronda. */
+function recordarListaPruebas(tr) {
+  if (!tr.dataset.ir.startsWith('#/prueba/')) return;
+  const ids = [...new Set([...tr.closest('table').querySelectorAll('tr[data-ir^="#/prueba/"]')].map(x => x.dataset.ir.slice(9)))];
+  sessionStorage.setItem('ct.listaPruebas', JSON.stringify(ids));
+}
+async function vecinosPrueba(p) {
+  let ids = jsonSeguro(sessionStorage.getItem('ct.listaPruebas')) || [];
+  if (!ids.includes(p.id) && p.ronda_id) {
+    ids = (await api(`api/pruebas?ronda_id=${p.ronda_id}&simuladas=true&limite=2000`).catch(() => [])).map(x => x.id);
+    sessionStorage.setItem('ct.listaPruebas', JSON.stringify(ids));
+  }
+  const i = ids.indexOf(p.id);
+  return i < 0 || ids.length < 2 ? null : { i, n: ids.length, ant: ids[i - 1], sig: ids[i + 1] };
+}
+// Cambia de prueba sin agregar un paso al historial: «← Pruebas» y Esc siguen volviendo a la lista.
+function irAPrueba(pid) { if (!pid) return; pila.pop(); location.replace('#/prueba/' + pid); }
+document.addEventListener('keydown', e => {
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (document.querySelector('dialog[open]') || e.target.matches?.('textarea, input, select, [contenteditable]')) return;   // visor de fotos, campos de texto
+  const b = document.getElementById(e.key === 'ArrowLeft' ? 'btnPruebaAnt' : 'btnPruebaSig');
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
 
 function tablaPruebas(lista, conCentral = true) {
   if (!lista?.length) return '<div class="vacio">Sin pruebas.</div>';
@@ -689,9 +713,12 @@ async function prueba(v, [id]) {
   const p = d.prueba, pq = paqueteServidor(d), ultimo = d.envios[d.envios.length - 1];
   // Para revisar con contexto: pruebas de este tag que se descartaron en los 30 días previos a esta.
   const previos = p.tid ? await api(`api/descartes?${new URLSearchParams({ tid: p.tid, hasta: p.inicio, dias: 30 })}`).catch(() => []) : [];
+  const nav = await vecinosPrueba(p);
   tituloVista = `Prueba ${fDia(p.inicio)}`;
   v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
     <div class="cabecera"><h2>${esc(tipoTxt(p))} · ${fFecha(p.inicio)}</h2>${chipRes(p.resultado)} ${chipPr(p)}
+      ${nav ? `<span class="nav-pruebas no-imprimir"><button type="button" id="btnPruebaAnt" ${nav.ant ? '' : 'disabled'} title="Prueba anterior de la lista (tecla ←)" aria-label="Prueba anterior">‹</button>
+        <span class="sub">${nav.i + 1} de ${nav.n}</span><button type="button" id="btnPruebaSig" ${nav.sig ? '' : 'disabled'} title="Prueba siguiente de la lista (tecla →)" aria-label="Prueba siguiente">›</button></span>` : ''}
       <button class="primario" id="btnImprimir">Imprimir / Guardar PDF</button></div>
     ${previos.length ? `<details class="aviso warn no-imprimir" title="Solo para el ingeniero: no aparece en el informe ni en el PDF"><summary><b>Antes de esta prueba se descartaron ${previos.length} prueba${previos.length > 1 ? 's' : ''} de este tag</b> en los 30 días previos
       (${previos.filter(x => x.resultado === 'no_cumple').length} con resultado “no cumple”). Ver detalle</summary>${tablaDescartes(previos)}</details>` : ''}
@@ -702,6 +729,7 @@ async function prueba(v, [id]) {
     <section class="tarjeta" id="revision"><h3>Revisión del ingeniero</h3>${revisionHtml(p)}</section>
     <section class="tarjeta no-imprimir" id="correcciones"><h3>Correcciones</h3>${correccionesHtml(p, d.correcciones || [])}</section>`;
   $('#btnImprimir').onclick = () => GestorCTInforme.imprimir(pq, extraServidor(p, d.correcciones || []));
+  if (nav) { $('#btnPruebaAnt').onclick = () => irAPrueba(nav.ant); $('#btnPruebaSig').onclick = () => irAPrueba(nav.sig); }
   const bc = $('#btnCorregir'); if (bc) bc.onclick = () => location.hash = '#/corregir/' + id;
   const fc = $('#fCorr');
   if (fc) {
