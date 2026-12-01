@@ -857,6 +857,13 @@ namespace GestorCT
     }
     public sealed class SensorDto
     {
+        // Clase en su forma guardada: AA, A, B, C y NA en mayúsculas; la clase interna «Estándar» con su nombre (con o sin tilde).
+        public static string? NormalizarClase(string? c)
+        {
+            var s = c?.Trim(); if (string.IsNullOrEmpty(s)) return null;
+            var u = s.ToUpperInvariant();
+            return u is "ESTÁNDAR" or "ESTANDAR" or "STD" ? "Estándar" : u;
+        }
         public string? Serie { get; set; } public string? Tipo { get; set; } public string? Elemento { get; set; }
         public string? Fabricante { get; set; } public string? Modelo { get; set; }
         public double? R0 { get; set; } public int? Hilos { get; set; } public string? Clase { get; set; }
@@ -893,7 +900,7 @@ namespace GestorCT
         {
             static string? T(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > max ? s[..max] : s; }
             Serie = T(Serie, 60); Fabricante = T(Fabricante, 60); Modelo = T(Modelo, 80); Elemento = T(Elemento, 40); Tipo = T(Tipo, 20)?.ToUpperInvariant();
-            Clase = T(Clase, 4)?.ToUpperInvariant(); MaterialVaina = T(MaterialVaina, 60); Cabezal = T(Cabezal, 60); Notas = T(Notas, 1000);
+            Clase = NormalizarClase(T(Clase, 10)); MaterialVaina = T(MaterialVaina, 60); Cabezal = T(Cabezal, 60); Notas = T(Notas, 1000);
             DiametroVainaMm = Mm(DiametroVainaMm, out var e1); LongitudPulg = Pulg(LongitudPulg, "Longitud total", out var e2); InsercionPulg = Pulg(InsercionPulg, "Inserción", out var e3);
             if ((e1 ?? e2 ?? e3) is string ep) return ep;
             DiametroMm = LongitudMm = InsercionMm = null;
@@ -1282,7 +1289,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 if (!cambiosSensor.Any(x => x[0] == "Sensor · clase")) claseSensor = null;
             }
             var claseAnt = (string?)p["clase_objetivo"];
-            var pedida = string.IsNullOrWhiteSpace(o.Clase) ? null : o.Clase.Trim().ToUpperInvariant();
+            var pedida = string.IsNullOrWhiteSpace(o.Clase) ? null : SensorDto.NormalizarClase(o.Clase);
             if (pedida != null && pedida is not ("AA" or "A" or "B" or "C" or "Estándar" or "NA")) throw new ArgumentException("Clase no válida (AA, A, B, C, Estándar o NA).");
             var clase = ClaseEvaluada(pedida ?? (cambiaTag || o.ActualizarSensor ? claseSensor ?? claseAnt : claseAnt));
             // Ficha del sensor (revisión visual, confirmaciones, ¿se cambió?, observaciones) y fotos agregadas.
