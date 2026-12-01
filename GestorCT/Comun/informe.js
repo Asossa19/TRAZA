@@ -149,34 +149,57 @@
     // Prueba corregida después de enviada (tag, clase u observaciones): revisión N, con su motivo. Lo medido no cambia.
     const k = ex.rev > 0 ? ex.correccion : null;
     const notaRev = ex.rev > 0 ? `<div class="ict-obs"><b>Revisión ${ex.rev}</b> (sustituye a la revisión ${ex.rev - 1})${k ? `: corregida el ${fecha(k.revisada || k.solicitada)}${k.revisor_nombre || k.revisor ? ', aprobada por ' + esc(k.revisor_nombre || k.revisor) : ''}. Motivo: ${esc(k.motivo)}` : ''}. Las mediciones son las originales.</div>` : '';
+    const tipoTxt = `${esc(TIPO[pq.tipo] || pq.tipo || '—')}${pq.momento ? ' · ' + esc(MOMENTO[pq.momento] || pq.momento) : ''}`;
+    const nPts = (pq.puntos || []).length;
+    // Encabezado de documento: qué es, de qué instrumento y con qué resultado (el resultado acompaña, no encabeza).
     return `<article class="ict">
-      <header class="ict-cab">
+      <header class="ict-cab2">
         <img class="ict-logo" src="comun/logo-coopelesca-electricidad.png" alt="Coopelesca Electricidad">
-        <div class="ict-cab-der"><div class="ict-titulo">Informe de calibración por comparación</div>
-          <div class="ict-sub">${esc(TIPO[pq.tipo] || pq.tipo)}${pq.momento ? ' · ' + esc(MOMENTO[pq.momento] || pq.momento) : ''} · ${fecha(pq.inicio)}${ex.rev > 0 ? ' · Rev. ' + ex.rev : ''}</div>
-          <div class="ict-emisor">Generación · Unidad de Automatización · Gestor de Calibraciones de Temperatura</div></div>
+        <div class="ict-doc">
+          <div class="ict-doc-tipo">Informe de calibración por comparación</div>
+          <div class="ict-doc-emisor">Generación · Unidad de Automatización</div>
+          <div class="ict-doc-meta">Prueba <span class="ict-mono">${esc((pq.id || '').slice(0, 8).toUpperCase() || '—')}</span>${ex.rev > 0 ? ` · Revisión ${ex.rev}` : ''} · ${fecha(pq.inicio)}</div>
+        </div>
       </header>
       <div class="ict-franja"><i></i><i></i></div>
-      ${pq.simulada ? '<div class="ict-aviso sim">PRUEBA SIMULADA (simulador del pozo): sin validez metrológica.</div>' : ''}      <section class="ict-veredicto ${veredicto[1]}">
-        <div class="ict-ver-txt">${veredicto[0]}</div>
-        <div class="ict-ver-det">Clase objetivo <b>${esc(pq.clase_objetivo || '—')}</b> (IEC 60751)${r ? ` · peor punto: clase ${esc(r.peor)}` : ''} · ${(pq.puntos || []).length} punto${(pq.puntos || []).length === 1 ? '' : 's'}</div>
+      ${pq.simulada ? '<div class="ict-aviso sim">PRUEBA SIMULADA (simulador del pozo): sin validez metrológica.</div>' : ''}
+      <section class="ict-id">
+        <div class="ict-id-izq">
+          <div class="ict-eti">Instrumento calibrado</div>
+          <div class="ict-id-tag ict-mono">${ex.tag ? esc(ex.tag) : 'Prueba libre (sin tag)'}</div>
+          <div class="ict-id-desc">${[ex.descripcion && esc(ex.descripcion), ex.central && 'Central ' + esc(ex.central), ex.tid && `<span class="ict-mono">${esc(ex.tid)}</span>`].filter(Boolean).join(' · ')}</div>
+        </div>
+        <div class="ict-res ${veredicto[1]}">
+          <div class="ict-eti">Resultado</div>
+          <div class="ict-res-txt">${veredicto[0] === 'CUMPLE' ? 'Cumple' : veredicto[0] === 'NO CUMPLE' ? 'No cumple' : veredicto[0] === 'SIN VEREDICTO' ? 'Sin veredicto' : esc(veredicto[0])}</div>
+          <div class="ict-res-det">Clase ${esc(pq.clase_objetivo || '—')} · IEC 60751</div>
+        </div>
       </section>
-      <section class="ict-datos">
-        <dl>${kv([['Tag', ex.tag ? `<b class="ict-mono">${esc(ex.tag)}</b>${ex.tid ? ` <span class="ict-tenue">(${esc(ex.tid)})</span>` : ''}` : '<i>Prueba libre (sin tag)</i>'],
-          ['Central', esc(ex.central || '')], ['Descripción', esc(ex.descripcion || '')], ['Técnico', esc(ex.tecnico || '')],
-          ['Ronda', pq.fuera_ronda ? `<b>Fuera de ronda</b>${pq.motivo_fuera_ronda ? ' · ' + esc(pq.motivo_fuera_ronda) : ''}` : esc(ex.ronda || '')],
-          ['Inicio · fin', `${fecha(pq.inicio)} → ${fecha(pq.fin)}${dur ? ` (${hms(dur)})` : ''}`], ['Terminación', esc(pq.terminacion || '')]])}</dl>
-        <dl>${kv([['Sensor', esc([s.fabricante, s.modelo].filter(Boolean).join(' ') || 'Sin marca ni modelo')], ['Serie', s.serie ? `<span class="ict-mono">${esc(s.serie)}</span>` : '<span class="ict-tenue">sin serie</span>'],
-          ['Elemento', `${esc(s.elemento || s.tipo || '')}${s.hilos ? ` · ${s.hilos} hilos` : ''}${num(s.r_cable_ohm) ? ` · R cable ${f(s.r_cable_ohm, 3)} Ω` : ''}`],
-          ['Patrón', `${esc([eq.fabricante, eq.modelo].filter(Boolean).join(' '))} serie ${esc(eq.serie || '—')}`], ['Referencia CH1', esc(eq.sonda_ref || '') + (eq.coef_ref && num(eq.coef_ref.r0) !== null ? ` <span class="ict-tenue">· R0 ${f(eq.coef_ref.r0, 4)} Ω · α ${esc(eq.coef_ref.alfa)}</span>` : '')],
-          ['U referencia', num(eq.incert_ref_k2_c) !== null ? `±${f(eq.incert_ref_k2_c, 3)} °C (k=2)` : ''], ['Estación', `${esc(pq.estacion || '')}${pq.version_estacion ? ' · v' + esc(pq.version_estacion) : ''}`]])}</dl>
+      <section class="ict-bloques">
+        <div class="ict-bloque"><div class="ict-bloque-tit">Sensor</div><dl>${kv([
+          ['Modelo', esc([s.fabricante, s.modelo].filter(Boolean).join(' ') || 'Sin marca ni modelo')],
+          ['Serie', s.serie ? `<span class="ict-mono">${esc(s.serie)}</span>` : '<span class="ict-tenue">Sin serie</span>'],
+          ['Elemento', `${esc(s.elemento || s.tipo || '—')}${s.hilos ? ` · ${s.hilos} hilos` : ''}${num(s.r_cable_ohm) ? ` · R cable ${f(s.r_cable_ohm, 3)} Ω` : ''}`],
+          ['Clase exigida', `${esc(pq.clase_objetivo || '—')} (IEC 60751)`]])}</dl></div>
+        <div class="ict-bloque"><div class="ict-bloque-tit">Prueba</div><dl>${kv([
+          ['Tipo', `${tipoTxt} · ${nPts} punto${nPts === 1 ? '' : 's'}`],
+          ['Ronda', pq.fuera_ronda ? `Fuera de ronda${pq.motivo_fuera_ronda ? ' · ' + esc(pq.motivo_fuera_ronda) : ''}` : esc(ex.ronda || '—')],
+          ['Fecha', `${fecha(pq.inicio)} → ${fecha(pq.fin).slice(-5)}${dur ? ` <span class="ict-tenue">(${hms(dur)})</span>` : ''}`],
+          ['Terminación', esc(pq.terminacion || '—')], ['Técnico', esc(ex.tecnico || '—')]])}</dl></div>
+        <div class="ict-bloque"><div class="ict-bloque-tit">Patrón y equipo</div><dl>${kv([
+          ['Pozo', `${esc([eq.fabricante, eq.modelo].filter(Boolean).join(' ') || '—')}${eq.serie ? ` · serie ${esc(eq.serie)}` : ''}`],
+          ['Referencia', esc(eq.sonda_ref || '—') + (eq.coef_ref && num(eq.coef_ref.r0) !== null ? `<div class="ict-tenue">R0 ${f(eq.coef_ref.r0, 4)} Ω · α ${esc(eq.coef_ref.alfa)}</div>` : '')],
+          ['U referencia', num(eq.incert_ref_k2_c) !== null ? `±${f(eq.incert_ref_k2_c, 3)} °C (k = 2)` : ''],
+          ['Estación', `${esc(pq.estacion || '')}${pq.version_estacion ? ' · v' + esc(pq.version_estacion) : ''}`]])}</dl></div>
       </section>
       ${(eq.avisos_ref || []).length ? `<div class="ict-nota-ref"><b>Nota sobre la referencia (CH1):</b> ${eq.avisos_ref.map(esc).join(' ')}</div>` : ''}
+      ${r ? `<section><h3>Resumen de resultados</h3><div class="ict-resumen">
+        <div><span>Error máximo</span><b>±${f(r.max)} °C</b></div>
+        <div><span>Error medio</span><b>${fs(r.media)} °C</b></div>
+        <div><span>U expandida máx. (k = 2)</span><b>±${f(r.umax)} °C</b></div>
+        <div><span>Histéresis</span><b>${r.hist === null ? '—' : f(r.hist) + ' °C'}</b></div>
+        <div><span>Peor clase alcanzada</span><b>${esc(r.peor)}</b></div></div></section>` : ''}
       ${fichaHtml(pq, ex)}
-      ${r ? `<section class="ict-kpis">
-        <div><span>Error medio</span><b>${fs(r.media)} °C</b></div><div><span>Error máximo</span><b>±${f(r.max)} °C</b></div>
-        <div><span>U expandida máx.</span><b>±${f(r.umax)} °C</b></div><div><span>Histéresis</span><b>${r.hist === null ? '—' : f(r.hist) + ' °C'}</b></div>
-        <div><span>Peor clase alcanzada</span><b>${esc(r.peor)}</b></div></section>` : ''}
       <section class="ict-graf"><h3>Temperaturas durante la prueba</h3>${graficaTiempo(pq)}</section>
       <section class="ict-graf"><h3>Error del sensor durante la prueba (CH2 − CH1)</h3>${graficaErrorTiempo(pq)}</section>
       <section><h3>Resultados por punto</h3><table class="ict-tabla"><thead><tr><th>#</th><th>Sentido</th><th>Consigna</th><th>T ref (°C)</th><th>T sensor (°C)</th><th>R (Ω)</th>
@@ -335,7 +358,24 @@
 
   const CSS = `
   .ict{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:13px/1.45 "Segoe UI",system-ui,sans-serif;padding:22px 26px;border-radius:8px;max-width:1000px;margin:0 auto;color-scheme:light}
-  .ict *{box-sizing:border-box}.ict h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--verde);margin:0 0 6px;font-weight:700;border-left:3px solid var(--azul);padding-left:7px}
+  .ict *{box-sizing:border-box}.ict h3{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#1f3b2f;margin:0 0 8px;font-weight:700;padding-bottom:4px;border-bottom:1px solid #d9e2dd}
+  .ict-cab2{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding-bottom:12px}
+  .ict-doc{text-align:right}.ict-doc-tipo{font-size:17px;font-weight:700;color:#14213d;letter-spacing:.01em}
+  .ict-doc-emisor{font-size:11.5px;color:#5b6470;margin-top:2px}.ict-doc-meta{font-size:11.5px;color:#5b6470;margin-top:2px}
+  .ict-eti{font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:#6b7480;font-weight:600}
+  .ict-id{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:stretch;margin-top:16px}
+  .ict-id-tag{font-size:21px;font-weight:700;color:#0f1b2d;margin:2px 0 3px;word-break:break-all}
+  .ict-id-desc{color:#3d4652;font-size:12.5px}
+  .ict-res{min-width:170px;border:1px solid #d6dbe0;border-left-width:4px;border-radius:6px;padding:8px 14px;display:flex;flex-direction:column;justify-content:center}
+  .ict-res-txt{font-size:16px;font-weight:700;margin:2px 0 1px}.ict-res-det{font-size:11px;color:#5b6470}
+  .ict-res.ok{border-left-color:#16834a}.ict-res.ok .ict-res-txt{color:#16834a}.ict-res.err{border-left-color:#c0322f}.ict-res.err .ict-res-txt{color:#b42a27}
+  .ict-bloques{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .ict-bloque{border:1px solid #e1e5e9;border-radius:6px;padding:8px 11px;background:#fbfcfc}
+  .ict-bloque-tit{font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:#6b7480;font-weight:700;margin-bottom:5px}
+  .ict-bloque dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 10px;margin:0;font-size:12px}.ict-bloque dt{color:#6b7480}.ict-bloque dd{margin:0;color:#14181f}
+  .ict-resumen{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid #e1e5e9;border-radius:6px}
+  .ict-resumen div{padding:7px 12px}.ict-resumen div+div{border-left:1px solid #e1e5e9}
+  .ict-resumen span{display:block;font-size:10.5px;color:#6b7480}.ict-resumen b{font-size:14px;font-variant-numeric:tabular-nums;color:#14181f}
   .ict section{margin-top:14px;break-inside:avoid}.ict-mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}.ict-tenue{color:#777}
   .ict-cab{display:flex;justify-content:space-between;align-items:center;gap:20px;padding-bottom:10px}
   .ict-logo{height:46px;width:auto;display:block}.ict-cab-der{text-align:right}
@@ -373,7 +413,7 @@
   .ict-chip.ok{background:#e5f5ec;color:#16834a;border-color:transparent}.ict-chip.err{background:#fce9e8;color:#c0322f;border-color:transparent}
   .ict-chip.warn{background:#fdf1dc;color:#a86400;border-color:transparent}.ict-chip.sim{background:#efe7ff;color:#5b21b6;border-color:transparent}
   .ict-obs{border:1px solid #e2e2e2;border-radius:6px;padding:8px 10px;min-height:34px;white-space:pre-wrap}
-  .ict-pie{margin-top:22px;border-top:2px solid var(--verde);padding-top:8px;font-size:10.5px;color:#666;word-break:break-all}
+  .ict-pie{margin-top:22px;border-top:1px solid #c9d3cd;padding-top:8px;font-size:10px;color:#6b7480;word-break:break-all}
   .ict-vacio{padding:14px;text-align:center;color:#888}
   .ict-ficha-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:14px;align-items:start}
   .ict-rev{margin-bottom:6px}.ict-rev td{text-align:left!important}.ict-conf{font-size:11.5px;margin-top:4px}
@@ -385,6 +425,7 @@
   .ict-kpis .ict-kpi-err{background:#fdecea;border-color:#f1a9a3}.ict-kpis .ict-kpi-err b{color:#c0322f}
   .ict-mini-graf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
   @media (max-width:900px){.ict-mini-graf{grid-template-columns:minmax(0,1fr)}}
+  @media screen and (max-width:820px){.ict-bloques{grid-template-columns:1fr}.ict-resumen{grid-template-columns:repeat(2,1fr)}.ict-resumen div+div{border-left:0}.ict-id{grid-template-columns:1fr}.ict-cab2{flex-direction:column;align-items:flex-start}.ict-doc{text-align:left}}
   @media (max-width:720px){.ict{padding:14px}.ict-datos{grid-template-columns:1fr}.ict-kpis{grid-template-columns:repeat(2,1fr)}.ict-cab{flex-direction:column;align-items:flex-start}.ict-cab-der{text-align:left}.ict-firmas{gap:16px}}
   @media print{.ict{padding:0;max-width:none;border-radius:0}}`;
   let estilosPuestos = false;
@@ -393,5 +434,5 @@
     const st = document.createElement('style'); st.id = 'gestorct-informe-css'; st.textContent = CSS; document.head.appendChild(st); estilosPuestos = true;
   }
 
-  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.6' };
+  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), version: '1.7' };
 })();
