@@ -114,7 +114,7 @@ async function datosRonda(r) {
   for (const e of registro) {
     const t = new Date(e.inicio).getTime();
     if (!e.tid || !['sin_enviar', 'pendiente', 'enviando'].includes(e.estado) || (e.simulada && !practica) || t < desde || t > hasta) continue;
-    anotar(e.tid, 'sin_enviar', e.inicio);
+    anotar(e.tid, 'sin_enviar', e.inicio, { inicio: e.inicio, tecnico_nombre: e.tecnicoNombre, resultado: e.resultado });   // datos para la lista (no es del servidor)
   }
   const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)));   // ronda puntual: solo sus tags
   tags.forEach(t => {
@@ -124,6 +124,8 @@ async function datosRonda(r) {
     t.rev = p?.rev || 0; t.corrPendiente = (p?.correccion_pendiente || 0) > 0;
     t.antes = e?.tid && e.tid !== p.tid ? (e.tag || 'prueba libre') : null;
     t.movida = movidas.get(t.tid) || null;
+    // Su prueba más reciente de la ronda: cuándo, quién y con qué resultado (para la lista de Inicio).
+    t.prueba = p ? { inicio: p.inicio, tecnico: p.tecnico_nombre || p.tecnico || '', resultado: p.resultado } : null;
   });
   return { tags, hechos: tags.filter(t => t.hecho).length, aprobados: tags.filter(t => t.estadoRonda === 'aprobada').length, total: tags.length };
 }
@@ -266,7 +268,11 @@ function tablaTagsCorta(ts, conBoton, unidadDe = null) {
   // Sin columna de serie (más espacio para el nombre): la serie va bajo la descripción solo si es real (no «NA»).
   // «sin sensor» solo si el tag no tiene sensor instalado (sensor_id); la serie es opcional desde el 30-11-2026.
   const serie = t => !t.sensor_id ? '<div class="nota no">sin sensor</div>' : serieValida(t.sensor_serie) ? `<div class="nota">S/N <span class="mono">${esc(t.sensor_serie)}</span></div>` : '';
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div>${serie(t)}${notaCorr(t)}</td>
+  // Prueba más reciente de la ronda: fecha y hora, técnico y resultado («28/11/2026 11:52 · Álvaro Sossa · No cumple»).
+  const fh = iso => new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const prueba = t => { const p = t.prueba; if (!p?.inicio) return ''; const [rt, rc] = RESULTADO[p.resultado] || ['', ''];
+    return `<div class="prueba-ronda">🕒 ${esc(fh(p.inicio))}${p.tecnico ? ` · ${esc(p.tecnico)}` : ''}${rt ? ` · <span class="res-${rc || 'n'}">${rt}</span>` : ''}</div>`; };
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}<div class="nota">${esc(t.descripcion || '')}</div>${prueba(t)}${serie(t)}${notaCorr(t)}</td>
     <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)}${corr(t)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda) + corr(t)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function pintarResumenMisPruebas() {
