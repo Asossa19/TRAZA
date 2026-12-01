@@ -394,3 +394,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: portal y Estación sirven `informe.js` 1.4 sin la gráfica. Los informes ya archivados de pruebas aprobadas no cambian |
 
 **Vuelta atrás:** copiar de vuelta los 2 archivos de `respaldo_publicacion_traza_20261201_1318_sin_grafica_punto` al portal publicado; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot\index.html` al commit `57b68da`.
+## Publicación · Estación: revisión de la sonda de referencia (CH1) · 01-12-2026 (pedido del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Causa de los «no cumple» de CHOCO2 del 28-11: el 9143 tenía la referencia en ITS-90 (I90) con una Pt100 común (la referencia leyó ~2 % de menos: −0,53 °C a 30 °C, −1,9 °C a 100 °C). La Estación ahora avisa al conectar y al iniciar si CH1 está en I90 o en CVD con coeficientes genéricos (R0 = 100,0000, α = 0,00385055), y en cada punto si referencia − bloque supera 0,4 °C. Los avisos, los coeficientes de CH1 y, por punto, `bloque` y `ref_menos_bloque` quedan en la prueba; el informe 1.5 muestra la advertencia. Commit `e5b05fe` |
+| 1 | Probado en una Estación 5091 simulada (sin servidor): con CVD y coeficientes propios no avisa; con la opción nueva del simulador «Referencia en ITS-90» avisa y se ve la franja roja; el informe muestra la advertencia y R0/α. El aviso por punto no se probó con una prueba completa |
+| 2 | Estación 5081 sin prueba ni calibración (pozo desconectado): detenida (PID 26080) y levantada con su tarea programada. **Estación PID 39916**, datos de siempre; sirve `app.js?v=ct29`, `estilos.css?v=ct26`, `informe.js?v=16` |
+| 3 | Portal 5080: pendiente copiar `comun\informe.js` 1.5 e `index.html` (`informe.js?v=19`) |
+
+**Vuelta atrás:** volver los archivos de la Estación al commit `8b05546` y reiniciarla con su tarea.
