@@ -343,3 +343,14 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación en producción: el informe de la prueba CGT en `/ct` muestra las 3 gráficas en ese orden. Los informes ya archivados de pruebas aprobadas no cambian (se generan una vez); las nuevas aprobaciones salen con la gráfica nueva |
 
 **Vuelta atrás:** copiar de vuelta los 2 archivos de `respaldo_publicacion_traza_20261201_0819_informe` al portal publicado; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot` al commit `09d1721`.
+
+## Publicación · firmas de los informes (técnico en la prueba, ingeniero en la ronda) · 01-12-2026, 12:5x (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Decisión del responsable: los informes individuales ya no los firma el ingeniero; los firma el técnico que hizo la prueba (nombre y fecha llenos). El informe general de la ronda sí lo firma el ingeniero: nombre de quien cerró la ronda (último `ronda.cerrar` de la bitácora) y fecha; en blanco con la ronda abierta. Commits `fb85b34` y `b287353` |
+| 1 | Probado con datos de ejemplo (las tres firmas) y la consulta de la bitácora sobre `GestorCT` (solo lectura). Estación sin prueba, pozo desconectado |
+| 2 | `detener.ps1 -Que traza` (PID 41404), `publicar.ps1` con la rama `portal` en el commit `b287353` y `arrancar.ps1`. **TRAZA en producción, PID 25976.** Sin cambios de esquema |
+| 3 | Verificación: `/ct` sirve `informe.js?v=16` e `informe_ronda.js?v=5`; `/api/rondas/1/informe` trae `firma` (vacía: CHOCO2 2026-S2 está abierta). Estación: sirve `informe.js?v=13` desde la rama sin reiniciar. Los informes individuales ya archivados no cambian |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `953ace2` y arrancar; en la Estación, volver `GestorCT\Comun\informe.js` y `wwwroot\index.html` a ese commit.
