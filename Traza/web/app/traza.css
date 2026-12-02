@@ -360,6 +360,11 @@ textarea.campo { padding: 6px 10px; border: 1px solid var(--linea-f); border-rad
 .graf-mini-ley { display: flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 2px 4px 0; }
 .graf-mini-ley i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; } .graf-mini-ley .l-ref { background: #00766f; } .graf-mini-ley .l-sen { background: #d0661a; margin-left: 6px; }
 [data-tema="oscuro"] .graf-mini-ley .l-ref { background: #5fd3c2; } [data-tema="oscuro"] .graf-mini-ley .l-sen { background: #ffb15c; }
+.graf-mini-tit { display: block; font-size: 11.5px; font-weight: 600; padding: 2px 4px 0; color: var(--tinta-2); }
+.graf-mini-ley .l-err { background: #d0661a; } .graf-mini-ley .l-tol { background: transparent; border-top: 2px dashed #c0322f; height: 0; margin-left: 6px; }
+[data-tema="oscuro"] .graf-mini-ley .l-err { background: #ffb15c; } [data-tema="oscuro"] .graf-mini-ley .l-tol { border-top-color: #ff8a80; }
+.graf-mini .graf-mini-ley + .graf-mini-tit { margin-top: 8px; }
+.graf-prueba.graf-error { height: 220px; }
 .paginador-pie { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 12px 0 2px; }
 
 /* Ventana de la prueba de calibración */

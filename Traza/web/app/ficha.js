@@ -223,34 +223,41 @@ async function calibracion(f, t) {
   }
   if (actual !== t.tid) return;
   const g = c.tag || {}, inst = (c.instalaciones || []).find(i => !i.hasta) || null, pr = c.pruebas || [];
-  // Salud (02-12-2026): la última prueba APROBADA: resultado, clase del sensor frente a la alcanzada, mayor |error| y su informe.
+  // Solo la prueba VIGENTE (02-12-2026): la más reciente aprobada, que es la que define la salud del tag, con su resultado,
+  // clase del sensor frente a la alcanzada, mayor |error|, sus dos gráficas (temperaturas y error con la tolerancia) y su PDF.
+  // Las demás pruebas (anteriores, rechazadas o por aprobar) quedan en Calibraciones; solo se avisa si hay alguna más nueva por aprobar.
+  const ultAprob = g.ultima_aprobada ? Date.parse(g.ultima_aprobada) : 0;
+  const nuevas = pr.filter(p => p.estado !== "aprobada" && p.estado !== "rechazada" && Date.parse(p.inicio) > ultAprob).length;
+  const avisoNuevas = nuevas ? `<p class="tenue">Hay ${nuevas} prueba${nuevas === 1 ? "" : "s"} más reciente${nuevas === 1 ? "" : "s"} esperando aprobación en Calibraciones.</p>` : "";
   const salud = g.ultima_aprobada_id ? `<div class="salud-cal">
       <div class="salud-cal-fila">${chipRes(g.ultimo_resultado)}<span>Clase del sensor <b>${esc(g.ultima_clase_objetivo || "—")}</b> · alcanzada ${chipClase(g.ultima_clase_alcanzada, g.ultima_clase_objetivo)}</span>
         ${g.ultimo_error_max != null ? `<span class="tenue">|error| máx. ${num(g.ultimo_error_max, 3)} °C</span>` : ""}</div>
-      <button type="button" class="graf-mini" data-prueba="${esc(g.ultima_aprobada_id)}" title="Ver la gráfica y los puntos en grande"><div class="graf-mini-lienzo"><div class="cargando">Cargando gráfica…</div></div>
-        <span class="graf-mini-ley"><i class="l-ref"></i>Referencia <i class="l-sen"></i>Sensor <span class="tenue">· clic para ampliar con sus puntos</span></span></button>
-      <div class="salud-cal-fila"><span class="tenue">Última prueba aprobada: ${fecha(g.ultima_aprobada, false)}</span>
-        <a class="boton" href="${urlInforme(g.ultima_aprobada_id)}" target="_blank" rel="noopener" title="Abre el informe en PDF en otra pestaña">📄 Ver informe (PDF)</a></div></div>` : "";
+      <button type="button" class="graf-mini" data-prueba="${esc(g.ultima_aprobada_id)}" title="Ver las gráficas y los puntos en grande">
+        <span class="graf-mini-tit">Temperaturas</span><div class="graf-mini-lienzo" data-g="tiempo"><div class="cargando">Cargando gráfica…</div></div>
+        <span class="graf-mini-ley"><i class="l-ref"></i>Referencia <i class="l-sen"></i>Sensor</span>
+        <span class="graf-mini-tit">Error del sensor (sensor − referencia)</span><div class="graf-mini-lienzo" data-g="error"></div>
+        <span class="graf-mini-ley"><i class="l-err"></i>Error <i class="l-tol"></i>Tolerancia de la clase ${esc(g.ultima_clase_objetivo || "")} <span class="tenue">· clic para ampliar con sus puntos</span></span></button>
+      <div class="salud-cal-fila"><span class="tenue">Prueba del ${fecha(g.ultima_aprobada, false)}</span>
+        <a class="boton" href="${urlInforme(g.ultima_aprobada_id)}" target="_blank" rel="noopener" title="Abre el informe en PDF en otra pestaña">📄 Ver informe (PDF)</a></div></div>`
+    : `<p class="tenue">Todavía no tiene una prueba aprobada.</p>`;
   sec.innerHTML = `<h3>Calibración ${chipCal(g.estado_cal)}<a class="enlace-h3" href="/ct/#/tags?central=${encodeURIComponent(g.central || "")}" target="_blank" rel="noopener">Calibraciones ${icono("externo")}</a></h3>
-    ${salud}
+    ${salud}${avisoNuevas}
     <dl>
       <dt>Sensor</dt><dd>${inst ? `${esc(inst.tipo || "")} ${esc(inst.elemento || "")} · serie <span class="mono">${esc(inst.serie)}</span><br><span class="tenue">${esc([inst.fabricante, inst.modelo].filter(Boolean).join(" · "))}${inst.clase ? " · clase " + esc(inst.clase) : ""}</span>` : '<span class="tenue">Sin sensor instalado</span>'}</dd>
       ${inst ? `<dt>Instalado</dt><dd>${fecha(inst.desde, false)} <span class="tenue">${esc(inst.motivo || "")}</span></dd>` : ""}
-      <dt>Última aprobada</dt><dd>${fecha(g.ultima_aprobada, false)}</dd>
       ${g.vence ? `<dt>Vence</dt><dd>${esc(g.vence)} <span class="tenue">${g.dias_para_vencer != null ? (g.dias_para_vencer < 0 ? `hace ${fmt(-g.dias_para_vencer)} días` : `en ${fmt(g.dias_para_vencer)} días`) : ""}</span></dd>` : ""}
-    </dl>
-    ${pr.length ? `<div class="pruebas">${pr.slice(0, 6).map(p => `<div class="prueba-fila"><button type="button" class="prueba" data-prueba="${esc(p.id)}" title="Ver la gráfica y los puntos">
-        <span>${fecha(p.inicio)}</span>${chipRes(p.resultado)}<span class="chip ${p.estado === "aprobada" ? "bien" : "g-media"}">${esc(p.estado)}</span>
-        ${p.simulada ? '<span class="chip">simulada</span>' : ""}<span class="tenue">${esc(p.tecnico_nombre || "")}</span>${icono("graficas")}</button>
-        <a class="enlace-informe" href="${urlInforme(p.id)}" target="_blank" rel="noopener" title="Informe de la prueba en PDF (el mismo de Calibraciones)">📄 PDF</a></div>`).join("")}
-        ${pr.length > 6 ? `<span class="tenue">y ${fmt(pr.length - 6)} pruebas más en Calibraciones</span>` : ""}</div>`
-      : '<p class="tenue">Todavía no tiene pruebas.</p>'}`;
+    </dl>`;
   sec.querySelectorAll("[data-prueba]").forEach(b => b.onclick = () => abrirPrueba(b.dataset.prueba));
-  // Gráfica pequeña de la última prueba aprobada, dentro de la ficha; el clic abre la ventana grande con sus puntos.
-  const lienzo = $(".graf-mini-lienzo", sec);
-  if (lienzo) api("/api/calibraciones/prueba/" + encodeURIComponent(g.ultima_aprobada_id))
-    .then(d => { if (actual === t.tid) { lienzo.innerHTML = ""; return graficaPrueba(lienzo, d.muestras || [], true); } })
-    .catch(e => { lienzo.innerHTML = `<div class="tenue">${esc(e.message)}</div>`; });
+  // Gráficas pequeñas de la prueba vigente, dentro de la ficha; el clic abre la ventana grande con sus puntos.
+  const lt = $('.graf-mini-lienzo[data-g="tiempo"]', sec), le = $('.graf-mini-lienzo[data-g="error"]', sec);
+  if (lt) api("/api/calibraciones/prueba/" + encodeURIComponent(g.ultima_aprobada_id))
+    .then(async d => {
+      if (actual !== t.tid) return;
+      lt.innerHTML = "";
+      await graficaPrueba(lt, d.muestras || [], true);
+      await graficaError(le, d.muestras || [], (d.prueba || {}).clase_objetivo || g.ultima_clase_objetivo, true);
+    })
+    .catch(e => { lt.innerHTML = `<div class="tenue">${esc(e.message)}</div>`; });
 }
 // Informe de una prueba: el PDF (el mismo de Calibraciones, archivado al aprobarla), en otra pestaña: no se sale de TRAZA.
 const urlInforme = id => "/ct/api/pruebas/" + encodeURIComponent(id) + "/informe.pdf";
@@ -280,13 +287,45 @@ async function abrirPrueba(id) {
         <div class="chips">${chipRes(p.resultado)}<span class="chip">clase ${esc(p.clase_objetivo || "—")}</span><span class="chip">${esc(p.estado || "")}</span>${p.simulada ? '<span class="chip g-media">simulada</span>' : ""}</div></div>
       <div class="tenue" style="margin:4px 0 10px">Sensor ${esc(s.tipo || "")} ${esc(s.elemento || "")} · serie <span class="mono">${esc(s.serie || "")}</span> · ${esc([s.fabricante, s.modelo].filter(Boolean).join(" · "))}</div>
       <div id="graf-prueba" class="graf-prueba"></div>
+      <div class="tenue" style="margin:8px 0 2px">Error del sensor (sensor − referencia) y tolerancia de la clase ${esc(p.clase_objetivo || "")}</div>
+      <div id="graf-error" class="graf-prueba graf-error"></div>
       <table class="tabla"><thead><tr><th>Punto</th><th>Consigna</th><th>Referencia</th><th>Sensor</th><th>Error</th><th>U (k=2)</th><th>Tolerancia</th><th></th></tr></thead><tbody>
         ${(d.puntos || []).map(x => `<tr><td>${x.n}${x.sentido ? ` <span class="tenue">${esc(x.sentido)}</span>` : ""}</td><td>${num(x.consigna)} °C</td><td>${num(x.t_ref, 3)}</td><td>${num(x.t_sen, 3)}</td>
           <td><b>${num(x.error, 3)}</b></td><td>±${num(x.u_exp, 3)}</td><td>±${num(x.tolerancia, 3)}</td><td>${x.cumple ? '<span class="chip bien">cumple</span>' : '<span class="chip g-critica">no cumple</span>'}</td></tr>`).join("")}</tbody></table>
       ${p.observaciones ? `<p class="suave">Observaciones: ${esc(p.observaciones)}</p>` : ""}
       <p><a class="boton" href="${urlInforme(p.id || id)}" target="_blank" rel="noopener">📄 Ver informe (PDF)</a></p>`;
     await graficaPrueba($("#graf-prueba", cuerpo), d.muestras || []);
+    await graficaError($("#graf-error", cuerpo), d.muestras || [], p.clase_objetivo);
   } catch (e) { cuerpo.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
+}
+
+/* Gráfica del error del sensor (sensor − referencia) en el tiempo, con la banda de tolerancia de la clase del sensor
+   (IEC 60751, ±(a + b·|t|) a la temperatura de la referencia; «Estándar» es la clase interna; NA se evalúa como C). */
+const TOL_CLASE = { AA: [0.10, 0.0017], A: [0.15, 0.002], B: [0.30, 0.005], C: [0.60, 0.01], "Estándar": [1.0, 0.015] };
+async function graficaError(el, muestras, clase, mini = false) {
+  if (!el) return;
+  const m = muestras.filter(x => x.t_ref != null && x.t_sen != null);
+  if (!m.length) { el.innerHTML = '<div class="vacio">Sin muestras.</div>'; return; }
+  const [a, b] = TOL_CLASE[clase === "NA" ? "C" : clase] || [null, null];
+  const ec = await cargarEcharts(), oscuro = document.documentElement.dataset.tema === "oscuro";
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const g = ec.init(el, null, { renderer: "canvas" });
+  const err = m.map(x => [x.t, +(x.t_sen - x.t_ref).toFixed(4)]);
+  const tol = a == null ? [] : m.map(x => [x.t, +(a + b * Math.abs(x.t_ref)).toFixed(4)]);
+  const cTol = oscuro ? "#ff8a80" : "#c0322f", cErr = oscuro ? "#ffb15c" : "#d0661a";
+  const linTol = (sig, nombre) => ({ name: nombre, type: "line", showSymbol: false, data: tol.map(([t, v]) => [t, sig * v]), lineStyle: { width: 1, type: "dashed", color: cTol }, itemStyle: { color: cTol } });
+  g.setOption({
+    backgroundColor: "transparent", animation: false, textStyle: { fontFamily: "Segoe UI, system-ui" },
+    tooltip: mini ? { show: false } : { trigger: "axis", valueFormatter: v => v == null ? "—" : (+v).toFixed(3) + " °C", backgroundColor: css("--panel"), borderColor: css("--linea"), textStyle: { color: css("--tinta") } },
+    legend: mini ? { show: false } : { top: 0, textStyle: { color: css("--tinta-2") } },
+    grid: mini ? { left: 34, right: 8, top: 8, bottom: 18 } : { left: 50, right: 16, top: 34, bottom: 34 },
+    xAxis: { type: "value", name: mini ? "" : "s", nameLocation: "end", axisLabel: { show: !mini, color: css("--tinta-3") }, axisLine: { lineStyle: { color: css("--linea-f") } }, splitLine: { show: false } },
+    yAxis: { type: "value", scale: true, name: mini ? "" : "°C", axisLabel: { color: css("--tinta-3"), fontSize: mini ? 10 : 12 }, splitLine: { lineStyle: { color: css("--linea"), type: "dashed" } } },
+    series: [{ name: "Error", type: "line", showSymbol: false, data: err, lineStyle: { width: mini ? 1.5 : 2, color: cErr }, itemStyle: { color: cErr },
+        markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: css("--tinta-3"), width: 1 }, data: [{ yAxis: 0 }] } },
+      ...(tol.length ? [linTol(1, `Tolerancia +${clase}`), linTol(-1, `Tolerancia −${clase}`)] : [])],
+  });
+  new ResizeObserver(() => g.resize()).observe(el);
 }
 
 /* Gráfica de una prueba (referencia, sensor y consigna en el tiempo). mini = la de la ficha: sin ejes ni leyenda, solo la forma. */
