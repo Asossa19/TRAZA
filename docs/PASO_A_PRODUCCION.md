@@ -578,3 +578,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | `detener.ps1 -Que traza` (PID 50476), `publicar.ps1` (commit `2f1032d`) y `arrancar.ps1` → **TRAZA PID 53208**. `/api/calibraciones/tags` trae la salud de los 4 tags de CHOCO2 (1 cumple con clase C; 3 no cumplen, fuera de clase) |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `52cacc5` y arrancar.
+## Publicación · estado «Requiere recalibración» · 02-12-2026, 10:35 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Un tag cuya última prueba aprobada NO cumple ya no sale «Al día»: queda «Requiere recalibración» (`requiere_recal`) hasta que una prueba nueva cumpla; «vence» se sigue informando. Tablero: KPI y columna «Recalibrar» por central (con enlace a esos tags); el Calendario adelanta la propuesta; «Vencen» en rondas puntuales los incluye; TRAZA lo muestra en rojo. Commit `949df63` |
+| 1 | `detener.ps1 -Que traza` (PID 53208), `publicar.ps1` (commit `949df63`) y `arrancar.ps1` → **TRAZA PID 51928**. Tablero: CHOCO2 al día 1, requieren recalibración 3 (CEG_RH, CET_A1 y CGT_RH TEMP_METAL) |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `2f1032d` y arrancar.
