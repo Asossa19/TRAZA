@@ -90,7 +90,7 @@ tr.detalle-grupo table th { background: var(--superficie2); }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap; background: var(--superficie2); border: 1px solid var(--borde); color: var(--texto2); }
 .chip.al_dia, .chip.aprobada, .chip.cumple, .chip.en_curso { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
 .chip.por_vencer, .chip.recibida, .chip.programada { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
-.chip.vencido, .chip.rechazada, .chip.no_cumple, .chip.atrasada { background: var(--err-bg); color: var(--err); border-color: transparent; }
+.chip.vencido, .chip.rechazada, .chip.no_cumple, .chip.atrasada, .chip.requiere_recal { background: var(--err-bg); color: var(--err); border-color: transparent; }
 .chip.sin_prueba, .chip.cerrada { background: var(--superficie2); color: var(--texto2); }
 .chip.no_aplica { background: transparent; color: var(--tenue); border-style: dashed; }
 .chip.simulada { background: var(--sim-bg); color: var(--sim); border-color: transparent; }
@@ -257,3 +257,6 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 .ronda-ini { display: flex; flex-direction: column; }
 .ronda-ini-acc { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--borde); }
 .ronda-ini-acc .btn-informe { margin-right: auto; }
+/* Requiere recalibración (02-12-2026): KPI con enlace a la lista de esos tags, y número en rojo en «Por central» */
+a.kpi { text-decoration: none; color: inherit; cursor: pointer; } a.kpi:hover { filter: brightness(1.08); }
+.num-err { color: var(--err); font-weight: 600; }

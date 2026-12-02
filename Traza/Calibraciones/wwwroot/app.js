@@ -27,7 +27,7 @@ const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String
 const sumaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const DIAS_RONDA = 2;   // duración habitual de una ronda: el fin se propone 2 días después del inicio
 
-const EST_CAL = { al_dia: 'Al día', por_vencer: 'Por vencer', vencido: 'Vencido', sin_prueba: 'Sin prueba', no_aplica: 'No aplica' };
+const EST_CAL = { al_dia: 'Al día', por_vencer: 'Por vencer', vencido: 'Vencido', requiere_recal: 'Requiere recalibración', sin_prueba: 'Sin prueba', no_aplica: 'No aplica' };
 const EST_PR = { recibida: 'Por aprobar', aprobada: 'Aprobada', rechazada: 'Rechazada', simulada: 'Simulada' };
 const EST_RONDA = { programada: 'Programada', en_curso: 'En curso', atrasada: 'Atrasada', cerrada: 'Cerrada' };
 const TIPO = { multipunto: 'Multipunto', punto_unico: 'Punto único', histeresis: 'Histéresis' };
@@ -150,7 +150,8 @@ async function inicio(v) {
     const r = (YO.admin ? (todas.find(x => x.central === c.central && abierta(x)) || ultimaDe[c.central]) : null) || c.ronda;
     return `<tr class="clic" data-ir="#/tags?central=${esc(c.central)}">
       <td><b>${esc(c.central)}</b></td><td class="num">${c.total}</td><td class="num">${c.con_sensor}</td>
-      <td class="num">${c.al_dia}</td><td class="num">${c.por_vencer || ''}</td><td class="num">${c.vencido || ''}</td><td class="num">${c.sin_prueba}</td>
+      <td class="num">${c.al_dia}</td><td class="num">${c.por_vencer || ''}</td><td class="num">${c.vencido || ''}</td>
+      <td class="num">${c.requiere_recal ? `<a href="#/tags?central=${esc(c.central)}&estado=requiere_recal" onclick="event.stopPropagation()" class="num-err">${c.requiere_recal}</a>` : ''}</td><td class="num">${c.sin_prueba}</td>
       ${YO.admin ? `<td class="num">${c.pendientes_aprobacion || ''}</td>` : ''}
       <td>${r ? `${YO.admin ? `<a href="#/ronda/${r.id}" onclick="event.stopPropagation()" title="Informe general de la ronda"><b>${esc(r.nombre)}</b></a>` : esc(r.nombre)} ${chip(r.estado, EST_RONDA[r.estado])}<div class="sub">${fDia(r.inicio)} – ${fDia(r.fin)}</div>` : '<span class="tenue">—</span>'}</td>
       <td style="min-width:140px">${r ? (YO.admin ? avanceAprobado(r) : avance(r)) : ''}</td>
@@ -175,6 +176,7 @@ async function inicio(v) {
       <div class="kpi ok"><b>${t.al_dia}</b><span>Al día</span></div>
       <div class="kpi warn"><b>${t.por_vencer}</b><span>Por vencer</span></div>
       <div class="kpi err"><b>${t.vencido}</b><span>Vencidos</span></div>
+      <a class="kpi err" href="#/tags?estado=requiere_recal" title="Su última prueba aprobada NO cumple: hay que recalibrar o cambiar el sensor"><b>${t.requiere_recal || 0}</b><span>Requieren recalibración</span></a>
       <div class="kpi"><b>${t.sin_prueba}</b><span>Sin prueba aprobada</span></div>
       ${YO.admin ? `<div class="kpi warn"><b>${t.pendientes_aprobacion}</b><span>Por aprobar</span></div>` : ''}
     </div>
@@ -186,7 +188,7 @@ async function inicio(v) {
     ${corrAprobar}
     ${porAprobar}
     <section class="tarjeta"><h3>Por central</h3><div class="tabla-env"><table>
-      <thead><tr><th>Central</th><th class="num">Tags</th><th class="num">Con sensor</th><th class="num">Al día</th><th class="num">Por vencer</th><th class="num">Vencidos</th>
+      <thead><tr><th>Central</th><th class="num">Tags</th><th class="num">Con sensor</th><th class="num">Al día</th><th class="num">Por vencer</th><th class="num">Vencidos</th><th class="num" title="Última prueba aprobada no cumple">Recalibrar</th>
       <th class="num">Sin prueba</th>${YO.admin ? '<th class="num">Por aprobar</th>' : ''}<th>${YO.admin ? 'Ronda (clic: informe general)' : 'Ronda'}</th><th>Avance</th><th>Próx. vencimiento</th></tr></thead>
       <tbody>${filas || '<tr><td colspan="12" class="vacio">Sin tags. ¿Ya se sincronizó con el Gestor de Tags?</td></tr>'}</tbody></table></div></section>
     ${d.mis_pruebas.length ? `<section class="tarjeta"><h3>Mis pruebas recientes</h3>${tablaPruebas(d.mis_pruebas)}</section>` : ''}`;
@@ -956,7 +958,7 @@ async function formRonda(r, tecnicos, nueva = {}) {
   f.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {
     const s = b.dataset.sel;
     if (s === 'ninguno') elegidos.clear();
-    for (const t of tags) if (s === 'rechazadas' ? rechazadas.has(t.tid) : s === 'vencen' ? ['vencido', 'por_vencer'].includes(t.estado_cal) : s === 'sin_prueba' ? t.estado_cal === 'sin_prueba' : false) elegidos.add(t.tid);
+    for (const t of tags) if (s === 'rechazadas' ? rechazadas.has(t.tid) : s === 'vencen' ? ['vencido', 'por_vencer', 'requiere_recal'].includes(t.estado_cal) : s === 'sin_prueba' ? t.estado_cal === 'sin_prueba' : false) elegidos.add(t.tid);
     pintar();
   });
   if (!r?.id) f.central.onchange = () => { if (!nueva.nombre) f.nombre.value = `${f.central.value} ${semestre(f.inicio.value)}`; elegidos.clear(); tags = []; verTipo(); };

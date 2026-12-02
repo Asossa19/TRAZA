@@ -1305,6 +1305,9 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                     var local = du.ToLocalTime().Date; dias = (int)(hoy - local).TotalDays;
                     var v = local.AddDays(cfg.IntervaloDias); vence = v.ToString("yyyy-MM-dd"); faltan = (int)(v - hoy).TotalDays;
                     estado = faltan < 0 ? "vencido" : faltan <= cfg.AvisoDias ? "por_vencer" : "al_dia";
+                    // 02-12-2026: si la última prueba aprobada NO CUMPLE, el tag no está «al día» aunque la fecha esté vigente:
+                    // requiere recalibración (o cambio de sensor) hasta que una prueba nueva cumpla. «vence» se sigue informando.
+                    if ((string?)t.GetValueOrDefault("ultimo_resultado") == "no_cumple") estado = "requiere_recal";
                 }
                 else estado = "sin_prueba";
                 t["estado_cal"] = estado; t["dias_desde"] = dias; t["vence"] = vence; t["dias_para_vencer"] = faltan;
@@ -1726,6 +1729,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                     ["con_sensor"] = ap.Count(t => t["sensor_id"] != null),
                     ["al_dia"] = ap.Count(t => (string?)t["estado_cal"] == "al_dia"), ["por_vencer"] = ap.Count(t => (string?)t["estado_cal"] == "por_vencer"),
                     ["vencido"] = ap.Count(t => (string?)t["estado_cal"] == "vencido"), ["sin_prueba"] = ap.Count(t => (string?)t["estado_cal"] == "sin_prueba"),
+                    ["requiere_recal"] = ap.Count(t => (string?)t["estado_cal"] == "requiere_recal"),
                     ["pendientes_aprobacion"] = ap.Sum(t => Convert.ToInt64(t["pendientes"])), ["proximo_vencimiento"] = proxVence, ["ronda"] = ronda,
                 };
             }).ToList();
@@ -1738,7 +1742,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 FROM calibraciones_pozo GROUP BY equipo_serie, equipo_idn", new { sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });
             return new { centrales, por_aprobar = porAprobar, mis_pruebas = mias, mis_rondas = misRondas, pozos, totales = new {
                 total = centrales.Sum(c => (int)c["total"]!), al_dia = centrales.Sum(c => (int)c["al_dia"]!), por_vencer = centrales.Sum(c => (int)c["por_vencer"]!),
-                vencido = centrales.Sum(c => (int)c["vencido"]!), sin_prueba = centrales.Sum(c => (int)c["sin_prueba"]!), pendientes_aprobacion = centrales.Sum(c => Convert.ToInt64(c["pendientes_aprobacion"])) } };
+                vencido = centrales.Sum(c => (int)c["vencido"]!), sin_prueba = centrales.Sum(c => (int)c["sin_prueba"]!), requiere_recal = centrales.Sum(c => (int)c["requiere_recal"]!), pendientes_aprobacion = centrales.Sum(c => Convert.ToInt64(c["pendientes_aprobacion"])) } };
         }
 
         /* ---- Calendario: rondas del mes, vencimientos por día y propuestas de fechas ---- */
@@ -1756,7 +1760,8 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             {
                 var primero = g.Where(t => t["vence"] != null).Select(t => DateOnly.ParseExact((string)t["vence"]!, "yyyy-MM-dd")).OrderBy(x => x).Cast<DateOnly?>().FirstOrDefault();
                 var sinPrueba = g.Count(t => (string?)t["estado_cal"] == "sin_prueba"); var vencidos = g.Count(t => (string?)t["estado_cal"] == "vencido");
-                var sug = primero == null || vencidos > 0 || sinPrueba > 0 ? hoy.AddDays(7) : primero.Value.AddDays(-14);
+                var recal = g.Count(t => (string?)t["estado_cal"] == "requiere_recal");   // última prueba no cumple: también urge
+                var sug = primero == null || vencidos > 0 || sinPrueba > 0 || recal > 0 ? hoy.AddDays(7) : primero.Value.AddDays(-14);
                 if (sug < hoy) sug = hoy.AddDays(7);
                 var ronda = abiertas.Where(r => (string?)r["central"] == g.Key).OrderBy(r => (string?)r["inicio"]).FirstOrDefault();
                 return new { central = g.Key, tags = g.Count(), sin_prueba = sinPrueba, vencidos, primer_vencimiento = primero?.ToString("yyyy-MM-dd"),
