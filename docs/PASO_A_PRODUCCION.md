@@ -463,3 +463,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: «Informe general de ronda CHOCO2 2026-S2.pdf» sale en 3 páginas |
 
 **Vuelta atrás:** copiar de vuelta los 2 archivos del respaldo a `publicar\ct\wwwroot`.
+## Publicación · Excel profesional de cada prueba (Estación y .zip de la ronda) · 01-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Generador común `GestorCT\Comun\InformeExcel.cs`: hojas Informe (logo, tag, resultado, clase del sensor y alcanzada, sensor, prueba, patrón, ficha con fotos, observaciones, revisión, firma), Puntos, Muestras (error y tolerancia) y Gráficas (nativas). La Estación lo usa para su .xlsx y el .zip de la ronda incluye un Excel por prueba. Commit `9e9fc0d` |
+| 1 | Probado en el portal 5072 (ronda CHAZ 2026-S2): Excel abre sin errores, 4 hojas, 2 gráficas, logo y foto |
+| 2 | Estación: no estaba corriendo; levantada con su tarea (PID 29392). Portal: `detener.ps1 -Que traza` (PID 50340), `publicar.ps1` (commit `9e9fc0d`) y `arrancar.ps1` → **TRAZA PID 42784**. Sin cambios de esquema |
+| 3 | Verificación: «CHOCO2 2026-S2.zip» trae el informe general, 4 PDF y 4 Excel |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `d58a44c` y arrancar; la Estación, a ese commit con su tarea.
