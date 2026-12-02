@@ -205,7 +205,7 @@ g.MapGet("/", (HttpContext ctx) =>
 // Informe de prueba común con la Estación: un solo archivo (GestorCT\Comun\informe.js). Al publicar se copia a "comun\".
 g.MapGet("/comun/{archivo}", (HttpContext ctx, string archivo) =>
 {
-    string? tipo = archivo switch { "informe.js" => "text/javascript; charset=utf-8", "logo-coopelesca-electricidad.png" => "image/png", _ => null };
+    string? tipo = archivo switch { "informe.js" => "text/javascript; charset=utf-8", "logo-coopelesca-electricidad.png" or "traza-correo.png" => "image/png", _ => null };
     if (tipo == null) return Results.NotFound();
     var ruta = new[] { Path.Combine(root, "..", "Comun", archivo), Path.Combine(AppContext.BaseDirectory, "comun", archivo) }.Select(Path.GetFullPath).FirstOrDefault(File.Exists);
     ctx.Response.Headers.CacheControl = "no-cache";
@@ -736,6 +736,7 @@ g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? 
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var d = db.InformeRonda(cfg, id); if (d == null) return Err("No existe esa ronda.", 404);
     var (asunto, html, adjuntos) = CorreoOutlook.ArmarRonda(d, pdf != false, zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre);
+    html = html.Replace("src=\"cid:", "src=\"comun/");   // logos incrustados: en la vista previa se sirven por /comun
     var k = html.IndexOf(CorreoOutlook.Marca);
     return Results.Json(new { asunto, antes = html[..k], despues = html[(k + CorreoOutlook.Marca.Length)..], mensaje = MensajeCorreo + $"<p style=\"margin:0 0 8px\"><b>{WebUtility.HtmlEncode(u.Nombre ?? u.Cuenta)}</b></p>", adjuntos,
         local = ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });

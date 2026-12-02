@@ -33,7 +33,7 @@
     <None Include="Calibraciones\wwwroot\**\*" Link="ct\wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Excel de cada prueba (en el .zip de la ronda): el mismo generador que la Estación -->
     <Compile Include="..\GestorCT\Comun\InformeExcel.cs" Link="Calibraciones\InformeExcel.cs" />
-    <None Include="..\GestorCT\Comun\informe.js;..\GestorCT\Comun\logo-coopelesca-electricidad.png" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\GestorCT\Comun\informe.js;..\GestorCT\Comun\logo-coopelesca-electricidad.png;..\GestorCT\Comun\traza-correo.png" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
