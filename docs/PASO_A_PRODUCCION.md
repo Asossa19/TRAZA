@@ -561,3 +561,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | `detener.ps1 -Que traza` (PID 28764), `publicar.ps1` (commit `f8aad5d`) y `arrancar.ps1` → **TRAZA PID 50476**. `/ct` sirve `app.js?v=48` |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `74dcd3c` y arrancar.
+## Publicación · Inicio con acceso directo a las rondas · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Inicio (administradores): sección «Rondas» con tarjetas de las rondas abiertas y la última cerrada de cada central, cada una con «📄 Informe general», Pruebas y Tags; «Ver todas las rondas →». En «Por central», la ronda (abierta o la última) enlaza a su informe general y se quita el enlace «Informe» al informe por central (segundo formato que confundía). Los técnicos siguen con «Rondas abiertas». Commit `52cacc5` |
+| 1 | Solo navegador: se copiaron `app.js`, `estilos.css` e `index.html` a `publicar\ct\wwwroot` sin reiniciar TRAZA (PID 50476). `/ct` sirve `app.js?v=49`, `estilos.css?v=24`; Inicio muestra CHOCO2 2026-S2 con su botón |
+
+**Vuelta atrás:** volver a copiar esos tres archivos del commit `f8aad5d`.
