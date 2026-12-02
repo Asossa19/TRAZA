@@ -324,7 +324,7 @@ namespace GestorCT
 
         /* Guarda (o actualiza) en la carpeta de SharePoint el informe general y el PDF y el Excel de cada prueba aprobada.
            Devuelve los enlaces y cuántos archivos se escribieron. */
-        public async Task<(string carpeta, string informe, int archivos)?> PublicarSharePoint(long id, Dictionary<string, object?>? firma)
+        public async Task<(string carpeta, string informe, int archivos, bool subido)?> PublicarSharePoint(long id, Dictionary<string, object?>? firma)
         {
             if (!SharePointListo) throw new InvalidOperationException("La carpeta de SharePoint no está configurada o no existe en esta PC (GestorCT:SharePointCarpeta). Sincronice la carpeta TRAZA de DIPE con OneDrive.");
             var x = await Archivos(id, firma);
@@ -334,16 +334,52 @@ namespace GestorCT
             var dir = Path.Combine([cfg.SharePointCarpeta, .. SegmentosRonda(r)]);
             var pruebas = Path.Combine(dir, "Pruebas");
             Directory.CreateDirectory(pruebas);
-            var n = 0;
+            var n = 0; var rutas = new List<string>();
             foreach (var (nombre, datos) in archivos)
             {
                 var destino = nombre == NombreGeneralPdf ? Path.Combine(dir, NombresAdjuntos(r).pdf) : Path.Combine(pruebas, nombre);
+                rutas.Add(destino);
                 // Solo se reescribe si cambió (OneDrive no vuelve a subir lo que ya está igual).
                 if (File.Exists(destino) && new FileInfo(destino).Length == datos.Length && (await File.ReadAllBytesAsync(destino)).AsSpan().SequenceEqual(datos)) continue;
                 await File.WriteAllBytesAsync(destino, datos); n++;
             }
+            // Esperar a que OneDrive los suba: si se abre la carpeta (o llega el correo) antes, SharePoint muestra un error.
+            var subido = await Task.Run(() => EsperarSubida(rutas, TimeSpan.FromSeconds(90)));
             var (c, i) = EnlacesSharePoint(r);
-            return (c, i, n);
+            return (c, i, n, subido);
+        }
+
+        /* Estado de sincronización que OneDrive informa al Explorador (propiedad System.StorageProviderState):
+           1 = solo en la nube, 2 = sincronizado, 3 = siempre en el dispositivo → ya está en SharePoint; 0 = todavía no lo
+           registró, 4 = pendiente de subir, 6 = transfiriendo, 7/8 = error o advertencia. Se consulta cada segundo (Shell, STA). */
+        static bool EsperarSubida(IReadOnlyList<string> rutas, TimeSpan max)
+        {
+            var listo = false;
+            var hilo = new Thread(() =>
+            {
+                object? shell = null;
+                try
+                {
+                    shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+                    static object? Llamar(object o, string m, params object[] a) => o.GetType().InvokeMember(m, System.Reflection.BindingFlags.InvokeMethod, null, o, a);
+                    int Estado(string ruta)
+                    {
+                        var ns = Llamar(shell!, "NameSpace", Path.GetDirectoryName(ruta)!); if (ns == null) return -1;
+                        var it = Llamar(ns, "ParseName", Path.GetFileName(ruta)); if (it == null) return -1;
+                        return Convert.ToInt32(Llamar(it, "ExtendedProperty", "System.StorageProviderState") ?? -1);
+                    }
+                    var fin = DateTime.UtcNow + max;
+                    while (DateTime.UtcNow < fin)
+                    {
+                        if (rutas.All(x => Estado(x) is 1 or 2 or 3)) { listo = true; break; }
+                        Thread.Sleep(1000);
+                    }
+                }
+                catch { listo = false; }
+                finally { if (shell != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(shell); }
+            });
+            hilo.SetApartmentState(ApartmentState.STA); hilo.Start(); hilo.Join();
+            return listo;
         }
 
         async Task<(string carpeta, List<(string nombre, byte[] datos)> archivos, Dictionary<string, object?> d)?> Archivos(long id, Dictionary<string, object?>? firma)

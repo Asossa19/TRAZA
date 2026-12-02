@@ -1104,10 +1104,11 @@ async function ronda(v, [id]) {
   // SharePoint (02-12-2026): guarda los documentos de la ronda en DIPE › TRAZA (OneDrive los sube) y ofrece abrir la carpeta.
   if (d.sharepoint) $('#btnSharePoint').onclick = async ev => {
     const b = ev.currentTarget, txt = b.innerHTML;
-    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Guardando…';
+    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Guardando y subiendo…';
     try {
       const j = await api(`api/rondas/${r.id}/sharepoint`, { json: {} });
-      toast(j.archivos ? `Guardado en SharePoint: ${j.archivos} archivo(s) nuevos o actualizados. OneDrive los sube en unos segundos.` : 'SharePoint ya tenía todos los documentos al día.');
+      if (!j.subido) { toast('Los documentos se guardaron, pero OneDrive todavía los está subiendo. Abra la carpeta en SharePoint en un momento (o vuelva a pulsar este botón).', true); return; }
+      toast(j.archivos ? `Listo en SharePoint: ${j.archivos} archivo(s) nuevos o actualizados.` : 'SharePoint ya tenía todos los documentos al día.');
       window.open(j.carpeta, '_blank', 'noopener');
     } catch (e) { toast(e.message, true); }
     finally { b.disabled = false; b.innerHTML = txt; }
@@ -1153,7 +1154,7 @@ async function abrirCorreo(r) {
       const b = f.querySelector('button[value="ok"]'); b.disabled = true; b.textContent = enlaces() ? 'Guardando en SharePoint y enviando…' : 'Enviando… (unos segundos)';
       try {
         const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensajeHtml: editor.innerHTML, pdf: !!fd.get('pdf'), zip: !!fd.get('zip'), enlaces: enlaces() } });
-        toast(j.salio === false ? 'Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.' : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`);
+        toast((j.salio === false ? 'Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.' : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`) + (j.subido === false ? ' Aviso: OneDrive todavía estaba subiendo los documentos; los enlaces funcionarán en cuanto termine.' : ''));
       } finally { b.disabled = false; b.textContent = 'Enviar'; }
     } });
   // El correo se dibuja entero (la plantilla tiene tablas abiertas antes del mensaje): el editor va en el lugar del mensaje.

@@ -770,7 +770,7 @@ g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, Corre
         var remitente = string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre;
         var firma = FirmaDe(u);
         // Con enlaces: primero se guardan los documentos en la carpeta de SharePoint (OneDrive los sube); el correo apunta a ellos.
-        (string carpeta, string informe, int archivos)? sp = null;
+        (string carpeta, string informe, int archivos, bool subido)? sp = null;
         if (conEnlaces)
         {
             sp = await archivero.PublicarSharePoint(id, firma); if (sp == null) return Err("No existe esa ronda.", 404);
@@ -796,7 +796,7 @@ g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, Corre
         }
         var salio = CorreoOutlook.Enviar(string.Join("; ", para), copia.Count > 0 ? string.Join("; ", copia) : null, asunto, cuerpo, adjuntos);
         db.Bitacora(u.Cuenta, "ronda.correo", id.ToString(), $"enviado a {string.Join(", ", para)}{(copia.Count > 0 ? " · CC " + string.Join(", ", copia) : "")}: {string.Join(" + ", nombres)}{(salio ? "" : " (quedó en la Bandeja de salida)")}");
-        return Results.Json(new { ok = true, enviado = true, salio, para, cc = copia, adjuntos = nombres });
+        return Results.Json(new { ok = true, enviado = true, salio, para, cc = copia, adjuntos = nombres, subido = sp?.subido });
     }
     catch (InvalidOperationException e) { return Err(e.Message, 500); }
     catch (Exception e) { return Err("No se pudo preparar el correo: " + e.Message, 500); }
@@ -810,7 +810,7 @@ g.MapPost("/api/rondas/{id:long}/sharepoint", async (HttpContext ctx, long id) =
     {
         var sp = await archivero.PublicarSharePoint(id, FirmaDe(u)); if (sp == null) return Err("No existe esa ronda.", 404);
         db.Bitacora(u.Cuenta, "ronda.sharepoint", id.ToString(), $"documentos en SharePoint ({sp.Value.archivos} archivos nuevos o actualizados): {sp.Value.carpeta}");
-        return Results.Json(new { ok = true, carpeta = sp.Value.carpeta, informe = sp.Value.informe, archivos = sp.Value.archivos });
+        return Results.Json(new { ok = true, carpeta = sp.Value.carpeta, informe = sp.Value.informe, archivos = sp.Value.archivos, subido = sp.Value.subido });
     }
     catch (InvalidOperationException e) { return Err(e.Message, 500); }
     catch (Exception e) { return Err("No se pudo guardar en SharePoint: " + e.Message, 500); }
