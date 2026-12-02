@@ -553,3 +553,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | Solo cambia el navegador: se copiaron `app.js` e `index.html` a `publicar\ct\wwwroot` sin reiniciar TRAZA (PID 28764). `/ct` sirve `app.js?v=47` con el cambio |
 
 **Vuelta atrás:** volver a copiar `app.js` e `index.html` del commit `a49c164`.
+## Publicación · correo: mensaje editado (dos nombres) y CC independiente · 02-12-2026, 10:02 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | El mensaje editado seguía llegando por defecto (el correo de las 09:58 salió de una pestaña cargada antes de copiar `app.js` v47). El servidor ahora acepta `mensaje_html` y `mensajeHtml`. CC ya no usa el autorrelleno del navegador (se llenaba junto con Para): sugiere las direcciones usadas antes en TRAZA (localStorage). Commit `f8aad5d` |
+| 1 | `detener.ps1 -Que traza` (PID 28764), `publicar.ps1` (commit `f8aad5d`) y `arrancar.ps1` → **TRAZA PID 50476**. `/ct` sirve `app.js?v=48` |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `74dcd3c` y arrancar.
