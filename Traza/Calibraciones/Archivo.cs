@@ -320,6 +320,14 @@ namespace GestorCT
             return (ms.ToArray(), carpeta + ".zip");
         }
 
+        /* Nombres de los adjuntos del correo (los mismos que dan PdfGeneral y Zip), para la vista previa antes de generarlos. */
+        public static (string pdf, string zip) NombresAdjuntos(Dictionary<string, object?> ronda)
+        {
+            string nom = (string)ronda["nombre"]!, cen = (string?)ronda["central"] ?? "";
+            return (Seg("Informe general de ronda " + (nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} {nom}"), "Informe general de ronda") + ".pdf",
+                Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda") + ".zip");
+        }
+
         /* Solo el informe general de una ronda, en PDF y al día, con nombre propio: «Informe general de ronda CHOCO2 2026-S2.pdf». */
         public async Task<(byte[] datos, string nombre)?> PdfGeneral(long id, Dictionary<string, object?>? firma = null)
         {

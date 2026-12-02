@@ -229,3 +229,26 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 .correo-adj { border: 1px solid var(--borde); border-radius: 8px; padding: 6px 12px 8px; margin: 8px 0; }
 .correo-adj legend { font-size: 12px; color: var(--tenue, #888); padding: 0 4px; }
 .correo-adj .check { display: flex; gap: 8px; align-items: baseline; margin: 4px 0; font-weight: 400; }
+
+/* Ventana «Nuevo correo» (tipo Outlook): campos, adjuntos, barra de formato y la vista previa del correo con el mensaje editable */
+.correo-campos { border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; }
+.correo-fila { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--borde); }
+.correo-fila:last-child { border-bottom: 0; }
+.correo-fila > span { font-size: 12.5px; color: var(--tenue, #8a94a0); padding: 0 12px; }
+.correo-fila input[type=text] { border: 0; border-radius: 0; background: transparent; padding: 9px 10px; box-shadow: none; width: 100%; }
+.correo-fila input[type=text]:focus { outline: 2px solid var(--acento, #3b82f6); outline-offset: -2px; }
+.correo-adjs > div { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+.correo-ficha { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--borde); border-radius: 6px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; margin: 0; }
+.correo-ficha:has(input:not(:checked)) { opacity: .45; text-decoration: line-through; }
+.correo-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 10px 0 6px; }
+.correo-barra button { padding: 4px 10px; font-size: 12.5px; min-width: 34px; }
+.correo-barra .sep { width: 1px; height: 20px; background: var(--borde); margin: 0 4px; }
+.correo-nota { font-size: 11.5px; color: var(--tenue, #8a94a0); margin-left: auto; }
+.correo-hoja { background: #f3f5f7; border: 1px solid var(--borde); border-radius: 8px; max-height: 52vh; overflow: auto; color: #1f1f1f; color-scheme: light; }
+.correo-hoja table { color: #1f1f1f; }
+.correo-editor { outline: 2px dashed #9cc7e6; outline-offset: 4px; border-radius: 2px; min-height: 80px; color: #1f1f1f; }
+.correo-editor:focus { outline-color: #005CAA; }
+.correo-editor p { margin: 0 0 8px; }
+/* La vista previa del correo no hereda los estilos de tablas del portal (bordes, rellenos, fondos): se ve como en Outlook */
+.correo-hoja table, .correo-hoja td, .correo-hoja th, .correo-hoja tr { border: 0; padding: 0; background: transparent; font-size: inherit; color: inherit; }
+.correo-hoja tr:hover td { background: transparent; }

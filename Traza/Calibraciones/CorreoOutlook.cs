@@ -14,6 +14,83 @@ namespace GestorCT
         static void Set(object o, string n, object v) => o.GetType().InvokeMember(n, BindingFlags.SetProperty, null, o, [v]);
         static object? Call(object o, string n, params object[] a) => o.GetType().InvokeMember(n, BindingFlags.InvokeMethod, null, o, a);
 
+        public const string Marca = "<!--MENSAJE-->";
+
+        /* Plantilla del correo del informe general (HTML con estilos en línea y tablas, para que Outlook lo muestre igual).
+           Deja la marca <!--MENSAJE--> donde va el mensaje de la persona: la vista previa de TRAZA la parte ahí y pone el editor. */
+        public static string Plantilla(string ronda, string central, string periodo, string estado, Dictionary<string, object?> resumen,
+            IReadOnlyList<(string Nombre, string Detalle)> adjuntos, string remitente, DateTime emitido)
+        {
+            static string H(object? v) => System.Net.WebUtility.HtmlEncode(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            static int N(object? v) => v == null ? 0 : Convert.ToInt32(v);
+            int tags = N(resumen.GetValueOrDefault("tags")), aprob = N(resumen.GetValueOrDefault("aprobados")), cumplen = N(resumen.GetValueOrDefault("cumplen")), no = N(resumen.GetValueOrDefault("no_cumplen"));
+            var pct = tags > 0 ? (int)Math.Round(100.0 * aprob / tags) : 0;
+            string Kpi(string valor, string rotulo, string color, string fondo) =>
+                $@"<td width=""20%"" style=""padding:4px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border:1px solid #e1e5e9;border-radius:6px;background:{fondo}""><tr><td align=""center"" style=""padding:10px 4px 2px;font:bold 22px Calibri,Arial,sans-serif;color:{color}"">{valor}</td></tr><tr><td align=""center"" style=""padding:0 4px 10px;font:10px Calibri,Arial,sans-serif;color:#5b6470;text-transform:uppercase;letter-spacing:.5px"">{rotulo}</td></tr></table></td>";
+            var filasAdj = string.Concat(adjuntos.Select(a =>
+                $@"<tr><td style=""padding:6px 10px;border-bottom:1px solid #eef1f3;font:13px Calibri,Arial,sans-serif;color:#1f1f1f"">{(a.Nombre.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "📄" : "🗂")}&nbsp; <b>{H(a.Nombre)}</b><br><span style=""font-size:11.5px;color:#5b6470"">{H(a.Detalle)}</span></td></tr>"));
+            return $@"<div style=""background:#f3f5f7;padding:18px 0"">
+<table role=""presentation"" width=""640"" align=""center"" cellpadding=""0"" cellspacing=""0"" style=""width:640px;max-width:100%;margin:0 auto;background:#ffffff;border:1px solid #dfe4e8;border-collapse:separate"">
+<tr><td style=""background:#007F3D;padding:14px 22px"">
+  <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>
+    <td style=""font:bold 22px Calibri,Arial,sans-serif;color:#ffffff;letter-spacing:2px"">TRAZA</td>
+    <td align=""right"" style=""font:12px Calibri,Arial,sans-serif;color:#e3f3ea"">Gestor de Calibraciones de Temperatura<br>Coopelesca · Generación · Unidad de Automatización</td></tr></table></td></tr>
+<tr><td style=""height:4px;background:#005CAA;font-size:0;line-height:0"">&nbsp;</td></tr>
+<tr><td style=""padding:20px 26px 6px"">
+  <div style=""font:11px Calibri,Arial,sans-serif;color:#007F3D;text-transform:uppercase;letter-spacing:1.5px;font-weight:bold"">Informe general de ronda</div>
+  <div style=""font:bold 22px Calibri,Arial,sans-serif;color:#0b2540;margin-top:2px"">{H(ronda)}</div>
+  <div style=""font:13px Calibri,Arial,sans-serif;color:#5b6470;margin-top:2px"">Central <b>{H(central)}</b> · {H(periodo)} · {H(estado)}</div></td></tr>
+<tr><td style=""padding:14px 26px 4px;font:14px/1.5 Calibri,Arial,sans-serif;color:#1f1f1f"">{Marca}</td></tr>
+<tr><td style=""padding:10px 22px 4px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>
+  {Kpi(tags.ToString(), "Tags de la ronda", "#0b2540", "#ffffff")}{Kpi(aprob.ToString(), "Con prueba aprobada", "#16834a", "#f1faf4")}{Kpi(cumplen.ToString(), "Cumplen", "#16834a", "#f1faf4")}{Kpi(no.ToString(), "No cumplen", no > 0 ? "#c0322f" : "#0b2540", no > 0 ? "#fdf3f2" : "#ffffff")}{Kpi(pct + "%", "Avance aprobado", "#005CAA", "#f1f6fc")}
+</tr></table></td></tr>
+{(adjuntos.Count > 0 ? $@"<tr><td style=""padding:14px 26px 4px""><div style=""font:bold 11px Calibri,Arial,sans-serif;color:#007F3D;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:6px"">Documentos adjuntos</div>
+  <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border:1px solid #e1e5e9;border-radius:6px"">{filasAdj}</table></td></tr>" : "")}
+<tr><td style=""padding:18px 26px 20px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr><td style=""border-top:1px solid #dfe4e8;padding-top:10px;font:11px/1.5 Calibri,Arial,sans-serif;color:#6b7480"">
+  Este correo fue enviado por <b style=""color:#007F3D"">TRAZA</b> · Gestor de Calibraciones de Temperatura, en nombre de <b>{H(remitente)}</b>.<br>
+  Los documentos se generaron automáticamente el {emitido:dd/MM/yyyy} a las {emitido:HH:mm} a partir de las pruebas aprobadas por el ingeniero.
+  Para consultas, responda a este correo.</td></tr></table></td></tr>
+</table></div>";
+        }
+
+        /* Correo de una ronda (datos de Db.InformeRonda): asunto por defecto, plantilla con la marca y nombres de adjuntos. */
+        public static (string Asunto, string Html, List<string> Adjuntos) ArmarRonda(Dictionary<string, object?> d, bool pdf, bool zip, string remitente)
+        {
+            var r = (Dictionary<string, object?>)d["ronda"]!; var s = (Dictionary<string, object?>)d["resumen"]!;
+            static string Dia(object? v) => DateTime.TryParse(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy") : Convert.ToString(v) ?? "";
+            var nombre = (string)r["nombre"]!;
+            var (fPdf, fZip) = Archivero.NombresAdjuntos(r);
+            var adj = new List<(string, string)>();
+            if (pdf) adj.Add((fPdf, "Informe general: parámetros e indicadores de la ronda, resultados por tag y el detalle de cada sensor con sus gráficas."));
+            if (zip) adj.Add((fZip, "Carpeta de la ronda: el informe general y, por cada prueba aprobada, su informe en PDF y su Excel con datos, puntos, muestras y gráficas."));
+            var estado = Convert.ToString(r.GetValueOrDefault("estado")) switch { "cerrada" => "Ronda cerrada", "en_curso" => "Ronda en curso", "atrasada" => "Ronda atrasada", "programada" => "Ronda programada", var o => o ?? "" };
+            var html = Plantilla(nombre, Convert.ToString(r["central"]) ?? "", $"{Dia(r["inicio"])} – {Dia(r["fin"])}", estado, s, adj, remitente, DateTime.Now);
+            return ($"[TRAZA] Informe general de ronda {nombre} · Calibración de sensores de temperatura", html, adj.Select(a => a.Item1).ToList());
+        }
+
+        /* Mensaje escrito en el editor de TRAZA: solo se deja formato básico y seguro (párrafos, saltos, negrita, cursiva,
+           subrayado, listas y enlaces http/https/mailto); se quita cualquier otro elemento o atributo. */
+        public static string Limpiar(string? html)
+        {
+            if (string.IsNullOrWhiteSpace(html)) return "";
+            var s = Regex.Replace(html, @"<(script|style|iframe|object|embed|head|title)[^>]*>[\s\S]*?</\1\s*>", "", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"<!--[\s\S]*?-->", "");
+            var permitidas = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "p", "div", "br", "b", "strong", "i", "em", "u", "ul", "ol", "li", "a", "span" };
+            s = Regex.Replace(s, @"<(/?)([a-zA-Z0-9]+)([^>]*)>", m =>
+            {
+                var cierre = m.Groups[1].Value; var tag = m.Groups[2].Value.ToLowerInvariant();
+                if (!permitidas.Contains(tag)) return "";
+                if (cierre.Length > 0) return $"</{tag}>";
+                if (tag == "a")
+                {
+                    var href = Regex.Match(m.Groups[3].Value, @"href\s*=\s*[""']([^""']*)[""']", RegexOptions.IgnoreCase).Groups[1].Value;
+                    return Regex.IsMatch(href, @"^(https?:|mailto:)", RegexOptions.IgnoreCase) ? $"<a href=\"{System.Net.WebUtility.HtmlEncode(href)}\" style=\"color:#005CAA\">" : "<a>";
+                }
+                return tag == "br" ? "<br>" : tag is "p" or "div" ? $"<{tag} style=\"margin:0 0 8px\">" : $"<{tag}>";
+            });
+            return s.Length > 20000 ? s[..20000] : s;
+        }
+
         /* Envía el correo directamente, con Outlook en segundo plano (sin mostrar ninguna ventana), desde el buzón del usuario.
            Comprueba los destinatarios y espera hasta 60 s a que salga de la Bandeja de salida. Devuelve true si salió;
            false si quedó en la Bandeja de salida (Outlook lo enviará en cuanto pueda). */

@@ -726,9 +726,20 @@ g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =
     try { z = await archivero.PdfGeneral(id, FirmaDe(u)); } catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
     return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/pdf", z.Value.nombre);
 });
-// Enviar por correo (02-12-2026): desde el cuadro de TRAZA, el servidor genera el PDF del informe general y/o el .zip de la
-// ronda y los ENVÍA con el Outlook de esta PC en segundo plano (sin abrir ventanas), desde el buzón del usuario.
-// Sin destinatarios, abre un borrador en Outlook (como antes). Solo desde la PC donde corre TRAZA (el Outlook es el de esa PC).
+// Enviar por correo (02-12-2026): ventana tipo Outlook en TRAZA con vista previa del correo tal como llegará. El servidor arma
+// la plantilla (franja TRAZA, ronda, indicadores, adjuntos y pie «enviado por TRAZA en nombre de…»), genera el PDF del informe
+// general y/o el .zip y los ENVÍA con el Outlook de esta PC en segundo plano, desde la cuenta del usuario.
+// Solo desde la PC donde corre TRAZA (el Outlook es el de esa PC). Sin destinatarios, abre el borrador en Outlook.
+const string MensajeCorreo = "<p style=\"margin:0 0 8px\">Buenas,</p><p style=\"margin:0 0 8px\">Les comparto el informe general de la ronda, con el resumen de resultados y el detalle de cada sensor calibrado.</p><p style=\"margin:0 0 8px\">Quedo atento a cualquier consulta.</p><p style=\"margin:0 0 8px\">Saludos cordiales,</p>";
+g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? pdf, bool? zip) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    var d = db.InformeRonda(cfg, id); if (d == null) return Err("No existe esa ronda.", 404);
+    var (asunto, html, adjuntos) = CorreoOutlook.ArmarRonda(d, pdf != false, zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre);
+    var k = html.IndexOf(CorreoOutlook.Marca);
+    return Results.Json(new { asunto, antes = html[..k], despues = html[(k + CorreoOutlook.Marca.Length)..], mensaje = MensajeCorreo + $"<p style=\"margin:0 0 8px\"><b>{WebUtility.HtmlEncode(u.Nombre ?? u.Cuenta)}</b></p>", adjuntos,
+        local = ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });
+});
 g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, CorreoDto c) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
@@ -741,30 +752,23 @@ g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, Corre
     var malos = para.Concat(copia).Where(x => !correoOk.IsMatch(x)).ToList();
     if (malos.Count > 0) return Err("Revise estas direcciones: " + string.Join(", ", malos));
     if (para.Count + copia.Count > 30) return Err("Demasiados destinatarios (máximo 30).");
-    if (enviar && c.Pdf == false && c.Zip == false) return Err("Elija al menos un adjunto.");
+    bool conPdf = c.Pdf != false, conZip = c.Zip != false;
+    if (enviar && !conPdf && !conZip) return Err("Elija al menos un adjunto.");
     try
     {
+        var remitente = string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre;
+        var (asuntoDef, plantilla, _) = CorreoOutlook.ArmarRonda(d, conPdf, conZip, remitente);
+        var mensaje = CorreoOutlook.Limpiar(c.MensajeHtml);
+        if (mensaje.Length == 0 && !string.IsNullOrWhiteSpace(c.Mensaje)) mensaje = "<p style=\"margin:0 0 8px\">" + WebUtility.HtmlEncode(c.Mensaje.Trim()).Replace("\r\n", "\n").Replace("\n\n", "</p><p style=\"margin:0 0 8px\">").Replace("\n", "<br>") + "</p>";
+        if (mensaje.Length == 0) mensaje = MensajeCorreo;
+        var cuerpo = plantilla.Replace(CorreoOutlook.Marca, mensaje);
+        var asunto = string.IsNullOrWhiteSpace(c.Asunto) ? asuntoDef : c.Asunto.Trim();
         var firma = FirmaDe(u);
         var adjuntos = new List<string>(); var nombres = new List<string>();
         var dir = Path.Combine(Path.GetTempPath(), "TRAZA correo", DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + id);
         Directory.CreateDirectory(dir);
-        if (c.Pdf != false) { var p = await archivero.PdfGeneral(id, firma); if (p == null) return Err("No existe esa ronda.", 404); var fp = Path.Combine(dir, p.Value.nombre); await File.WriteAllBytesAsync(fp, p.Value.datos); adjuntos.Add(fp); nombres.Add(p.Value.nombre); }
-        if (c.Zip != false) { var z = await archivero.Zip(id, firma); if (z == null) return Err("No existe esa ronda.", 404); var fz = Path.Combine(dir, z.Value.nombre); await File.WriteAllBytesAsync(fz, z.Value.datos); adjuntos.Add(fz); nombres.Add(z.Value.nombre); }
-        var r = (Dictionary<string, object?>)d["ronda"]!; var s = (Dictionary<string, object?>)d["resumen"]!;
-        static string H(object? v) => WebUtility.HtmlEncode(Convert.ToString(v, CultureInfo.InvariantCulture) ?? "");
-        static string Dia(object? v) => DateTime.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy") : H(v);
-        var nombre = (string)r["nombre"]!;
-        var asunto = string.IsNullOrWhiteSpace(c.Asunto) ? $"Informe general de ronda {nombre} · Calibración de sensores de temperatura" : c.Asunto.Trim();
-        // Mensaje: el que escribió la persona (texto, con saltos de línea) o uno por defecto; debajo, el resumen de la ronda.
-        var texto = string.IsNullOrWhiteSpace(c.Mensaje) ? $"Buenas,\n\nAdjunto el informe general de la ronda {nombre}.\n\nSaludos." : c.Mensaje.Trim();
-        var cuerpo = $@"<div style=""font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#1f1f1f"">
-<p>{H(texto).Replace("\r\n", "\n").Replace("\n\n", "</p><p>").Replace("\n", "<br>")}</p>
-<table style=""border-collapse:collapse;font-size:10pt;margin-top:10px;border-top:2px solid #007F3D"" cellpadding=""4"">
-<tr><td colspan=""4"" style=""color:#007F3D;font-weight:bold"">Ronda {H(nombre)} · central {H(r["central"])} · {Dia(r["inicio"])} – {Dia(r["fin"])}</td></tr>
-<tr><td style=""color:#555"">Tags de la ronda</td><td><b>{H(s["tags"])}</b></td><td style=""color:#555;padding-left:18px"">Con prueba aprobada</td><td><b>{H(s["aprobados"])}</b></td></tr>
-<tr><td style=""color:#555"">Cumplen</td><td><b style=""color:#16834a"">{H(s["cumplen"])}</b></td><td style=""color:#555;padding-left:18px"">No cumplen</td><td><b style=""color:#c0322f"">{H(s["no_cumplen"])}</b></td></tr>
-</table>
-<p style=""font-size:9pt;color:#777"">Adjuntos: {string.Join(" · ", nombres.Select(H))}. Enviado desde TRAZA · Gestor de Calibraciones de Temperatura.</p></div>";
+        if (conPdf) { var p = await archivero.PdfGeneral(id, firma); if (p == null) return Err("No existe esa ronda.", 404); var fp = Path.Combine(dir, p.Value.nombre); await File.WriteAllBytesAsync(fp, p.Value.datos); adjuntos.Add(fp); nombres.Add(p.Value.nombre); }
+        if (conZip) { var z = await archivero.Zip(id, firma); if (z == null) return Err("No existe esa ronda.", 404); var fz = Path.Combine(dir, z.Value.nombre); await File.WriteAllBytesAsync(fz, z.Value.datos); adjuntos.Add(fz); nombres.Add(z.Value.nombre); }
         if (!enviar)
         {
             CorreoOutlook.AbrirBorrador(asunto, cuerpo, adjuntos);
@@ -861,7 +865,7 @@ namespace GestorCT
     /* ---- Datos que llegan del navegador o de la Estación ---- */
     public sealed record UsuarioDto(string? Rol, string? Nombre);
     public sealed record AlcanceDto(bool Aplica, string? Motivo);
-    public sealed record CorreoDto(string? Para, string? Cc, string? Asunto, string? Mensaje, bool? Pdf, bool? Zip);
+    public sealed record CorreoDto(string? Para, string? Cc, string? Asunto, string? Mensaje, string? MensajeHtml, bool? Pdf, bool? Zip);
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
