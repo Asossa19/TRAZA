@@ -586,3 +586,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | `detener.ps1 -Que traza` (PID 53208), `publicar.ps1` (commit `949df63`) y `arrancar.ps1` → **TRAZA PID 51928**. Tablero: CHOCO2 al día 1, requieren recalibración 3 (CEG_RH, CET_A1 y CGT_RH TEMP_METAL) |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `2f1032d` y arrancar.
+## Publicación · Tags de TRAZA: paginador al pie, informe en PDF y gráfica en la ficha · 02-12-2026, 12:22 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Lista de Tags: paginador al pie («Página X de Y», primera/anterior/siguiente/última). «Ver informe» abre el PDF de la prueba en otra pestaña (nuevo `GET /ct/api/pruebas/{id}/informe.pdf`, inline: el PDF archivado o generado) en vez de llevar a Calibraciones. Ficha: gráfica pequeña de la última prueba aprobada; el clic abre la ventana grande con gráfica y puntos. Commit `00b495f` |
+| 1 | Probado en el portal 5072 (PDF inline, gráfica y ventana, paginador a la página 2) |
+| 2 | `detener.ps1 -Que traza` (PID 51928), `publicar.ps1` (commit `00b495f`) y `arrancar.ps1` → **TRAZA PID 24916**. El PDF de la prueba de CHOCO2_U1_CEG_TEMP_ACEITE responde (437 KB); `/app/vistas/tags.js` trae el paginador |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `949df63` y arrancar.
