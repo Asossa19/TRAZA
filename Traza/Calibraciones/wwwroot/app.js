@@ -1153,7 +1153,7 @@ async function abrirCorreo(r) {
       if (!enlaces() && !fd.get('pdf') && !fd.get('zip')) throw new Error('Elija al menos un adjunto.');
       const b = f.querySelector('button[value="ok"]'); b.disabled = true; b.textContent = enlaces() ? 'Guardando en SharePoint y enviando…' : 'Enviando… (unos segundos)';
       try {
-        const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensajeHtml: editor.innerHTML, pdf: !!fd.get('pdf'), zip: !!fd.get('zip'), enlaces: enlaces() } });
+        const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensaje_html: editor.innerHTML, pdf: !!fd.get('pdf'), zip: !!fd.get('zip'), enlaces: enlaces() } });
         toast((j.salio === false ? 'Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.' : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`) + (j.subido === false ? ' Aviso: OneDrive todavía estaba subiendo los documentos; los enlaces funcionarán en cuanto termine.' : ''));
       } finally { b.disabled = false; b.textContent = 'Enviar'; }
     } });
@@ -1185,7 +1185,7 @@ async function abrirCorreo(r) {
   const bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Abrir en Outlook'; bb.title = 'Abre este correo como borrador en Outlook, con los adjuntos';
   bb.onclick = async () => {
     bb.disabled = true; bb.textContent = 'Abriendo…';
-    try { await api(`api/rondas/${r.id}/correo`, { json: { asunto: f.asunto.value, mensajeHtml: editor.innerHTML, pdf: f.pdf.checked, zip: f.zip.checked, enlaces: enlaces() } }); $('#dlg').close(); toast('Borrador abierto en Outlook.'); }
+    try { await api(`api/rondas/${r.id}/correo`, { json: { asunto: f.asunto.value, mensaje_html: editor.innerHTML, pdf: f.pdf.checked, zip: f.zip.checked, enlaces: enlaces() } }); $('#dlg').close(); toast('Borrador abierto en Outlook.'); }
     catch (e) { $('#dlgErr').textContent = e.message; } finally { bb.disabled = false; bb.textContent = 'Abrir en Outlook'; }
   };
   acc.insertBefore(bb, acc.firstChild);
