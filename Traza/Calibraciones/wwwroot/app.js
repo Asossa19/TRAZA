@@ -1121,11 +1121,16 @@ async function abrirCorreo(r) {
   try { v = await api(`api/rondas/${r.id}/correo/vista`); } catch (e) { toast(e.message, true); return; }
   if (!v.local) { toast('«Enviar por correo» usa el Outlook de la PC donde corre TRAZA: solo funciona desde esa PC.', true); return; }
   const [nPdf, nZip] = v.adjuntos;
+  // Para usa la «Información guardada» del navegador; CC NO (si los dos son de correo, el navegador rellena los dos a la vez):
+  // CC sugiere las direcciones usadas antes en TRAZA (guardadas en este navegador).
+  const RECIENTES = 'traza.correo.recientes';
+  const recientes = (() => { try { return JSON.parse(localStorage.getItem(RECIENTES)) || []; } catch { return []; } })();
   const f = dialogo('Nuevo correo · Informe general de ronda', `
     <div class="correo">
       <div class="correo-campos">
         <div class="correo-fila"><span>Para</span><input name="para" type="text" autocomplete="email" placeholder="correo@coopelesca.co.cr; otro@coopelesca.co.cr"></div>
-        <div class="correo-fila"><span>CC</span><input name="cc" type="text" autocomplete="email" placeholder="(opcional)"></div>
+        <div class="correo-fila"><span>CC</span><input name="cc" type="text" autocomplete="off" list="correoRecientes" placeholder="(opcional)">
+          <datalist id="correoRecientes">${recientes.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
         <div class="correo-fila"><span>Asunto</span><input name="asunto" type="text" maxlength="250" value="${esc(v.asunto)}"></div>
         ${v.sharepoint ? `<div class="correo-fila correo-adjs"><span>Documentos</span><div>
           <label class="correo-ficha"><input type="radio" name="modo" value="enlaces" checked><b>🔗 Enlaces a SharePoint</b> <span class="sub">(recomendado: una sola copia en DIPE › TRAZA)</span></label>
@@ -1154,7 +1159,8 @@ async function abrirCorreo(r) {
       const b = f.querySelector('button[value="ok"]'); b.disabled = true; b.textContent = enlaces() ? 'Guardando en SharePoint y enviando…' : 'Enviando… (unos segundos)';
       try {
         const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensaje_html: editor.innerHTML, pdf: !!fd.get('pdf'), zip: !!fd.get('zip'), enlaces: enlaces() } });
-        toast((j.salio === false ? 'Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.' : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`) + (j.subido === false ? ' Aviso: OneDrive todavía estaba subiendo los documentos; los enlaces funcionarán en cuanto termine.' : ''));
+        try { localStorage.setItem(RECIENTES, JSON.stringify([...new Set([...j.para, ...(j.cc || []), ...recientes].map(x => x.toLowerCase()))].slice(0, 25))); } catch { }
+        toast((j.salio === false ?'Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.' : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`) + (j.subido === false ? ' Aviso: OneDrive todavía estaba subiendo los documentos; los enlaces funcionarán en cuanto termine.' : ''));
       } finally { b.disabled = false; b.textContent = 'Enviar'; }
     } });
   // El correo se dibuja entero (la plantilla tiene tablas abiertas antes del mensaje): el editor va en el lugar del mensaje.

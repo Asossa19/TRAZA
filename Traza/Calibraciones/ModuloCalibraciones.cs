@@ -777,7 +777,7 @@ g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, Corre
             db.Bitacora(u.Cuenta, "ronda.sharepoint", id.ToString(), $"documentos en SharePoint ({sp.Value.archivos} archivos nuevos o actualizados): {sp.Value.carpeta}");
         }
         var (asuntoDef, plantilla, _) = CorreoOutlook.ArmarRonda(d, conPdf, conZip, remitente, sp is { } e ? (e.carpeta, e.informe) : null);
-        var mensaje = CorreoOutlook.Limpiar(c.MensajeHtml);
+        var mensaje = CorreoOutlook.Limpiar(c.MensajeHtml ?? c.MensajeHtmlCamel);
         if (mensaje.Length == 0 && !string.IsNullOrWhiteSpace(c.Mensaje)) mensaje = "<p style=\"margin:0 0 8px\">" + WebUtility.HtmlEncode(c.Mensaje.Trim()).Replace("\r\n", "\n").Replace("\n\n", "</p><p style=\"margin:0 0 8px\">").Replace("\n", "<br>") + "</p>";
         if (mensaje.Length == 0) mensaje = conEnlaces ? MensajeEnlaces : MensajeCorreo;
         var cuerpo = plantilla.Replace(CorreoOutlook.Marca, mensaje);
@@ -903,7 +903,11 @@ namespace GestorCT
     /* ---- Datos que llegan del navegador o de la Estación ---- */
     public sealed record UsuarioDto(string? Rol, string? Nombre);
     public sealed record AlcanceDto(bool Aplica, string? Motivo);
-    public sealed record CorreoDto(string? Para, string? Cc, string? Asunto, string? Mensaje, string? MensajeHtml, bool? Pdf, bool? Zip, bool? Enlaces = null);
+    public sealed record CorreoDto(string? Para, string? Cc, string? Asunto, string? Mensaje, string? MensajeHtml, bool? Pdf, bool? Zip, bool? Enlaces = null)
+    {
+        // El JSON del portal es snake_case («mensaje_html»); una pestaña abierta antes del 02-12-2026 manda «mensajeHtml»: se aceptan los dos.
+        [JsonPropertyName("mensajeHtml")] public string? MensajeHtmlCamel { get; init; }
+    }
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
