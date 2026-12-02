@@ -5,7 +5,7 @@ import { abrirFicha } from "../ficha.js";
 const POR_PAGINA = 100;
 const FILTROS = ["q", "central", "estado", "clasif", "salud"];
 let raiz, f, pagina, tempo, alCambiarTag;
-// Calibración (02-12-2026): estado y salud de la última prueba aprobada de los tags que lleva Calibraciones (caché del servidor, 5 min).
+// Verificación (02-12-2026): estado y salud de la última prueba aprobada de los tags que lleva Verificaciones (caché del servidor, 5 min).
 let cal = null;
 const RES_CAL = { cumple: ["Cumple", "bien"], no_cumple: ["No cumple", "g-critica"] };
 const celdaCal = c => !c ? "" : `<div>${chipCal(c.estado_cal)}${c.ultimo_resultado ? ` <span class="chip ${(RES_CAL[c.ultimo_resultado] || ["", ""])[1]}">${esc((RES_CAL[c.ultimo_resultado] || [c.ultimo_resultado])[0])}</span>` : ""}</div>
@@ -55,7 +55,7 @@ export default {
       $("#t-central", raiz).value = f.central;
     }).catch(() => { });
     cargarTotales();
-    // Estados de calibración: llegan aparte (si Calibraciones no responde, la lista sale igual, sin esa columna llena).
+    // Estados de verificación: llegan aparte (si Verificaciones no responde, la lista sale igual, sin esa columna llena).
     api("/api/calibraciones/tags").then(r => { cal = r || {}; cargar(false); }).catch(() => { cal = cal || {}; });
     await cargar();
   },
@@ -92,7 +92,7 @@ async function cargar(desdeArriba = true) {
     $("#t-cuenta", raiz).textContent = `${fmt(r.total)} tags`; $("#t-pag", raiz).textContent = `${pagina + 1} / ${paginas}`;
     $("#t-ant", raiz).disabled = pagina === 0; $("#t-sig", raiz).disabled = pagina + 1 >= paginas;
     if (!r.tags.length) { cont.innerHTML = `<div class="vacio">Ningún tag con estos filtros.</div>`; return; }
-    cont.innerHTML = `<table class="tabla"><thead><tr><th style="width:110px">TG-</th><th>Tag</th><th style="width:120px">Estado</th><th style="width:130px">Salud</th><th style="width:190px" title="Calibraciones: vigencia y resultado de la última prueba aprobada">Calibración</th><th style="width:200px">Central · unidad · sistema</th></tr></thead><tbody>
+    cont.innerHTML = `<table class="tabla"><thead><tr><th style="width:110px">TG-</th><th>Tag</th><th style="width:120px">Estado</th><th style="width:130px">Salud</th><th style="width:190px" title="Verificaciones: vigencia y resultado de la última prueba aprobada">Verificación</th><th style="width:200px">Central · unidad · sistema</th></tr></thead><tbody>
       ${r.tags.map(t => `<tr class="fila" data-tid="${esc(t.tid)}">
         <td class="mono tenue">${esc(t.tid)}</td>
         <td><div class="nombre">${esc(t.nombre || "(sin nombre)")}</div><div class="desc">${esc(t.descripcion || "Sin descripción")}${t.unidad_ing ? ` · ${esc(t.unidad_ing)}` : ""}</div></td>

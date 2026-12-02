@@ -100,7 +100,7 @@ function pintar(f, t, hallazgos, origen) {
           ${(origen?.equipos || []).map(e => `<div class="${e.clase === "sensor" ? "es-sensor" : "es-equipo"}">${e.clase === "sensor" ? "Sensor" : "Equipo"} <b>${esc(e.nombre)}</b> <span class="tenue">${esc(e.tipo)}${e.serie ? " · " + esc(e.serie) : ""}</span></div>`).join("")}
           <div class="mono">${esc(at.ItemName || "—")}</div></div>
         ${vigente && !t.es_sistema && !(origen?.equipos || []).length ? `<div class="proximo" style="margin-top:10px">Sin camino todavía: indique en Arquitectura de qué equipo o sensor sale este tag.</div>` : ""}</section>
-      <section id="sec-cal"><h3>Calibración</h3><div class="cargando">Consultando el Gestor CT…</div></section>
+      <section id="sec-cal"><h3>Verificación</h3><div class="cargando">Consultando el Gestor CT…</div></section>
 
       <section><h3>Historia <span class="chip">${fmt(versiones.length)} versiones</span></h3>
         ${versiones.map(x => `<details class="version"><summary>${fecha(x.desde, false)} → ${x.hasta ? fecha(x.hasta, false) : "<b>vigente</b>"}
@@ -209,7 +209,7 @@ function pintar(f, t, hallazgos, origen) {
   };
 }
 
-/* ---------------- Calibración (Gestor CT, solo lectura) ---------------- */
+/* ---------------- Verificación (Gestor CT, solo lectura) ---------------- */
 const RES = { cumple: ["Cumple", "bien"], no_cumple: ["No cumple", "g-critica"] };
 const chipRes = r => r ? `<span class="chip ${(RES[r] || ["", ""])[1]}">${esc((RES[r] || [r])[0])}</span>` : "";
 async function calibracion(f, t) {
@@ -218,14 +218,14 @@ async function calibracion(f, t) {
   try { c = await api("/api/calibraciones/tag/" + encodeURIComponent(t.tid)); }
   catch (e) {
     if (actual !== t.tid) return;
-    sec.innerHTML = `<h3>Calibración</h3>${e.status === 404 ? '<span class="tenue">El Gestor CT no lleva este tag (hoy lleva los sensores de temperatura).</span>' : `<div class="aviso">${esc(e.message)}</div>`}`;
+    sec.innerHTML = `<h3>Verificación</h3>${e.status === 404 ? '<span class="tenue">El Gestor CT no lleva este tag (hoy lleva los sensores de temperatura).</span>' : `<div class="aviso">${esc(e.message)}</div>`}`;
     return;
   }
   if (actual !== t.tid) return;
   const g = c.tag || {}, inst = (c.instalaciones || []).find(i => !i.hasta) || null, pr = c.pruebas || [];
   // Solo la prueba VIGENTE (02-12-2026): la más reciente aprobada, que es la que define la salud del tag, con su resultado,
   // clase del sensor frente a la alcanzada, mayor |error|, sus dos gráficas (temperaturas y error con la tolerancia) y su PDF.
-  // Las demás pruebas (anteriores, rechazadas o por aprobar) quedan en Calibraciones; solo se avisa si hay alguna más nueva por aprobar.
+  // Las demás pruebas (anteriores, rechazadas o por aprobar) quedan en Verificaciones; solo se avisa si hay alguna más nueva por aprobar.
   const ultAprob = g.ultima_aprobada ? Date.parse(g.ultima_aprobada) : 0;
   const nuevas = pr.filter(p => p.estado !== "aprobada" && p.estado !== "rechazada" && Date.parse(p.inicio) > ultAprob).length;
   const avisoNuevas = nuevas ? `<p class="tenue">Hay ${nuevas} prueba${nuevas === 1 ? "" : "s"} más reciente${nuevas === 1 ? "" : "s"} esperando aprobación en Calibraciones.</p>` : "";
@@ -240,7 +240,7 @@ async function calibracion(f, t) {
       <div class="salud-cal-fila"><span class="tenue">Prueba del ${fecha(g.ultima_aprobada, false)}</span>
         <a class="boton" href="${urlInforme(g.ultima_aprobada_id)}" target="_blank" rel="noopener" title="Abre el informe en PDF en otra pestaña">📄 Ver informe (PDF)</a></div></div>`
     : `<p class="tenue">Todavía no tiene una prueba aprobada.</p>`;
-  sec.innerHTML = `<h3>Calibración ${chipCal(g.estado_cal)}<a class="enlace-h3" href="/ct/#/tags?central=${encodeURIComponent(g.central || "")}" target="_blank" rel="noopener">Calibraciones ${icono("externo")}</a></h3>
+  sec.innerHTML = `<h3>Verificación ${chipCal(g.estado_cal)}<a class="enlace-h3" href="/ct/#/tags?central=${encodeURIComponent(g.central || "")}" target="_blank" rel="noopener">Verificaciones ${icono("externo")}</a></h3>
     ${salud}${avisoNuevas}
     <dl>
       <dt>Sensor</dt><dd>${inst ? `${esc(inst.tipo || "")} ${esc(inst.elemento || "")} · serie <span class="mono">${esc(inst.serie)}</span><br><span class="tenue">${esc([inst.fabricante, inst.modelo].filter(Boolean).join(" · "))}${inst.clase ? " · clase " + esc(inst.clase) : ""}</span>` : '<span class="tenue">Sin sensor instalado</span>'}</dd>
@@ -259,7 +259,7 @@ async function calibracion(f, t) {
     })
     .catch(e => { lt.innerHTML = `<div class="tenue">${esc(e.message)}</div>`; });
 }
-// Informe de una prueba: el PDF (el mismo de Calibraciones, archivado al aprobarla), en otra pestaña: no se sale de TRAZA.
+// Informe de una prueba: el PDF (el mismo de Verificaciones, archivado al aprobarla), en otra pestaña: no se sale de TRAZA.
 const urlInforme = id => "/ct/api/pruebas/" + encodeURIComponent(id) + "/informe.pdf";
 // Clase alcanzada: verde si es igual o mejor que la del sensor, rojo si es peor o fuera de clase (mismo criterio que el informe).
 const ORDEN_CLASE = ["AA", "A", "B", "C", "Estándar"];
@@ -272,7 +272,7 @@ const chipClase = (alc, obj) => {
 /* Detalle de una prueba: gráfica de la referencia y el sensor en el tiempo, y la tabla de puntos. */
 async function abrirPrueba(id) {
   const m = document.createElement("div"); m.className = "modal";
-  m.innerHTML = `<div class="caja-modal" role="dialog" aria-label="Prueba de calibración"><header><b>Prueba de calibración</b><button class="boton-icono" data-x aria-label="Cerrar">${icono("cerrar")}</button></header>
+  m.innerHTML = `<div class="caja-modal" role="dialog" aria-label="Prueba de verificación"><header><b>Prueba de verificación</b><button class="boton-icono" data-x aria-label="Cerrar">${icono("cerrar")}</button></header>
     <div class="cuerpo-modal"><div class="cargando">Cargando la prueba…</div></div></div>`;
   document.body.append(m);
   const cerrar = () => { m.remove(); removeEventListener("keydown", esc_, true); };

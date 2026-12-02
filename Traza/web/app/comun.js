@@ -74,8 +74,8 @@ export function cargarEcharts() {
   });
 }
 
-/* Estado de calibración (Gestor CT) como pastilla. */
-const CAL = { al_dia: ["Al día", "bien"], por_vencer: ["Por vencer", "g-media"], vencido: ["Vencida", "g-critica"], requiere_recal: ["Requiere recalibración", "g-critica"], sin_prueba: ["Sin calibrar", "g-alta"], no_aplica: ["No aplica", ""] };
+/* Estado de verificación (Gestor CT) como pastilla. */
+const CAL = { al_dia: ["Al día", "bien"], por_vencer: ["Por vencer", "g-media"], vencido: ["Vencida", "g-critica"], requiere_recal: ["Requiere nueva verificación", "g-critica"], sin_prueba: ["Sin verificar", "g-alta"], no_aplica: ["No aplica", ""] };
 export const chipCal = e => e ? `<span class="chip ${(CAL[e] || ["", ""])[1]}">${esc((CAL[e] || [e])[0])}</span>` : "";
 
 /* Lista de cambios de atributos: campo: antes → después. */

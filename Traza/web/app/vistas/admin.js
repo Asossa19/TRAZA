@@ -277,8 +277,8 @@ async function bitacora(c) {
 }
 
 /* ---------------- Usuarios y permisos (lista central, 25-11-2026) ----------------
-   Un solo lugar para los perfiles de TRAZA, Calibraciones y el Taller. Dos perfiles: Administrador (todo, aprueba pruebas
-   en Calibraciones) y Técnico (Calibraciones y Taller, sin aprobar). Cualquier otra cuenta del dominio entra solo al Taller.
+   Un solo lugar para los perfiles de TRAZA, Verificaciones y el Taller. Dos perfiles: Administrador (todo, aprueba pruebas
+   en Verificaciones) y Técnico (Verificaciones y Taller, sin aprobar). Cualquier otra cuenta del dominio entra solo al Taller.
    El perfil efectivo es el mayor entre esta lista y el grupo de Active Directory, si se configuró. */
 const PERFILES = [["administrador", "Administrador"], ["tecnico", "Técnico"], ["ninguno", "Sin perfil (solo Taller)"]];
 const NOMBRE = Object.fromEntries(PERFILES);
@@ -296,12 +296,12 @@ async function usuarios(c) {
   const editable = p => !p.owner && p.cuenta !== yo.cuenta && (yo.owner || p.perfil !== "administrador");
   c.innerHTML = `
     <div class="kpis">
-      <div class="kpi" style="--k:var(--acento)"><div class="et">Administradores</div><div class="n">${fmt(cuantos("administrador"))}</div><div class="pie-k">Todo TRAZA; aprueban en Calibraciones</div></div>
-      <div class="kpi" style="--k:var(--baja)"><div class="et">Técnicos</div><div class="n">${fmt(cuantos("tecnico"))}</div><div class="pie-k">Calibraciones y Taller, sin aprobar</div></div>
+      <div class="kpi" style="--k:var(--acento)"><div class="et">Administradores</div><div class="n">${fmt(cuantos("administrador"))}</div><div class="pie-k">Todo TRAZA; aprueban en Verificaciones</div></div>
+      <div class="kpi" style="--k:var(--baja)"><div class="et">Técnicos</div><div class="n">${fmt(cuantos("tecnico"))}</div><div class="pie-k">Verificaciones y Taller, sin aprobar</div></div>
       <div class="kpi" style="--k:var(--tinta-3)"><div class="et">Cuentas registradas</div><div class="n">${fmt(personas.length)}</div><div class="pie-k">Sin perfil: solo el Taller de nombres</div></div>
     </div>
     <div class="tarjeta"><h2>Usuarios y permisos<span class="acciones"><input class="campo" id="us-q" placeholder="Filtrar por nombre o cuenta" value="${esc(filtroUsuarios)}" autocomplete="off" spellcheck="false"></span></h2>
-      <p class="suave" style="margin-top:-4px">Se entra con la cuenta de Windows, sin contraseñas propias. Este perfil vale para todo TRAZA, Calibraciones (y su Estación) y el Taller de nombres.
+      <p class="suave" style="margin-top:-4px">Se entra con la cuenta de Windows, sin contraseñas propias. Este perfil vale para todo TRAZA, Verificaciones (y su Estación) y el Taller de nombres.
         ${yo.owner ? "" : "Solo el Owner da o quita el perfil de Administrador."}</p>
       <div id="us-tabla"></div>
       <form class="form-vista" id="us-form" style="margin-top:12px" novalidate>

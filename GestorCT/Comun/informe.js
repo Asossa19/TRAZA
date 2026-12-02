@@ -159,7 +159,7 @@
       <header class="ict-cab2">
         <img class="ict-logo" src="comun/logo-coopelesca-electricidad.png" alt="Coopelesca Electricidad">
         <div class="ict-doc">
-          <div class="ict-doc-tipo">Informe de calibración por comparación</div>
+          <div class="ict-doc-tipo">Informe de verificación por comparación</div>
           <div class="ict-doc-emisor">Generación · Unidad de Automatización</div>
           <div class="ict-doc-meta">Prueba <span class="ict-mono">${esc((pq.id || '').slice(0, 8).toUpperCase() || '—')}</span>${ex.rev > 0 ? ` · Revisión ${ex.rev}` : ''} · ${fecha(pq.inicio)}</div>
         </div>
@@ -168,7 +168,7 @@
       ${pq.simulada ? '<div class="ict-aviso sim">PRUEBA SIMULADA (simulador del pozo): sin validez metrológica.</div>' : ''}
       <section class="ict-id">
         <div class="ict-id-izq">
-          <div class="ict-eti">Instrumento calibrado</div>
+          <div class="ict-eti">Instrumento verificado</div>
           <div class="ict-id-tag ict-mono">${ex.tag ? esc(ex.tag) : 'Prueba libre (sin tag)'}</div>
           <div class="ict-id-desc">${[ex.descripcion && esc(ex.descripcion), ex.central && 'Central ' + esc(ex.central), ex.tid && `<span class="ict-mono">${esc(ex.tid)}</span>`].filter(Boolean).join(' · ')}</div>
         </div>
@@ -299,7 +299,7 @@
         <img class="ict-logo" src="comun/logo-coopelesca-electricidad.png" alt="Coopelesca Electricidad">
         <div class="ict-cab-der"><div class="ict-titulo">Informe de calibración del pozo</div>
           <div class="ict-sub">Verificación y caracterización del bloque · ${fecha(paq.inicio)}</div>
-          <div class="ict-emisor">Generación · Unidad de Automatización · Gestor de Calibraciones de Temperatura</div></div>
+          <div class="ict-emisor">Generación · Unidad de Automatización · Gestor de Verificaciones de Temperatura</div></div>
       </header>
       <div class="ict-franja"><i></i><i></i></div>
       ${paq.simulada ? '<div class="ict-aviso sim">CALIBRACIÓN SIMULADA (simulador del pozo): sin validez metrológica.</div>' : ''}
@@ -352,7 +352,7 @@
   function imprimir(pq, ex, render = html) {
     const w = window.open('', '_blank');
     if (!w) { alert('El navegador bloqueó la ventana del informe. Permita las ventanas emergentes para este sitio.'); return; }
-    // Base = la carpeta de la página que imprime (Estación: «/»; Calibraciones dentro del portal: «/ct/»), para que «comun/…» (logo) se encuentre.
+    // Base = la carpeta de la página que imprime (Estación: «/»; Verificaciones dentro del portal: «/ct/»), para que «comun/…» (logo) se encuentre.
     w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><title>Informe ${esc(ex?.tag || (render === html ? 'prueba' : 'calibración del pozo'))} ${esc((pq.inicio || '').slice(0, 10))}</title>
       <style>${CSS}body{margin:0;background:#fff}@page{size:A4;margin:12mm}</style></head><body>${render(pq, ex)}</body></html>`);
     w.document.close(); w.focus();
@@ -443,5 +443,5 @@
     const st = document.createElement('style'); st.id = 'gestorct-informe-css'; st.textContent = CSS; document.head.appendChild(st); estilosPuestos = true;
   }
 
-  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), graficas: { tiempo: graficaTiempo, error: graficaErrorTiempo }, estilos, version: '1.11' };
+  window.GestorCTInforme = { html, imprimir, resumen, compacto, htmlCalibracion, imprimirCalibracion: (p, e) => imprimir(p, e, htmlCalibracion), graficas: { tiempo: graficaTiempo, error: graficaErrorTiempo }, estilos, version: '1.12' };
 })();

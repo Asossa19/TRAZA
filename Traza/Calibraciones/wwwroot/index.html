@@ -9,14 +9,14 @@
   poner(q.get("tema")); if (q.get("embebido") === "1") h.classList.add("embebido");
   addEventListener("message", e => { if (e.origin === location.origin && e.data && e.data.gestor && e.data.tipo === "tema") poner(e.data.tema); });
 })();</script>
-<link rel="stylesheet" href="estilos.css?v=25">
+<link rel="stylesheet" href="estilos.css?v=26">
 </head>
 <body>
 <header class="barra">
   <div class="marca">
     <span class="logo">CT</span>
     <div>
-      <h1>Gestor de Calibraciones de Temperatura</h1>
+      <h1>Gestor de Verificaciones de Temperatura</h1>
       <div class="sub" id="sincro">Coopelesca · Generación</div>
     </div>
   </div>
@@ -33,8 +33,8 @@
 <main id="vista" aria-live="polite"><div class="vacio">Cargando…</div></main>
 <dialog class="modal" id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="comun/informe.js?v=26"></script>
-<script src="informe_ronda.js?v=13"></script>
-<script src="app.js?v=50"></script>
+<script src="comun/informe.js?v=27"></script>
+<script src="informe_ronda.js?v=14"></script>
+<script src="app.js?v=51"></script>
 </body>
 </html>

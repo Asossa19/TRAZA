@@ -41,7 +41,7 @@ var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg
    exportar-vivo <carpeta>                                guarda Live de todos los tags del catálogo (por lotes) como JSON (calibración y simulaciones) */
 /* copiar-seguimiento                                    copia de la lista de seguimiento, ahora (días que falten)
    procesar-cola                                         procesa los pedidos de rangos largos, ahora */
-/* TRAZA T6: comandos del módulo Calibraciones (ct-exportar, ct-importar-respaldo, ct-migrar-sqlserver, ct-verificar). */
+/* TRAZA T6: comandos del módulo Verificaciones (ct-exportar, ct-importar-respaldo, ct-migrar-sqlserver, ct-verificar). */
 if (GestorCT.ModuloCalibraciones.EsComando(args)) { GestorCT.ModuloCalibraciones.Comando(args, builder.Configuration, Abs); return; }
 if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto" or "revisar-salud" or "exportar-vivo"
     or "copiar-seguimiento" or "procesar-cola")
@@ -177,7 +177,7 @@ builder.Services.AddSingleton<IAlmacen>(store);
 builder.Services.AddSingleton<Hub>();
 // Lista central de usuarios y perfiles (Nucleo/Acceso.cs). Con SQLite no existe: se usa la lista anterior de administradores.
 var acceso = store is AlmacenSqlServer stAcc ? new Acceso(stAcc.Conexion, cfg.Owners, builder.Configuration.GetSection("Acceso").Get<AccesoCfg>() ?? new AccesoCfg()) : null;
-GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Calibraciones (Gestor CT)
+GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Verificaciones (Gestor CT)
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
 // Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
@@ -209,7 +209,7 @@ var app = builder.Build();
 var hub = app.Services.GetRequiredService<Hub>();
 var users = new Users(cfg, store);
 var J = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-// T6: el JSON de la aplicación pasó a snake_case (módulo Calibraciones). Las respuestas propias de TRAZA con nombres compuestos usan
+// T6: el JSON de la aplicación pasó a snake_case (módulo Verificaciones). Las respuestas propias de TRAZA con nombres compuestos usan
 // JW, que es el formato web que tenían antes (camelCase, sin escapar tildes), para que respondan exactamente igual.
 var JW = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 var Version = typeof(Users).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
@@ -232,7 +232,7 @@ app.Use(async (ctx, next) =>
     else
     {
         if (ctx.User.Identity?.IsAuthenticated != true) { await next(); return; }   // la política de autorización responde 401/Negotiate
-        // /ct (Calibraciones) tiene su propio grupo y sus roles: los técnicos entran ahí desde la Estación aunque no sean de TRAZA.
+        // /ct (Verificaciones) tiene su propio grupo y sus roles: los técnicos entran ahí desde la Estación aunque no sean de TRAZA.
         if (!string.IsNullOrWhiteSpace(cfg.GrupoPermitido) && !ctx.User.IsInRole(cfg.GrupoPermitido) && !ctx.Request.Path.StartsWithSegments(GestorCT.ModuloCalibraciones.Prefijo))
         { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para TRAZA."); return; }
         cuenta = ctx.User.Identity!.Name;
@@ -244,7 +244,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-// TRAZA T6: módulo Calibraciones (el servidor del Gestor CT) bajo /ct, con su propia base. Desde el 25-11-2026 su rol sale de la
+// TRAZA T6: módulo Verificaciones (el servidor del Gestor CT) bajo /ct, con su propia base. Desde el 25-11-2026 su rol sale de la
 // lista central: owner, admin (administrador), tecnico o sin_acceso (cualquier otra cuenta).
 GestorCT.ModuloCalibraciones.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
 if (acceso != null) acceso.AlCambiar = (c, n, e, nivel) => GestorCT.ModuloCalibraciones.Sincronizar(c, n, e, GestorCT.ModuloCalibraciones.RolDeNivel(nivel, false));
@@ -259,7 +259,7 @@ string? pageCache = null; DateTime pageTime = default;
 // TRAZA T0: la página actual se entrega en "/" (igual que antes) y en "/taller", la dirección propia del Taller de nombres.
 // En T1 "/" pasa a ser el cascarón de TRAZA, y en T5 el Taller queda solo con lo suyo.
 // TRAZA T1: "/" es el cascarón del portal (web/app). Desde el 25-11-2026 entra cualquier cuenta del dominio y ve las áreas de su perfil:
-// administrador, todo; técnico, Calibraciones y el Taller; cualquier otra cuenta, el Taller.
+// administrador, todo; técnico, Verificaciones y el Taller; cualquier otra cuenta, el Taller.
 app.MapGet("/", (HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-cache";
@@ -573,7 +573,7 @@ if (acceso != null)
             var deCt = GestorCT.ModuloCalibraciones.Usuarios().Select(x => (x.cuenta, x.nombre, x.correo, Nivel(x.rol), "Gestor CT (rol " + x.rol + ")"));
             var n = acceso.Sembrar(deCt, cfg.DominioCorreo);
             if (n > 0) app.Logger.LogInformation("Usuarios: carga inicial de la lista central con {n} personas.", n);
-            // Calibraciones queda al día con la lista central (su tabla de usuarios la usan sus listas de técnicos y su historial).
+            // Verificaciones queda al día con la lista central (su tabla de usuarios la usan sus listas de técnicos y su historial).
             var central = acceso.Todos().ToDictionary(x => x.cuenta);
             foreach (var ct in GestorCT.ModuloCalibraciones.Usuarios())
             {
@@ -609,7 +609,7 @@ sit.MapPost("/evaluar", (HttpContext ctx) =>
 });
 static string? N(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-/* ---- TRAZA T3: Arquitectura (equipos y sensores cargados a mano) y calibraciones del Gestor CT (solo lectura) ---- */
+/* ---- TRAZA T3: Arquitectura (equipos y sensores cargados a mano) y verificaciones del Gestor CT (solo lectura) ---- */
 var arquitectura = store is AlmacenSqlServer stArq ? new Arquitectura(stArq.Conexion) : null;
 var calibraciones = new Calibraciones(cfg.Calibraciones);
 var arq = app.MapGroup("/api/arquitectura");
@@ -670,7 +670,7 @@ if (situacion != null)
 
 // TRAZA T4: la página /graficas se retiró; las gráficas son un área del portal. Los enlaces viejos (?tids=…&rango=…) siguen sirviendo.
 app.MapGet("/graficas", (HttpContext ctx) => Results.Redirect("/#/graficas" + ctx.Request.QueryString.Value));
-// T4: marcas sobre la línea de tiempo: cambios de configuración, alertas y pruebas de calibración (Gestor CT) de los tags en el rango.
+// T4: marcas sobre la línea de tiempo: cambios de configuración, alertas y pruebas de verificación (Gestor CT) de los tags en el rango.
 var marcas = store is AlmacenSqlServer stMar ? new Marcas(stMar.Conexion) : null;
 app.MapGet("/api/graficas/marcas", async (HttpContext ctx, string? tids, long? desde, long? hasta) =>
 {
@@ -688,7 +688,7 @@ app.MapGet("/api/graficas/marcas", async (HttpContext ctx, string? tids, long? d
                 foreach (var p in (c["pruebas"] as JsonArray ?? new()).OfType<JsonObject>())
                     if (Fecha.Leer((string?)p["inicio"]) is DateTime ini && ini >= d && ini <= h)
                         r.Add(new JsonObject { ["t"] = Fecha.Texto(ini), ["tipo"] = "calibracion", ["tid"] = tid, ["prueba"] = (string?)p["id"],
-                            ["texto"] = $"Prueba de calibración · {((string?)p["resultado"] == "cumple" ? "cumple" : (string?)p["resultado"] ?? "")} · {(string?)p["estado"]}{((int?)p["simulada"] == 1 ? " · simulada" : "")}" });
+                            ["texto"] = $"Prueba de verificación · {((string?)p["resultado"] == "cumple" ? "cumple" : (string?)p["resultado"] ?? "")} · {(string?)p["estado"]}{((int?)p["simulada"] == 1 ? " · simulada" : "")}" });
     }
     catch (Calibraciones.SinGestorCT) { }   // sin el Gestor CT, la gráfica sale igual, sin esas marcas
     return Results.Json(r);
@@ -852,7 +852,7 @@ public sealed class Config
     public List<string> Owners { get; set; } = new();
     public Dictionary<string, UsuarioCfg> Usuarios { get; set; } = new();
     public Dictionary<string, string> Nombres { get; set; } = new();   // uid → nombre (p. ej. personas que trabajaron en claude.ai)
-    public string Calibraciones { get; set; } = "http://localhost:5082";   // TRAZA T1: dirección del Gestor CT (módulo Calibraciones hasta T6)
+    public string Calibraciones { get; set; } = "http://localhost:5082";   // TRAZA T1: dirección del Gestor CT (módulo Verificaciones hasta T6)
 }
 public sealed class UsuarioCfg { public string Nombre { get; set; } = ""; public string Correo { get; set; } = ""; public string Uid { get; set; } = ""; }
 public sealed record Usuario(string Cuenta, string Uid, string Correo, string Nombre, bool Owner);

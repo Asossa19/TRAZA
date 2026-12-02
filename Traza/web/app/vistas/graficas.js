@@ -1,7 +1,7 @@
 // TRAZA · vista Gráficas (T4): graficador propio del portal, para administradores.
 // - Hasta 8 tags; un eje por unidad; promedio con banda mínimo–máximo; MinEU y MaxEU; tramos malos o sin datos sombreados.
 // - Zoom con la rueda y arrastre; el cursor muestra todos los valores en el mismo instante.
-// - Marcas sobre la línea de tiempo: cambios de configuración, alertas y pruebas de calibración (Gestor CT).
+// - Marcas sobre la línea de tiempo: cambios de configuración, alertas y pruebas de verificación (Gestor CT).
 // - Resumen del rango por tag, tiempo real (Live cada 5 s, compartido), vistas guardadas, exportar CSV y PNG,
 //   lista de seguimiento y pedidos a la cola de rangos largos. Usa la API de gráficas que ya existía (sin cambios).
 import { $, esc, fmt, fecha, api, icono, avisar, cargarEcharts, chipSalud, listasClasificacion } from "../comun.js";
@@ -10,7 +10,7 @@ import { abrirFicha } from "../ficha.js";
 const RANGOS = [[1, "1 h"], [6, "6 h"], [24, "24 h"], [168, "7 d"], [720, "30 d"]];
 const PALETA = { claro: ["#00766f", "#004F9F", "#d0661a", "#7a5cc2", "#c4263b", "#4f8a10", "#b8860b", "#0f8fb3"],
   oscuro: ["#3cc3b1", "#7fb2ee", "#ffa45c", "#b3a1f2", "#ff7b8a", "#a6d65a", "#f0c94a", "#5cc8e8"] };
-const MARCA = { cambio: ["Cambio", "#7a5cc2"], alerta: ["Alerta", "#d0661a"], calibracion: ["Calibración", "#00766f"] };
+const MARCA = { cambio: ["Cambio", "#7a5cc2"], alerta: ["Alerta", "#d0661a"], calibracion: ["Verificación", "#00766f"] };
 const cliente = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
 let raiz, tids = [], rango = { horas: 6 }, vivo = false, datos = null, marcas = [], ec = null, g = null, sondeo = null, ultimoVivo = 0, vistas = [];
 let alTema, alVisible, tempo, verMarcas = true, ro = null;

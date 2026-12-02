@@ -88,12 +88,12 @@ public static class InformeExcel
         inf.Anchos.AddRange([24, 40, 3, 24, 34, 3, 44]);
         int f = 1;
         if (x.Logo != null) inf.Imagenes.Add((x.Logo, "png", 0, 0, 170, 38));
-        inf.FilaAlta(f, 22, null, null, null, C("Informe de calibración por comparación", sTitulo)); inf.Uniones.Add("D1:G1"); f++;
-        inf.Fila(f, null, null, null, C("Generación · Unidad de Automatización · Gestor de Calibraciones de Temperatura", sSub)); inf.Uniones.Add("D2:G2"); f++;
+        inf.FilaAlta(f, 22, null, null, null, C("Informe de verificación por comparación", sTitulo)); inf.Uniones.Add("D1:G1"); f++;
+        inf.Fila(f, null, null, null, C("Generación · Unidad de Automatización · Gestor de Verificaciones de Temperatura", sSub)); inf.Uniones.Add("D2:G2"); f++;
         inf.Fila(f, null, null, null, C($"Prueba {id[..Math.Min(8, id.Length)].ToUpperInvariant()}{(x.Rev > 0 ? $" · Revisión {x.Rev}" : "")} · {Fecha(T(r, "inicio"))}", sSub)); inf.Uniones.Add("D3:G3"); f++;
         if (B(r, "simulada") == true) { f++; inf.Fila(f, C("PRUEBA SIMULADA (simulador del pozo): sin validez metrológica.", sResErr)); inf.Uniones.Add($"A{f}:E{f}"); }
         f += 2;
-        var filaFotos = f; Seccion(inf, ref f, "1. Instrumento calibrado");
+        var filaFotos = f; Seccion(inf, ref f, "1. Instrumento verificado");
         var resEstilo = resultado == "cumple" ? sResOk : resultado == "no_cumple" ? sResErr : sResNeutro;
         inf.FilaAlta(f, 20, C("Tag", sEtiqueta), C(tag, sValorB), null, C("Resultado", sEtiqueta), C(ResTxt(resultado), resEstilo)); f++;
         Par(inf, ref f, ("Descripción", x.Descripcion), ("Clase del sensor", clase));

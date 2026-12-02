@@ -1,7 +1,7 @@
 // TRAZA · cascarón del portal: barra superior (dónde estoy, búsqueda, alertas, tema y menú de usuario), menú lateral por perfil,
 // rutas (#/area?param=valor) y ficha del tag.
-// Perfiles (lista central, 25-11-2026): administrador, todo; técnico, Calibraciones y el Taller; cualquier otra cuenta del dominio, el Taller.
-// Calibraciones y el Taller se muestran en un marco del mismo servidor, sin sus propios controles de usuario ni de tema.
+// Perfiles (lista central, 25-11-2026): administrador, todo; técnico, Verificaciones y el Taller; cualquier otra cuenta del dominio, el Taller.
+// Verificaciones y el Taller se muestran en un marco del mismo servidor, sin sus propios controles de usuario ni de tema.
 import { marca } from "./iconos.js";
 import { $, esc, fmt, api, icono, chipSalud, actualizarCuentas } from "./comun.js";
 import { abrirFicha, cerrarFicha } from "./ficha.js";
@@ -14,7 +14,7 @@ const AREAS = [
   { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor: nodos IDAS, IOServers, topics, equipos y sensores", icono: "arquitectura", vista: () => import("./vistas/arquitectura.js"), perfil: "admin" },
   { id: "graficas", titulo: "Gráficas", sub: "Historia, tiempo real, rangos largos, vistas guardadas y lista de seguimiento", icono: "graficas", vista: () => import("./vistas/graficas.js"), perfil: "admin" },
   { rotulo: "Herramientas" },
-  { id: "calibraciones", titulo: "Calibraciones", sub: "Sensores de temperatura, pruebas, rondas, patrones e informes", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
+  { id: "calibraciones", titulo: "Verificaciones", sub: "Sensores de temperatura, pruebas, rondas, patrones e informes", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
   { id: "taller", titulo: "Taller de nombres", sub: "Propuesta de nombres para el renombre futuro", icono: "taller", marco: "/taller", perfil: "dominio" },
   { id: "admin", titulo: "Administración", sub: "Usuarios y permisos, revisiones de HISTORIAN03 y bitácora de consultas", icono: "admin", vista: () => import("./vistas/admin.js"), perfil: "admin" },
 ];

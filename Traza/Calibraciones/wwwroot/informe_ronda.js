@@ -97,7 +97,7 @@
         <dl>${kv([['Central', `<b>${esc(r.central)}</b>`], ['Tipo de ronda', r.tipo === 'puntual' ? `Puntual (${(r.tags || []).length} tags elegidos)` : 'Completa (todos los tags de la central)'],
           ['Periodo', `${dia(r.inicio)} – ${dia(r.fin)}`], ['Estado', esc(EST[r.estado] || r.estado)],
           ['Técnicos', esc(tecnicos.join(', ') || (r.tecnicos || []).join(', ') || '—')]])}</dl>
-        <dl>${kv([['Tags que se calibran', `${s.tags}${noAplican.length ? ` <span class="irn-sub">(${noAplican.length} no se calibran)</span>` : ''}`],
+        <dl>${kv([['Tags que se verifican', `${s.tags}${noAplican.length ? ` <span class="irn-sub">(${noAplican.length} no se verifican)</span>` : ''}`],
           ['Pruebas aprobadas', String(nPruebas)],
           ['Patrón (pozo)', eq.modelo ? `${esc([eq.fabricante, eq.modelo].filter(Boolean).join(' '))}${eq.serie ? ' · serie ' + esc(eq.serie) : ''}` : ''],
           ['Referencia CH1', esc(eq.sonda_ref || '')],
@@ -129,7 +129,7 @@
         <tbody>${filas || `<tr><td colspan="7" class="irn-sub">${lista.length ? 'Todavía no hay pruebas aprobadas en esta ronda.' : 'La ronda no tiene tags.'}</td></tr>`}</tbody></table>
       ${sinPrueba.length ? `<div class="irn-faltan"><b>Sin prueba aprobada (${sinPrueba.length}):</b>
         <div class="irn-faltan-lista">${sinPrueba.map(t => `<span class="irn-mono" title="${esc(t.descripcion || '')}">${esc(t.tag)}</span>`).join('')}</div></div>` : ''}
-      ${noAplican.length ? `<h3>Tags que no se calibran (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${noAplican.length ? `<h3>Tags que no se verifican (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
       <!-- Firma a la izquierda, con espacio arriba para firmar; la nota va al pie de la primera página -->
       <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
         <div>${d.firma && d.firma.nombre ? esc(d.firma.nombre) : 'Nombre: ______________________________'}</div>

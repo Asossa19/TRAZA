@@ -1094,7 +1094,7 @@ function pintarEnvio(id) {
    - cualquier sensor (ficha del sensor): su tag actual (o su serie) · «Verificado el:» · su última prueba aprobada;
    - una etiqueta libre (Mis pruebas): las líneas en blanco.
    Las tres líneas se editan, con atajos y vista previa en vivo (la dibuja la Estación: lo que se ve es lo que sale). */
-const ETQ_TEXTO2 = ['Verificado el:', 'Calibrado el:', 'Probado el:', 'Instalado el:'];
+const ETQ_TEXTO2 = ['Verificado el:', 'Probado el:', 'Instalado el:'];
 const fechaEtq = iso => { if (!iso) return ''; const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso); return isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
 // Serie real: no vacía, ni de relleno («NA», «N/A», «NA1», «S/N», «-») ni provisional «GEN-…».
 const serieValida = s => !!s && !/^(N\.?\s*\/?\s*A\.?\d*|S\s*\/?\s*N|-+|—|GEN-.*)$/i.test(String(s).trim());

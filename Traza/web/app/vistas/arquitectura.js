@@ -1,6 +1,6 @@
 // TRAZA · vista Arquitectura (T3): del Historian hasta el sensor.
 // Árbol por central: HISTORIAN03 → nodo IDAS → IOServer → topic → equipos y sensores (cargados a mano, anidados).
-// A la derecha, el detalle del nodo elegido: su camino, sus datos, sus equipos y los tags que salen de él, con la calibración
+// A la derecha, el detalle del nodo elegido: su camino, sus datos, sus equipos y los tags que salen de él, con la verificación
 // de los sensores de temperatura (Gestor CT). Desde el topic se indica de qué equipo o sensor sale cada tag.
 import { $, esc, fmt, fecha, api, icono, chipSalud, chipCal, avisar } from "../comun.js";
 import { abrirFicha } from "../ficha.js";
@@ -220,7 +220,7 @@ function tablaTags(cont, tags, { equipos = [], preEquipo, soloQuitar = false, al
       <button class="boton primario" type="button" id="tt-asignar">Asignar</button>`}
       <button class="boton" type="button" id="tt-quitar">Quitar la asignación</button><span class="error oculto" id="tt-error"></span></div>
     ${!soloQuitar && !equipos.length ? '<p class="tenue">Para indicar de dónde sale cada tag, primero agregue un equipo o sensor a este topic.</p>' : ""}
-    <table class="tabla"><thead><tr><th style="width:28px"><input type="checkbox" id="tt-todos" aria-label="Seleccionar todos"></th><th>Tag</th><th style="width:110px">Salud</th><th>Sale de</th><th style="width:150px">Calibración</th></tr></thead><tbody>
+    <table class="tabla"><thead><tr><th style="width:28px"><input type="checkbox" id="tt-todos" aria-label="Seleccionar todos"></th><th>Tag</th><th style="width:110px">Salud</th><th>Sale de</th><th style="width:150px">Verificación</th></tr></thead><tbody>
     ${tags.map(t => { const c = cal?.[t.tid]; const e = t.equipo != null ? idx.equipo[t.equipo] : null; return `<tr>
       <td><input type="checkbox" data-tid="${esc(t.tid)}" aria-label="Seleccionar ${esc(t.nombre)}"></td>
       <td><button type="button" class="enlace nombre" data-ficha="${esc(t.tid)}">${esc(t.nombre)}</button><div class="desc">${esc(t.descripcion || "Sin descripción")}${t.unidad && t.unidad !== "None" ? " · " + esc(t.unidad) : ""}</div></td>

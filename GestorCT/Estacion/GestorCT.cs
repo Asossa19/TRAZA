@@ -158,7 +158,7 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
             if (string.IsNullOrWhiteSpace(d.Tid)) throw new ArgumentException("Elija el tag.");
             var dt = await Get("tags/" + Uri.EscapeDataString(d.Tid));
             var tag = dt.GetProperty("tag");
-            if (L(tag, "aplica") == 0) throw new InvalidOperationException("Ese tag está marcado como “no se calibra”.");
+            if (L(tag, "aplica") == 0) throw new InvalidOperationException("Ese tag está marcado como “no se verifica”.");
             if (L(tag, "sensor_id") != d.SensorId) throw new InvalidOperationException("Ese sensor no es el que está instalado en el tag. Registre primero el cambio de sensor.");
             t.Tid = S(tag, "tid"); t.Tag = S(tag, "tag"); t.Central = S(tag, "central"); t.Descripcion = S(tag, "descripcion");
             // Opción C: fuera de las rondas en curso asignadas al técnico se puede probar, pero con motivo (el servidor también lo valida).

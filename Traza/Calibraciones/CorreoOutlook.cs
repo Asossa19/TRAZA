@@ -72,7 +72,7 @@ namespace GestorCT
 <tr><td style=""height:4px;background:#007F3D;font-size:0;line-height:0"">&nbsp;</td></tr>
 <tr><td style=""height:2px;background:#005CAA;font-size:0;line-height:0"">&nbsp;</td></tr>
 <tr><td style=""padding:18px 26px 6px"">
-  <div style=""font:11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.5px;font-weight:bold"">Informe general de ronda · Calibración de sensores de temperatura</div>
+  <div style=""font:11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.5px;font-weight:bold"">Informe general de ronda · Verificación de sensores de temperatura</div>
   <div style=""font:bold 22px {F};color:#0b2540;margin-top:2px"">{H(ronda)}</div>
   <div style=""font:13px {F};color:#5b6470;margin-top:2px"">Central <b>{H(central)}</b> · {H(periodo)} · {H(estado)}</div></td></tr>
 <tr><td style=""padding:14px 26px 4px;font:14px/1.5 {F};color:#1f1f1f"">{Marca}</td></tr>
@@ -82,7 +82,7 @@ namespace GestorCT
 <tr><td style=""padding:16px 26px 0""><div style=""font:bold 11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:6px"">Resultados por tag</div>{tabla}{faltan}</td></tr>
 {adj}
 <tr><td style=""padding:16px 26px 20px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr><td style=""border-top:1px solid #dfe4e8;padding-top:10px;font:11px/1.5 {F};color:#6b7480"">
-  Este correo fue enviado por <b style=""color:#0f2a30"">TRAZA</b> · Gestor de Calibraciones de Temperatura, en nombre de <b>{H(remitente)}</b>.<br>
+  Este correo fue enviado por <b style=""color:#0f2a30"">TRAZA</b> · Gestor de Verificaciones de Temperatura, en nombre de <b>{H(remitente)}</b>.<br>
   Los documentos se generaron automáticamente el {emitido:dd/MM/yyyy} a las {emitido:HH:mm} a partir de las pruebas aprobadas por el ingeniero.
   Para consultas, responda a este correo.</td></tr></table></td></tr>
 </table></div>";
@@ -116,7 +116,7 @@ namespace GestorCT
             var sinPrueba = aplican.Count(t => !pruebas.Any(p => T(p, "tid") == T(t, "tid")));
             var estado = Convert.ToString(r.GetValueOrDefault("estado")) switch { "cerrada" => "Ronda cerrada", "en_curso" => "Ronda en curso", "atrasada" => "Ronda atrasada", "programada" => "Ronda programada", var o => o ?? "" };
             var html = Plantilla(nombre, Convert.ToString(r["central"]) ?? "", $"{Dia(r["inicio"])} – {Dia(r["fin"])}", estado, s, filas, sinPrueba, adj, remitente, DateTime.Now, enlaces);
-            return ($"[TRAZA] Informe general de ronda {nombre} · Calibración de sensores de temperatura", html, adj);
+            return ($"[TRAZA] Informe general de ronda {nombre} · Verificación de sensores de temperatura", html, adj);
         }
 
         /* Incrusta los logos del encabezado como adjuntos ocultos con Content-ID (los «cid:» de la plantilla). */

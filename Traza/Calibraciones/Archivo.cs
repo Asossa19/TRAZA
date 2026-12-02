@@ -97,6 +97,10 @@ namespace GestorCT
                     Sustituir(hv, rv); if (File.Exists(pv)) Sustituir(pv, rv);
                     previos.Remove(hv); previos.Remove(pv);
                 }
+                // 02-12-2026: los sensores se VERIFICAN (no se calibran). Un informe guardado con el título anterior se vuelve a generar
+                // desde los mismos datos (el JSON y su huella no cambian; solo el texto del informe).
+                if (File.Exists(json) && File.Exists(html) && File.ReadAllText(html, Encoding.UTF8).Contains("Informe de calibración por comparación"))
+                    File.Delete(html);
                 if (File.Exists(json) && File.Exists(html))
                 {
                     // PDF que falta (p. ej. aprobada antes de que hubiera PDF): se genera del HTML ya guardado.
@@ -217,7 +221,7 @@ namespace GestorCT
             }
         }
         // Cambia si cambian los datos (sin contar la hora de emisión) o la plantilla: así el archivo guardado se rehace solo cuando hace falta.
-        const string VersionPlantilla = "4";   // 4: resumen en la primera página y una ficha por sensor con gráficas (usa también comun/informe.js)
+        const string VersionPlantilla = "5";   // 5: «verificación» en lugar de «calibración» (02-12-2026) · 4: resumen en la primera página y una ficha por sensor con gráficas (usa también comun/informe.js)
         string HuellaInforme(Dictionary<string, object?> d)
         {
             var copia = new Dictionary<string, object?>(d); copia.Remove("generado");
@@ -306,7 +310,7 @@ namespace GestorCT
         public static string[] SegmentosRonda(Dictionary<string, object?> ronda)
         {
             string nom = (string)ronda["nombre"]!, cen = (string?)ronda["central"] ?? "";
-            return ["Calibraciones", Seg(cen, "Sin central"), Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda")];
+            return ["Verificaciones", Seg(cen, "Sin central"), Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda")];
         }
         /* SharePointUrl es la carpeta TRAZA (…/sites/DIPE/Shared Documents/TRAZA). La carpeta se abre con la vista de la biblioteca
            (…/Shared Documents/Forms/AllItems.aspx?id=<ruta>), igual que el enlace que da SharePoint; el PDF, con su dirección directa. */
@@ -415,7 +419,7 @@ namespace GestorCT
             return (carpeta, archivos, d);
         }
 
-        /* Informe de UNA prueba en PDF (02-12-2026, para abrirlo desde TRAZA › Tags sin entrar a Calibraciones): el PDF archivado
+        /* Informe de UNA prueba en PDF (02-12-2026, para abrirlo desde TRAZA › Tags sin entrar a Verificaciones): el PDF archivado
            si la prueba ya está aprobada y guardada; si no, se genera en el momento con la revisión vigente. */
         public async Task<(byte[] datos, string nombre)?> PdfPrueba(string id)
         {

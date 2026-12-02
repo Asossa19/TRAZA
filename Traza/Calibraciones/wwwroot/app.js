@@ -1,4 +1,4 @@
-/* Gestor CT · Gestor de Calibraciones de Temperatura · página del servidor central.
+/* Gestor CT · Gestor de Verificaciones de Temperatura · página del servidor central.
    Vistas: Inicio (tablero), Tags, Sensores, Pruebas, Calendario y Usuarios (admins), Informe imprimible. */
 'use strict';
 const $ = s => document.querySelector(s);
@@ -27,7 +27,7 @@ const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String
 const sumaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const DIAS_RONDA = 2;   // duración habitual de una ronda: el fin se propone 2 días después del inicio
 
-const EST_CAL = { al_dia: 'Al día', por_vencer: 'Por vencer', vencido: 'Vencido', requiere_recal: 'Requiere recalibración', sin_prueba: 'Sin prueba', no_aplica: 'No aplica' };
+const EST_CAL = { al_dia: 'Al día', por_vencer: 'Por vencer', vencido: 'Vencido', requiere_recal: 'Requiere nueva verificación', sin_prueba: 'Sin prueba', no_aplica: 'No aplica' };
 const EST_PR = { recibida: 'Por aprobar', aprobada: 'Aprobada', rechazada: 'Rechazada', simulada: 'Simulada' };
 const EST_RONDA = { programada: 'Programada', en_curso: 'En curso', atrasada: 'Atrasada', cerrada: 'Cerrada' };
 const TIPO = { multipunto: 'Multipunto', punto_unico: 'Punto único', histeresis: 'Histéresis' };
@@ -170,13 +170,13 @@ async function inicio(v) {
       <div style="margin:8px 0">${avance(r)}</div>
       <a href="#/tags?central=${esc(r.central)}&ronda=${r.id}">Ver tags hechos y pendientes →</a></div>`).join('') : '<div class="vacio">No hay rondas abiertas.</div>';
   v.innerHTML = `
-    <div class="cabecera"><h2>${YO.admin ? 'Tablero de calibraciones' : 'Mi trabajo'}</h2><span class="sub">Intervalo: ${YO.intervalo_dias} días · aviso ${YO.aviso_dias} días antes</span></div>
+    <div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2><span class="sub">Intervalo: ${YO.intervalo_dias} días · aviso ${YO.aviso_dias} días antes</span></div>
     <div class="kpis">
-      <div class="kpi info"><b>${t.total}</b><span>Tags a calibrar</span></div>
+      <div class="kpi info"><b>${t.total}</b><span>Tags a verificar</span></div>
       <div class="kpi ok"><b>${t.al_dia}</b><span>Al día</span></div>
       <div class="kpi warn"><b>${t.por_vencer}</b><span>Por vencer</span></div>
       <div class="kpi err"><b>${t.vencido}</b><span>Vencidos</span></div>
-      <a class="kpi err" href="#/tags?estado=requiere_recal" title="Su última prueba aprobada NO cumple: hay que recalibrar o cambiar el sensor"><b>${t.requiere_recal || 0}</b><span>Requieren recalibración</span></a>
+      <a class="kpi err" href="#/tags?estado=requiere_recal" title="Su última prueba aprobada NO cumple: hay que volver a verificar o cambiar el sensor"><b>${t.requiere_recal || 0}</b><span>Requieren nueva verificación</span></a>
       <div class="kpi"><b>${t.sin_prueba}</b><span>Sin prueba aprobada</span></div>
       ${YO.admin ? `<div class="kpi warn"><b>${t.pendientes_aprobacion}</b><span>Por aprobar</span></div>` : ''}
     </div>
@@ -188,7 +188,7 @@ async function inicio(v) {
     ${corrAprobar}
     ${porAprobar}
     <section class="tarjeta"><h3>Por central</h3><div class="tabla-env"><table>
-      <thead><tr><th>Central</th><th class="num">Tags</th><th class="num">Con sensor</th><th class="num">Al día</th><th class="num">Por vencer</th><th class="num">Vencidos</th><th class="num" title="Última prueba aprobada no cumple">Recalibrar</th>
+      <thead><tr><th>Central</th><th class="num">Tags</th><th class="num">Con sensor</th><th class="num">Al día</th><th class="num">Por vencer</th><th class="num">Vencidos</th><th class="num" title="Última prueba aprobada no cumple">Volver a verificar</th>
       <th class="num">Sin prueba</th>${YO.admin ? '<th class="num">Por aprobar</th>' : ''}<th>${YO.admin ? 'Ronda (clic: informe general)' : 'Ronda'}</th><th>Avance</th><th>Próx. vencimiento</th></tr></thead>
       <tbody>${filas || '<tr><td colspan="12" class="vacio">Sin tags. ¿Ya se sincronizó con el Gestor de Tags?</td></tr>'}</tbody></table></div></section>
     ${d.mis_pruebas.length ? `<section class="tarjeta"><h3>Mis pruebas recientes</h3>${tablaPruebas(d.mis_pruebas)}</section>` : ''}`;
@@ -304,7 +304,7 @@ async function tag(v, [tid]) {
   v.innerHTML = `
     ${migas(`#/tags?central=${encodeURIComponent(t.central)}`, `Tags · ${t.central}`)}
     <div class="cabecera"><h2 class="mono">${esc(t.tag)}</h2>${chipCal(t.estado_cal)}
-      ${YO.admin ? `<button id="btnAlcance">${t.aplica ? 'Marcar como “no se calibra”' : 'Volver a incluir'}</button>` : ''}</div>
+      ${YO.admin ? `<button id="btnAlcance">${t.aplica ? 'Marcar como “no se verifica”' : 'Volver a incluir'}</button>` : ''}</div>
     <div class="rejilla">
       <section class="tarjeta"><h3>Tag</h3><dl class="kv">
         <dt>ID</dt><dd class="mono">${esc(t.tid)}</dd><dt>Central</dt><dd>${esc(t.central)}</dd>
@@ -312,7 +312,7 @@ async function tag(v, [tid]) {
         <dt>Rango (Historian)</dt><dd>${fNum(t.min_eu, 0)} a ${fNum(t.max_eu, 0)} ${esc(t.unidad || '')}</dd>
         <dt>Última aprobada</dt><dd>${fDia(t.ultima_aprobada)}</dd><dt>Vence</dt><dd>${fDia(t.vence)}${t.dias_para_vencer != null ? ` (${t.dias_para_vencer < 0 ? 'hace ' + -t.dias_para_vencer : 'en ' + t.dias_para_vencer} días)` : ''}</dd>
         ${t.aplica ? `<dt>Próxima prueba</dt><dd>${prox ? `<b>${fDia(prox.inicio)}</b> · ronda ${esc(prox.nombre)} (${fDia(prox.inicio)} – ${fDia(prox.fin)})` : t.vence ? `Sin ronda programada · probar antes del ${fDia(t.vence)}` : 'Sin ronda programada'}</dd>`
-          : `<dt>No se calibra</dt><dd>${esc(t.motivo_no_aplica)}</dd>`}
+          : `<dt>No se verifica</dt><dd>${esc(t.motivo_no_aplica)}</dd>`}
       </dl></section>
       <section class="tarjeta"><h3>Sensor instalado</h3>${actual ? `<dl class="kv">
           <dt>Sensor</dt><dd><a href="#/sensor/${actual.sensor_id}">${esc(nombreSensor(actual))}</a></dd>
@@ -339,7 +339,7 @@ async function tag(v, [tid]) {
     .catch(e => { const c = $('#ultimaPrueba'); if (c) c.innerHTML = `<div class="vacio">No se pudo cargar la prueba: ${esc(e.message)}</div>`; });
   const ba = $('#btnAlcance');
   if (ba) ba.onclick = () => t.aplica
-    ? dialogo('Este tag no se calibra', `<p class="sub">Queda fuera del conteo de la ronda y del tablero. Ejemplo: RTD de estator embebido, no extraíble.</p>
+    ? dialogo('Este tag no se verifica', `<p class="sub">Queda fuera del conteo de la ronda y del tablero. Ejemplo: RTD de estator embebido, no extraíble.</p>
         <label class="obligatorio">Motivo<input name="motivo" required minlength="3" maxlength="200"></label>`,
         { alGuardar: async fd => { await api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: false, motivo: fd.get('motivo') } }); navegar(); } })
     : api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: true } }).then(navegar).catch(e => toast(e.message, true));
@@ -1227,7 +1227,7 @@ async function informe(v, _, prm) {
   if (prm.ronda) { location.hash = '#/ronda/' + prm.ronda; return; }   // el informe de una ronda es el general (solo aprobadas)
   const cab = (titulo, sub) => `<div class="inf-cab"><div><h1>${esc(titulo)}</h1><div class="sub">${sub}</div></div>
     <div style="text-align:right"><b>COOPELESCA R.L.</b><div class="sub">Generación · Unidad de Automatización</div><div class="sub">Emitido: ${fFecha(new Date().toISOString())}</div></div></div>`;
-  const pie = `<div class="inf-pie">Gestor de Calibraciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).
+  const pie = `<div class="inf-pie">Gestor de Verificaciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).
     Documento generado por el sistema; la aprobación del ingeniero queda registrada con usuario, fecha y huella de los datos.</div>`;
   const barra = `<div class="cabecera no-imprimir"><a href="javascript:history.back()">‹ Volver</a><span style="flex:1"></span><button class="primario" onclick="print()">Imprimir / Guardar PDF</button></div>`;
   if (prm.prueba) {   // el informe de una prueba es el común (mismo de la Estación)
@@ -1246,8 +1246,8 @@ async function informe(v, _, prm) {
   const deRonda = ronda ? prs.filter(p => p.ronda_id === ronda.id) : null;
   const ult = {}; for (const p of (deRonda || prs)) if (p.tid && p.estado !== 'rechazada' && !ult[p.tid]) ult[p.tid] = p;
   const cuenta = k => lista.filter(t => t.estado_cal === k).length;
-  v.innerHTML = `${barra}<div class="informe">${cab(`Informe de calibraciones · ${central}`, ronda ? `Ronda ${esc(ronda.nombre)} · ${fDia(ronda.inicio)} – ${fDia(ronda.fin)}` : 'Estado actual de todos los tags de temperatura')}
-    <section class="kpis"><div class="kpi info"><b>${lista.length - cuenta('no_aplica')}</b><span>Tags a calibrar</span></div><div class="kpi ok"><b>${cuenta('al_dia')}</b><span>Al día</span></div>
+  v.innerHTML = `${barra}<div class="informe">${cab(`Informe de verificaciones · ${central}`, ronda ? `Ronda ${esc(ronda.nombre)} · ${fDia(ronda.inicio)} – ${fDia(ronda.fin)}` : 'Estado actual de todos los tags de temperatura')}
+    <section class="kpis"><div class="kpi info"><b>${lista.length - cuenta('no_aplica')}</b><span>Tags a verificar</span></div><div class="kpi ok"><b>${cuenta('al_dia')}</b><span>Al día</span></div>
       <div class="kpi warn"><b>${cuenta('por_vencer')}</b><span>Por vencer</span></div><div class="kpi err"><b>${cuenta('vencido')}</b><span>Vencidos</span></div><div class="kpi"><b>${cuenta('sin_prueba')}</b><span>Sin prueba</span></div>
       ${ronda ? `<div class="kpi"><b>${ronda.tags_probados}/${ronda.tags_total}</b><span>Probados en la ronda</span></div>` : ''}</section>
     <section><table><thead><tr><th>Tag</th><th>Descripción</th><th>Sensor</th><th>${ronda ? 'Prueba en la ronda' : 'Última prueba'}</th><th>Resultado</th><th>Estado prueba</th><th>Vence</th><th>Estado</th></tr></thead><tbody>

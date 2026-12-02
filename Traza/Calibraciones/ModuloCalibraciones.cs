@@ -1,4 +1,4 @@
-// Gestor CT · Gestor de Calibraciones de Temperatura · servidor central.
+// Gestor CT · Gestor de Verificaciones de Temperatura · servidor central.
 // - Base de datos propia: sensores, instalaciones, pruebas, rondas, usuarios y bitácora. Según GestorCT:Motor, en
 //   SQL Server ("SqlServer", GestorCT:ConexionSql, base GestorCT; ver BaseSqlServer.cs) o en el archivo SQLite original
 //   ("SQLite", GestorCT:BaseDatos). Las consultas son las mismas; solo cambian LIMIT, el id nuevo, || y COLLATE NOCASE (Db.Lim, ...).
@@ -23,7 +23,7 @@ using Microsoft.Data.Sqlite;
 
 using Microsoft.Extensions.FileProviders;
 
-/* TRAZA T6 · módulo Calibraciones (antes: servidor del Gestor CT, puerto 5082).
+/* TRAZA T6 · módulo Verificaciones (antes: servidor del Gestor CT, puerto 5082).
    El mismo código, montado dentro del host de TRAZA bajo /ct:
    - la página del Gestor CT en /ct/ y su API en /ct/api/… (la Estación se configura con la dirección …/ct);
    - su propia base (GestorCT, sección "GestorCT" de appsettings.json), sus usuarios y roles (owner, admin, tecnico) y sus respaldos;
@@ -306,7 +306,7 @@ g.MapPut("/api/tags/{tid}/alcance", (HttpContext ctx, string tid, AlcanceDto d) 
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var motivo = (d.Motivo ?? "").Trim();
-    if (!d.Aplica && motivo.Length < 3) return Err("Indique por qué este tag no se calibra (p. ej. RTD de estator, no extraíble).");
+    if (!d.Aplica && motivo.Length < 3) return Err("Indique por qué este tag no se verifica (p. ej. RTD de estator, no extraíble).");
     var n = db.X("UPDATE tags SET aplica=@a, motivo_no_aplica=@m WHERE tid=@t", new { a = d.Aplica ? 1 : 0, m = d.Aplica ? null : motivo, t = tid });
     if (n == 0) return Err("No existe ese tag.", 404);
     db.Bitacora(u.Cuenta, d.Aplica ? "tag.aplica" : "tag.no_aplica", tid, motivo);
@@ -741,10 +741,10 @@ g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =
 // la plantilla (franja TRAZA, ronda, indicadores, adjuntos y pie «enviado por TRAZA en nombre de…»), genera el PDF del informe
 // general y/o el .zip y los ENVÍA con el Outlook de esta PC en segundo plano, desde la cuenta del usuario.
 // Solo desde la PC donde corre TRAZA (el Outlook es el de esa PC). Sin destinatarios, abre el borrador en Outlook.
-const string MensajeCorreo = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se adjunta el informe general de la ronda, generado a partir de las pruebas de calibración aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">El archivo comprimido contiene, además, el informe en PDF y el libro de Excel de cada prueba aprobada, con sus datos, puntos y muestras.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Calibraciones de Temperatura.</i></p>";   // mensaje de sistema (02-12-2026): sin saludo personal ni firma; el pie ya dice «enviado por TRAZA en nombre de …»
+const string MensajeCorreo = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se adjunta el informe general de la ronda, generado a partir de las pruebas de verificación aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">El archivo comprimido contiene, además, el informe en PDF y el libro de Excel de cada prueba aprobada, con sus datos, puntos y muestras.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Verificaciones de Temperatura.</i></p>";   // mensaje de sistema (02-12-2026): sin saludo personal ni firma; el pie ya dice «enviado por TRAZA en nombre de …»
 // Con SharePoint (02-12-2026): el correo lleva ENLACES a la carpeta de la ronda en DIPE › TRAZA en vez de adjuntos (modo por defecto
 // si la carpeta está configurada); antes de enviar se guardan ahí el informe general y el PDF y el Excel de cada prueba aprobada.
-const string MensajeEnlaces = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se comparte el informe general de la ronda, generado a partir de las pruebas de calibración aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">Los documentos están en el SharePoint de la unidad (DIPE › TRAZA): el informe general y, por cada prueba aprobada, su informe en PDF y su libro de Excel con los datos, puntos y muestras. Use los enlaces de este correo para abrirlos.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Calibraciones de Temperatura.</i></p>";
+const string MensajeEnlaces = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se comparte el informe general de la ronda, generado a partir de las pruebas de verificación aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">Los documentos están en el SharePoint de la unidad (DIPE › TRAZA): el informe general y, por cada prueba aprobada, su informe en PDF y su libro de Excel con los datos, puntos y muestras. Use los enlaces de este correo para abrirlos.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Verificaciones de Temperatura.</i></p>";
 g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? pdf, bool? zip, bool? enlaces) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
@@ -864,7 +864,7 @@ g.MapGet("/api/bitacora", (HttpContext ctx, int? limite) => U(ctx).Admin
 g.MapGet("/api/estacion/version", () => Results.Json(new { servidor = Ver.Servidor, estacion_minima = cfg.VersionEstacionMinima }));
 g.MapGet("/salud", () => Results.Text("ok"));
 
-app.Logger.LogInformation("Calibraciones (Gestor CT) en {p} · base {db} · autenticación {a} · tags desde {g}", Prefijo, db.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows", cfg.GestorTags.Url);
+app.Logger.LogInformation("Verificaciones (Gestor CT) en {p} · base {db} · autenticación {a} · tags desde {g}", Prefijo, db.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows", cfg.GestorTags.Url);
 }
 }
 }
@@ -1274,7 +1274,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             }
         }
 
-        /* ---- Tags con su estado de calibración ---- */
+        /* ---- Tags con su estado de verificación ---- */
         public List<Dictionary<string, object?>> TagsEstado(Config cfg, string? central, string? tid = null)
         {
             var rows = Q(@"WITH ult AS (SELECT tid, MAX(COALESCE(fin, inicio)) AS ultima FROM pruebas WHERE estado='aprobada' AND tid IS NOT NULL GROUP BY tid),
@@ -1288,7 +1288,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 WHERE " + (tid != null ? "t.tid=@tid" : "t.en_alcance=1 AND t.baja=0" + (central != null ? " AND t.central=@central" : "")) + " ORDER BY t.central, t.tag",
                 new { tid, central, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });   // con el modo práctica, las simuladas también quedan "por aprobar"
             var hoy = DateTime.Today;
-            // Salud de la calibración (02-12-2026, para TRAZA › Tags): la ÚLTIMA prueba aprobada de cada tag, con su resultado,
+            // Salud de la verificación (02-12-2026, para TRAZA › Tags): la ÚLTIMA prueba aprobada de cada tag, con su resultado,
             // la clase del sensor, la clase alcanzada (peor de sus puntos) y el mayor |error|.
             var tids = rows.Select(t => (string)t["tid"]!).ToList();
             var ultimas = tids.Count == 0 ? new() : Q(@"SELECT id, tid, resultado, clase_objetivo, inicio, fin FROM pruebas WHERE estado='aprobada' AND tid IN @tids", new { tids })
@@ -1316,7 +1316,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                     var v = local.AddDays(cfg.IntervaloDias); vence = v.ToString("yyyy-MM-dd"); faltan = (int)(v - hoy).TotalDays;
                     estado = faltan < 0 ? "vencido" : faltan <= cfg.AvisoDias ? "por_vencer" : "al_dia";
                     // 02-12-2026: si la última prueba aprobada NO CUMPLE, el tag no está «al día» aunque la fecha esté vigente:
-                    // requiere recalibración (o cambio de sensor) hasta que una prueba nueva cumpla. «vence» se sigue informando.
+                    // requiere nueva verificación (o cambio de sensor) hasta que una prueba nueva cumpla. «vence» se sigue informando.
                     if ((string?)t.GetValueOrDefault("ultimo_resultado") == "no_cumple") estado = "requiere_recal";
                 }
                 else estado = "sin_prueba";
@@ -1688,7 +1688,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 p["puntos"] = ps.Select(x => { var y = new Dictionary<string, object?>(x); y.Remove("prueba_id"); return y; }).ToList();
                 p["muestras"] = mus.TryGetValue((string)p["id"]!, out var ml) ? ml : new();
             }
-            // Resumen por tag (de los que se calibran): cuenta la última prueba aprobada de cada uno.
+            // Resumen por tag (de los que se verifican): cuenta la última prueba aprobada de cada uno.
             var aplican = tags.Where(t => Convert.ToInt64(t["aplica"]) == 1).Select(t => (string)t["tid"]!).ToHashSet();
             var ultima = pruebas.Where(p => p["tid"] is string t && aplican.Contains(t)).GroupBy(p => (string)p["tid"]!)
                 .Select(g => g.OrderBy(p => (string)p["inicio"]!, StringComparer.Ordinal).Last()).ToList();
