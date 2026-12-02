@@ -1067,7 +1067,8 @@ async function ronda(v, [id]) {
   const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
   v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
-      <button type="button" class="btn-informe" id="btnDescargar" title="Una carpeta (.zip) con el informe general y el informe de cada prueba aprobada, en PDF"><span aria-hidden="true">⬇</span> Descargar todo (.zip)</button>
+      <button type="button" class="btn-informe" id="btnCorreo" title="Abre un borrador en su Outlook con el PDF del informe general y el .zip de la ronda adjuntos"><span aria-hidden="true">✉</span> Enviar por correo</button>
+      <button type="button" class="btn-informe" id="btnDescargar" title="Una carpeta (.zip) con el informe general y, por cada prueba aprobada, su PDF y su Excel"><span aria-hidden="true">⬇</span> Descargar todo (.zip)</button>
       <button type="button" class="primario" id="btnPdfGeneral" title="El informe general en PDF, con el nombre de la ronda">Descargar informe (PDF)</button></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
@@ -1095,6 +1096,18 @@ async function ronda(v, [id]) {
     finally { b.disabled = false; b.innerHTML = txt; }
   };
   $('#btnDescargar').onclick = bajar(`api/rondas/${r.id}/descargar`, 'ronda.zip');
+  // Enviar por correo: el servidor arma el PDF y el .zip y abre un borrador en Outlook (unos segundos por cada PDF).
+  $('#btnCorreo').onclick = async ev => {
+    const b = ev.currentTarget, txt = b.innerHTML;
+    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Preparando correo…';
+    try {
+      const resp = await fetch(`api/rondas/${r.id}/correo`, { method: 'POST' });
+      const j = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(j.error || 'Error ' + resp.status);
+      toast('Borrador abierto en Outlook con ' + (j.adjuntos || []).join(' y ') + '. Agregue los destinatarios y envíelo.');
+    } catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; b.innerHTML = txt; }
+  };
   $('#btnPdfGeneral').onclick = bajar(`api/rondas/${r.id}/informe.pdf`, `Informe general de ronda ${r.nombre}.pdf`);
 }
 // La vista «Archivo del servidor» se quitó (24-11-2026): los archivos de cada ronda están en su informe general.
