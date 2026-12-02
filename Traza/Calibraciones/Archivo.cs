@@ -291,11 +291,23 @@ namespace GestorCT
             string nom = (string)r["nombre"]!, cen = (string?)r["central"] ?? "";
             var carpeta = Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda");
             var archivos = new List<(string nombre, byte[] datos)>();
-            foreach (var p in (List<Dictionary<string, object?>>)d["pruebas"]!)
+            byte[]? logo = null; try { logo = File.ReadAllBytes(Comun("logo-coopelesca-electricidad.png")); } catch { }
+            foreach (var p0 in (List<Dictionary<string, object?>>)d["pruebas"]!)
             {
+                // Fila completa de la prueba (el informe general le quita sensor y ficha): la revisión vigente, con sus correcciones.
+                var p = db.Q(db.SqlPruebas.Replace(" r.nombre AS ronda_nombre,", " r.nombre AS ronda_nombre, r.central AS ronda_central,") + " WHERE p.id=@id", new { id = p0["id"] }).FirstOrDefault() ?? p0;
                 var b = BaseDe(p);
+                var crudo = Crudo((string)p["id"]!);
                 var guardado = Abs(Path.Combine(CarpetaDe(p), b + ".pdf"));
-                archivos.Add((b + ".pdf", File.Exists(guardado) ? await File.ReadAllBytesAsync(guardado) : await pdf.Convertir(HtmlPrueba(p, Crudo((string)p["id"]!)))));
+                archivos.Add((b + ".pdf", File.Exists(guardado) ? await File.ReadAllBytesAsync(guardado) : await pdf.Convertir(HtmlPrueba(p, crudo))));
+                // Excel de la prueba: el mismo formato que la Estación (datos, puntos, muestras, gráficas y fotos del sensor).
+                archivos.Add((b + ".xlsx", InformeExcel.Generar(Encoding.UTF8.GetBytes(PaqueteActual(p, crudo)), new InformeExcel.Extra
+                {
+                    Tag = (string?)p["tag_nombre"], Tid = (string?)p["tid"], Central = (string?)p["central"], Descripcion = (string?)p.GetValueOrDefault("tag_descripcion"),
+                    Tecnico = (string?)(p.GetValueOrDefault("tecnico_nombre") ?? p.GetValueOrDefault("tecnico")), Ronda = (string?)p.GetValueOrDefault("ronda_nombre"),
+                    Estado = (string?)p["estado"], Revisor = (string?)(p.GetValueOrDefault("revisor_nombre") ?? p.GetValueOrDefault("revisor")), Revisada = (string?)p.GetValueOrDefault("revisada"),
+                    ObservacionesIngeniero = (string?)p.GetValueOrDefault("observaciones"), Hash = (string?)p.GetValueOrDefault("hash"), Rev = Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0), Logo = logo,
+                })));
             }
             archivos.Insert(0, (NombreGeneralPdf, await pdf.Convertir(HtmlRonda(d, null, "pdf"))));
             using var ms = new MemoryStream();

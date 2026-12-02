@@ -618,52 +618,22 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
         }
     }
 
-    /* ---------- Excel de respaldo (3 hojas: Resumen, Puntos, Muestras) ---------- */
+    /* ---------- Excel de la prueba: el mismo formato que el portal (GestorCT\Comun\InformeExcel.cs) ---------- */
     // Se arma desde el JSON de la prueba (el mismo que se envía), así siempre coincide con lo enviado, observaciones incluidas.
     void EscribirExcel(string ruta, EntradaRegistro e, byte[] json)
     {
-        using var doc = JsonDocument.Parse(json); var r = doc.RootElement;
-        static string? T(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
-        static object? V(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) ? v.ValueKind switch
-        { JsonValueKind.Number => v.GetDouble(), JsonValueKind.True => "Sí", JsonValueKind.False => "No", JsonValueKind.Null or JsonValueKind.Undefined => null, _ => v.ToString() } : null;
-        var s = r.TryGetProperty("sensor", out var sx) ? sx : default; var eq = r.TryGetProperty("equipo", out var ex) ? ex : default;
-        var fi = r.TryGetProperty("ficha", out var fx) ? fx : default;
-        var resumen = new List<object?[]>
+        var logo = new[] { Path.Combine(AppContext.BaseDirectory, "comun", "logo-coopelesca-electricidad.png"), Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Comun", "logo-coopelesca-electricidad.png") }
+            .Select(Path.GetFullPath).FirstOrDefault(File.Exists);
+        var extra = new InformeExcel.Extra
         {
-            new object?[] { "Gestor CT · prueba de sensor de temperatura", null },
-            new object?[] { "Id de la prueba", e.Id }, new object?[] { "Huella SHA-256 del envío", e.Hash },
-            new object?[] { "Tipo", e.Tipo + (string.IsNullOrEmpty(e.Momento) ? "" : " · " + e.Momento) },
-            new object?[] { "Tag", e.Tag ?? "Prueba libre (sin tag)" }, new object?[] { "ID del tag", e.Tid }, new object?[] { "Central", e.Central }, new object?[] { "Descripción", e.Descripcion },
-            new object?[] { "Sensor", $"{T(s, "fabricante")} {T(s, "modelo")}".Trim() is { Length: > 0 } nom ? nom : "Sin marca ni modelo" },
-            new object?[] { "Serie", ServidorCT.SinRelleno(T(s, "serie")) ?? "sin serie" }, new object?[] { "Elemento", T(s, "elemento") },
-            new object?[] { "R0 (Ω)", T(s, "r0") }, new object?[] { "Hilos", T(s, "hilos") }, new object?[] { "Clase objetivo", T(r, "clase_objetivo") }, new object?[] { "R de cable (Ω)", T(s, "r_cable_ohm") },
-            // Dimensiones en pulgadas desde el 28-11-2026 (las pruebas anteriores traen las de mm).
-            new object?[] { "Diámetro de vaina (mm)", T(s, "diametro_vaina_mm") ?? T(s, "diametro_mm") },
-            T(s, "longitud_pulg") != null || T(s, "longitud_mm") == null
-                ? new object?[] { "Longitud (pulg)", T(s, "longitud_pulg") } : new object?[] { "Longitud (mm)", T(s, "longitud_mm") },
-            T(s, "insercion_pulg") != null || T(s, "insercion_mm") == null
-                ? new object?[] { "Inserción (pulg)", T(s, "insercion_pulg") } : new object?[] { "Inserción (mm)", T(s, "insercion_mm") },
-            new object?[] { "Inicio", e.Inicio.ToString("yyyy-MM-dd HH:mm:ss") }, new object?[] { "Fin", e.Fin?.ToString("yyyy-MM-dd HH:mm:ss") },
-            new object?[] { "Terminación", e.Terminacion }, new object?[] { "Resultado", e.Resultado }, new object?[] { "Técnico", e.TecnicoNombre },
-            new object?[] { "Equipo", T(eq, "idn") }, new object?[] { "Referencia CH1", T(eq, "sonda_ref") },
-            new object?[] { "U referencia (k=2, °C)", V(eq, "incert_ref_k2_c") }, new object?[] { "Simulada", e.Simulada ? "SÍ (sin validez metrológica)" : "No" },
-            new object?[] { "Observaciones del técnico", T(r, "notas") },
-            new object?[] { "Ficha · observaciones del sensor", T(fi, "observaciones") },
-            new object?[] { "Ficha · revisión visual", fi.ValueKind == JsonValueKind.Object && fi.TryGetProperty("revision", out var rv) && rv.ValueKind == JsonValueKind.Object
-                ? string.Join(" · ", rv.EnumerateObject().Select(x => $"{x.Name}: {x.Value.GetString() switch { "bien" => "bien", "danado" => "con daño", "na" => "no aplica", var o => o }}")) : null },
-            new object?[] { "Ficha · fotos", fi.ValueKind == JsonValueKind.Object && fi.TryGetProperty("fotos", out var fo) && fo.ValueKind == JsonValueKind.Array ? $"{fo.GetArrayLength()} (dentro del JSON de la prueba)" : null },
-            new object?[] { "Estación", T(r, "estacion") }, new object?[] { "Versión", T(r, "version_estacion") },
+            Tag = e.Tag, Tid = e.Tid, Central = e.Central, Descripcion = e.Descripcion, Tecnico = e.TecnicoNombre, Ronda = e.Ronda, Hash = e.Hash,
+            Estado = e.Simulada ? "simulada" : e.EstadoServidor ?? (e.Estado == "recibida" ? "recibida" : e.Estado), Logo = logo != null ? File.ReadAllBytes(logo) : null,
         };
-        var cabP = new object?[] { "#", "Sentido", "Consigna (°C)", "T ref (°C)", "T sensor (°C)", "R (Ω)", "Error (°C)", "U k=2 (°C)", "Tolerancia (°C)", "Resultado", "n", "Inicio", "Fin" };
-        var puntos = r.GetProperty("puntos").EnumerateArray().Select(p => new object?[] { V(p, "n"), V(p, "sentido"), V(p, "consigna"), V(p, "t_ref"), V(p, "t_sen"), V(p, "r_sen"),
-            V(p, "error"), V(p, "u_exp"), V(p, "tolerancia"), T(p, "cumple") switch { "True" or "true" => "Cumple", "False" or "false" => "No cumple", _ => "" }, V(p, "n_muestras"), V(p, "inicio"), V(p, "fin") }).ToList();
-        var cabM = new object?[] { "t (s)", "Hora", "Bloque (°C)", "Consigna (°C)", "Calor (%)", "Estable equipo", "T ref (°C)", "T sensor (°C)", "R (Ω)" };
-        var muestras = r.GetProperty("muestras").EnumerateArray().Select(m => new object?[] { V(m, "t"), V(m, "hora"), V(m, "bloque"), V(m, "consigna"), V(m, "calor"),
-            T(m, "estable_eq") is "True" or "true" ? 1 : 0, V(m, "t_ref"), V(m, "t_sen"), V(m, "r_sen") }).ToList();
-        Xlsx.Escribir(ruta, [("Resumen", resumen, false), ("Puntos", puntos.Prepend(cabP), true), ("Muestras", muestras.Prepend(cabM), true)]);
+        var tmp = ruta + ".tmp";
+        File.WriteAllBytes(tmp, InformeExcel.Generar(json, extra));
+        File.Move(tmp, ruta, true);
     }
 }
-
 /* Escritor mínimo de .xlsx (Office Open XML) sin librerías externas: celdas numéricas o de texto en línea. */
 public static class Xlsx
 {
