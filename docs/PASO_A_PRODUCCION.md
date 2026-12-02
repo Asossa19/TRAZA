@@ -424,3 +424,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `informe.js?v=25` e `informe_ronda.js?v=9`; `/api/rondas/1/informe` (CHOCO2 2026-S2) trae 4 pruebas con 4 puntos y ~220–240 muestras cada una, y el patrón (9143) |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `6a3e423` y arrancar.
+## Publicación · informe de ronda 2.1 (solo archivos web, sin reiniciar) · 01-12-2026, 18:11
+
+| Paso | Resultado |
+|---|---|
+| 0 | La barra de indicadores mide la clase alcanzada frente a la clase del sensor («Mejor que su clase», «En su clase», «Por debajo de su clase») y lista en neutro las clases alcanzadas; se quita el aviso «Solo se incluyen las pruebas aprobadas…». Commit `8d73274` |
+| 1 | Probado con CHOCO2 2026-S2 (ya con las 4 correcciones a Estándar aprobadas): 1 mejor que su clase (ACEITE: Estándar → C), 3 por debajo |
+| 2 | Copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_1811_ronda21\`; copiados `informe_ronda.js` e `index.html` (`informe_ronda.js?v=10`). TRAZA sin reiniciar (PID 41868) |
+
+**Vuelta atrás:** copiar de vuelta los 2 archivos del respaldo a `publicar\ct\wwwroot`.
