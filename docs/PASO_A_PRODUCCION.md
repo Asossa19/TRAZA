@@ -527,3 +527,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | `detener.ps1 -Que traza` (PID 42312), `publicar.ps1` (commit `e19e6a8`) y `arrancar.ps1` → **TRAZA PID 45648**. `/ct/comun/traza-correo.png` responde 200 con el logo nuevo |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `81e8f44` y arrancar.
+## Publicación · documentos de la ronda en SharePoint (DIPE › TRAZA) y correo con enlaces · 02-12-2026, 09:33 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Botón «☁ Guardar en SharePoint» en el informe general: guarda el informe general y el PDF y el Excel de cada prueba aprobada en `TRAZA\Calibraciones\<central>\<ronda>\` (y `Pruebas\`) dentro de la carpeta que OneDrive sincroniza (`OneDrive - Coopelesca R. L\DIPE - Documentos\TRAZA`); OneDrive la sube al sitio DIPE. «Enviar por correo» ofrece «Enlaces a SharePoint» (por defecto) o «Adjuntar archivos». Configuración `GestorCT:SharePointCarpeta` / `SharePointUrl` en `appsettings.Produccion.json`. Bitácora `ronda.sharepoint`. Commit `90b929e` |
+| 1 | Probado en el portal 5072 con una carpeta local: estructura de carpetas, enlaces (formato `…/Shared Documents/Forms/AllItems.aspx?id=…`), cambio entre enlaces y adjuntos en la ventana de correo |
+| 2 | `detener.ps1 -Que traza` (PID 45648), `publicar.ps1` (commit `90b929e`) y `arrancar.ps1` → **TRAZA PID 51576**. `/ct` sirve `app.js?v=45`, `estilos.css?v=23`; el informe de CHOCO2 trae el enlace de SharePoint y la vista del correo viene en modo enlaces |
+
+**Limitación:** depende de OneDrive en la sesión del usuario en esta PC; en el servidor se cambiará por Microsoft Graph (`Sites.Selected`, ver `docs\CONSULTAS_TI.md`) con las mismas carpetas y enlaces.
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `7a055dc` y arrancar (los archivos ya subidos a DIPE › TRAZA quedan allí).
