@@ -453,3 +453,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: «Informe general de ronda CHOCO2 2026-S2.pdf» sale en 3 páginas |
 
 **Vuelta atrás:** copiar de vuelta los 2 archivos del respaldo a `publicar\ct\wwwroot`.
+## Publicación · informe de ronda 2.3 (solo archivos web, sin reiniciar) · 01-12-2026, 18:55 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Firma a la izquierda con espacio arriba para firmar; la nota de clases pasa al pie de la primera página. Commit `70968fe` |
+| 1 | Probado con los datos de CHOCO2 (HTML armado con `/api/rondas/1/informe` y PDF con Edge sin ventana): 3 páginas |
+| 2 | Copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_1855_ronda23\`; copiados `informe_ronda.js` e `index.html` (`informe_ronda.js?v=13`). TRAZA sin reiniciar (PID 50340) |
+| 3 | Verificación: «Informe general de ronda CHOCO2 2026-S2.pdf» sale en 3 páginas |
+
+**Vuelta atrás:** copiar de vuelta los 2 archivos del respaldo a `publicar\ct\wwwroot`.
