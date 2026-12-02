@@ -603,3 +603,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | Solo navegador: se copiaron `web\app\ficha.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 24916); `/app/ficha.js` y `/app/traza.css` ya sirven la versión nueva |
 
 **Vuelta atrás:** volver a copiar esos dos archivos del commit `00b495f`.
+## Publicación · terminología: los sensores se VERIFICAN · 02-12-2026, 12:46 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | «calibración/calibrar/calibrado» → «verificación/verificar/verificado» en todo lo de los sensores: portal TRAZA (menú «Verificaciones», Tags, ficha, gráficas), módulo /ct («Gestor de Verificaciones de Temperatura», tablero, estados), informe de la prueba («Informe de verificación por comparación»), informe general, Excel, correo (asunto y mensaje), carpeta de SharePoint `TRAZA/Verificaciones`, Estación. Se mantiene «calibración» del pozo 9143 y del certificado del patrón. Sin cambios de rutas, tablas ni configuración. Commit `261a819` |
+| 1 | Estación reiniciada con su tarea (sin prueba en curso) → **Estación PID 51996** |
+| 2 | `detener.ps1 -Que traza` (PID 24916), `publicar.ps1` (commit `261a819`) y `arrancar.ps1` → **TRAZA PID 42052**. `/ct` sirve `app.js?v=51`; el menú dice «Verificaciones». Los 4 informes de pruebas aprobadas archivados se regeneraron con el título nuevo (datos y huellas intactos) |
+
+**Nota:** lo ya subido a SharePoint quedó en `TRAZA/Calibraciones/…`; lo nuevo va a `TRAZA/Verificaciones/…`.
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `d9e2682` y arrancar; reiniciar la Estación desde ese commit.
