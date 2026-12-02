@@ -519,3 +519,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | `detener.ps1 -Que traza` (PID 18308), `publicar.ps1` (commit `e49ff17`) y `arrancar.ps1` → **TRAZA PID 42312**. `/api/rondas/1/correo/vista` trae el mensaje nuevo |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `21ab2da` y arrancar.
+## Publicación · correo: logo de TRAZA para Outlook claro y oscuro · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | En Outlook con modo oscuro el logo de TRAZA (fondo blanco dentro de la imagen) se veía como un recuadro blanco. Nuevo `traza-correo.png`: fondo transparente, texto turquesa `#13857a` y marco `#8cc7bd`, legible en fondo claro y oscuro como el de Coopelesca. Commit `e19e6a8` |
+| 1 | `detener.ps1 -Que traza` (PID 42312), `publicar.ps1` (commit `e19e6a8`) y `arrancar.ps1` → **TRAZA PID 45648**. `/ct/comun/traza-correo.png` responde 200 con el logo nuevo |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `81e8f44` y arrancar.
