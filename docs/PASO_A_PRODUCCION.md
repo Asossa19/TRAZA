@@ -433,3 +433,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | Copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_1811_ronda21\`; copiados `informe_ronda.js` e `index.html` (`informe_ronda.js?v=10`). TRAZA sin reiniciar (PID 41868) |
 
 **Vuelta atrás:** copiar de vuelta los 2 archivos del respaldo a `publicar\ct\wwwroot`.
+## Publicación · descarga del informe general en PDF con el nombre de la ronda · 01-12-2026, 18:2x (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | El PDF impreso desde el navegador salía con el nombre de la pestaña, el encabezado y pie del navegador, los bordes del portal y sin colores de fondo. Botón nuevo «Descargar informe (PDF)» (`GET /api/rondas/{id}/informe.pdf`, generado con Edge sin ventana, nombre «Informe general de ronda <ronda>.pdf»); el .zip pasa a «Descargar todo (.zip)»; Ctrl+P imprime colores y sin bordes. Commit `3dbd8ab` |
+| 1 | Probado en el portal 5072 (ronda CHAZ 2026-S2): PDF de 4 hojas, limpio y con colores, 3 fichas por hoja |
+| 2 | `detener.ps1 -Que traza` (PID 41868), `publicar.ps1` con la rama `portal` en el commit `3dbd8ab` y `arrancar.ps1`. **TRAZA en producción, PID 50340.** Sin cambios de esquema. Estación: `informe.js?v=23` desde la rama |
+| 3 | Verificación: `/ct` sirve `app.js?v=40`, `informe_ronda.js?v=11`, `informe.js?v=26`, `estilos.css?v=18`; `/api/rondas/1/informe.pdf` entrega «Informe general de ronda CHOCO2 2026-S2.pdf» |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `49ef5dc` y arrancar.
