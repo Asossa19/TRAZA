@@ -726,47 +726,58 @@ g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =
     try { z = await archivero.PdfGeneral(id, FirmaDe(u)); } catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
     return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/pdf", z.Value.nombre);
 });
-// Enviar por correo: borrador en el Outlook de esta PC con el PDF del informe general y el .zip de la ronda (opción 2,
-// decidida el 01-12-2026). Solo desde esta misma PC: si TRAZA se abre desde otro equipo, el borrador saldría en la PC de TRAZA.
-g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id) =>
+// Enviar por correo (02-12-2026): desde el cuadro de TRAZA, el servidor genera el PDF del informe general y/o el .zip de la
+// ronda y los ENVÍA con el Outlook de esta PC en segundo plano (sin abrir ventanas), desde el buzón del usuario.
+// Sin destinatarios, abre un borrador en Outlook (como antes). Solo desde la PC donde corre TRAZA (el Outlook es el de esa PC).
+g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, CorreoDto c) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     if (ctx.Connection.RemoteIpAddress is { } ip && !IPAddress.IsLoopback(ip))
-        return Err("«Enviar por correo» abre un borrador en el Outlook de la PC donde corre TRAZA, así que solo funciona desde esa PC. Desde aquí, use «Descargar informe (PDF)» y «Descargar todo (.zip)» y adjúntelos.", 409);
+        return Err("«Enviar por correo» usa el Outlook de la PC donde corre TRAZA, así que solo funciona desde esa PC. Desde aquí, use «Descargar informe (PDF)» y «Descargar todo (.zip)» y adjúntelos.", 409);
     var d = db.InformeRonda(cfg, id); if (d == null) return Err("No existe esa ronda.", 404);
+    static List<string> Lista(string? s) => (s ?? "").Split([';', ',', '\n', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    var correoOk = new System.Text.RegularExpressions.Regex(@"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$");
+    var para = Lista(c.Para); var copia = Lista(c.Cc); var enviar = para.Count > 0;
+    var malos = para.Concat(copia).Where(x => !correoOk.IsMatch(x)).ToList();
+    if (malos.Count > 0) return Err("Revise estas direcciones: " + string.Join(", ", malos));
+    if (para.Count + copia.Count > 30) return Err("Demasiados destinatarios (máximo 30).");
+    if (enviar && c.Pdf == false && c.Zip == false) return Err("Elija al menos un adjunto.");
     try
     {
         var firma = FirmaDe(u);
-        var pdfG = await archivero.PdfGeneral(id, firma); var zip = await archivero.Zip(id, firma);
-        if (pdfG == null || zip == null) return Err("No existe esa ronda.", 404);
+        var adjuntos = new List<string>(); var nombres = new List<string>();
         var dir = Path.Combine(Path.GetTempPath(), "TRAZA correo", DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + id);
         Directory.CreateDirectory(dir);
-        var fPdf = Path.Combine(dir, pdfG.Value.nombre); await File.WriteAllBytesAsync(fPdf, pdfG.Value.datos);
-        var fZip = Path.Combine(dir, zip.Value.nombre); await File.WriteAllBytesAsync(fZip, zip.Value.datos);
+        if (c.Pdf != false) { var p = await archivero.PdfGeneral(id, firma); if (p == null) return Err("No existe esa ronda.", 404); var fp = Path.Combine(dir, p.Value.nombre); await File.WriteAllBytesAsync(fp, p.Value.datos); adjuntos.Add(fp); nombres.Add(p.Value.nombre); }
+        if (c.Zip != false) { var z = await archivero.Zip(id, firma); if (z == null) return Err("No existe esa ronda.", 404); var fz = Path.Combine(dir, z.Value.nombre); await File.WriteAllBytesAsync(fz, z.Value.datos); adjuntos.Add(fz); nombres.Add(z.Value.nombre); }
         var r = (Dictionary<string, object?>)d["ronda"]!; var s = (Dictionary<string, object?>)d["resumen"]!;
         static string H(object? v) => WebUtility.HtmlEncode(Convert.ToString(v, CultureInfo.InvariantCulture) ?? "");
         static string Dia(object? v) => DateTime.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy") : H(v);
         var nombre = (string)r["nombre"]!;
-        var asunto = $"Informe general de ronda {nombre} · Calibración de sensores de temperatura";
+        var asunto = string.IsNullOrWhiteSpace(c.Asunto) ? $"Informe general de ronda {nombre} · Calibración de sensores de temperatura" : c.Asunto.Trim();
+        // Mensaje: el que escribió la persona (texto, con saltos de línea) o uno por defecto; debajo, el resumen de la ronda.
+        var texto = string.IsNullOrWhiteSpace(c.Mensaje) ? $"Buenas,\n\nAdjunto el informe general de la ronda {nombre}.\n\nSaludos." : c.Mensaje.Trim();
         var cuerpo = $@"<div style=""font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#1f1f1f"">
-<p>Buenas,</p>
-<p>Adjunto el <b>informe general de la ronda {H(nombre)}</b> (central {H(r["central"])}, del {Dia(r["inicio"])} al {Dia(r["fin"])}).</p>
-<table style=""border-collapse:collapse;font-size:10.5pt"" cellpadding=""4"">
+<p>{H(texto).Replace("\r\n", "\n").Replace("\n\n", "</p><p>").Replace("\n", "<br>")}</p>
+<table style=""border-collapse:collapse;font-size:10pt;margin-top:10px;border-top:2px solid #007F3D"" cellpadding=""4"">
+<tr><td colspan=""4"" style=""color:#007F3D;font-weight:bold"">Ronda {H(nombre)} · central {H(r["central"])} · {Dia(r["inicio"])} – {Dia(r["fin"])}</td></tr>
 <tr><td style=""color:#555"">Tags de la ronda</td><td><b>{H(s["tags"])}</b></td><td style=""color:#555;padding-left:18px"">Con prueba aprobada</td><td><b>{H(s["aprobados"])}</b></td></tr>
 <tr><td style=""color:#555"">Cumplen</td><td><b style=""color:#16834a"">{H(s["cumplen"])}</b></td><td style=""color:#555;padding-left:18px"">No cumplen</td><td><b style=""color:#c0322f"">{H(s["no_cumplen"])}</b></td></tr>
 </table>
-<p>Adjuntos:</p>
-<ul><li><b>{H(pdfG.Value.nombre)}</b>: el informe general (resumen, indicadores y el detalle de cada sensor).</li>
-<li><b>{H(zip.Value.nombre)}</b>: el informe general y, por cada prueba aprobada, su informe en PDF y su Excel con los datos y muestras.</li></ul>
-<p>Saludos.</p></div>";
-        CorreoOutlook.AbrirBorrador(asunto, cuerpo, [fPdf, fZip]);
-        db.Bitacora(u.Cuenta, "ronda.correo", id.ToString(), $"borrador en Outlook: {pdfG.Value.nombre} + {zip.Value.nombre}");
-        return Results.Json(new { ok = true, adjuntos = new[] { pdfG.Value.nombre, zip.Value.nombre } });
+<p style=""font-size:9pt;color:#777"">Adjuntos: {string.Join(" · ", nombres.Select(H))}. Enviado desde TRAZA · Gestor de Calibraciones de Temperatura.</p></div>";
+        if (!enviar)
+        {
+            CorreoOutlook.AbrirBorrador(asunto, cuerpo, adjuntos);
+            db.Bitacora(u.Cuenta, "ronda.correo", id.ToString(), $"borrador en Outlook: {string.Join(" + ", nombres)}");
+            return Results.Json(new { ok = true, enviado = false, adjuntos = nombres });
+        }
+        var salio = CorreoOutlook.Enviar(string.Join("; ", para), copia.Count > 0 ? string.Join("; ", copia) : null, asunto, cuerpo, adjuntos);
+        db.Bitacora(u.Cuenta, "ronda.correo", id.ToString(), $"enviado a {string.Join(", ", para)}{(copia.Count > 0 ? " · CC " + string.Join(", ", copia) : "")}: {string.Join(" + ", nombres)}{(salio ? "" : " (quedó en la Bandeja de salida)")}");
+        return Results.Json(new { ok = true, enviado = true, salio, para, cc = copia, adjuntos = nombres });
     }
     catch (InvalidOperationException e) { return Err(e.Message, 500); }
     catch (Exception e) { return Err("No se pudo preparar el correo: " + e.Message, 500); }
-});
-// Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
+});// Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
 g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
@@ -850,6 +861,7 @@ namespace GestorCT
     /* ---- Datos que llegan del navegador o de la Estación ---- */
     public sealed record UsuarioDto(string? Rol, string? Nombre);
     public sealed record AlcanceDto(bool Aplica, string? Motivo);
+    public sealed record CorreoDto(string? Para, string? Cc, string? Asunto, string? Mensaje, bool? Pdf, bool? Zip);
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);

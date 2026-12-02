@@ -1096,17 +1096,31 @@ async function ronda(v, [id]) {
     finally { b.disabled = false; b.innerHTML = txt; }
   };
   $('#btnDescargar').onclick = bajar(`api/rondas/${r.id}/descargar`, 'ronda.zip');
-  // Enviar por correo: el servidor arma el PDF y el .zip y abre un borrador en Outlook (unos segundos por cada PDF).
-  $('#btnCorreo').onclick = async ev => {
-    const b = ev.currentTarget, txt = b.innerHTML;
-    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Preparando correo…';
-    try {
-      const resp = await fetch(`api/rondas/${r.id}/correo`, { method: 'POST' });
-      const j = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(j.error || 'Error ' + resp.status);
-      toast('Borrador abierto en Outlook con ' + (j.adjuntos || []).join(' y ') + '. Agregue los destinatarios y envíelo.');
-    } catch (e) { toast(e.message, true); }
-    finally { b.disabled = false; b.innerHTML = txt; }
+  // Enviar por correo: cuadro en TRAZA (destinatarios, asunto, mensaje, adjuntos). El servidor arma el PDF y el .zip y los
+  // envía con el Outlook de esta PC en segundo plano, sin abrir ventanas, desde la cuenta del usuario.
+  $('#btnCorreo').onclick = () => {
+    const mensaje = `Buenas,\n\nAdjunto el informe general de la ronda ${r.nombre} (central ${r.central}, del ${fDia(r.inicio)} al ${fDia(r.fin)}).\n\nSaludos,\n${YO?.nombre || ''}`;
+    const f = dialogo('Enviar informe por correo', `
+      <label>Para <input name="para" type="text" required autocomplete="email" placeholder="correo@coopelesca.co.cr; otro@coopelesca.co.cr"></label>
+      <label>CC <span class="sub">(opcional)</span><input name="cc" type="text" autocomplete="email"></label>
+      <label>Asunto <input name="asunto" type="text" maxlength="250" value="${esc(`Informe general de ronda ${r.nombre} · Calibración de sensores de temperatura`)}"></label>
+      <label>Mensaje <textarea name="mensaje" rows="7" maxlength="4000">${esc(mensaje)}</textarea></label>
+      <fieldset class="correo-adj"><legend>Adjuntos</legend>
+        <label class="check"><input type="checkbox" name="pdf" checked> <b>Informe general de ronda ${esc(r.nombre)}.pdf</b></label>
+        <label class="check"><input type="checkbox" name="zip" checked> <b>${esc(r.nombre)}.zip</b> <span class="sub">(informe general y, por cada prueba aprobada, su PDF y su Excel)</span></label>
+      </fieldset>
+      <p class="sub">Se envía desde su cuenta con Outlook, sin abrirlo. Debajo del mensaje se agrega un resumen de la ronda (tags, cumplen, no cumplen). Separe varias direcciones con «;».</p>`,
+      { ok: 'Enviar', ancho: 'min(640px, 94vw)', alGuardar: async fd => {
+        const o = fdObj(fd);
+        if (!o.para) throw new Error('Escriba al menos un destinatario.');
+        if (!fd.get('pdf') && !fd.get('zip')) throw new Error('Elija al menos un adjunto.');
+        const b = f.querySelector('button[value="ok"]'); b.disabled = true; b.textContent = 'Enviando… (unos segundos)';
+        try {
+          const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensaje: fd.get('mensaje'), pdf: !!fd.get('pdf'), zip: !!fd.get('zip') } });
+          toast(j.salio === false ? `Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.` : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`);
+        } finally { b.disabled = false; b.textContent = 'Enviar'; }
+      } });
+    f.querySelector('[name="para"]').focus();
   };
   $('#btnPdfGeneral').onclick = bajar(`api/rondas/${r.id}/informe.pdf`, `Informe general de ronda ${r.nombre}.pdf`);
 }
