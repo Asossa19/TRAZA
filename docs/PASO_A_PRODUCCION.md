@@ -502,4 +502,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | Arrancada con su tarea: **Estación PID 47332**, sin ventana, datos de siempre (`Proyectos\GestorCT\Estacion\datos`) |
 
 **Cómo se maneja ahora:** reiniciar = `Stop-Process` sobre el PID que escucha en 5081 (nunca durante una prueba) y `Start-ScheduledTask -TaskPath '\TRAZA\' -TaskName 'TRAZA · Estación 5081'`. Si se detiene sola, `arranques.log` dice cuándo y con qué código.
-**Vuelta atrás:** volver `arrancar_estacion.ps1` e `instalar_arranque.ps1` al commit `ecc0839` y volver la acción de la tarea a `-WindowStyle Minimized`.
+**Vuelta atrás:** volver `arrancar_estacion.ps1` e `instalar_arranque.ps1` al commit `ecc0839` y volver la acción de la tarea a `-WindowStyle Minimized`.## Publicación · correo del informe general: resultados por tag y logos · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Plantilla del correo: tabla «Resultados por tag» (tag, fecha, clase del sensor, clase alcanzada, resultado, \|error\| máx.), adjuntos en una sola línea, encabezado con el logo de TRAZA (versión clara con marco, `GestorCT\Comun\traza-correo.png`) a la izquierda y el de Coopelesca Electricidad a la derecha. Los logos van incrustados (adjuntos ocultos con Content-ID); la vista previa los sirve por `/ct/comun/`. Commit `437fd57` |
+| 1 | Vista previa revisada por el responsable con los datos de CHOCO2 2026-S2 |
+| 2 | `detener.ps1 -Que traza` (PID 49972), `publicar.ps1` (commit `437fd57`) y `arrancar.ps1` → **TRAZA PID 18308**. `/api/rondas/1/correo/vista` trae la tabla y el logo; `/ct/comun/traza-correo.png` responde 200 |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `c94b98d` y arrancar.
