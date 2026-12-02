@@ -227,8 +227,10 @@ async function calibracion(f, t) {
   const salud = g.ultima_aprobada_id ? `<div class="salud-cal">
       <div class="salud-cal-fila">${chipRes(g.ultimo_resultado)}<span>Clase del sensor <b>${esc(g.ultima_clase_objetivo || "—")}</b> · alcanzada ${chipClase(g.ultima_clase_alcanzada, g.ultima_clase_objetivo)}</span>
         ${g.ultimo_error_max != null ? `<span class="tenue">|error| máx. ${num(g.ultimo_error_max, 3)} °C</span>` : ""}</div>
+      <button type="button" class="graf-mini" data-prueba="${esc(g.ultima_aprobada_id)}" title="Ver la gráfica y los puntos en grande"><div class="graf-mini-lienzo"><div class="cargando">Cargando gráfica…</div></div>
+        <span class="graf-mini-ley"><i class="l-ref"></i>Referencia <i class="l-sen"></i>Sensor <span class="tenue">· clic para ampliar con sus puntos</span></span></button>
       <div class="salud-cal-fila"><span class="tenue">Última prueba aprobada: ${fecha(g.ultima_aprobada, false)}</span>
-        <a class="boton" href="${urlInforme(g.ultima_aprobada_id)}" target="_blank" rel="noopener">📄 Ver informe</a></div></div>` : "";
+        <a class="boton" href="${urlInforme(g.ultima_aprobada_id)}" target="_blank" rel="noopener" title="Abre el informe en PDF en otra pestaña">📄 Ver informe (PDF)</a></div></div>` : "";
   sec.innerHTML = `<h3>Calibración ${chipCal(g.estado_cal)}<a class="enlace-h3" href="/ct/#/tags?central=${encodeURIComponent(g.central || "")}" target="_blank" rel="noopener">Calibraciones ${icono("externo")}</a></h3>
     ${salud}
     <dl>
@@ -240,13 +242,18 @@ async function calibracion(f, t) {
     ${pr.length ? `<div class="pruebas">${pr.slice(0, 6).map(p => `<div class="prueba-fila"><button type="button" class="prueba" data-prueba="${esc(p.id)}" title="Ver la gráfica y los puntos">
         <span>${fecha(p.inicio)}</span>${chipRes(p.resultado)}<span class="chip ${p.estado === "aprobada" ? "bien" : "g-media"}">${esc(p.estado)}</span>
         ${p.simulada ? '<span class="chip">simulada</span>' : ""}<span class="tenue">${esc(p.tecnico_nombre || "")}</span>${icono("graficas")}</button>
-        <a class="enlace-informe" href="${urlInforme(p.id)}" target="_blank" rel="noopener" title="Informe de la prueba (el mismo de Calibraciones)">📄 Informe</a></div>`).join("")}
+        <a class="enlace-informe" href="${urlInforme(p.id)}" target="_blank" rel="noopener" title="Informe de la prueba en PDF (el mismo de Calibraciones)">📄 PDF</a></div>`).join("")}
         ${pr.length > 6 ? `<span class="tenue">y ${fmt(pr.length - 6)} pruebas más en Calibraciones</span>` : ""}</div>`
       : '<p class="tenue">Todavía no tiene pruebas.</p>'}`;
   sec.querySelectorAll("[data-prueba]").forEach(b => b.onclick = () => abrirPrueba(b.dataset.prueba));
+  // Gráfica pequeña de la última prueba aprobada, dentro de la ficha; el clic abre la ventana grande con sus puntos.
+  const lienzo = $(".graf-mini-lienzo", sec);
+  if (lienzo) api("/api/calibraciones/prueba/" + encodeURIComponent(g.ultima_aprobada_id))
+    .then(d => { if (actual === t.tid) { lienzo.innerHTML = ""; return graficaPrueba(lienzo, d.muestras || [], true); } })
+    .catch(e => { lienzo.innerHTML = `<div class="tenue">${esc(e.message)}</div>`; });
 }
-// Informe de una prueba: el mismo de Calibraciones (/ct, informe común con la Estación), listo para imprimir o guardar en PDF.
-const urlInforme = id => "/ct/#/informe?prueba=" + encodeURIComponent(id);
+// Informe de una prueba: el PDF (el mismo de Calibraciones, archivado al aprobarla), en otra pestaña: no se sale de TRAZA.
+const urlInforme = id => "/ct/api/pruebas/" + encodeURIComponent(id) + "/informe.pdf";
 // Clase alcanzada: verde si es igual o mejor que la del sensor, rojo si es peor o fuera de clase (mismo criterio que el informe).
 const ORDEN_CLASE = ["AA", "A", "B", "C", "Estándar"];
 const chipClase = (alc, obj) => {
@@ -277,24 +284,29 @@ async function abrirPrueba(id) {
         ${(d.puntos || []).map(x => `<tr><td>${x.n}${x.sentido ? ` <span class="tenue">${esc(x.sentido)}</span>` : ""}</td><td>${num(x.consigna)} °C</td><td>${num(x.t_ref, 3)}</td><td>${num(x.t_sen, 3)}</td>
           <td><b>${num(x.error, 3)}</b></td><td>±${num(x.u_exp, 3)}</td><td>±${num(x.tolerancia, 3)}</td><td>${x.cumple ? '<span class="chip bien">cumple</span>' : '<span class="chip g-critica">no cumple</span>'}</td></tr>`).join("")}</tbody></table>
       ${p.observaciones ? `<p class="suave">Observaciones: ${esc(p.observaciones)}</p>` : ""}
-      <p><a class="boton" href="${urlInforme(p.id || id)}" target="_blank" rel="noopener">📄 Ver informe</a></p>`;
-    const muestras = d.muestras || [];
-    if (!muestras.length) { $("#graf-prueba", cuerpo).innerHTML = '<div class="vacio">La prueba no trae muestras.</div>'; return; }
-    const ec = await cargarEcharts(), oscuro = document.documentElement.dataset.tema === "oscuro";
-    const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-    const g = ec.init($("#graf-prueba", cuerpo), null, { renderer: "canvas" });
-    const serie = (k, nombre, color, extra = {}) => ({ name: nombre, type: "line", showSymbol: false, data: muestras.map(x => [x.t, x[k]]), lineStyle: { width: 2, color }, itemStyle: { color }, ...extra });
-    g.setOption({
-      backgroundColor: "transparent", animation: false, textStyle: { fontFamily: "Segoe UI, system-ui" },
-      tooltip: { trigger: "axis", valueFormatter: v => v == null ? "—" : (+v).toFixed(3) + " °C", backgroundColor: css("--panel"), borderColor: css("--linea"), textStyle: { color: css("--tinta") } },
-      legend: { top: 0, textStyle: { color: css("--tinta-2") } }, grid: { left: 50, right: 16, top: 34, bottom: 34 },
-      xAxis: { type: "value", name: "s", nameLocation: "end", axisLabel: { color: css("--tinta-3") }, axisLine: { lineStyle: { color: css("--linea-f") } }, splitLine: { show: false } },
-      yAxis: { type: "value", scale: true, name: "°C", axisLabel: { color: css("--tinta-3") }, splitLine: { lineStyle: { color: css("--linea"), type: "dashed" } } },
-      series: [serie("t_ref", "Referencia (pozo)", oscuro ? "#5fd3c2" : "#00766f"), serie("t_sen", "Sensor", oscuro ? "#ffb15c" : "#d0661a"),
-        serie("consigna", "Consigna", css("--tinta-3"), { lineStyle: { width: 1, type: "dashed", color: css("--tinta-3") } })],
-    });
-    new ResizeObserver(() => g.resize()).observe($("#graf-prueba", cuerpo));
+      <p><a class="boton" href="${urlInforme(p.id || id)}" target="_blank" rel="noopener">📄 Ver informe (PDF)</a></p>`;
+    await graficaPrueba($("#graf-prueba", cuerpo), d.muestras || []);
   } catch (e) { cuerpo.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
+}
+
+/* Gráfica de una prueba (referencia, sensor y consigna en el tiempo). mini = la de la ficha: sin ejes ni leyenda, solo la forma. */
+async function graficaPrueba(el, muestras, mini = false) {
+  if (!muestras.length) { el.innerHTML = '<div class="vacio">La prueba no trae muestras.</div>'; return; }
+  const ec = await cargarEcharts(), oscuro = document.documentElement.dataset.tema === "oscuro";
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const g = ec.init(el, null, { renderer: "canvas" });
+  const serie = (k, nombre, color, extra = {}) => ({ name: nombre, type: "line", showSymbol: false, data: muestras.map(x => [x.t, x[k]]), lineStyle: { width: mini ? 1.5 : 2, color }, itemStyle: { color }, ...extra });
+  g.setOption({
+    backgroundColor: "transparent", animation: false, textStyle: { fontFamily: "Segoe UI, system-ui" },
+    tooltip: mini ? { show: false } : { trigger: "axis", valueFormatter: v => v == null ? "—" : (+v).toFixed(3) + " °C", backgroundColor: css("--panel"), borderColor: css("--linea"), textStyle: { color: css("--tinta") } },
+    legend: mini ? { show: false } : { top: 0, textStyle: { color: css("--tinta-2") } },
+    grid: mini ? { left: 34, right: 8, top: 8, bottom: 18 } : { left: 50, right: 16, top: 34, bottom: 34 },
+    xAxis: { type: "value", name: mini ? "" : "s", nameLocation: "end", axisLabel: { show: !mini, color: css("--tinta-3") }, axisLine: { lineStyle: { color: css("--linea-f") } }, splitLine: { show: false } },
+    yAxis: { type: "value", scale: true, name: mini ? "" : "°C", axisLabel: { color: css("--tinta-3"), fontSize: mini ? 10 : 12 }, splitLine: { lineStyle: { color: css("--linea"), type: "dashed" } } },
+    series: [serie("t_ref", "Referencia (pozo)", oscuro ? "#5fd3c2" : "#00766f"), serie("t_sen", "Sensor", oscuro ? "#ffb15c" : "#d0661a"),
+      serie("consigna", "Consigna", css("--tinta-3"), { lineStyle: { width: 1, type: "dashed", color: css("--tinta-3") } })],
+  });
+  new ResizeObserver(() => g.resize()).observe(el);
 }
 const num = (v, d = 1) => v == null ? "—" : (+v).toLocaleString("es-CR", { minimumFractionDigits: d, maximumFractionDigits: d });
 

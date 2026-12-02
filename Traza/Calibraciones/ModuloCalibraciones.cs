@@ -474,6 +474,16 @@ g.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n) 
     ctx.Response.Headers.CacheControl = "private, max-age=86400";
     return Results.File((byte[])f["datos"]!, (string)f["mime"]!);
 });
+// Informe de una prueba en PDF, para verlo en el navegador (inline): lo usa TRAZA › Tags («Ver informe») sin pasar por Calibraciones.
+g.MapGet("/api/pruebas/{id}/informe.pdf", async (HttpContext ctx, string id) =>
+{
+    if (!U(ctx).Tecnico) return SoloTec();
+    (byte[] datos, string nombre)? z;
+    try { z = await archivero.PdfPrueba(id); } catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
+    if (z == null) return Err("No existe esa prueba.", 404);
+    ctx.Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(z.Value.nombre)}";
+    return Results.File(z.Value.datos, "application/pdf");
+});
 /* ================= Patrones de referencia y calibraciones del pozo ================= */
 // Patrones: los registra un técnico o admin con los datos del certificado (bitácora). ?serie= devuelve primero el certificado
 // vigente en ?fecha= (o hoy) y luego los demás de esa sonda, del más reciente al más antiguo.

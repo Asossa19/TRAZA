@@ -100,8 +100,16 @@ async function cargar(desdeArriba = true) {
         <td title="${esc(t.salud_texto || "")}">${chipSalud(t.salud)}${t.excepcion ? ' <span class="chip">excepción</span>' : ""}</td>
         <td class="cal-celda">${cal ? celdaCal(cal[t.tid]) : '<span class="tenue">…</span>'}</td>
         <td>${[t.central, t.unidad, t.sistema].map(x => esc(x || "—")).join(" · ")}<div class="desc">${esc(CLASIF[t.clasificacion] || t.clasificacion || "")}</div></td></tr>`).join("")}
-      </tbody></table>`;
+      </tbody></table>
+      ${paginas > 1 ? `<div class="paginador-pie">
+        <button class="boton-icono borde" type="button" data-ir="0" ${pagina === 0 ? "disabled" : ""} aria-label="Primera página">«</button>
+        <button class="boton-icono borde" type="button" data-ir="${pagina - 1}" ${pagina === 0 ? "disabled" : ""} aria-label="Página anterior">‹</button>
+        <span>Página <b>${pagina + 1}</b> de <b>${paginas}</b> <span class="tenue">· ${fmt(pagina * POR_PAGINA + 1)}–${fmt(Math.min(r.total, (pagina + 1) * POR_PAGINA))} de ${fmt(r.total)} tags</span></span>
+        <button class="boton-icono borde" type="button" data-ir="${pagina + 1}" ${pagina + 1 >= paginas ? "disabled" : ""} aria-label="Página siguiente">›</button>
+        <button class="boton-icono borde" type="button" data-ir="${paginas - 1}" ${pagina + 1 >= paginas ? "disabled" : ""} aria-label="Última página">»</button></div>` : ""}`;
     cont.querySelectorAll("tr.fila").forEach(tr => tr.onclick = () => abrirFicha(tr.dataset.tid));
+    // Paginador de abajo: lleva a esa página y sube al inicio de la lista.
+    cont.querySelectorAll(".paginador-pie [data-ir]").forEach(b => b.onclick = () => { pagina = +b.dataset.ir; cargar(); });
     if (desdeArriba) raiz.scrollIntoView({ block: "start" });
   } catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
 }

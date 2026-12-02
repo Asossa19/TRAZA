@@ -415,6 +415,19 @@ namespace GestorCT
             return (carpeta, archivos, d);
         }
 
+        /* Informe de UNA prueba en PDF (02-12-2026, para abrirlo desde TRAZA › Tags sin entrar a Calibraciones): el PDF archivado
+           si la prueba ya está aprobada y guardada; si no, se genera en el momento con la revisión vigente. */
+        public async Task<(byte[] datos, string nombre)?> PdfPrueba(string id)
+        {
+            if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
+            var p = db.Q(db.SqlPruebas.Replace(" r.nombre AS ronda_nombre,", " r.nombre AS ronda_nombre, r.central AS ronda_central,") + " WHERE p.id=@id", new { id }).FirstOrDefault();
+            if (p == null) return null;
+            var b = BaseDe(p);
+            var guardado = Abs(Path.Combine(CarpetaDe(p), b + ".pdf"));
+            var datos = File.Exists(guardado) ? await File.ReadAllBytesAsync(guardado) : await pdf.Convertir(HtmlPrueba(p, Crudo((string)p["id"]!)));
+            return (datos, b + ".pdf");
+        }
+
         /* Nombres de los adjuntos del correo (los mismos que dan PdfGeneral y Zip), para la vista previa antes de generarlos. */
         public static (string pdf, string zip) NombresAdjuntos(Dictionary<string, object?> ronda)
         {
