@@ -253,3 +253,7 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 /* La vista previa del correo no hereda los estilos de tablas del portal (bordes, rellenos, fondos): se ve como en Outlook */
 .correo-hoja table, .correo-hoja td, .correo-hoja th, .correo-hoja tr { border: 0; padding: 0; background: transparent; font-size: inherit; color: inherit; }
 .correo-hoja tr:hover td { background: transparent; }
+/* Inicio · tarjetas de rondas con acceso directo al informe general (02-12-2026) */
+.ronda-ini { display: flex; flex-direction: column; }
+.ronda-ini-acc { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--borde); }
+.ronda-ini-acc .btn-informe { margin-right: auto; }

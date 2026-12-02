@@ -126,18 +126,35 @@ const migas = (destino, etiqueta) => {
 
 /* ================= Inicio / tablero ================= */
 async function inicio(v) {
-  const d = await api('api/tablero');
+  const [d, todas] = await Promise.all([api('api/tablero'), YO.admin ? api('api/rondas?cerradas=true').catch(() => []) : Promise.resolve([])]);
   const t = d.totales;
+  // Rondas (02-12-2026): acceso directo al informe general de cada ronda desde Inicio. Se muestran las rondas abiertas
+  // (programadas, en curso, atrasadas) y la última cerrada de cada central; el resto está en Pruebas.
+  const abierta = r => r.estado !== 'cerrada';
+  const ultimaDe = {}; for (const r of [...todas].sort((a, b) => b.inicio.localeCompare(a.inicio))) if (!ultimaDe[r.central]) ultimaDe[r.central] = r;
+  const ultCerrada = {}; for (const r of [...todas].filter(x => !abierta(x)).sort((a, b) => b.inicio.localeCompare(a.inicio))) if (!ultCerrada[r.central]) ultCerrada[r.central] = r;
+  const ORD = { atrasada: 0, en_curso: 1, programada: 2, cerrada: 3 };
+  const rondasInicio = [...todas.filter(abierta), ...Object.values(ultCerrada)]
+    .sort((a, b) => (ORD[a.estado] ?? 9) - (ORD[b.estado] ?? 9) || b.inicio.localeCompare(a.inicio) || a.central.localeCompare(b.central));
+  const pendRonda = r => (r.n_por_aprobar ? ' ' + chip('recibida', `${r.n_por_aprobar} prueba${r.n_por_aprobar === 1 ? '' : 's'} por aprobar`) : '')
+    + (r.n_corr_por_aprobar ? ' ' + chip('recibida', `${r.n_corr_por_aprobar} correcci${r.n_corr_por_aprobar === 1 ? 'ón' : 'ones'} por aprobar`) : '');
+  const tarjetaRonda = r => `<div class="tarjeta ronda-ini">
+      <div class="fila"><b style="margin-right:auto;font-size:15px">${esc(r.nombre)}</b>${chip(r.estado, EST_RONDA[r.estado])}</div>
+      <div class="sub">${esc(r.central)} · ${fDia(r.inicio)} – ${fDia(r.fin)} · ${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div>
+      <div style="margin:8px 0">${avanceAprobado(r)}</div>
+      <div class="sub">${r.n_aprobadas} prueba${r.n_aprobadas === 1 ? '' : 's'} aprobada${r.n_aprobadas === 1 ? '' : 's'}${pendRonda(r)}</div>
+      <div class="ronda-ini-acc"><a class="btn-informe" href="#/ronda/${r.id}" title="Informe general de la ronda (PDF, correo, SharePoint)"><span aria-hidden="true">📄</span> Informe general</a>
+        <a href="#/pruebas?ronda_id=${r.id}">Pruebas</a><a href="#/tags?central=${esc(r.central)}&ronda=${r.id}">Tags</a></div></div>`;
   const filas = d.centrales.map(c => {
-    const r = c.ronda;
+    // Ronda de la central: la abierta si hay; si no, la última (cerrada). Clic → su informe general.
+    const r = (YO.admin ? (todas.find(x => x.central === c.central && abierta(x)) || ultimaDe[c.central]) : null) || c.ronda;
     return `<tr class="clic" data-ir="#/tags?central=${esc(c.central)}">
       <td><b>${esc(c.central)}</b></td><td class="num">${c.total}</td><td class="num">${c.con_sensor}</td>
       <td class="num">${c.al_dia}</td><td class="num">${c.por_vencer || ''}</td><td class="num">${c.vencido || ''}</td><td class="num">${c.sin_prueba}</td>
       ${YO.admin ? `<td class="num">${c.pendientes_aprobacion || ''}</td>` : ''}
-      <td>${r ? `${esc(r.nombre)} ${chip(r.estado, EST_RONDA[r.estado])}<div class="sub">${fDia(r.inicio)} – ${fDia(r.fin)}</div>` : '<span class="tenue">—</span>'}</td>
-      <td style="min-width:140px">${r ? avance(r) : ''}</td>
-      <td>${fDia(c.proximo_vencimiento)}</td>
-      ${YO.admin ? `<td><a href="#/informe?central=${esc(c.central)}" onclick="event.stopPropagation()">Informe</a></td>` : ''}</tr>`;
+      <td>${r ? `${YO.admin ? `<a href="#/ronda/${r.id}" onclick="event.stopPropagation()" title="Informe general de la ronda"><b>${esc(r.nombre)}</b></a>` : esc(r.nombre)} ${chip(r.estado, EST_RONDA[r.estado])}<div class="sub">${fDia(r.inicio)} – ${fDia(r.fin)}</div>` : '<span class="tenue">—</span>'}</td>
+      <td style="min-width:140px">${r ? (YO.admin ? avanceAprobado(r) : avance(r)) : ''}</td>
+      <td>${fDia(c.proximo_vencimiento)}</td></tr>`;
   }).join('');
   const corr = YO.admin ? await api('api/correcciones?pendientes=true').catch(() => []) : [];
   const porAprobar = YO.admin ? `<section class="tarjeta"><h3>Pruebas por aprobar (${d.por_aprobar.length})</h3>${tablaPruebas(d.por_aprobar, true)}</section>` : '';
@@ -162,12 +179,15 @@ async function inicio(v) {
       ${YO.admin ? `<div class="kpi warn"><b>${t.pendientes_aprobacion}</b><span>Por aprobar</span></div>` : ''}
     </div>
     ${avisoPozos(d.pozos)}
-    <section><h3>Rondas abiertas</h3><div class="rejilla">${misRondas}</div></section>
+    ${YO.admin
+      ? `<section><div class="cabecera-tarjeta"><h3>Rondas</h3><a href="#/pruebas" class="sub">Ver todas las rondas →</a></div>
+          <div class="rejilla">${rondasInicio.map(tarjetaRonda).join('') || '<div class="vacio">Todavía no hay rondas. Se crean en el Calendario.</div>'}</div></section>`
+      : `<section><h3>Rondas abiertas</h3><div class="rejilla">${misRondas}</div></section>`}
     ${corrAprobar}
     ${porAprobar}
     <section class="tarjeta"><h3>Por central</h3><div class="tabla-env"><table>
       <thead><tr><th>Central</th><th class="num">Tags</th><th class="num">Con sensor</th><th class="num">Al día</th><th class="num">Por vencer</th><th class="num">Vencidos</th>
-      <th class="num">Sin prueba</th>${YO.admin ? '<th class="num">Por aprobar</th>' : ''}<th>Ronda</th><th>Avance</th><th>Próx. vencimiento</th>${YO.admin ? '<th></th>' : ''}</tr></thead>
+      <th class="num">Sin prueba</th>${YO.admin ? '<th class="num">Por aprobar</th>' : ''}<th>${YO.admin ? 'Ronda (clic: informe general)' : 'Ronda'}</th><th>Avance</th><th>Próx. vencimiento</th></tr></thead>
       <tbody>${filas || '<tr><td colspan="12" class="vacio">Sin tags. ¿Ya se sincronizó con el Gestor de Tags?</td></tr>'}</tbody></table></div></section>
     ${d.mis_pruebas.length ? `<section class="tarjeta"><h3>Mis pruebas recientes</h3>${tablaPruebas(d.mis_pruebas)}</section>` : ''}`;
   clicFilas(v);
