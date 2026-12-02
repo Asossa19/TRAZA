@@ -545,3 +545,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | `detener.ps1 -Que traza` (PID 51576), `publicar.ps1` (commit `a49c164`) y `arrancar.ps1` → **TRAZA PID 28764**. `/ct` sirve `app.js?v=46` |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `90b929e` y arrancar.
+## Corrección · el correo ignoraba el mensaje editado · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | La ventana de correo enviaba el texto como `mensajeHtml`; el servidor (JSON snake_case) espera `mensaje_html`, así que lo recibía vacío y usaba el mensaje por defecto. Ahora envía `mensaje_html` (Enviar y Abrir en Outlook). Commit `74dcd3c` |
+| 1 | Solo cambia el navegador: se copiaron `app.js` e `index.html` a `publicar\ct\wwwroot` sin reiniciar TRAZA (PID 28764). `/ct` sirve `app.js?v=47` con el cambio |
+
+**Vuelta atrás:** volver a copiar `app.js` e `index.html` del commit `a49c164`.
