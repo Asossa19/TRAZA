@@ -483,3 +483,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | La Estación 5081 no estaba corriendo (su tarea terminó con 0xC000013A: se cerró su ventana); levantada con su tarea → PID 47588 |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `7910499` y arrancar.
+## Publicación · correo del informe general: ventana tipo Outlook y plantilla «enviado por TRAZA» · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | «Enviar por correo» abre en TRAZA una ventana tipo Outlook (Para, CC, Asunto, adjuntos, barra de formato y vista previa del correo con el mensaje editable) y envía con Outlook 2016 en segundo plano, sin abrir ventanas, desde la cuenta del usuario; «Abrir en Outlook» lo deja como borrador. Plantilla profesional del servidor (franja TRAZA, ronda, indicadores, adjuntos, pie «enviado por TRAZA en nombre de …»), asunto con [TRAZA]. Commits `e7ed771` y `010ff2e` |
+| 1 | Probado en el portal 5072: correo de prueba enviado a la cuenta del responsable y recibido; vista previa revisada |
+| 2 | `detener.ps1 -Que traza` (PID 50064), `publicar.ps1` (commit `010ff2e`) y `arrancar.ps1` → **TRAZA PID 49972**. `/ct` sirve `app.js?v=44`, `estilos.css?v=22`; `/api/rondas/1/correo/vista` responde |
+| 3 | La Estación 5081 volvió a terminar con 0xC000013A (ventana cerrada) después de levantarla a las 07:19; levantada otra vez con su tarea |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `d87b14f` y arrancar.
