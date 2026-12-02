@@ -730,7 +730,7 @@ g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =
 // la plantilla (franja TRAZA, ronda, indicadores, adjuntos y pie «enviado por TRAZA en nombre de…»), genera el PDF del informe
 // general y/o el .zip y los ENVÍA con el Outlook de esta PC en segundo plano, desde la cuenta del usuario.
 // Solo desde la PC donde corre TRAZA (el Outlook es el de esa PC). Sin destinatarios, abre el borrador en Outlook.
-const string MensajeCorreo = "<p style=\"margin:0 0 8px\">Buenas,</p><p style=\"margin:0 0 8px\">Les comparto el informe general de la ronda, con el resumen de resultados y el detalle de cada sensor calibrado.</p><p style=\"margin:0 0 8px\">Quedo atento a cualquier consulta.</p><p style=\"margin:0 0 8px\">Saludos cordiales,</p>";
+const string MensajeCorreo = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se adjunta el informe general de la ronda, generado a partir de las pruebas de calibración aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">El archivo comprimido contiene, además, el informe en PDF y el libro de Excel de cada prueba aprobada, con sus datos, puntos y muestras.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p>";   // mensaje de sistema (02-12-2026): sin saludo personal ni firma; el pie ya dice «enviado por TRAZA en nombre de …»
 g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? pdf, bool? zip) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
@@ -738,7 +738,7 @@ g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? 
     var (asunto, html, adjuntos) = CorreoOutlook.ArmarRonda(d, pdf != false, zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre);
     html = html.Replace("src=\"cid:", "src=\"comun/");   // logos incrustados: en la vista previa se sirven por /comun
     var k = html.IndexOf(CorreoOutlook.Marca);
-    return Results.Json(new { asunto, antes = html[..k], despues = html[(k + CorreoOutlook.Marca.Length)..], mensaje = MensajeCorreo + $"<p style=\"margin:0 0 8px\"><b>{WebUtility.HtmlEncode(u.Nombre ?? u.Cuenta)}</b></p>", adjuntos,
+    return Results.Json(new { asunto, antes = html[..k], despues = html[(k + CorreoOutlook.Marca.Length)..], mensaje = MensajeCorreo, adjuntos,
         local = ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });
 });
 g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, CorreoDto c) =>
