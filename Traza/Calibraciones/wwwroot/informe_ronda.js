@@ -170,7 +170,8 @@
   }
 
   const CSS = `
-  .irn{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:12.5px/1.4 "Segoe UI",system-ui,sans-serif;padding:20px 24px;border-radius:8px;max-width:1100px;margin:0 auto;color-scheme:light}
+  .irn{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:12.5px/1.4 "Segoe UI",system-ui,sans-serif;padding:20px 24px;border-radius:8px;max-width:1100px;margin:0 auto;color-scheme:light;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .irn *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .irn *{box-sizing:border-box}.irn h1{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--verde);margin:8px 0 2px}
   .irn h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--verde);margin:14px 0 6px;font-weight:700;border-left:3px solid var(--azul);padding-left:7px}
   .irn-titulo{font-size:20px;font-weight:700}.irn-sub{color:#666;font-size:11px}.irn-mono{font-family:Consolas,monospace}

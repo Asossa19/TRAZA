@@ -362,7 +362,8 @@
   }
 
   const CSS = `
-  .ict{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:12.5px/1.4 "Segoe UI",system-ui,sans-serif;padding:16px 20px;border-radius:8px;max-width:1000px;margin:0 auto;color-scheme:light}
+  .ict{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:12.5px/1.4 "Segoe UI",system-ui,sans-serif;padding:16px 20px;border-radius:8px;max-width:1000px;margin:0 auto;color-scheme:light;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .ict *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .ict *{box-sizing:border-box}.ict h3{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#1f3b2f;margin:0 0 5px;font-weight:700;padding-bottom:3px;border-bottom:1px solid #d9e2dd}
   /* Secciones numeradas (1. Datos de la prueba, 2. Resumen…): contador automático; la vista compacta no se numera */
   .ict{counter-reset:ict-sec}.ict:not(.ict-mini) h3{counter-increment:ict-sec}.ict:not(.ict-mini) h3::before{content:counter(ict-sec) ". ";color:var(--verde)}

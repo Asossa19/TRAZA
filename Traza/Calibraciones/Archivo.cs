@@ -308,6 +308,19 @@ namespace GestorCT
             return (ms.ToArray(), carpeta + ".zip");
         }
 
+        /* Solo el informe general de una ronda, en PDF y al día, con nombre propio: «Informe general de ronda CHOCO2 2026-S2.pdf». */
+        public async Task<(byte[] datos, string nombre)?> PdfGeneral(long id, Dictionary<string, object?>? firma = null)
+        {
+            if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
+            var d = db.InformeRonda(cfg, id);
+            if (d == null) return null;
+            if (firma != null) d["firma"] = firma;
+            var r = (Dictionary<string, object?>)d["ronda"]!;
+            string nom = (string)r["nombre"]!, cen = (string?)r["central"] ?? "";
+            var nombre = Seg("Informe general de ronda " + (nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} {nom}"), "Informe general de ronda") + ".pdf";
+            return (await pdf.Convertir(HtmlRonda(d, null, "pdf")), nombre);
+        }
+
         /* modo: "archivo" (copia en el servidor: enlaces a cada prueba) · "pdf" (sin enlaces: en un PDF no funcionarían). */
         public string HtmlRonda(Dictionary<string, object?> d, string? huella = null, string modo = "archivo")
         {

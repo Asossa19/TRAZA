@@ -164,8 +164,10 @@ button.icono { padding: 2px 8px; line-height: 1.4; }
 @media print {
   .barra, .no-imprimir, .migas, #toast { display: none !important; }
   body { background: #fff; } main { padding: 0; max-width: none; }
-  .informe { border: 0; padding: 0; }
-  @page { size: A4; margin: 14mm; }
+  .informe, .informe-ct { border: 0; padding: 0; border-radius: 0; overflow: visible; }
+  /* Los informes llevan colores de fondo (barras, recuadros, leyendas): que el navegador los imprima */
+  .informe-ct, .informe-ct * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: A4; margin: 12mm; }
 }
 @media (max-width: 700px) { main { padding: 12px 16px 40px; } .barra { padding: 10px 16px; } .cal > div { min-height: 60px; font-size: 11px; } }
 /* Ficha del tag: encabezado de tarjeta con acción a la derecha (p. ej. "Última prueba · Ver informe") */

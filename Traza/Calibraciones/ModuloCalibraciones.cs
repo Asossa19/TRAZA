@@ -718,6 +718,14 @@ g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
     d["archivos"] = archivero.Lista((string)d["carpeta"]!);
     return Results.Json(d);
 });
+// Solo el informe general en PDF (al día, firmado por quien lo descarga), con el nombre de la ronda.
+g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    (byte[] datos, string nombre)? z;
+    try { z = await archivero.PdfGeneral(id, FirmaDe(u)); } catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
+    return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/pdf", z.Value.nombre);
+});
 // Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
 g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
 {
