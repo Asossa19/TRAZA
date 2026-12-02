@@ -2,7 +2,7 @@
    al cerrar la ronda (datos\reportes\<central>\<ronda>\Informe general de la ronda.html): los dos se ven igual.
    SOLO pruebas APROBADAS por el ingeniero: las realizadas que esperan revisión, las rechazadas y las descartadas no aparecen.
    Estructura (2.0, 01-12-2026): primera página = parámetros de la ronda, indicadores y resultados por tag (con la firma);
-   páginas siguientes = una ficha por sensor, tres por página, con sus gráficas pequeñas (de comun/informe.js) y sus puntos.
+   páginas siguientes = una ficha por sensor, dos por página, con sus gráficas pequeñas (de comun/informe.js) y sus puntos.
    Uso: GestorCTInformeRonda.html(datos de /api/rondas/<id>/informe, { logo, enlace: prueba => url o null })            */
 (function () {
   'use strict';
@@ -57,15 +57,16 @@
     const nPruebas = s.pruebas_aprobadas ?? ps.length;
 
     // ---- Resultados por tag (página 1) ----
-    const filas = lista.map(t => {
+    // Los tags sin prueba aprobada no ocupan una fila cada uno: van juntos, en un bloque compacto debajo de la tabla.
+    const sinPrueba = lista.filter(t => !(porTag.get(t.tid) || []).length);
+    const filas = lista.filter(t => (porTag.get(t.tid) || []).length).map(t => {
       const pp = porTag.get(t.tid) || [];
       const celTag = n => `<td rowspan="${n}" class="irn-tag"><b class="irn-mono">${esc(t.tag)}</b>${t.descripcion ? `<div class="irn-sub">${esc(t.descripcion)}</div>` : ''}</td>`;
-      if (!pp.length) return `<tr class="irn-falta">${celTag(1)}<td colspan="6"><span class="irn-sub">Sin prueba aprobada en esta ronda</span></td></tr>`;
       return pp.map((p, i) => {
         const [rt, rc] = RES[p.resultado] || [p.resultado || '—', ''];
         const url = enlace(p);
         return `<tr>${i === 0 ? celTag(pp.length) : ''}
-          <td>${url ? `<a href="${esc(url)}">${dia(p.inicio)}</a>` : dia(p.inicio)}<div class="irn-sub">${esc(TIPO[p.tipo] || p.tipo)}${p.momento ? ' · ' + esc(MOMENTO[p.momento] || p.momento) : ''}</div>
+          <td>${url ? `<a href="${esc(url)}">${dia(p.inicio)}</a>` : dia(p.inicio)} <span class="irn-sub">· ${esc(TIPO[p.tipo] || p.tipo)}${p.momento ? ' · ' + esc(MOMENTO[p.momento] || p.momento) : ''}</span>
             ${+p.simulada ? chip('Simulada', 'sim') : ''}${+p.fuera_ronda ? chip('Fuera de ronda', 'warn') : ''}</td>
           <td class="irn-clase">${esc(p.clase_objetivo || '—')}</td>
           <td class="irn-clase">${claseChip(p.clase_alcanzada, p.clase_objetivo)}</td>
@@ -74,9 +75,9 @@
       }).join('');
     }).join('');
 
-    // ---- Fichas por sensor (páginas siguientes), de tres en tres ----
+    // ---- Fichas por sensor (páginas siguientes), de dos en dos: llenan la hoja y nunca queda una sola por la nota del pie ----
     const fichas = lista.flatMap(t => (porTag.get(t.tid) || []).map(p => ficha(p, t, G, enlace)));
-    const hojas = []; for (let i = 0; i < fichas.length; i += 3) hojas.push(fichas.slice(i, i + 3));
+    const hojas = []; for (let i = 0; i < fichas.length; i += 2) hojas.push(fichas.slice(i, i + 2));
 
     return `<div class="irn">
       <section class="irn-pag1">
@@ -125,21 +126,24 @@
       <h3>3. Resultados por tag</h3>
       <table class="irn-tabla"><thead><tr><th>Tag</th><th>Prueba</th><th title="Clase del sensor (la que se exige en la prueba)">Clase del sensor</th>
         <th title="Peor clase que alcanzó la prueba en sus puntos">Clase alcanzada</th><th>Resultado</th><th>|Error| máx. (°C)</th><th>U máx. k=2 (°C)</th></tr></thead>
-        <tbody>${filas || '<tr><td colspan="7" class="irn-sub">La ronda no tiene tags.</td></tr>'}</tbody></table>
-      <div class="irn-nota">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|). Estándar (menos exigente que C) ±(1,0 + 0,015·|t|).
-        «Clase alcanzada» es la peor de los puntos de la prueba. El detalle de cada sensor está en las páginas siguientes.</div>
+        <tbody>${filas || `<tr><td colspan="7" class="irn-sub">${lista.length ? 'Todavía no hay pruebas aprobadas en esta ronda.' : 'La ronda no tiene tags.'}</td></tr>`}</tbody></table>
+      ${sinPrueba.length ? `<div class="irn-faltan"><b>Sin prueba aprobada (${sinPrueba.length}):</b>
+        <div class="irn-faltan-lista">${sinPrueba.map(t => `<span class="irn-mono" title="${esc(t.descripcion || '')}">${esc(t.tag)}</span>`).join('')}</div></div>` : ''}
       ${noAplican.length ? `<h3>Tags que no se calibran (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
-      <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
+      <!-- Cierre: la nota a la izquierda y la firma a la derecha, juntas (así la firma cabe en la primera página) -->
+      <div class="irn-cierre">
+  <div class="irn-nota">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|). Estándar (menos exigente que C) ±(1,0 + 0,015·|t|).
+        «Clase alcanzada» es la peor de los puntos de la prueba. El detalle de cada sensor está en las páginas siguientes.
+        <span class="irn-letra">Incertidumbre expandida con k = 2 (GUM, JCGM 100). Cada prueba aprobada queda registrada en el Gestor CT con usuario, fecha y huella SHA-256 de los datos; su informe completo está en la carpeta de la ronda.</span></div>
+  <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
         <div>${d.firma && d.firma.nombre ? esc(d.firma.nombre) : 'Nombre: ______________________________'}</div>
-        <div class="irn-sub">Fecha: ${dia((d.firma && d.firma.fecha) || d.generado)}</div></div></div>
-      </section>
+        <div class="irn-sub">Fecha: ${dia((d.firma && d.firma.fecha) || d.generado)}</div></div></div></div>      </section>
 
       ${hojas.length ? hojas.map((h, i) => `<section class="irn-hoja">
         ${i === 0 ? `<h3>4. Detalle por sensor</h3><div class="irn-ley-graf"><span><i class="l-bloque"></i>Bloque</span><span><i class="l-ref"></i>Referencia (CH1)</span><span><i class="l-sen"></i>Sensor (CH2)</span>
           <span><i class="l-tol"></i>Tolerancia de la clase del sensor</span><span><i class="l-ven"></i>Registro de cada punto</span><span class="irn-sub">Eje horizontal: tiempo desde el inicio (min:s)</span></div>` : ''}
         ${h.join('')}</section>`).join('') : ''}
-      <div class="irn-pie">Gestor de Calibraciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).
-        Cada prueba aprobada queda registrada con usuario, fecha y huella SHA-256 de los datos; su informe completo está en la carpeta de la ronda.</div>
+
     </div>`;
   }
 
@@ -148,7 +152,7 @@
     const [rt, rc] = RES[p.resultado] || [p.resultado || '—', ''];
     const url = enlace(p);
     const pts = p.puntos || [];
-    const o = { W: 560, H: 195, nx: 5, ny: 4 };
+    const o = { W: 560, H: 350, nx: 5, ny: 5 };
     const graf = G && G.graficas && (p.muestras || []).length > 1
       ? `<div class="irn-graf"><div><div class="irn-graf-tit">Temperaturas</div>${G.graficas.tiempo(p, o)}</div><div><div class="irn-graf-tit">Error del sensor (CH2 − CH1)</div>${G.graficas.error(p, o)}</div></div>`
       : '<div class="irn-sub">Sin muestras para graficar.</div>';
@@ -173,19 +177,19 @@
   .irn{--verde:#007F3D;--azul:#005CAA;background:#fff;color:#111;font:12.5px/1.4 "Segoe UI",system-ui,sans-serif;padding:20px 24px;border-radius:8px;max-width:1100px;margin:0 auto;color-scheme:light;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .irn *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .irn *{box-sizing:border-box}.irn h1{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--verde);margin:8px 0 2px}
-  .irn h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--verde);margin:14px 0 6px;font-weight:700;border-left:3px solid var(--azul);padding-left:7px}
+  .irn h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--verde);margin:11px 0 5px;font-weight:700;border-left:3px solid var(--azul);padding-left:7px}
   .irn-titulo{font-size:20px;font-weight:700}.irn-sub{color:#666;font-size:11px}.irn-mono{font-family:Consolas,monospace}
   .irn-cab{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.irn-der{text-align:right}.irn-logo{height:42px;width:auto;display:block}
   .irn-franja{display:flex;height:5px;border-radius:3px;overflow:hidden;margin:8px 0}.irn-franja i{flex:3;background:var(--verde)}.irn-franja i+i{flex:1;background:var(--azul)}
   .irn-aviso{background:#f3f7f5;border:1px solid #d7e6dd;border-radius:6px;padding:5px 10px;font-size:11.5px;margin-bottom:4px}
-  .irn-param{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;border:1px solid #e1e5e9;border-radius:6px;padding:8px 12px;background:#fbfcfc}
-  .irn-param dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:0}.irn-param dt{color:#666}.irn-param dd{margin:0}
-  .irn-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.irn-kpis div{border:1px solid #e2e2e2;border-radius:6px;padding:5px 8px;text-align:center}
-  .irn-kpis b{display:block;font-size:19px}.irn-kpis span{font-size:10px;color:#666;text-transform:uppercase;letter-spacing:.03em}
+  .irn-param{display:grid;grid-template-columns:1fr 1fr;gap:2px 24px;border:1px solid #e1e5e9;border-radius:6px;padding:5px 12px;background:#fbfcfc}
+  .irn-param dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 12px;margin:0}.irn-param dt{color:#666}.irn-param dd{margin:0}
+  .irn-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.irn-kpis div{border:1px solid #e2e2e2;border-radius:6px;padding:3px 6px;text-align:center}
+  .irn-kpis b{display:block;font-size:17px;line-height:1.2}.irn-kpis span{font-size:10px;color:#666;text-transform:uppercase;letter-spacing:.03em}
   .irn-kpis .ok{background:#e9f7ef;border-color:#9fd8b6}.irn-kpis .ok b{color:#16834a}.irn-kpis .warn{background:#fdf6e7;border-color:#f0d49a}.irn-kpis .warn b{color:#a86400}
   .irn-kpis .err{background:#fdecea;border-color:#f1a9a3}.irn-kpis .err b{color:#c0322f}
-  .irn-barra{height:7px;background:#eee;border-radius:4px;overflow:hidden;margin:7px 0 6px}.irn-barra i{display:block;height:100%;background:#16834a}
-  .irn-kpis2{display:grid;grid-template-columns:1fr 1fr 2fr;gap:8px}.irn-kpis2>div{border:1px solid #e2e2e2;border-radius:6px;padding:5px 10px}
+  .irn-barra{height:6px;background:#eee;border-radius:4px;overflow:hidden;margin:5px 0 5px}.irn-barra i{display:block;height:100%;background:#16834a}
+  .irn-kpis2{display:grid;grid-template-columns:1fr 1fr 2fr;gap:8px}.irn-kpis2>div{border:1px solid #e2e2e2;border-radius:6px;padding:3px 10px}
   .irn-kpis2 span{display:block;font-size:10px;color:#666;text-transform:uppercase;letter-spacing:.03em}.irn-kpis2 b{font-size:15px}
   .irn-dist-barra{display:flex;height:12px;border-radius:3px;overflow:hidden;margin:4px 0 3px;gap:1px}.irn-dist-ley{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11px}
   .irn-dist-ley i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}.irn-dist-ley b{font-size:11px}
@@ -195,13 +199,16 @@
   .irn-tabla th{font-size:9.5px;text-transform:uppercase;color:#333!important;font-weight:700;background:#eef3f0!important}
   .irn-tabla td{background:#fff;color:#111}.irn-falta td{background:#fffaf0!important}.irn-num{text-align:right!important;font-variant-numeric:tabular-nums}
   .irn-clase{text-align:center!important;font-weight:600}
-  .irn-nota{font-size:10px;color:#666;margin-top:5px}
+  .irn-faltan{margin-top:6px;padding:5px 9px;border:1px solid #f0e2bf;background:#fffaf0;border-radius:6px;font-size:11px;break-inside:avoid}
+  .irn-faltan-lista{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px 12px;margin-top:3px;font-size:10px;color:#444}
+  .irn-nota{font-size:10px;color:#666;margin-top:5px}.irn-letra{font-size:9px;color:#888}
   .irn-tag{border-right:1px solid #eee}
   .irn-chip{display:inline-block;padding:0 7px;border-radius:999px;font-size:10.5px;border:1px solid #ccc;color:#333;background:#fff;margin:1px 2px 1px 0}
   .irn-chip.ok{background:#e5f5ec;color:#16834a;border-color:transparent}.irn-chip.err{background:#fce9e8;color:#c0322f;border-color:transparent}
   .irn-chip.warn{background:#fdf1dc;color:#a86400;border-color:transparent}.irn-chip.sim{background:#efe7ff;color:#5b21b6;border-color:transparent}
-  .irn a{color:var(--azul)}.irn-firmas{display:flex;gap:60px;margin-top:18px;break-inside:avoid}
-  .irn-firma{width:min(380px,100%);padding-top:40px}.irn-firma-linea{border-top:1px solid #333;margin:0 0 6px}
+  .irn a{color:var(--azul)}.irn-firmas{display:flex;gap:60px;break-inside:avoid}
+  .irn-cierre{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:end;margin-top:6px;break-inside:avoid}.irn-cierre .irn-nota{margin-top:0}
+  .irn-firma{width:min(380px,100%);padding-top:70px}.irn-firma-linea{border-top:1px solid #333;margin:0 0 6px}
   .irn-pie{margin-top:16px;border-top:2px solid var(--verde);padding-top:6px;font-size:10px;color:#666}
   /* Fichas por sensor */
   .irn-hoja{margin-top:16px}
@@ -221,5 +228,5 @@
     if (puestos || typeof document === 'undefined' || !document.head) return;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st); puestos = true;
   }
-  window.GestorCTInformeRonda = { html, version: '2.1' };
+  window.GestorCTInformeRonda = { html, version: '2.2' };
 })();
