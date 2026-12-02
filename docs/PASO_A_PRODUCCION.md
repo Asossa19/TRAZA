@@ -595,3 +595,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | `detener.ps1 -Que traza` (PID 51928), `publicar.ps1` (commit `00b495f`) y `arrancar.ps1` → **TRAZA PID 24916**. El PDF de la prueba de CHOCO2_U1_CEG_TEMP_ACEITE responde (437 KB); `/app/vistas/tags.js` trae el paginador |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `949df63` y arrancar.
+## Publicación · ficha de TRAZA: solo la prueba vigente y gráfica de error · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | La sección Calibración de la ficha muestra solo la prueba vigente (la más reciente aprobada) con un único «Ver informe (PDF)»; se quita la lista de todas las pruebas (avisa si hay una más nueva por aprobar). Gráfica nueva del error (sensor − referencia) con la banda de tolerancia de la clase del sensor, en la ficha y en la ventana grande. Commit `d9e2682` |
+| 1 | Solo navegador: se copiaron `web\app\ficha.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 24916); `/app/ficha.js` y `/app/traza.css` ya sirven la versión nueva |
+
+**Vuelta atrás:** volver a copiar esos dos archivos del commit `00b495f`.
