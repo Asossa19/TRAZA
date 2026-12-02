@@ -282,6 +282,72 @@ namespace GestorCT
            existe; si no, se genera. El informe general se genera siempre (al día). ---- */
         public async Task<(byte[] datos, string nombre)?> Zip(long id, Dictionary<string, object?>? firma = null)
         {
+            var x = await Archivos(id, firma);
+            if (x == null) return null;
+            var (carpeta, archivos, _) = x.Value;
+            using var ms = new MemoryStream();
+            using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+                foreach (var (nombre, datos) in archivos)
+                {
+                    var e = zip.CreateEntry(carpeta + "/" + nombre, CompressionLevel.Optimal);
+                    using var s = e.Open(); s.Write(datos, 0, datos.Length);
+                }
+            return (ms.ToArray(), carpeta + ".zip");
+        }
+
+        /* ---- SharePoint (02-12-2026): los documentos de la ronda se guardan en la carpeta de SharePoint de la unidad
+           (DIPE › Documentos compartidos › TRAZA) y el correo lleva ENLACES en vez de adjuntos: una sola copia, central.
+           Hoy se escribe en la carpeta que OneDrive sincroniza en esta PC (GestorCT:SharePointCarpeta) y OneDrive la sube;
+           en el servidor se cambiará por Microsoft Graph (permiso Sites.Selected de TI) con las mismas rutas y enlaces.
+           Estructura: TRAZA/Calibraciones/<central>/<ronda>/<informe general>.pdf y …/Pruebas/<prueba>.pdf|.xlsx ---- */
+        public bool SharePointListo => !string.IsNullOrWhiteSpace(cfg.SharePointCarpeta) && !string.IsNullOrWhiteSpace(cfg.SharePointUrl) && Directory.Exists(cfg.SharePointCarpeta);
+
+        /* Ruta relativa (segmentos) de la carpeta de una ronda dentro de TRAZA/, y los enlaces web a esa carpeta y al informe general. */
+        public static string[] SegmentosRonda(Dictionary<string, object?> ronda)
+        {
+            string nom = (string)ronda["nombre"]!, cen = (string?)ronda["central"] ?? "";
+            return ["Calibraciones", Seg(cen, "Sin central"), Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda")];
+        }
+        /* SharePointUrl es la carpeta TRAZA (…/sites/DIPE/Shared Documents/TRAZA). La carpeta se abre con la vista de la biblioteca
+           (…/Shared Documents/Forms/AllItems.aspx?id=<ruta>), igual que el enlace que da SharePoint; el PDF, con su dirección directa. */
+        public (string carpeta, string informe) EnlacesSharePoint(Dictionary<string, object?> ronda)
+        {
+            var u = new Uri(cfg.SharePointUrl.TrimEnd('/'));
+            var ruta = Uri.UnescapeDataString(u.AbsolutePath).TrimEnd('/');          // /sites/DIPE/Shared Documents/TRAZA
+            var biblioteca = ruta[..ruta.LastIndexOf('/')];                           // /sites/DIPE/Shared Documents
+            var carpeta = ruta + "/" + string.Join("/", SegmentosRonda(ronda));
+            static string Esc(string r) => string.Join("/", r.Split('/').Select(Uri.EscapeDataString));
+            var raiz = u.GetLeftPart(UriPartial.Authority);
+            return ($"{raiz}{Esc(biblioteca)}/Forms/AllItems.aspx?id={Uri.EscapeDataString(carpeta)}",
+                $"{raiz}{Esc(carpeta)}/{Uri.EscapeDataString(NombresAdjuntos(ronda).pdf)}");
+        }
+
+        /* Guarda (o actualiza) en la carpeta de SharePoint el informe general y el PDF y el Excel de cada prueba aprobada.
+           Devuelve los enlaces y cuántos archivos se escribieron. */
+        public async Task<(string carpeta, string informe, int archivos)?> PublicarSharePoint(long id, Dictionary<string, object?>? firma)
+        {
+            if (!SharePointListo) throw new InvalidOperationException("La carpeta de SharePoint no está configurada o no existe en esta PC (GestorCT:SharePointCarpeta). Sincronice la carpeta TRAZA de DIPE con OneDrive.");
+            var x = await Archivos(id, firma);
+            if (x == null) return null;
+            var (_, archivos, d) = x.Value;
+            var r = (Dictionary<string, object?>)d["ronda"]!;
+            var dir = Path.Combine([cfg.SharePointCarpeta, .. SegmentosRonda(r)]);
+            var pruebas = Path.Combine(dir, "Pruebas");
+            Directory.CreateDirectory(pruebas);
+            var n = 0;
+            foreach (var (nombre, datos) in archivos)
+            {
+                var destino = nombre == NombreGeneralPdf ? Path.Combine(dir, NombresAdjuntos(r).pdf) : Path.Combine(pruebas, nombre);
+                // Solo se reescribe si cambió (OneDrive no vuelve a subir lo que ya está igual).
+                if (File.Exists(destino) && new FileInfo(destino).Length == datos.Length && (await File.ReadAllBytesAsync(destino)).AsSpan().SequenceEqual(datos)) continue;
+                await File.WriteAllBytesAsync(destino, datos); n++;
+            }
+            var (c, i) = EnlacesSharePoint(r);
+            return (c, i, n);
+        }
+
+        async Task<(string carpeta, List<(string nombre, byte[] datos)> archivos, Dictionary<string, object?> d)?> Archivos(long id, Dictionary<string, object?>? firma)
+        {
             if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
             var d = db.InformeRonda(cfg, id);
             if (d == null) return null;
@@ -310,14 +376,7 @@ namespace GestorCT
                 })));
             }
             archivos.Insert(0, (NombreGeneralPdf, await pdf.Convertir(HtmlRonda(d, null, "pdf"))));
-            using var ms = new MemoryStream();
-            using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
-                foreach (var (nombre, datos) in archivos)
-                {
-                    var e = zip.CreateEntry(carpeta + "/" + nombre, CompressionLevel.Optimal);
-                    using var s = e.Open(); s.Write(datos, 0, datos.Length);
-                }
-            return (ms.ToArray(), carpeta + ".zip");
+            return (carpeta, archivos, d);
         }
 
         /* Nombres de los adjuntos del correo (los mismos que dan PdfGeneral y Zip), para la vista previa antes de generarlos. */

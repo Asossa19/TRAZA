@@ -239,7 +239,8 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 .correo-fila input[type=text]:focus { outline: 2px solid var(--acento, #3b82f6); outline-offset: -2px; }
 .correo-adjs > div { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
 .correo-ficha { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--borde); border-radius: 6px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; margin: 0; }
-.correo-ficha:has(input:not(:checked)) { opacity: .45; text-decoration: line-through; }
+.correo-ficha:has(input[type="checkbox"]:not(:checked)) { opacity: .45; text-decoration: line-through; }
+.correo-ficha:has(input[type="radio"]:checked) { border-color: var(--acento, #007F3D); background: rgba(0,127,61,.08); }
 .correo-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 10px 0 6px; }
 .correo-barra button { padding: 4px 10px; font-size: 12.5px; min-width: 34px; }
 .correo-barra .sep { width: 1px; height: 20px; background: var(--borde); margin: 0 4px; }

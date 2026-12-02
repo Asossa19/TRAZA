@@ -28,7 +28,7 @@ namespace GestorCT
            Deja la marca <!--MENSAJE--> donde va el mensaje de la persona: la vista previa de TRAZA la parte ahí y pone el editor.
            Encabezado (02-12-2026): logo de TRAZA (el mismo del portal) a la izquierda y el de Coopelesca Electricidad a la derecha. */
         public static string Plantilla(string ronda, string central, string periodo, string estado, Dictionary<string, object?> resumen,
-            IReadOnlyList<FilaTag> filas, int sinPrueba, IReadOnlyList<string> adjuntos, string remitente, DateTime emitido)
+            IReadOnlyList<FilaTag> filas, int sinPrueba, IReadOnlyList<string> adjuntos, string remitente, DateTime emitido, (string Carpeta, string Informe)? enlaces = null)
         {
             static string H(object? v) => System.Net.WebUtility.HtmlEncode(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "");
             static int N(object? v) => v == null ? 0 : Convert.ToInt32(v);
@@ -55,8 +55,14 @@ namespace GestorCT
                 $@"<td align=""center"" style=""{td}"">{ChipRes(f.Resultado)}</td><td align=""right"" style=""{td};white-space:nowrap"">{(f.ErrorMax is double e ? e.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : "—")}</td></tr>"));
             var tabla = filas.Count == 0 ? $@"<div style=""font:12.5px {F};color:#6b7480"">Todavía no hay pruebas aprobadas en esta ronda.</div>" :
                 $@"<table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border:1px solid #e1e5e9;border-collapse:collapse""><tr><td style=""{th}"">Tag</td><td style=""{th}"">Prueba</td><td align=""center"" style=""{th}"">Clase del sensor</td><td align=""center"" style=""{th}"">Clase alcanzada</td><td align=""center"" style=""{th}"">Resultado</td><td align=""right"" style=""{th}"">|Error| máx. (°C)</td></tr>{cuerpoTabla}</table>";
-            var faltan = sinPrueba > 0 ? $@"<div style=""font:11.5px {F};color:#6b7480;margin-top:6px"">{sinPrueba} {(sinPrueba == 1 ? "tag sigue" : "tags siguen")} sin prueba aprobada; el detalle está en el informe adjunto.</div>" : "";
+            var faltan = sinPrueba > 0 ? $@"<div style=""font:11.5px {F};color:#6b7480;margin-top:6px"">{sinPrueba} {(sinPrueba == 1 ? "tag sigue" : "tags siguen")} sin prueba aprobada; el detalle está en el informe general.</div>" : "";
             var adj = adjuntos.Count == 0 ? "" : $@"<tr><td style=""padding:12px 26px 0;font:12px {F};color:#5b6470""><b style=""color:#007F3D"">Adjuntos:</b>&nbsp; {string.Join(" &nbsp;·&nbsp; ", adjuntos.Select(a => (a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "📄 " : "🗂 ") + H(a)))}</td></tr>";
+            // Con SharePoint: dos botones (tablas con fondo, para que Outlook los dibuje) hacia el informe general y la carpeta de la ronda.
+            string Boton(string url, string texto, bool principal) => $@"<td style=""padding:0 8px 0 0""><table role=""presentation"" cellpadding=""0"" cellspacing=""0"" style=""width:auto""><tr><td style=""background:{(principal ? "#007F3D" : "#ffffff")};border:1px solid #007F3D;padding:8px 14px""><a href=""{H(url)}"" style=""font:bold 13px {F};color:{(principal ? "#ffffff" : "#007F3D")};text-decoration:none"">{texto}</a></td></tr></table></td>";
+            if (enlaces is { } en)
+                adj = $@"<tr><td style=""padding:16px 26px 0""><div style=""font:bold 11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:8px"">Documentos en SharePoint</div>
+  <table role=""presentation"" cellpadding=""0"" cellspacing=""0"" style=""width:auto""><tr>{Boton(en.Informe, "📄 Abrir el informe general", true)}{Boton(en.Carpeta, "📁 Ver la carpeta de la ronda", false)}</tr></table>
+  <div style=""font:11.5px {F};color:#6b7480;margin-top:6px"">En la carpeta están, además, el PDF y el Excel de cada prueba aprobada (DIPE › Documentos compartidos › TRAZA). Requiere acceso al sitio DIPE.</div></td></tr>";
             return $@"<div style=""background:#f3f5f7;padding:18px 0"">
 <table role=""presentation"" width=""680"" align=""center"" cellpadding=""0"" cellspacing=""0"" style=""width:680px;max-width:100%;margin:0 auto;background:#ffffff;border:1px solid #dfe4e8;border-collapse:separate"">
 <tr><td style=""padding:16px 24px 14px"">
@@ -83,7 +89,7 @@ namespace GestorCT
         }
 
         /* Correo de una ronda (datos de Db.InformeRonda): asunto por defecto, plantilla con la marca y nombres de adjuntos. */
-        public static (string Asunto, string Html, List<string> Adjuntos) ArmarRonda(Dictionary<string, object?> d, bool pdf, bool zip, string remitente)
+        public static (string Asunto, string Html, List<string> Adjuntos) ArmarRonda(Dictionary<string, object?> d, bool pdf, bool zip, string remitente, (string Carpeta, string Informe)? enlaces = null)
         {
             var r = (Dictionary<string, object?>)d["ronda"]!; var s = (Dictionary<string, object?>)d["resumen"]!;
             static string Dia(object? v) => DateTime.TryParse(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy") : Convert.ToString(v) ?? "";
@@ -109,7 +115,7 @@ namespace GestorCT
             }
             var sinPrueba = aplican.Count(t => !pruebas.Any(p => T(p, "tid") == T(t, "tid")));
             var estado = Convert.ToString(r.GetValueOrDefault("estado")) switch { "cerrada" => "Ronda cerrada", "en_curso" => "Ronda en curso", "atrasada" => "Ronda atrasada", "programada" => "Ronda programada", var o => o ?? "" };
-            var html = Plantilla(nombre, Convert.ToString(r["central"]) ?? "", $"{Dia(r["inicio"])} – {Dia(r["fin"])}", estado, s, filas, sinPrueba, adj, remitente, DateTime.Now);
+            var html = Plantilla(nombre, Convert.ToString(r["central"]) ?? "", $"{Dia(r["inicio"])} – {Dia(r["fin"])}", estado, s, filas, sinPrueba, adj, remitente, DateTime.Now, enlaces);
             return ($"[TRAZA] Informe general de ronda {nombre} · Calibración de sensores de temperatura", html, adj);
         }
 

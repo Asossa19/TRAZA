@@ -716,6 +716,7 @@ g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
     d["firma"] = FirmaDe(u);
     archivero.AgregarArchivos(d);
     d["archivos"] = archivero.Lista((string)d["carpeta"]!);
+    if (archivero.SharePointListo) d["sharepoint"] = archivero.EnlacesSharePoint((Dictionary<string, object?>)d["ronda"]!).carpeta;   // botón «Guardar en SharePoint»
     return Results.Json(d);
 });
 // Solo el informe general en PDF (al día, firmado por quien lo descarga), con el nombre de la ronda.
@@ -731,14 +732,21 @@ g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =
 // general y/o el .zip y los ENVÍA con el Outlook de esta PC en segundo plano, desde la cuenta del usuario.
 // Solo desde la PC donde corre TRAZA (el Outlook es el de esa PC). Sin destinatarios, abre el borrador en Outlook.
 const string MensajeCorreo = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se adjunta el informe general de la ronda, generado a partir de las pruebas de calibración aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">El archivo comprimido contiene, además, el informe en PDF y el libro de Excel de cada prueba aprobada, con sus datos, puntos y muestras.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Calibraciones de Temperatura.</i></p>";   // mensaje de sistema (02-12-2026): sin saludo personal ni firma; el pie ya dice «enviado por TRAZA en nombre de …»
-g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? pdf, bool? zip) =>
+// Con SharePoint (02-12-2026): el correo lleva ENLACES a la carpeta de la ronda en DIPE › TRAZA en vez de adjuntos (modo por defecto
+// si la carpeta está configurada); antes de enviar se guardan ahí el informe general y el PDF y el Excel de cada prueba aprobada.
+const string MensajeEnlaces = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se comparte el informe general de la ronda, generado a partir de las pruebas de calibración aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">Los documentos están en el SharePoint de la unidad (DIPE › TRAZA): el informe general y, por cada prueba aprobada, su informe en PDF y su libro de Excel con los datos, puntos y muestras. Use los enlaces de este correo para abrirlos.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Calibraciones de Temperatura.</i></p>";
+g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? pdf, bool? zip, bool? enlaces) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
     var d = db.InformeRonda(cfg, id); if (d == null) return Err("No existe esa ronda.", 404);
-    var (asunto, html, adjuntos) = CorreoOutlook.ArmarRonda(d, pdf != false, zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre);
+    var sp = archivero.SharePointListo; var conEnlaces = sp && enlaces != false;
+    var (asunto, html, adjuntos) = CorreoOutlook.ArmarRonda(d, pdf != false, zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre,
+        conEnlaces ? archivero.EnlacesSharePoint((Dictionary<string, object?>)d["ronda"]!) : null);
     html = html.Replace("src=\"cid:", "src=\"comun/");   // logos incrustados: en la vista previa se sirven por /comun
     var k = html.IndexOf(CorreoOutlook.Marca);
-    return Results.Json(new { asunto, antes = html[..k], despues = html[(k + CorreoOutlook.Marca.Length)..], mensaje = MensajeCorreo, adjuntos,
+    var (nPdf, nZip) = Archivero.NombresAdjuntos((Dictionary<string, object?>)d["ronda"]!);
+    return Results.Json(new { asunto, antes = html[..k], despues = html[(k + CorreoOutlook.Marca.Length)..], mensaje = conEnlaces ? MensajeEnlaces : MensajeCorreo,
+        mensajes = new { adjuntos = MensajeCorreo, enlaces = MensajeEnlaces }, adjuntos = new[] { nPdf, nZip }, sharepoint = sp, enlaces = conEnlaces,
         local = ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });
 });
 g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, CorreoDto c) =>
@@ -753,19 +761,29 @@ g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, Corre
     var malos = para.Concat(copia).Where(x => !correoOk.IsMatch(x)).ToList();
     if (malos.Count > 0) return Err("Revise estas direcciones: " + string.Join(", ", malos));
     if (para.Count + copia.Count > 30) return Err("Demasiados destinatarios (máximo 30).");
-    bool conPdf = c.Pdf != false, conZip = c.Zip != false;
-    if (enviar && !conPdf && !conZip) return Err("Elija al menos un adjunto.");
+    var conEnlaces = c.Enlaces == true;
+    if (conEnlaces && !archivero.SharePointListo) return Err("La carpeta de SharePoint no está disponible en esta PC (GestorCT:SharePointCarpeta). Envíe con adjuntos o sincronice la carpeta TRAZA de DIPE con OneDrive.", 409);
+    bool conPdf = !conEnlaces && c.Pdf != false, conZip = !conEnlaces && c.Zip != false;
+    if (enviar && !conEnlaces && !conPdf && !conZip) return Err("Elija al menos un adjunto.");
     try
     {
         var remitente = string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre;
-        var (asuntoDef, plantilla, _) = CorreoOutlook.ArmarRonda(d, conPdf, conZip, remitente);
+        var firma = FirmaDe(u);
+        // Con enlaces: primero se guardan los documentos en la carpeta de SharePoint (OneDrive los sube); el correo apunta a ellos.
+        (string carpeta, string informe, int archivos)? sp = null;
+        if (conEnlaces)
+        {
+            sp = await archivero.PublicarSharePoint(id, firma); if (sp == null) return Err("No existe esa ronda.", 404);
+            db.Bitacora(u.Cuenta, "ronda.sharepoint", id.ToString(), $"documentos en SharePoint ({sp.Value.archivos} archivos nuevos o actualizados): {sp.Value.carpeta}");
+        }
+        var (asuntoDef, plantilla, _) = CorreoOutlook.ArmarRonda(d, conPdf, conZip, remitente, sp is { } e ? (e.carpeta, e.informe) : null);
         var mensaje = CorreoOutlook.Limpiar(c.MensajeHtml);
         if (mensaje.Length == 0 && !string.IsNullOrWhiteSpace(c.Mensaje)) mensaje = "<p style=\"margin:0 0 8px\">" + WebUtility.HtmlEncode(c.Mensaje.Trim()).Replace("\r\n", "\n").Replace("\n\n", "</p><p style=\"margin:0 0 8px\">").Replace("\n", "<br>") + "</p>";
-        if (mensaje.Length == 0) mensaje = MensajeCorreo;
+        if (mensaje.Length == 0) mensaje = conEnlaces ? MensajeEnlaces : MensajeCorreo;
         var cuerpo = plantilla.Replace(CorreoOutlook.Marca, mensaje);
         var asunto = string.IsNullOrWhiteSpace(c.Asunto) ? asuntoDef : c.Asunto.Trim();
-        var firma = FirmaDe(u);
         var adjuntos = new List<string>(); var nombres = new List<string>();
+        if (sp != null) nombres.Add("enlaces a SharePoint");
         var dir = Path.Combine(Path.GetTempPath(), "TRAZA correo", DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + id);
         Directory.CreateDirectory(dir);
         if (conPdf) { var p = await archivero.PdfGeneral(id, firma); if (p == null) return Err("No existe esa ronda.", 404); var fp = Path.Combine(dir, p.Value.nombre); await File.WriteAllBytesAsync(fp, p.Value.datos); adjuntos.Add(fp); nombres.Add(p.Value.nombre); }
@@ -782,7 +800,22 @@ g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, Corre
     }
     catch (InvalidOperationException e) { return Err(e.Message, 500); }
     catch (Exception e) { return Err("No se pudo preparar el correo: " + e.Message, 500); }
-});// Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
+});
+// Guardar (o actualizar) los documentos de la ronda en SharePoint sin enviar correo: botón «Guardar en SharePoint» del informe general.
+g.MapPost("/api/rondas/{id:long}/sharepoint", async (HttpContext ctx, long id) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    if (!archivero.SharePointListo) return Err("La carpeta de SharePoint no está disponible en esta PC (GestorCT:SharePointCarpeta). Sincronice la carpeta TRAZA de DIPE con OneDrive.", 409);
+    try
+    {
+        var sp = await archivero.PublicarSharePoint(id, FirmaDe(u)); if (sp == null) return Err("No existe esa ronda.", 404);
+        db.Bitacora(u.Cuenta, "ronda.sharepoint", id.ToString(), $"documentos en SharePoint ({sp.Value.archivos} archivos nuevos o actualizados): {sp.Value.carpeta}");
+        return Results.Json(new { ok = true, carpeta = sp.Value.carpeta, informe = sp.Value.informe, archivos = sp.Value.archivos });
+    }
+    catch (InvalidOperationException e) { return Err(e.Message, 500); }
+    catch (Exception e) { return Err("No se pudo guardar en SharePoint: " + e.Message, 500); }
+});
+// Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
 g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
@@ -854,6 +887,10 @@ namespace GestorCT
         // Solo para practicar sin el pozo real: permite aprobar o rechazar pruebas hechas con el simulador. En producción: false.
         public bool PermitirAprobarSimuladas { get; set; }
         public int IntervaloCalibracionPozoDias { get; set; } = 365;   // vencimiento de la calibración del pozo (verificación anual)
+        // SharePoint de la unidad (DIPE › Documentos compartidos › TRAZA): carpeta que OneDrive sincroniza en esta PC y su dirección web
+        // (p. ej. https://coopelescaea.sharepoint.com/sites/DIPE/Shared Documents/TRAZA). Vacías = el correo solo lleva adjuntos.
+        public string SharePointCarpeta { get; set; } = "";
+        public string SharePointUrl { get; set; } = "";
     }
     public sealed class GestorTagsCfg { public string Url { get; set; } = "http://localhost:5080"; public string Unidad { get; set; } = "°C"; public int SincronizarCadaMin { get; set; } = 60; }
 
@@ -866,7 +903,7 @@ namespace GestorCT
     /* ---- Datos que llegan del navegador o de la Estación ---- */
     public sealed record UsuarioDto(string? Rol, string? Nombre);
     public sealed record AlcanceDto(bool Aplica, string? Motivo);
-    public sealed record CorreoDto(string? Para, string? Cc, string? Asunto, string? Mensaje, string? MensajeHtml, bool? Pdf, bool? Zip);
+    public sealed record CorreoDto(string? Para, string? Cc, string? Asunto, string? Mensaje, string? MensajeHtml, bool? Pdf, bool? Zip, bool? Enlaces = null);
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);

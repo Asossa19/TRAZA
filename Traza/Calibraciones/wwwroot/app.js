@@ -1067,7 +1067,8 @@ async function ronda(v, [id]) {
   const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
   v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
-      <button type="button" class="btn-informe" id="btnCorreo" title="Abre un borrador en su Outlook con el PDF del informe general y el .zip de la ronda adjuntos"><span aria-hidden="true">✉</span> Enviar por correo</button>
+      <button type="button" class="btn-informe" id="btnCorreo" title="Ventana de correo: con enlaces a SharePoint o con el PDF y el .zip adjuntos"><span aria-hidden="true">✉</span> Enviar por correo</button>
+      ${d.sharepoint ? `<button type="button" class="btn-informe" id="btnSharePoint" title="Guarda (o actualiza) el informe general y el PDF y el Excel de cada prueba aprobada en SharePoint › DIPE › TRAZA"><span aria-hidden="true">☁</span> Guardar en SharePoint</button>` : ''}
       <button type="button" class="btn-informe" id="btnDescargar" title="Una carpeta (.zip) con el informe general y, por cada prueba aprobada, su PDF y su Excel"><span aria-hidden="true">⬇</span> Descargar todo (.zip)</button>
       <button type="button" class="primario" id="btnPdfGeneral" title="El informe general en PDF, con el nombre de la ronda">Descargar informe (PDF)</button></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
@@ -1100,6 +1101,17 @@ async function ronda(v, [id]) {
   // como llegará (plantilla del servidor) y el mensaje editable dentro. El servidor genera los archivos y envía con el
   // Outlook de esta PC en segundo plano, sin abrir ventanas, desde la cuenta del usuario.
   $('#btnCorreo').onclick = () => abrirCorreo(r);
+  // SharePoint (02-12-2026): guarda los documentos de la ronda en DIPE › TRAZA (OneDrive los sube) y ofrece abrir la carpeta.
+  if (d.sharepoint) $('#btnSharePoint').onclick = async ev => {
+    const b = ev.currentTarget, txt = b.innerHTML;
+    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Guardando…';
+    try {
+      const j = await api(`api/rondas/${r.id}/sharepoint`, { json: {} });
+      toast(j.archivos ? `Guardado en SharePoint: ${j.archivos} archivo(s) nuevos o actualizados. OneDrive los sube en unos segundos.` : 'SharePoint ya tenía todos los documentos al día.');
+      window.open(j.carpeta, '_blank', 'noopener');
+    } catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; b.innerHTML = txt; }
+  };
   $('#btnPdfGeneral').onclick = bajar(`api/rondas/${r.id}/informe.pdf`, `Informe general de ronda ${r.nombre}.pdf`);
 }
 /* ---------- Ventana «Enviar informe por correo» (tipo Outlook) ---------- */
@@ -1114,7 +1126,10 @@ async function abrirCorreo(r) {
         <div class="correo-fila"><span>Para</span><input name="para" type="text" autocomplete="email" placeholder="correo@coopelesca.co.cr; otro@coopelesca.co.cr"></div>
         <div class="correo-fila"><span>CC</span><input name="cc" type="text" autocomplete="email" placeholder="(opcional)"></div>
         <div class="correo-fila"><span>Asunto</span><input name="asunto" type="text" maxlength="250" value="${esc(v.asunto)}"></div>
-        <div class="correo-fila correo-adjs"><span>Adjuntos</span><div>
+        ${v.sharepoint ? `<div class="correo-fila correo-adjs"><span>Documentos</span><div>
+          <label class="correo-ficha"><input type="radio" name="modo" value="enlaces" checked><b>🔗 Enlaces a SharePoint</b> <span class="sub">(recomendado: una sola copia en DIPE › TRAZA)</span></label>
+          <label class="correo-ficha"><input type="radio" name="modo" value="adjuntos"><b>📎 Adjuntar archivos</b></label></div></div>` : ''}
+        <div class="correo-fila correo-adjs" id="filaAdjuntos"${v.enlaces ? ' style="display:none"' : ''}><span>Adjuntos</span><div>
           <label class="correo-ficha"><input type="checkbox" name="pdf" checked><b>📄 ${esc(nPdf)}</b></label>
           <label class="correo-ficha"><input type="checkbox" name="zip" checked><b>🗂 ${esc(nZip)}</b></label></div></div>
       </div>
@@ -1134,10 +1149,10 @@ async function abrirCorreo(r) {
     </div>`, { ok: 'Enviar', ancho: 'min(860px, 96vw)', alGuardar: async fd => {
       const o = fdObj(fd);
       if (!o.para) throw new Error('Escriba al menos un destinatario en «Para».');
-      if (!fd.get('pdf') && !fd.get('zip')) throw new Error('Elija al menos un adjunto.');
-      const b = f.querySelector('button[value="ok"]'); b.disabled = true; b.textContent = 'Enviando… (unos segundos)';
+      if (!enlaces() && !fd.get('pdf') && !fd.get('zip')) throw new Error('Elija al menos un adjunto.');
+      const b = f.querySelector('button[value="ok"]'); b.disabled = true; b.textContent = enlaces() ? 'Guardando en SharePoint y enviando…' : 'Enviando… (unos segundos)';
       try {
-        const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensajeHtml: editor.innerHTML, pdf: !!fd.get('pdf'), zip: !!fd.get('zip') } });
+        const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensajeHtml: editor.innerHTML, pdf: !!fd.get('pdf'), zip: !!fd.get('zip'), enlaces: enlaces() } });
         toast(j.salio === false ? 'Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.' : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`);
       } finally { b.disabled = false; b.textContent = 'Enviar'; }
     } });
@@ -1145,10 +1160,21 @@ async function abrirCorreo(r) {
   let editor;
   const pintar = (x, msg) => { f.querySelector('.correo-hoja').innerHTML = x.antes + '<div class="correo-editor" contenteditable="true" spellcheck="true" lang="es"></div>' + x.despues; editor = f.querySelector('.correo-editor'); editor.innerHTML = msg; };
   pintar(v, v.mensaje);
-  // Al quitar o poner un adjunto, la lista «Documentos adjuntos» de la vista previa se actualiza.
-  f.querySelectorAll('[name="pdf"],[name="zip"]').forEach(c => c.onchange = async () => {
-    try { const m = editor.innerHTML; pintar(await api(`api/rondas/${r.id}/correo/vista?pdf=${f.pdf.checked}&zip=${f.zip.checked}`), m); } catch { }
-  });
+  const enlaces = () => !!f.querySelector('[name="modo"][value="enlaces"]')?.checked;
+  // Al cambiar entre enlaces y adjuntos, o quitar/poner un adjunto, la vista previa se actualiza. El mensaje escrito se conserva;
+  // si todavía es el mensaje por defecto, se cambia por el del otro modo («Se adjunta…» / «Se comparte… en SharePoint»).
+  let modoAnt = v.enlaces ? 'enlaces' : 'adjuntos';
+  const repintar = async () => {
+    try {
+      const modo = enlaces() ? 'enlaces' : 'adjuntos';
+      f.querySelector('#filaAdjuntos').style.display = modo === 'enlaces' ? 'none' : '';
+      const x = await api(`api/rondas/${r.id}/correo/vista?pdf=${f.pdf.checked}&zip=${f.zip.checked}&enlaces=${modo === 'enlaces'}`);
+      const limpio = s => s.replace(/\s+/g, ' ').trim();
+      const m = limpio(editor.innerHTML) === limpio(v.mensajes ? v.mensajes[modoAnt] : '') ? x.mensaje : editor.innerHTML;
+      pintar(x, m); modoAnt = modo;
+    } catch { }
+  };
+  f.querySelectorAll('[name="pdf"],[name="zip"],[name="modo"]').forEach(c => c.onchange = repintar);
   f.querySelectorAll('.correo-barra button[data-c]').forEach(btn => {
     btn.onmousedown = ev => ev.preventDefault();   // no quitar el foco ni la selección del editor
     btn.onclick = () => { editor.focus(); document.execCommand(btn.dataset.c, false, null); };
@@ -1158,7 +1184,7 @@ async function abrirCorreo(r) {
   const bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Abrir en Outlook'; bb.title = 'Abre este correo como borrador en Outlook, con los adjuntos';
   bb.onclick = async () => {
     bb.disabled = true; bb.textContent = 'Abriendo…';
-    try { await api(`api/rondas/${r.id}/correo`, { json: { asunto: f.asunto.value, mensajeHtml: editor.innerHTML, pdf: f.pdf.checked, zip: f.zip.checked } }); $('#dlg').close(); toast('Borrador abierto en Outlook.'); }
+    try { await api(`api/rondas/${r.id}/correo`, { json: { asunto: f.asunto.value, mensajeHtml: editor.innerHTML, pdf: f.pdf.checked, zip: f.zip.checked, enlaces: enlaces() } }); $('#dlg').close(); toast('Borrador abierto en Outlook.'); }
     catch (e) { $('#dlgErr').textContent = e.message; } finally { bb.disabled = false; bb.textContent = 'Abrir en Outlook'; }
   };
   acc.insertBefore(bb, acc.firstChild);
