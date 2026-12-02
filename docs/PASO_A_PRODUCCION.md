@@ -511,3 +511,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | `detener.ps1 -Que traza` (PID 49972), `publicar.ps1` (commit `437fd57`) y `arrancar.ps1` → **TRAZA PID 18308**. `/api/rondas/1/correo/vista` trae la tabla y el logo; `/ct/comun/traza-correo.png` responde 200 |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `c94b98d` y arrancar.
+## Publicación · correo: mensaje por defecto con voz de sistema · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | El mensaje por defecto de «Enviar por correo» ya no es personal («Buenas… Saludos cordiales» + nombre): es genérico, en voz de sistema, y cierra con «Mensaje generado por TRAZA · Gestor de Calibraciones de Temperatura». Commits `9ad0ce7` y `e49ff17` |
+| 1 | `detener.ps1 -Que traza` (PID 18308), `publicar.ps1` (commit `e49ff17`) y `arrancar.ps1` → **TRAZA PID 42312**. `/api/rondas/1/correo/vista` trae el mensaje nuevo |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `21ab2da` y arrancar.
