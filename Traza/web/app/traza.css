@@ -346,6 +346,14 @@ textarea.campo { padding: 6px 10px; border: 1px solid var(--linea-f); border-rad
 .pruebas { display: grid; gap: 4px; margin-top: 10px; }
 .prueba { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--panel); cursor: pointer; font-size: 12.5px; text-align: left; }
 .prueba:hover { border-color: var(--acento); } .prueba svg.ic { margin-left: auto; width: 16px; height: 16px; color: var(--acento); }
+/* Calibración en la ficha (02-12-2026): salud de la última prueba aprobada y enlace al informe de cada prueba */
+.salud-cal { display: grid; gap: 8px; padding: 10px 12px; margin: 4px 0 10px; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--panel); }
+.salud-cal-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+.salud-cal-fila .boton { margin-left: auto; }
+.prueba-fila { display: flex; align-items: stretch; gap: 6px; } .prueba-fila .prueba { flex: 1; }
+.enlace-informe { display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--linea); border-radius: var(--radio); font-size: 12px; white-space: nowrap; text-decoration: none; }
+.enlace-informe:hover { border-color: var(--acento); }
+.cal-celda .desc { margin-top: 2px; }
 
 /* Ventana de la prueba de calibración */
 .modal { position: fixed; inset: 0; z-index: 55; background: rgba(8, 20, 24, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; overflow: auto; }

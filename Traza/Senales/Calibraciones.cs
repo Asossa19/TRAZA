@@ -44,7 +44,8 @@ public sealed class Calibraciones(string url)
                 {
                     var tid = (string?)t["tid"]; if (tid == null) continue;
                     var e = new JsonObject();
-                    foreach (var k in new[] { "sensor_id", "sensor_serie", "sensor_tipo", "sensor_modelo", "sensor_clase", "estado_cal", "ultima_aprobada", "ultima_prueba", "vence", "dias_para_vencer", "aplica", "pendientes" })
+                    foreach (var k in new[] { "sensor_id", "sensor_serie", "sensor_tipo", "sensor_modelo", "sensor_clase", "estado_cal", "ultima_aprobada", "ultima_prueba", "vence", "dias_para_vencer", "aplica", "pendientes",
+                        "ultima_aprobada_id", "ultimo_resultado", "ultima_clase_objetivo", "ultima_clase_alcanzada", "ultimo_error_max" })
                         e[k] = t[k]?.DeepClone();
                     o[tid] = e;
                 }

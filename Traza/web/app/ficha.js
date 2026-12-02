@@ -223,20 +223,37 @@ async function calibracion(f, t) {
   }
   if (actual !== t.tid) return;
   const g = c.tag || {}, inst = (c.instalaciones || []).find(i => !i.hasta) || null, pr = c.pruebas || [];
-  sec.innerHTML = `<h3>Calibración ${chipCal(g.estado_cal)}<a class="enlace-h3" href="${esc(c.url)}" target="_blank" rel="noopener">Gestor CT ${icono("externo")}</a></h3>
+  // Salud (02-12-2026): la última prueba APROBADA: resultado, clase del sensor frente a la alcanzada, mayor |error| y su informe.
+  const salud = g.ultima_aprobada_id ? `<div class="salud-cal">
+      <div class="salud-cal-fila">${chipRes(g.ultimo_resultado)}<span>Clase del sensor <b>${esc(g.ultima_clase_objetivo || "—")}</b> · alcanzada ${chipClase(g.ultima_clase_alcanzada, g.ultima_clase_objetivo)}</span>
+        ${g.ultimo_error_max != null ? `<span class="tenue">|error| máx. ${num(g.ultimo_error_max, 3)} °C</span>` : ""}</div>
+      <div class="salud-cal-fila"><span class="tenue">Última prueba aprobada: ${fecha(g.ultima_aprobada, false)}</span>
+        <a class="boton" href="${urlInforme(g.ultima_aprobada_id)}" target="_blank" rel="noopener">📄 Ver informe</a></div></div>` : "";
+  sec.innerHTML = `<h3>Calibración ${chipCal(g.estado_cal)}<a class="enlace-h3" href="/ct/#/tags?central=${encodeURIComponent(g.central || "")}" target="_blank" rel="noopener">Calibraciones ${icono("externo")}</a></h3>
+    ${salud}
     <dl>
       <dt>Sensor</dt><dd>${inst ? `${esc(inst.tipo || "")} ${esc(inst.elemento || "")} · serie <span class="mono">${esc(inst.serie)}</span><br><span class="tenue">${esc([inst.fabricante, inst.modelo].filter(Boolean).join(" · "))}${inst.clase ? " · clase " + esc(inst.clase) : ""}</span>` : '<span class="tenue">Sin sensor instalado</span>'}</dd>
       ${inst ? `<dt>Instalado</dt><dd>${fecha(inst.desde, false)} <span class="tenue">${esc(inst.motivo || "")}</span></dd>` : ""}
       <dt>Última aprobada</dt><dd>${fecha(g.ultima_aprobada, false)}</dd>
       ${g.vence ? `<dt>Vence</dt><dd>${esc(g.vence)} <span class="tenue">${g.dias_para_vencer != null ? (g.dias_para_vencer < 0 ? `hace ${fmt(-g.dias_para_vencer)} días` : `en ${fmt(g.dias_para_vencer)} días`) : ""}</span></dd>` : ""}
     </dl>
-    ${pr.length ? `<div class="pruebas">${pr.slice(0, 6).map(p => `<button type="button" class="prueba" data-prueba="${esc(p.id)}">
+    ${pr.length ? `<div class="pruebas">${pr.slice(0, 6).map(p => `<div class="prueba-fila"><button type="button" class="prueba" data-prueba="${esc(p.id)}" title="Ver la gráfica y los puntos">
         <span>${fecha(p.inicio)}</span>${chipRes(p.resultado)}<span class="chip ${p.estado === "aprobada" ? "bien" : "g-media"}">${esc(p.estado)}</span>
-        ${p.simulada ? '<span class="chip">simulada</span>' : ""}<span class="tenue">${esc(p.tecnico_nombre || "")}</span>${icono("graficas")}</button>`).join("")}
-        ${pr.length > 6 ? `<span class="tenue">y ${fmt(pr.length - 6)} pruebas más en el Gestor CT</span>` : ""}</div>`
+        ${p.simulada ? '<span class="chip">simulada</span>' : ""}<span class="tenue">${esc(p.tecnico_nombre || "")}</span>${icono("graficas")}</button>
+        <a class="enlace-informe" href="${urlInforme(p.id)}" target="_blank" rel="noopener" title="Informe de la prueba (el mismo de Calibraciones)">📄 Informe</a></div>`).join("")}
+        ${pr.length > 6 ? `<span class="tenue">y ${fmt(pr.length - 6)} pruebas más en Calibraciones</span>` : ""}</div>`
       : '<p class="tenue">Todavía no tiene pruebas.</p>'}`;
   sec.querySelectorAll("[data-prueba]").forEach(b => b.onclick = () => abrirPrueba(b.dataset.prueba));
 }
+// Informe de una prueba: el mismo de Calibraciones (/ct, informe común con la Estación), listo para imprimir o guardar en PDF.
+const urlInforme = id => "/ct/#/informe?prueba=" + encodeURIComponent(id);
+// Clase alcanzada: verde si es igual o mejor que la del sensor, rojo si es peor o fuera de clase (mismo criterio que el informe).
+const ORDEN_CLASE = ["AA", "A", "B", "C", "Estándar"];
+const chipClase = (alc, obj) => {
+  if (!alc) return '<span class="tenue">—</span>';
+  const ia = ORDEN_CLASE.indexOf(alc), io = ORDEN_CLASE.indexOf(obj === "NA" ? "C" : obj);
+  return `<span class="chip ${ia < 0 || (io >= 0 && ia > io) ? "g-critica" : "bien"}">${esc(alc)}</span>`;
+};
 
 /* Detalle de una prueba: gráfica de la referencia y el sensor en el tiempo, y la tabla de puntos. */
 async function abrirPrueba(id) {
@@ -260,7 +277,7 @@ async function abrirPrueba(id) {
         ${(d.puntos || []).map(x => `<tr><td>${x.n}${x.sentido ? ` <span class="tenue">${esc(x.sentido)}</span>` : ""}</td><td>${num(x.consigna)} °C</td><td>${num(x.t_ref, 3)}</td><td>${num(x.t_sen, 3)}</td>
           <td><b>${num(x.error, 3)}</b></td><td>±${num(x.u_exp, 3)}</td><td>±${num(x.tolerancia, 3)}</td><td>${x.cumple ? '<span class="chip bien">cumple</span>' : '<span class="chip g-critica">no cumple</span>'}</td></tr>`).join("")}</tbody></table>
       ${p.observaciones ? `<p class="suave">Observaciones: ${esc(p.observaciones)}</p>` : ""}
-      <p><a class="boton" href="${esc(d.url)}" target="_blank" rel="noopener">${icono("externo")} Ver en el Gestor CT</a></p>`;
+      <p><a class="boton" href="${urlInforme(p.id || id)}" target="_blank" rel="noopener">📄 Ver informe</a></p>`;
     const muestras = d.muestras || [];
     if (!muestras.length) { $("#graf-prueba", cuerpo).innerHTML = '<div class="vacio">La prueba no trae muestras.</div>'; return; }
     const ec = await cargarEcharts(), oscuro = document.documentElement.dataset.tema === "oscuro";

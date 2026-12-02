@@ -1278,6 +1278,24 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 WHERE " + (tid != null ? "t.tid=@tid" : "t.en_alcance=1 AND t.baja=0" + (central != null ? " AND t.central=@central" : "")) + " ORDER BY t.central, t.tag",
                 new { tid, central, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });   // con el modo práctica, las simuladas también quedan "por aprobar"
             var hoy = DateTime.Today;
+            // Salud de la calibración (02-12-2026, para TRAZA › Tags): la ÚLTIMA prueba aprobada de cada tag, con su resultado,
+            // la clase del sensor, la clase alcanzada (peor de sus puntos) y el mayor |error|.
+            var tids = rows.Select(t => (string)t["tid"]!).ToList();
+            var ultimas = tids.Count == 0 ? new() : Q(@"SELECT id, tid, resultado, clase_objetivo, inicio, fin FROM pruebas WHERE estado='aprobada' AND tid IN @tids", new { tids })
+                .GroupBy(p => (string)p["tid"]!).Select(g => g.OrderBy(p => (string?)p["fin"] ?? (string)p["inicio"]!, StringComparer.Ordinal).Last())
+                .ToDictionary(p => (string)p["tid"]!);
+            var ptsU = ultimas.Count == 0 ? new() : Q("SELECT prueba_id, error, t_ref, consigna FROM puntos WHERE prueba_id IN @ids", new { ids = ultimas.Values.Select(p => (string)p["id"]!).ToList() })
+                .GroupBy(x => (string)x["prueba_id"]!).ToDictionary(g => g.Key, g => g.ToList());
+            static double? Dn(object? v) => v is null ? null : Convert.ToDouble(v);
+            foreach (var t in rows)
+                if (ultimas.TryGetValue((string)t["tid"]!, out var up))
+                {
+                    var ps = ptsU.TryGetValue((string)up["id"]!, out var l) ? l : new();
+                    var errs = ps.Select(x => Dn(x["error"])).OfType<double>().ToList();
+                    t["ultima_aprobada_id"] = up["id"]; t["ultimo_resultado"] = up["resultado"]; t["ultima_clase_objetivo"] = up["clase_objetivo"];
+                    t["ultima_clase_alcanzada"] = ClaseAlcanzada(ps.Select(x => (Dn(x["error"]), Dn(x["t_ref"]) ?? Dn(x["consigna"]))));
+                    t["ultimo_error_max"] = errs.Count > 0 ? errs.Max(Math.Abs) : null;
+                }
             foreach (var t in rows)
             {
                 string estado; int? dias = null; string? vence = null; int? faltan = null;

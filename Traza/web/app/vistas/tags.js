@@ -1,10 +1,15 @@
 // TRAZA · vista Tags (T2): el catálogo vivo de HISTORIAN03. Todos los tags con filtros y páginas; cada fila abre la ficha.
-import { $, esc, fmt, api, icono, chipSalud, chipEstado, CLASIF, listasClasificacion, actualizarCuentas } from "../comun.js";
+import { $, esc, fmt, fecha, api, icono, chipSalud, chipEstado, chipCal, CLASIF, listasClasificacion, actualizarCuentas } from "../comun.js";
 import { abrirFicha } from "../ficha.js";
 
 const POR_PAGINA = 100;
 const FILTROS = ["q", "central", "estado", "clasif", "salud"];
 let raiz, f, pagina, tempo, alCambiarTag;
+// Calibración (02-12-2026): estado y salud de la última prueba aprobada de los tags que lleva Calibraciones (caché del servidor, 5 min).
+let cal = null;
+const RES_CAL = { cumple: ["Cumple", "bien"], no_cumple: ["No cumple", "g-critica"] };
+const celdaCal = c => !c ? "" : `<div>${chipCal(c.estado_cal)}${c.ultimo_resultado ? ` <span class="chip ${(RES_CAL[c.ultimo_resultado] || ["", ""])[1]}">${esc((RES_CAL[c.ultimo_resultado] || [c.ultimo_resultado])[0])}</span>` : ""}</div>
+  <div class="desc">${c.ultima_aprobada ? `Última: ${fecha(c.ultima_aprobada, false)}${c.ultima_clase_alcanzada ? " · clase " + esc(c.ultima_clase_alcanzada) : ""}` : (c.pendientes ? `${c.pendientes} por aprobar` : "Sin prueba aprobada")}</div>`;
 
 const leer = p => ({ ...Object.fromEntries(FILTROS.map(k => [k, p.get(k) || ""])), estado: p.has("estado") ? p.get("estado") : "vigente" });
 function guardar() {
@@ -50,6 +55,8 @@ export default {
       $("#t-central", raiz).value = f.central;
     }).catch(() => { });
     cargarTotales();
+    // Estados de calibración: llegan aparte (si Calibraciones no responde, la lista sale igual, sin esa columna llena).
+    api("/api/calibraciones/tags").then(r => { cal = r || {}; cargar(false); }).catch(() => { cal = cal || {}; });
     await cargar();
   },
   cambiarParams(params) { f = leer(params); pagina = Math.max(0, (+params.get("pagina") || 1) - 1); sincronizar(); cargar(); },
@@ -85,12 +92,13 @@ async function cargar(desdeArriba = true) {
     $("#t-cuenta", raiz).textContent = `${fmt(r.total)} tags`; $("#t-pag", raiz).textContent = `${pagina + 1} / ${paginas}`;
     $("#t-ant", raiz).disabled = pagina === 0; $("#t-sig", raiz).disabled = pagina + 1 >= paginas;
     if (!r.tags.length) { cont.innerHTML = `<div class="vacio">Ningún tag con estos filtros.</div>`; return; }
-    cont.innerHTML = `<table class="tabla"><thead><tr><th style="width:110px">TG-</th><th>Tag</th><th style="width:120px">Estado</th><th style="width:130px">Salud</th><th style="width:200px">Central · unidad · sistema</th></tr></thead><tbody>
+    cont.innerHTML = `<table class="tabla"><thead><tr><th style="width:110px">TG-</th><th>Tag</th><th style="width:120px">Estado</th><th style="width:130px">Salud</th><th style="width:190px" title="Calibraciones: vigencia y resultado de la última prueba aprobada">Calibración</th><th style="width:200px">Central · unidad · sistema</th></tr></thead><tbody>
       ${r.tags.map(t => `<tr class="fila" data-tid="${esc(t.tid)}">
         <td class="mono tenue">${esc(t.tid)}</td>
         <td><div class="nombre">${esc(t.nombre || "(sin nombre)")}</div><div class="desc">${esc(t.descripcion || "Sin descripción")}${t.unidad_ing ? ` · ${esc(t.unidad_ing)}` : ""}</div></td>
         <td>${chipEstado(t.estado)}${t.es_sistema ? ' <span class="chip">Sys*</span>' : ""}</td>
         <td title="${esc(t.salud_texto || "")}">${chipSalud(t.salud)}${t.excepcion ? ' <span class="chip">excepción</span>' : ""}</td>
+        <td class="cal-celda">${cal ? celdaCal(cal[t.tid]) : '<span class="tenue">…</span>'}</td>
         <td>${[t.central, t.unidad, t.sistema].map(x => esc(x || "—")).join(" · ")}<div class="desc">${esc(CLASIF[t.clasificacion] || t.clasificacion || "")}</div></td></tr>`).join("")}
       </tbody></table>`;
     cont.querySelectorAll("tr.fila").forEach(tr => tr.onclick = () => abrirFicha(tr.dataset.tid));
