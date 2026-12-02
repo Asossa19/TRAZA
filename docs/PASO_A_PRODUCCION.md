@@ -493,3 +493,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | La Estación 5081 volvió a terminar con 0xC000013A (ventana cerrada) después de levantarla a las 07:19; levantada otra vez con su tarea |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `d87b14f` y arrancar.
+## Cambio · la Estación corre oculta, sin ventana, con registro · 02-12-2026, 08:11 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Diagnóstico: la tarea «TRAZA · Estación 5081» terminó cuatro veces con 0xC000013A (01-12 19:06; 02-12 07:12, 07:22 y 08:07): se cerraba su ventana de consola (o le llegaba un Ctrl+C). No hubo errores de .NET de la Estación; `detener.ps1` no la toca |
+| 1 | `arrancar_estacion.ps1` compila y arranca `GestorCT.Estacion.exe` oculto (raíz de contenido = carpeta del proyecto, como `dotnet run`); salida en `datos\registro\consola.log` y cada arranque/final con código de salida en `datos\registro\arranques.log`. La tarea usa `-WindowStyle Hidden` (`Set-ScheduledTask`; `instalar_arranque.ps1` actualizado). Commit `1cf6a6e` |
+| 2 | Arrancada con su tarea: **Estación PID 47332**, sin ventana, datos de siempre (`Proyectos\GestorCT\Estacion\datos`) |
+
+**Cómo se maneja ahora:** reiniciar = `Stop-Process` sobre el PID que escucha en 5081 (nunca durante una prueba) y `Start-ScheduledTask -TaskPath '\TRAZA\' -TaskName 'TRAZA · Estación 5081'`. Si se detiene sola, `arranques.log` dice cuándo y con qué código.
+**Vuelta atrás:** volver `arrancar_estacion.ps1` e `instalar_arranque.ps1` al commit `ecc0839` y volver la acción de la tarea a `-WindowStyle Minimized`.
