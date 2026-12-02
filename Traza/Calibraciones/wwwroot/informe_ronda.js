@@ -130,14 +130,14 @@
       ${sinPrueba.length ? `<div class="irn-faltan"><b>Sin prueba aprobada (${sinPrueba.length}):</b>
         <div class="irn-faltan-lista">${sinPrueba.map(t => `<span class="irn-mono" title="${esc(t.descripcion || '')}">${esc(t.tag)}</span>`).join('')}</div></div>` : ''}
       ${noAplican.length ? `<h3>Tags que no se calibran (${noAplican.length})</h3><table class="irn-tabla"><tbody>${noAplican.map(t => `<tr><td class="irn-mono">${esc(t.tag)}</td><td>${esc(t.motivo_no_aplica || '')}</td></tr>`).join('')}</tbody></table>` : ''}
-      <!-- Cierre: la nota a la izquierda y la firma a la derecha, juntas (así la firma cabe en la primera página) -->
-      <div class="irn-cierre">
-  <div class="irn-nota">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|). Estándar (menos exigente que C) ±(1,0 + 0,015·|t|).
-        «Clase alcanzada» es la peor de los puntos de la prueba. El detalle de cada sensor está en las páginas siguientes.
-        <span class="irn-letra">Incertidumbre expandida con k = 2 (GUM, JCGM 100). Cada prueba aprobada queda registrada en el Gestor CT con usuario, fecha y huella SHA-256 de los datos; su informe completo está en la carpeta de la ronda.</span></div>
-  <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
+      <!-- Firma a la izquierda, con espacio arriba para firmar; la nota va al pie de la primera página -->
+      <div class="irn-firmas"><div class="irn-firma"><div class="irn-firma-linea"></div><b>Firma del ingeniero a cargo</b>
         <div>${d.firma && d.firma.nombre ? esc(d.firma.nombre) : 'Nombre: ______________________________'}</div>
-        <div class="irn-sub">Fecha: ${dia((d.firma && d.firma.fecha) || d.generado)}</div></div></div></div>      </section>
+        <div class="irn-sub">Fecha: ${dia((d.firma && d.firma.fecha) || d.generado)}</div></div></div>
+      <div class="irn-nota irn-pie1">Clases IEC 60751 (tolerancia a una temperatura t en °C): AA ±(0,10 + 0,0017·|t|) · A ±(0,15 + 0,002·|t|) · B ±(0,30 + 0,005·|t|) · C ±(0,60 + 0,01·|t|). Estándar (menos exigente que C) ±(1,0 + 0,015·|t|).
+        «Clase alcanzada» es la peor de los puntos de la prueba. El detalle de cada sensor está en las páginas siguientes.
+        Incertidumbre expandida con k = 2 (GUM, JCGM 100). Cada prueba aprobada queda registrada en el Gestor CT con usuario, fecha y huella SHA-256 de los datos; su informe completo está en la carpeta de la ronda.</div>
+      </section>
 
       ${hojas.length ? hojas.map((h, i) => `<section class="irn-hoja">
         ${i === 0 ? `<h3>4. Detalle por sensor</h3><div class="irn-ley-graf"><span><i class="l-bloque"></i>Bloque</span><span><i class="l-ref"></i>Referencia (CH1)</span><span><i class="l-sen"></i>Sensor (CH2)</span>
@@ -206,9 +206,10 @@
   .irn-chip{display:inline-block;padding:0 7px;border-radius:999px;font-size:10.5px;border:1px solid #ccc;color:#333;background:#fff;margin:1px 2px 1px 0}
   .irn-chip.ok{background:#e5f5ec;color:#16834a;border-color:transparent}.irn-chip.err{background:#fce9e8;color:#c0322f;border-color:transparent}
   .irn-chip.warn{background:#fdf1dc;color:#a86400;border-color:transparent}.irn-chip.sim{background:#efe7ff;color:#5b21b6;border-color:transparent}
-  .irn a{color:var(--azul)}.irn-firmas{display:flex;gap:60px;break-inside:avoid}
+  .irn a{color:var(--azul)}.irn-firmas{display:flex;justify-content:flex-start;margin-top:8px;break-inside:avoid}
+  .irn-nota.irn-pie1{margin-top:14px;border-top:1px solid #d6ded9;padding-top:5px;font-size:9px;color:#777}
   .irn-cierre{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:end;margin-top:6px;break-inside:avoid}.irn-cierre .irn-nota{margin-top:0}
-  .irn-firma{width:min(380px,100%);padding-top:70px}.irn-firma-linea{border-top:1px solid #333;margin:0 0 6px}
+  .irn-firma{width:min(340px,100%);padding-top:90px}.irn-firma-linea{border-top:1px solid #333;margin:0 0 6px}
   .irn-pie{margin-top:16px;border-top:2px solid var(--verde);padding-top:6px;font-size:10px;color:#666}
   /* Fichas por sensor */
   .irn-hoja{margin-top:16px}
@@ -222,11 +223,11 @@
   .irn-s-obs{font-size:10.5px;color:#444;margin-top:4px;line-height:1.35}
   @media screen and (max-width:760px){.irn{padding:14px}.irn-kpis{grid-template-columns:repeat(2,1fr)}.irn-kpis2,.irn-param,.irn-graf{grid-template-columns:1fr}.irn-cab{flex-direction:column}.irn-der{text-align:left}.irn-tabla{display:block;overflow-x:auto}}
   @media print{.irn{padding:0;max-width:none;border-radius:0;font-size:11px}.irn tr{break-inside:avoid}.irn-tabla{font-size:10px}.irn-tabla th,.irn-tabla td{padding:3px 5px}.irn-kpis b{font-size:16px}
-    .irn-pag1{break-after:page}.irn-hoja{margin-top:0;break-after:page}.irn-hoja:last-of-type{break-after:auto}.irn-sensor{margin-bottom:5px;padding:5px 8px}.irn-pts th,.irn-pts td{padding:1px 4px}.irn-s-cab{margin-bottom:2px}.irn-h3-hoja{margin-top:0}}`;
+    .irn-pag1{break-after:page;display:flex;flex-direction:column;min-height:270mm}.irn-nota.irn-pie1{margin-top:auto}.irn-hoja{margin-top:0;break-after:page}.irn-hoja:last-of-type{break-after:auto}.irn-sensor{margin-bottom:5px;padding:5px 8px}.irn-pts th,.irn-pts td{padding:1px 4px}.irn-s-cab{margin-bottom:2px}.irn-h3-hoja{margin-top:0}}`;
   let puestos = false;
   function estilos() {
     if (puestos || typeof document === 'undefined' || !document.head) return;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st); puestos = true;
   }
-  window.GestorCTInformeRonda = { html, version: '2.2' };
+  window.GestorCTInformeRonda = { html, version: '2.3' };
 })();
