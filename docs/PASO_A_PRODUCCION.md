@@ -443,3 +443,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: `/ct` sirve `app.js?v=40`, `informe_ronda.js?v=11`, `informe.js?v=26`, `estilos.css?v=18`; `/api/rondas/1/informe.pdf` entrega «Informe general de ronda CHOCO2 2026-S2.pdf» |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `49ef5dc` y arrancar.
+## Publicación · informe de ronda 2.2 (solo archivos web, sin reiniciar) · 01-12-2026, 18:50 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Dos fichas por página con gráficas más altas (ya no queda una sola por hoja), nota y firma lado a lado al final del resumen (más espacio para firmar), la nota del pie unida a la de clases, tags sin prueba en un bloque compacto. Commit `b2c9815` |
+| 1 | Probado en el portal 5072 (ronda CHAZ 2026-S2, 29 tags): de 5 a 3 páginas, resumen y firma en la primera |
+| 2 | Copia de los anteriores en `C:\Users\asossa\Documents\respaldo_publicacion_traza_20261201_1850_ronda22\`; copiados `informe_ronda.js` e `index.html` (`informe_ronda.js?v=12`). TRAZA sin reiniciar (PID 50340) |
+| 3 | Verificación: «Informe general de ronda CHOCO2 2026-S2.pdf» sale en 3 páginas |
+
+**Vuelta atrás:** copiar de vuelta los 2 archivos del respaldo a `publicar\ct\wwwroot`.
