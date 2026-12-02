@@ -537,3 +537,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 
 **Limitación:** depende de OneDrive en la sesión del usuario en esta PC; en el servidor se cambiará por Microsoft Graph (`Sites.Selected`, ver `docs\CONSULTAS_TI.md`) con las mismas carpetas y enlaces.
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `7a055dc` y arrancar (los archivos ya subidos a DIPE › TRAZA quedan allí).
+## Publicación · SharePoint: esperar a que OneDrive suba antes de abrir o enviar · 02-12-2026, 09:48 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Primera subida real (CHOCO2 2026-S2): la carpeta se abrió antes de que OneDrive terminara y SharePoint mostró «Error de representación desconocido»; al refrescar ya estaba. Ahora TRAZA consulta el estado de OneDrive de cada archivo (`System.StorageProviderState`: 1/2/3 = ya en la nube) y espera hasta 90 s antes de abrir la carpeta o de enviar el correo con enlaces; si no termina, avisa. Commit `a49c164` |
+| 1 | `detener.ps1 -Que traza` (PID 51576), `publicar.ps1` (commit `a49c164`) y `arrancar.ps1` → **TRAZA PID 28764**. `/ct` sirve `app.js?v=46` |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `90b929e` y arrancar.
