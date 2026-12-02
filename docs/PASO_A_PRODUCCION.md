@@ -473,3 +473,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | Verificación: «CHOCO2 2026-S2.zip» trae el informe general, 4 PDF y 4 Excel |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `d58a44c` y arrancar; la Estación, a ese commit con su tarea.
+## Publicación · «Enviar por correo» del informe general (borrador en Outlook) · 02-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Botón «Enviar por correo» en el informe general: el servidor genera el PDF del informe general y el .zip de la ronda y abre un borrador en el Outlook de escritorio (COM) con asunto, resumen y los dos adjuntos; el usuario pone destinatarios y lo envía. Solo desde la PC de TRAZA; queda en la bitácora (`ronda.correo`). Commit `80a15d0` |
+| 1 | Requisito: Outlook 2016 con la cuenta de Microsoft 365 configurada (hecho el 02-12-2026; el Outlook nuevo no se puede automatizar). Probado en el portal 5072: borrador con «Informe general de ronda CHAZ 2026-S2.pdf» y «CHAZ 2026-S2.zip» |
+| 2 | `detener.ps1 -Que traza` (PID 42784), `publicar.ps1` (commit `80a15d0`) y `arrancar.ps1` → **TRAZA PID 50064**. Sin cambios de esquema. `/ct` sirve `app.js?v=41` |
+| 3 | La Estación 5081 no estaba corriendo (su tarea terminó con 0xC000013A: se cerró su ventana); levantada con su tarea → PID 47588 |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `7910499` y arrancar.
