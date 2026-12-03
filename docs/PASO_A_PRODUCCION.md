@@ -649,3 +649,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | Solo navegador: se copiaron `vistas\planta.js`, `datos\planta_equipos.js` (nuevo) y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312) |
 
 **Vuelta atrás:** volver a copiar `planta.js` y `traza.css` del commit `92fe419`.
+
+## Publicación · Planta: cableado de señales de cada sistema al PLC · 03-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Planta: canaleta desde el PLC de cada unidad por la casa de máquinas y un cable por sistema con su número de señales; en los comunes, una canaleta y un cable por caja; interruptor «Cableado» y resaltado al pasar el mouse. Commit `d94fce2` |
+| 1 | Solo navegador: se copiaron `vistas\planta.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312); verificado que el 5080 sirve la versión nueva |
+
+**Vuelta atrás:** volver a copiar `planta.js` y `traza.css` del commit `a8f986c`.
