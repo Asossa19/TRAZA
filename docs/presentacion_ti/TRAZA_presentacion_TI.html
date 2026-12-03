@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRAZA · Presentación a TI · Coopelesca</title>
+<style>
+:root{--osc:#0f2a30;--osc2:#16363d;--tq:#13857a;--tq2:#5fd3c2;--lima:#ABC91C;--verde:#007F3D;--azul:#005CAA;--tinta:#13262b;--tinta2:#4b5f64;--tinta3:#7d8e92;--linea:#dfe6e6;--fondo:#f3f6f6;--panel:#fff;--ok:#1d8a4f;--alerta:#d0661a;--err:#c4263b}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-snap-type:y proximity}
+body{margin:0;font:16px/1.55 "Segoe UI",system-ui,sans-serif;color:var(--tinta);background:var(--fondo)}
+section{min-height:100vh;padding:64px 7vw 56px;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;border-bottom:1px solid var(--linea)}
+section:nth-child(even){background:var(--panel)}
+h1{font-size:54px;line-height:1.05;margin:0 0 14px;letter-spacing:.5px}
+h2{font-size:34px;margin:0 0 6px;color:var(--osc)}
+h2 small{display:block;font-size:14px;letter-spacing:2px;text-transform:uppercase;color:var(--tq);font-weight:600;margin-bottom:6px}
+h3{font-size:18px;margin:0 0 6px;color:var(--osc)}
+p.lead{font-size:20px;color:var(--tinta2);max-width:900px;margin:6px 0 24px}
+.rejilla{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.tarj{background:var(--panel);border:1px solid var(--linea);border-radius:14px;padding:18px 20px}
+section:nth-child(even) .tarj{background:var(--fondo)}
+.tarj p{margin:4px 0 0;color:var(--tinta2);font-size:15px}
+.ic{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;margin-bottom:10px;color:#fff}
+.ic svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.kpis{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:8px 0 22px}
+.kpi{background:var(--panel);border:1px solid var(--linea);border-left:4px solid var(--tq);border-radius:10px;padding:12px 16px}
+.kpi b{display:block;font-size:30px;color:var(--osc)}.kpi span{font-size:13px;color:var(--tinta3)}
+.portada{background:var(--osc)!important;color:#fff;position:relative;overflow:hidden}
+.portada h1{color:#fff}.portada p.lead{color:#c7d6d8}
+.portada .marca{display:flex;align-items:center;gap:16px;margin-bottom:28px}
+.portada .marca b{font-size:28px;letter-spacing:.3em}
+.portada .meta{color:#8ea6aa;font-size:15px;margin-top:22px}
+.portada .fondo{position:absolute;right:-60px;bottom:-60px;width:520px;opacity:.12}
+.galeria{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+figure{margin:0;background:var(--panel);border:1px solid var(--linea);border-radius:14px;overflow:hidden}
+figure img{display:block;width:100%;border-bottom:1px solid var(--linea)}
+figcaption{padding:10px 14px;font-size:14px;color:var(--tinta2)}figcaption b{color:var(--osc)}
+.diag{width:100%;max-width:1100px;height:auto;margin:6px 0 10px}
+.diag text{font-family:"Segoe UI",sans-serif}
+table{border-collapse:collapse;width:100%;max-width:1100px;font-size:15px;background:var(--panel);border-radius:12px;overflow:hidden;border:1px solid var(--linea)}
+th,td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--linea);vertical-align:top}
+th{background:var(--osc);color:#fff;font-weight:600;font-size:13px;letter-spacing:.5px;text-transform:uppercase}
+tr:last-child td{border-bottom:0}
+.chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}
+.chip.ok{background:#e2f3e9;color:var(--ok)}.chip.av{background:#fcefe3;color:var(--alerta)}.chip.no{background:#fbe7ea;color:var(--err)}
+.lista{list-style:none;padding:0;margin:0;display:grid;gap:12px;max-width:1100px}
+.lista li{background:var(--panel);border:1px solid var(--linea);border-radius:12px;padding:14px 18px 14px 58px;position:relative}
+section:nth-child(even) .lista li{background:var(--fondo)}
+.lista li b{color:var(--osc)}.lista li span{display:block;color:var(--tinta2);font-size:14.5px;margin-top:2px}
+.lista li .n{position:absolute;left:16px;top:14px;width:28px;height:28px;border-radius:50%;background:var(--tq);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+.fases{display:grid;grid-template-columns:repeat(5,1fr);gap:0;max-width:1150px;margin-top:10px}
+.fase{position:relative;padding:58px 14px 0 0}
+.fase:before{content:"";position:absolute;top:22px;left:0;right:0;height:3px;background:var(--linea)}
+.fase .p{position:absolute;top:8px;left:0;width:32px;height:32px;border-radius:50%;background:var(--tq);color:#fff;display:grid;place-items:center;font-weight:700}
+.fase h3{font-size:16px}.fase p{margin:4px 0 0;font-size:14px;color:var(--tinta2)}
+.nota{max-width:1100px;margin-top:18px;padding:12px 16px;border-left:4px solid var(--lima);background:#f7faea;border-radius:0 10px 10px 0;color:var(--tinta2);font-size:15px}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:22px;max-width:1150px}
+nav.ind{position:fixed;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:9px;z-index:5}
+nav.ind a{width:11px;height:11px;border-radius:50%;background:#b8c6c8;display:block}
+nav.ind a:hover{background:var(--tq)}
+.pie{font-size:13px;color:var(--tinta3);margin-top:26px}
+@media (max-width:900px){.dos,.fases{grid-template-columns:1fr}.galeria{grid-template-columns:1fr}h1{font-size:40px}nav.ind{display:none}}
+@media print{section{min-height:auto;page-break-after:always;padding:30px 40px}nav.ind{display:none}html{scroll-snap-type:none}}
+</style>
+</head>
+<body>
+<nav class="ind" aria-label="Secciones"><a href="#s1" title="Portada"></a><a href="#s2" title="Qué es"></a><a href="#s3" title="Módulos"></a><a href="#s4" title="Así se ve"></a><a href="#s5" title="Hoy"></a><a href="#s6" title="Propuesta"></a><a href="#s7" title="Seguridad"></a><a href="#s8" title="Recursos"></a><a href="#s9" title="Lo que pedimos"></a><a href="#s10" title="Plan"></a><a href="#s11" title="Código"></a><a href="#s12" title="Cierre"></a></nav>
+
+<!-- 1 · Portada -->
+<section id="s1" class="portada">
+  <div class="marca">
+    <svg width="56" height="56" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 7h9a4 4 0 0 1 4 4v1a4 4 0 0 0 4 4h0a3 3 0 0 1 3 3v2" fill="none" stroke="#5fd3c2" stroke-width="2.4" stroke-linecap="round"/><path d="M20 12.5v6.5a5 5 0 0 1-5 5H9" fill="none" stroke="#ABC91C" stroke-width="2.4" stroke-linecap="round"/><circle cx="7" cy="7" r="3.2" fill="#0f2a30" stroke="#5fd3c2" stroke-width="2.2"/><circle cx="27" cy="23" r="3" fill="#5fd3c2"/><circle cx="8" cy="24" r="3" fill="#ABC91C"/></svg>
+    <b>TRAZA</b>
+  </div>
+  <h1>Trazabilidad de las señales<br>de las centrales de generación</h1>
+  <p class="lead">Un portal web interno que ordena los tags de HISTORIAN03, muestra de dónde sale cada señal y lleva la verificación de los sensores de temperatura, con informes y evidencia.</p>
+  <div class="meta">Unidad de Automatización · Generación · Coopelesca R.L.<br>Reunión con TI · 3 de diciembre de 2026</div>
+  <svg class="fondo" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 7h9a4 4 0 0 1 4 4v1a4 4 0 0 0 4 4h0a3 3 0 0 1 3 3v2" fill="none" stroke="#5fd3c2" stroke-width="1.4"/><path d="M20 12.5v6.5a5 5 0 0 1-5 5H9" fill="none" stroke="#ABC91C" stroke-width="1.4"/></svg>
+</section>
+
+<!-- 2 · Qué es -->
+<section id="s2">
+  <h2><small>El problema</small>¿Por qué TRAZA?</h2>
+  <p class="lead">HISTORIAN03 guarda miles de señales de 10 centrales, pero no dice cuáles están bien, de dónde salen ni si el sensor que las mide está dentro de tolerancia. Hasta ahora eso vivía en hojas de Excel y en la memoria del personal.</p>
+  <div class="kpis">
+    <div class="kpi"><b>4 956</b><span>tags vigentes en HISTORIAN03</span></div>
+    <div class="kpi" style="border-left-color:var(--alerta)"><b>1 844</b><span>tags con algo que corregir (37 %)</span></div>
+    <div class="kpi"><b>101</b><span>topics (PLC y medidores) en 11 nodos IDAS</span></div>
+    <div class="kpi" style="border-left-color:var(--lima)"><b>261</b><span>sensores de temperatura a verificar</span></div>
+  </div>
+  <div class="rejilla">
+    <div class="tarj"><div class="ic" style="background:var(--tq)"><svg viewBox="0 0 24 24"><path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l4-5"/></svg></div><h3>Saber qué está mal</h3><p>Revisa a diario la configuración y la salud de cada tag (sin datos, calidad mala, rangos o unidades erróneas) y lo prioriza por gravedad.</p></div>
+    <div class="tarj"><div class="ic" style="background:#534AB7"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="17" width="6" height="4" rx="1"/><rect x="15" y="17" width="6" height="4" rx="1"/><path d="M12 7v5M6 17v-2.5h12V17"/></svg></div><h3>Saber de dónde sale</h3><p>El camino de cada señal: Historian → IDAS → driver → PLC → equipo → sensor, en un plano interactivo.</p></div>
+    <div class="tarj"><div class="ic" style="background:var(--verde)"><svg viewBox="0 0 24 24"><path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0z"/></svg></div><h3>Saber si el sensor mide bien</h3><p>Verificación de sensores contra un patrón trazable (pozo Fluke 9143), con informes firmados y aprobación del ingeniero.</p></div>
+  </div>
+</section>
+
+<!-- 3 · Módulos -->
+<section id="s3">
+  <h2><small>Qué hace</small>Módulos del portal</h2>
+  <p class="lead">Una sola aplicación web, un solo inicio de sesión (la cuenta de Windows de Coopelesca) y dos perfiles: administrador y técnico.</p>
+  <div class="rejilla">
+    <div class="tarj"><h3>Situación</h3><p>Lista priorizada de lo que hay que corregir en HISTORIAN03, por central y por gravedad.</p></div>
+    <div class="tarj"><h3>Tags</h3><p>Catálogo vivo de todos los tags: estado, salud, clasificación, historial de cambios y su verificación.</p></div>
+    <div class="tarj"><h3>Cambios y alertas</h3><p>Qué cambió en la configuración del Historian y cuándo; alertas de tags que dejan de actualizar.</p></div>
+    <div class="tarj"><h3>Arquitectura</h3><p>Plano interactivo desde el Historian hasta cada PLC, equipo y sensor.</p></div>
+    <div class="tarj"><h3>Gráficas</h3><p>Tendencias de cualquier tag con marcas de cambios, alertas y verificaciones.</p></div>
+    <div class="tarj"><h3>Verificaciones</h3><p>Rondas de verificación, sensores, pruebas, aprobación, informes PDF/Excel, envío por correo y SharePoint.</p></div>
+    <div class="tarj"><h3>Taller de nombres</h3><p>Propuesta de nombres normalizados para los tags (norma interna).</p></div>
+    <div class="tarj"><h3>Estación</h3><p>Programa en el laboratorio que controla el pozo de temperatura, hace la prueba y la envía al portal.</p></div>
+  </div>
+</section>
+
+<!-- 4 · Así se ve -->
+<section id="s4">
+  <h2><small>Ya funciona</small>Así se ve hoy</h2>
+  <p class="lead">En producción desde el 25-11-2026, con datos reales (corre en la PC del ingeniero, solo accesible desde ahí).</p>
+  <div class="galeria">
+    <figure><img src="img/situacion.jpg" alt="Pantalla Situación de TRAZA"><figcaption><b>Situación</b> · qué hay que corregir en HISTORIAN03, por central y gravedad</figcaption></figure>
+    <figure><img src="img/arquitectura.jpg" alt="Plano de Arquitectura"><figcaption><b>Arquitectura</b> · plano de CHOCO2 desde el Historian hasta cada PLC</figcaption></figure>
+    <figure><img src="img/verificaciones.jpg" alt="Tablero de Verificaciones"><figcaption><b>Verificaciones</b> · tablero de sensores, rondas y estados</figcaption></figure>
+    <figure><img src="img/informe.jpg" alt="Informe general de ronda"><figcaption><b>Informe general de ronda</b> · PDF, Excel, correo y SharePoint</figcaption></figure>
+  </div>
+</section>
+
+<!-- 5 · Hoy -->
+<section id="s5">
+  <h2><small>Situación actual</small>Hoy todo depende de una PC</h2>
+  <svg class="diag" viewBox="0 0 1100 330" role="img" aria-label="TRAZA corre hoy en la PC del ingeniero y lee HISTORIAN03 por la VPN">
+    <defs><marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7d8e92"/></marker></defs>
+    <rect x="20" y="20" width="520" height="290" rx="18" fill="#fbe7ea" stroke="#c4263b" stroke-dasharray="6 5"/>
+    <text x="40" y="52" font-size="17" font-weight="700" fill="#c4263b">PC del ingeniero (portátil)</text>
+    <rect x="45" y="75" width="225" height="66" rx="10" fill="#fff" stroke="#dfe6e6"/><text x="62" y="102" font-size="15" font-weight="700" fill="#0f2a30">TRAZA · portal</text><text x="62" y="124" font-size="13" fill="#4b5f64">localhost:5080 (solo esa PC)</text>
+    <rect x="290" y="75" width="225" height="66" rx="10" fill="#fff" stroke="#dfe6e6"/><text x="307" y="102" font-size="15" font-weight="700" fill="#0f2a30">Estación</text><text x="307" y="124" font-size="13" fill="#4b5f64">pozo 9143 (RS-232), Brady</text>
+    <rect x="45" y="157" width="225" height="66" rx="10" fill="#fff" stroke="#dfe6e6"/><text x="62" y="184" font-size="15" font-weight="700" fill="#0f2a30">SQL Server local</text><text x="62" y="206" font-size="13" fill="#4b5f64">2 bases · ~350 MB en total</text>
+    <rect x="290" y="157" width="225" height="66" rx="10" fill="#fff" stroke="#dfe6e6"/><text x="307" y="184" font-size="15" font-weight="700" fill="#0f2a30">Outlook + OneDrive</text><text x="307" y="206" font-size="13" fill="#4b5f64">correo y SharePoint del usuario</text>
+    <text x="45" y="262" font-size="14" fill="#c4263b">Si la PC se apaga, se suspende o se va de viaje:</text><text x="45" y="284" font-size="14" fill="#c4263b">nadie más puede usar TRAZA.</text>
+    <line x1="545" y1="165" x2="755" y2="165" stroke="#7d8e92" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#f)"/>
+    <text x="650" y="152" font-size="13" fill="#4b5f64" text-anchor="middle">VPN Fortinet</text><text x="650" y="188" font-size="13" fill="#4b5f64" text-anchor="middle">solo lectura (SELECT)</text>
+    <rect x="760" y="110" width="320" height="110" rx="14" fill="#eeeaf8" stroke="#534AB7"/><text x="780" y="146" font-size="17" font-weight="700" fill="#3c3489">HISTORIAN03</text><text x="780" y="170" font-size="13" fill="#4b5f64">172.23.102.194 · AVEVA Historian</text><text x="780" y="192" font-size="13" fill="#4b5f64">TRAZA solo lee, nunca escribe</text>
+  </svg>
+  <div class="dos">
+    <div class="tarj"><h3>Lo que funciona bien</h3><p>Probado con datos reales, en uso diario. Solo lectura sobre HISTORIAN03, con una guardia que bloquea cualquier escritura.</p></div>
+    <div class="tarj"><h3>Lo que hay que resolver</h3><p>Disponibilidad (una sola PC), acceso para el resto del equipo, respaldos fuera de la PC, y correo y SharePoint atados a la cuenta personal.</p></div>
+  </div>
+</section>
+
+<!-- 6 · Propuesta -->
+<section id="s6">
+  <h2><small>La propuesta</small>TRAZA en un servidor, para todos en la VPN</h2>
+  <svg class="diag" viewBox="0 0 1100 400" role="img" aria-label="Arquitectura propuesta: usuarios por VPN, servidor TRAZA, HISTORIAN03, Microsoft 365 y Estación en el laboratorio">
+    <defs><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#13857a"/></marker></defs>
+    <rect x="20" y="40" width="210" height="130" rx="14" fill="#fff" stroke="#dfe6e6"/>
+    <text x="40" y="72" font-size="16" font-weight="700" fill="#0f2a30">Usuarios</text><text x="40" y="96" font-size="13" fill="#4b5f64">Automatización, ingenieros,</text><text x="40" y="114" font-size="13" fill="#4b5f64">técnicos (VPN o red interna)</text><text x="40" y="146" font-size="13" fill="#13857a" font-weight="600">navegador · cuenta Windows</text>
+    <rect x="20" y="230" width="210" height="130" rx="14" fill="#fff" stroke="#dfe6e6"/>
+    <text x="40" y="262" font-size="16" font-weight="700" fill="#0f2a30">Estación (laboratorio)</text><text x="40" y="286" font-size="13" fill="#4b5f64">PC con el pozo Fluke 9143</text><text x="40" y="304" font-size="13" fill="#4b5f64">e impresora de etiquetas</text><text x="40" y="336" font-size="13" fill="#13857a" font-weight="600">envía las pruebas al portal</text>
+    <path d="M232 105 H340" stroke="#13857a" stroke-width="2.4" marker-end="url(#g)" fill="none"/><text x="286" y="95" font-size="12" fill="#13857a" text-anchor="middle">HTTPS 443</text>
+    <path d="M232 295 H300 V250 H340" stroke="#13857a" stroke-width="2.4" marker-end="url(#g)" fill="none"/>
+    <rect x="345" y="30" width="400" height="340" rx="18" fill="#e1f2ef" stroke="#13857a" stroke-width="1.6"/>
+    <text x="368" y="64" font-size="18" font-weight="700" fill="#0f2a30">Servidor TRAZA</text><text x="368" y="86" font-size="13" fill="#4b5f64">https://traza.coopelesca.co.cr · Windows Server</text>
+    <rect x="368" y="104" width="355" height="58" rx="10" fill="#fff" stroke="#cde3df"/><text x="386" y="128" font-size="14" font-weight="700" fill="#0f2a30">TRAZA (.NET 10) · servicio de Windows</text><text x="386" y="148" font-size="12.5" fill="#4b5f64">portal, Verificaciones, informes, tareas de fondo</text>
+    <rect x="368" y="172" width="170" height="58" rx="10" fill="#fff" stroke="#cde3df"/><text x="384" y="196" font-size="14" font-weight="700" fill="#0f2a30">SQL Server</text><text x="384" y="216" font-size="12.5" fill="#4b5f64">2 bases · ~350 MB</text>
+    <rect x="553" y="172" width="170" height="58" rx="10" fill="#fff" stroke="#cde3df"/><text x="569" y="196" font-size="14" font-weight="700" fill="#0f2a30">Microsoft Edge</text><text x="569" y="216" font-size="12.5" fill="#4b5f64">genera los PDF</text>
+    <rect x="368" y="240" width="355" height="58" rx="10" fill="#fff" stroke="#cde3df"/><text x="386" y="264" font-size="14" font-weight="700" fill="#0f2a30">Archivo de informes y respaldos</text><text x="386" y="284" font-size="12.5" fill="#4b5f64">PDF, Excel y JSON de cada prueba (con huella SHA-256)</text>
+    <text x="368" y="330" font-size="12.5" fill="#4b5f64">Candidato: GENSCADA (172.23.102.195), hoy de pruebas,</text><text x="368" y="348" font-size="12.5" fill="#4b5f64">o una VM nueva según TI.</text>
+    <path d="M747 110 H860" stroke="#13857a" stroke-width="2.4" marker-end="url(#g)" fill="none"/><text x="803" y="100" font-size="12" fill="#13857a" text-anchor="middle">SQL 1433 · lectura</text>
+    <rect x="865" y="55" width="215" height="110" rx="14" fill="#eeeaf8" stroke="#534AB7"/><text x="884" y="88" font-size="16" font-weight="700" fill="#3c3489">HISTORIAN03</text><text x="884" y="110" font-size="12.5" fill="#4b5f64">172.23.102.194</text><text x="884" y="130" font-size="12.5" fill="#4b5f64">cuenta de servicio</text><text x="884" y="148" font-size="12.5" fill="#4b5f64">con permiso de lectura</text>
+    <path d="M747 290 H860" stroke="#13857a" stroke-width="2.4" marker-end="url(#g)" fill="none"/><text x="803" y="280" font-size="12" fill="#13857a" text-anchor="middle">Graph API · 443</text>
+    <rect x="865" y="230" width="215" height="130" rx="14" fill="#e6eef9" stroke="#005CAA"/><text x="884" y="262" font-size="16" font-weight="700" fill="#004F9F">Microsoft 365</text><text x="884" y="286" font-size="12.5" fill="#4b5f64">correo de los informes</text><text x="884" y="306" font-size="12.5" fill="#4b5f64">SharePoint DIPE › TRAZA</text><text x="884" y="326" font-size="12.5" fill="#4b5f64">(app registrada en Entra ID)</text>
+  </svg>
+  <div class="nota">Nada cambia en HISTORIAN03 ni en las centrales: TRAZA sigue siendo de <b>solo lectura</b> sobre el Historian. Lo que cambia es dónde corre y quién puede entrar.</div>
+</section>
+
+<!-- 7 · Seguridad -->
+<section id="s7">
+  <h2><small>Seguridad</small>Cómo se protege</h2>
+  <p class="lead">Pensado desde el inicio para un entorno industrial: mínimos permisos, todo queda registrado y nada toca la operación.</p>
+  <div class="rejilla">
+    <div class="tarj"><h3>Solo lectura en HISTORIAN03</h3><p>Únicamente consultas SELECT, con una guardia que rechaza INSERT, UPDATE, DELETE, EXEC y cambios de configuración. Consultas pesadas limitadas por tiempo y cantidad de tags.</p></div>
+    <div class="tarj"><h3>Sin contraseñas propias</h3><p>Inicio de sesión integrado de Windows (Kerberos/NTLM). Acceso por perfiles: administrador o técnico; el resto de las cuentas del dominio entra solo al Taller de nombres.</p></div>
+    <div class="tarj"><h3>Trazabilidad completa</h3><p>Bitácora de cada acción (quién, qué, cuándo). Las pruebas aprobadas guardan su huella SHA-256; las correcciones van por un flujo con aprobación y quedan registradas.</p></div>
+    <div class="tarj"><h3>Cifrado y red</h3><p>HTTPS con certificado de TI. Solo el puerto 443 de entrada desde la VPN y la red interna. Salidas solo a HISTORIAN03 y a Microsoft 365.</p></div>
+    <div class="tarj"><h3>Respaldos</h3><p>Respaldo diario automático de las bases (incluido en TRAZA) y, además, el respaldo del servidor que defina TI.</p></div>
+    <div class="tarj"><h3>Sin dependencias externas</h3><p>No usa servicios en internet ni CDNs: todo se sirve desde el propio servidor.</p></div>
+  </div>
+</section>
+
+<!-- 8 · Recursos -->
+<section id="s8">
+  <h2><small>Recursos</small>Qué necesita el servidor</h2>
+  <p class="lead">Es una aplicación liviana. Todo el software es gratuito o ya está licenciado en Coopelesca.</p>
+  <table>
+    <tr><th>Recurso</th><th>Mínimo recomendado</th><th>Hoy en GENSCADA</th></tr>
+    <tr><td>Sistema operativo</td><td>Windows Server 2019 o 2022, unido al dominio</td><td><span class="chip ok">Server 2019 · dominio</span></td></tr>
+    <tr><td>Procesador y memoria</td><td>4 vCPU · 8 GB de RAM</td><td><span class="chip av">2 vCPU · 6 GB</span></td></tr>
+    <tr><td>Disco</td><td>100 GB (bases ~350 MB, informes y respaldos crecen con los años)</td><td><span class="chip av">79 GB · 18 GB libres</span></td></tr>
+    <tr><td>.NET 10 Hosting Bundle</td><td>Gratis (Microsoft)</td><td><span class="chip no">falta (tiene .NET 8)</span></td></tr>
+    <tr><td>SQL Server</td><td>Express 2022 (gratis) o una instancia corporativa de TI</td><td><span class="chip no">falta el motor</span></td></tr>
+    <tr><td>Microsoft Edge</td><td>Para generar los PDF de los informes</td><td><span class="chip no">falta</span></td></tr>
+    <tr><td>Red</td><td>Entrada 443 desde VPN y red interna · salida a 172.23.102.194:1433 y a Microsoft 365</td><td><span class="chip av">por abrir</span></td></tr>
+  </table>
+  <div class="nota">GENSCADA tiene instalada la suite AVEVA 2023 R2 de pruebas (incluido el servidor de licencias AVEVA). Si se reutiliza, hay que confirmar que nadie depende de ella. Una VM nueva y limpia es la opción más ordenada.</div>
+</section>
+
+<!-- 9 · Lo que pedimos -->
+<section id="s9">
+  <h2><small>Lo que pedimos a TI</small>Ocho cosas concretas</h2>
+  <ul class="lista">
+    <li><span class="n">1</span><b>Un servidor</b><span>Reutilizar GENSCADA o una VM nueva (ver recursos). Decidir quién lo administra.</span></li>
+    <li><span class="n">2</span><b>Un nombre: traza.coopelesca.co.cr</b><span>Registro DNS interno que apunte al servidor, para no depender de su IP ni de su nombre técnico.</span></li>
+    <li><span class="n">3</span><b>Un certificado HTTPS</b><span>De la CA interna o corporativa, para ese nombre.</span></li>
+    <li><span class="n">4</span><b>Una cuenta de servicio del dominio</b><span>Con la que corre TRAZA (ideal: gMSA), con permiso de solo lectura en la base Runtime de HISTORIAN03.</span></li>
+    <li><span class="n">5</span><b>Reglas de firewall</b><span>Entrada 443 desde la VPN y la red interna; salida a HISTORIAN03 (1433) y a Microsoft 365.</span></li>
+    <li><span class="n">6</span><b>Una app en Entra ID para Microsoft 365</b><span>Mail.Send (delegado, cada ingeniero envía desde su buzón) y Sites.Selected solo sobre el sitio DIPE (carpeta /TRAZA).</span></li>
+    <li><span class="n">7</span><b>Respaldo del servidor</b><span>Incluirlo en el esquema de respaldos de TI, además del respaldo diario que hace TRAZA.</span></li>
+    <li><span class="n">8</span><b>Un repositorio corporativo para el código</b><span>Hoy está en un GitHub privado; preferimos que viva donde TI lo administre.</span></li>
+  </ul>
+</section>
+
+<!-- 10 · Plan -->
+<section id="s10">
+  <h2><small>Cómo lo hacemos</small>Plan de paso al servidor</h2>
+  <p class="lead">Sin cortar el servicio: el servidor nuevo se prueba en paralelo y la PC actual queda como respaldo hasta el corte.</p>
+  <div class="fases">
+    <div class="fase"><span class="p">1</span><h3>Preparar</h3><p>TI entrega servidor, DNS, certificado, cuenta de servicio y firewall.</p></div>
+    <div class="fase"><span class="p">2</span><h3>Instalar</h3><p>.NET 10, SQL Server y Edge. Publicar TRAZA como servicio de Windows.</p></div>
+    <div class="fase"><span class="p">3</span><h3>Migrar datos</h3><p>Exportar e importar las dos bases y el archivo de informes (herramientas ya incluidas en TRAZA).</p></div>
+    <div class="fase"><span class="p">4</span><h3>Probar en paralelo</h3><p>Usuarios piloto por la VPN; la Estación se conecta al servidor nuevo.</p></div>
+    <div class="fase"><span class="p">5</span><h3>Corte y Microsoft 365</h3><p>Correo y SharePoint por Graph. La PC deja de ser el servidor.</p></div>
+  </div>
+  <div class="nota">La guía de paso a producción, los scripts de publicación y la configuración por entorno ya existen y se usan desde el 25-11-2026.</div>
+</section>
+
+<!-- 11 · Código -->
+<section id="s11">
+  <h2><small>El software</small>Cómo está hecho</h2>
+  <div class="dos">
+    <table>
+      <tr><th>Tema</th><th>Detalle</th></tr>
+      <tr><td>Lenguaje</td><td>C# sobre .NET 10 (ASP.NET Core, APIs mínimas)</td></tr>
+      <tr><td>Interfaz</td><td>HTML, CSS y JavaScript sin frameworks; gráficas con ECharts (licencia Apache 2.0)</td></tr>
+      <tr><td>Base de datos</td><td>SQL Server: GestorTags (catálogo) y GestorCT (verificaciones)</td></tr>
+      <tr><td>Integraciones</td><td>HISTORIAN03 (lectura SQL) · Microsoft 365 · Estación (HTTP)</td></tr>
+      <tr><td>Tamaño</td><td>181 archivos · ~40 000 líneas</td></tr>
+      <tr><td>Licencias de pago</td><td>Ninguna</td></tr>
+    </table>
+    <div>
+      <div class="tarj"><h3>Código fuente y versiones</h3><p>Repositorio git con historial completo de cambios; cada publicación queda anotada en <i>PASO_A_PRODUCCION.md</i> con su forma de volver atrás.</p></div>
+      <div class="tarj" style="margin-top:14px"><h3>Documentación incluida</h3><p>Diseño (DISENO_TRAZA.md), guía de paso a producción, consultas a TI y comentarios en el código, en español.</p></div>
+      <div class="tarj" style="margin-top:14px"><h3>Qué entregamos a TI</h3><p>Acceso al repositorio (o una copia en su repositorio), la guía de instalación y una sesión de acompañamiento para la primera instalación.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 12 · Cierre -->
+<section id="s12" class="portada">
+  <h1>Siguientes pasos</h1>
+  <ul class="lista" style="max-width:900px">
+    <li style="background:#16363d;border-color:#24353a"><span class="n" style="background:#ABC91C;color:#0f2a30">1</span><b style="color:#fff">Decidir el servidor</b><span style="color:#c7d6d8">GENSCADA reutilizada o VM nueva, y quién la administra.</span></li>
+    <li style="background:#16363d;border-color:#24353a"><span class="n" style="background:#ABC91C;color:#0f2a30">2</span><b style="color:#fff">Definir responsables y fechas</b><span style="color:#c7d6d8">DNS, certificado, cuenta de servicio, firewall y app de Entra ID.</span></li>
+    <li style="background:#16363d;border-color:#24353a"><span class="n" style="background:#ABC91C;color:#0f2a30">3</span><b style="color:#fff">Acordar dónde vive el código</b><span style="color:#c7d6d8">Repositorio corporativo y forma de publicar las actualizaciones.</span></li>
+  </ul>
+  <p class="meta">Contacto: Unidad de Automatización · Generación</p>
+</section>
+</body>
+</html>
