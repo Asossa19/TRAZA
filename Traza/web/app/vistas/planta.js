@@ -117,7 +117,7 @@ export async function dibujarPlanta(cont, { central }) {
   cont.innerHTML = `<div class="plano-barra">
       <span class="segmentos" role="radiogroup" aria-label="Área"><button type="button" data-area="" class="activo">Toda la central</button>${bloques.map((b, i) => `<button type="button" data-area="${i}">${esc(b.u)}</button>`).join("")}</span>
       <span class="tenue">${esc(cen)} · ${fmt(todos.length)} tags · ${fmt(malos)} con problemas · rueda: acercar · arrastrar: mover · clic en un sistema: sus tags · en un punto: la ficha</span>
-      <span class="crece"></span><label class="pt-chk"><input type="checkbox" data-cables> Cableado</label><span class="pt-ley"><i style="background:${SALUD.ok}"></i>bien <i style="background:${SALUD.calidad_mala}"></i>calidad mala <i style="background:${SALUD.sin_actualizar}"></i>sin actualizar</span>
+      <span class="crece"></span><span class="pt-ley"><i style="background:${SALUD.ok}"></i>bien <i style="background:${SALUD.calidad_mala}"></i>calidad mala <i style="background:${SALUD.sin_actualizar}"></i>sin actualizar</span>
       <button class="boton-icono borde" type="button" data-z="-1" aria-label="Alejar">−</button><button class="boton-icono borde" type="button" data-z="1" aria-label="Acercar">+</button><button class="boton" type="button" data-z="0">Ajustar</button></div>
     <svg class="plano planta" role="img" aria-label="Planta de ${esc(cen)} con todos sus tags">
       <g class="pt-franjas"><rect x="-10" y="-6" width="${anchoTotal + 20}" height="96" rx="10"/><rect x="-10" y="96" width="${anchoTotal + 20}" height="104" rx="10"/><rect x="-10" y="206" width="${anchoTotal + 20}" height="128" rx="10"/></g>
@@ -170,12 +170,7 @@ export async function dibujarPlanta(cont, { central }) {
     const b = bloques[+s.dataset.b], k = s.dataset.k;
     modal(b.tipo === "unidad" ? `${LUGAR[k].t} · ${cen} ${b.u}` : `${(SISTEMA[k] || [k || "Sin sistema"])[0]} · ${cen} ${b.u}`, b.grupos[k] || []);
   });
-  svg.addEventListener("mouseover", e => { const s = e.target.closest(".pt-sis, .pt-cable");
-    svg.querySelectorAll(".pt-proc, .pt-cable").forEach(l => l.classList.toggle("on", !!s && l.dataset.k === s.dataset.k && l.closest("g[transform]") === s.closest("g[transform]"))); });
-  // Interruptor «Cableado»: muestra u oculta las canaletas y los cables de señales (recordado en la sesión).
-  const chk = cont.querySelector("[data-cables]");
-  const verCables = () => { svg.classList.toggle("sin-cables", !chk.checked); sessionStorage.setItem("traza-planta-cables", chk.checked ? "1" : "0"); };
-  chk.checked = sessionStorage.getItem("traza-planta-cables") !== "0"; chk.onchange = verCables; verCables();
+  svg.addEventListener("mouseover", e => { const s = e.target.closest(".pt-sis"); svg.querySelectorAll(".pt-proc").forEach(l => l.classList.toggle("on", !!s && l.dataset.k === s.dataset.k && l.closest("g") === s.closest("g[transform]"))); });
 
   /* Una unidad: el dibujo de la casa de máquinas (coordenadas propias de 0 a ANCHO_U) con sus tags. */
   function bloqueUnidad(b) {
@@ -190,42 +185,21 @@ export async function dibujarPlanta(cont, { central }) {
     const caja = k => { const [x, y, w, h] = LUGAR[k].n, p = peor(k);
       return `<g class="pt-sis" data-b="${bi}" data-k="${k}"><rect class="pt-caja${p ? " " + p : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>${dibujo(k, x, y, w, h)}
         <text class="pt-t" x="${x + w / 2}" y="${y + h + 14}" text-anchor="middle">${esc(LUGAR[k].t)} · ${fmt(g[k].length)}</text>${k === "plc" ? "" : lineas(b.u, k, x + w / 2, y + h + 27)}</g>`; };
-    // Cableado de señales: el PLC de la unidad baja a una canaleta que recorre la casa de máquinas (arriba de los equipos de
-    // proceso y arriba de los auxiliares); cada sistema llega a ella con su cable, por el pasillo entre cajas.
-    const cables = () => {
-      const yA = 378, yB = 630, xF = 1088;
-      let c = `<path class="pt-canal" d="M930 290 H${xF} V${yB}"/><path class="pt-canal" d="M20 ${yA} H${xF}"/><path class="pt-canal" d="M20 ${yB} H${xF}"/>
-        <text class="pt-nsen" x="${xF - 8}" y="${yA - 6}" text-anchor="end">canaleta de señales → PLC de ${esc(b.u)}</text>`;
-      for (const [k, L] of Object.entries(LUGAR)) {
-        if (["plc", "rele", "otros"].includes(k) || !g[k].length) continue;
-        const [x, y, w] = L.n, n = g[k].length, tit = `<title>${esc(L.t)} → PLC de ${esc(b.u)} · ${fmt(n)} señales</title>`;
-        if (L.b === "arriba") { const xc = x + w + 7;
-          c += `<g class="pt-cable" data-k="${k}"><path d="M${xc} ${yA} V${y + 14} H${x + w}"/>${tit}</g><text class="pt-nsen" transform="translate(${xc + 3} ${yA + 8}) rotate(90)">${fmt(n)} señ.</text>`; }
-        else { const xc = x + w - 10;
-          c += `<g class="pt-cable" data-k="${k}"><path d="M${xc} ${y} V${yB}"/>${tit}</g><text class="pt-nsen" x="${xc - 3}" y="${yB + 13}" text-anchor="end">${fmt(n)} señ.</text>`; }
-      }
-      return `<g class="pt-cab">${c}</g>`;
-    };
     const alto = 840;
     return { alto, svg: `<rect class="pt-bloque" x="0" y="${Y0_BLOQUE - 10}" width="${ANCHO_U}" height="${alto - Y0_BLOQUE + 4}" rx="10"/>
       <text class="pt-rot-u" data-b="${bi}" x="14" y="${Y0_BLOQUE + 10}">Casa de máquinas · ${esc(b.u)} · ${fmt(b.n)} tags</text>
       <g class="pt-ctl"><path d="M${ANCHO_U / 2} 236 V262"/><path d="M115 236 V262"/><path d="M545 236 V262"/></g>
       ${PROCESO.map(([k, c, w, d, dash]) => `<path class="pt-proc" data-k="${k}" d="${d}" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`).join("")}
-      ${cables()}${plcDibujo(ANCHO_U / 2 + 260, 262, "PLC de " + esc(b.u))}${lineas(b.u, "plc", ANCHO_U / 2 + 320, 347)}
+      ${plcDibujo(ANCHO_U / 2 + 260, 262, "PLC de " + esc(b.u))}${lineas(b.u, "plc", ANCHO_U / 2 + 320, 347)}
       ${Object.keys(LUGAR).map(caja).join("")}${Object.keys(LUGAR).map(bandeja).join("")}` };
   }
   /* Equipos comunes (COM, embalse…): una caja por sistema, en filas, con sus tags debajo. */
   function bloqueComun(b) {
     const bi = bloques.indexOf(b), paso = 11, porFilaP = Math.floor(b.anchoCaja / paso);
-    let y = Y0_BLOQUE + 40, filaAlto = 0, svg = "", fila = 0;
-    const yC = Y0_BLOQUE + 22;
-    let cab = `<path class="pt-canal" d="M${b.ancho / 2} 318 V${yC}"/><path class="pt-canal" d="M10 ${yC} H${b.ancho - 10}"/>`;
+    let y = Y0_BLOQUE + 40, filaAlto = 0, svg = "";
     b.claves.forEach((k, i) => {
-      const col = i % b.porFila; if (col === 0 && i) { y += filaAlto + 30; filaAlto = 0; fila++; }
+      const col = i % b.porFila; if (col === 0 && i) { y += filaAlto + 30; filaAlto = 0; }
       const x = 20 + col * (b.anchoCaja + 20), lista = b.grupos[k], [nom, dib] = SISTEMA[k] || [k, "otros"];
-      // Cable de señales del sistema a la canaleta del PLC, por el pasillo a la izquierda de su caja.
-      const xc = x - 14 + Math.min(fila, 3) * 3;
-      cab += `<g class="pt-cable" data-k="${esc(k)}"><path d="M${xc} ${yC} V${y + 14} H${x}"/><title>${esc(nom)} → PLC ${esc(b.u)} · ${fmt(lista.length)} señales</title></g>`;
       const p = lista.some(t => t.salud === "calidad_mala") ? "calidad_mala" : lista.some(t => t.salud === "sin_actualizar") ? "sin_actualizar" : "ok";
       svg += `<g class="pt-sis" data-b="${bi}" data-k="${esc(k)}"><rect class="pt-caja ${p}" x="${x}" y="${y}" width="${b.anchoCaja}" height="70" rx="8"/>${dibujo(dib, x, y, b.anchoCaja, 70)}
         <text class="pt-t" x="${x + b.anchoCaja / 2}" y="${y + 84}" text-anchor="middle">${esc(nom)} · ${fmt(lista.length)}</text>${lineas(b.u, k, x + b.anchoCaja / 2, y + 97)}</g>`;
@@ -236,7 +210,7 @@ export async function dibujarPlanta(cont, { central }) {
     const alto = Math.max(820, y + filaAlto + 20);
     return { alto, svg: `<rect class="pt-bloque" x="0" y="${Y0_BLOQUE - 10}" width="${b.ancho}" height="${alto - Y0_BLOQUE + 4}" rx="10"/>
       <text class="pt-rot-u" data-b="${bi}" x="14" y="${Y0_BLOQUE + 10}">${b.u === "COM" ? "Equipos comunes" : "Grupo " + esc(b.u)} · ${esc(b.u)} · ${fmt(b.n)} tags</text>
-      <g class="pt-ctl"><path d="M${b.ancho / 2} 236 V262"/></g>${plcDibujo(b.ancho / 2 - 60, 262, "PLC " + esc(b.u))}${lineas(b.u, "plc", b.ancho / 2, 347)}<g class="pt-cab">${cab}</g>${svg}` };
+      <g class="pt-ctl"><path d="M${b.ancho / 2} 236 V262"/></g>${plcDibujo(b.ancho / 2 - 60, 262, "PLC " + esc(b.u))}${lineas(b.u, "plc", b.ancho / 2, 347)}${svg}` };
   }
 }
 const punto = (t, cx, cy) => `<circle class="pt-tag" data-tid="${esc(t.tid)}" cx="${cx}" cy="${cy}" r="4.2" fill="${SALUD[t.salud] || "#9ca3af"}"${t.excepcion ? ' stroke="#64748b" stroke-width="1.5"' : ""}><title>${esc(t.nombre)} · ${esc(t.descripcion || "")}</title></circle>`;
