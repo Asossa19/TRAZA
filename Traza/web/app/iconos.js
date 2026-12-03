@@ -22,6 +22,8 @@ const P = {
   topic: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   equipo: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
   sensor: '<path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0z"/><circle cx="12" cy="17.5" r="1.2"/>',
+  plc: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M7 7h10M7 11h3M7 14h3M7 17h3M13 11h4v6h-4z"/>',
+  scada: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4M6 12l3.5-3.5 3 2.5 5-5"/>',
   mas: '<path d="M12 5v14M5 12h14"/>',
   borrar: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   derecha: '<path d="M9 6l6 6-6 6"/>',
@@ -29,6 +31,8 @@ const P = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
 };
 export const icono = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
+// Solo los trazos (sin el <svg>), para dibujar el ícono dentro de otro SVG (plano de Arquitectura).
+export const trazos = n => P[n] || "";
 /* Marca de TRAZA: una señal que baja desde el Historian hasta su origen (tres nodos unidos por un trazo). */
 export const marca = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 7h9a4 4 0 0 1 4 4v1a4 4 0 0 0 4 4h0a3 3 0 0 1 3 3v2" fill="none" stroke="#5fd3c2" stroke-width="2.4" stroke-linecap="round"/>
 <path d="M20 12.5v6.5a5 5 0 0 1-5 5H9" fill="none" stroke="#ABC91C" stroke-width="2.4" stroke-linecap="round" opacity=".9"/>

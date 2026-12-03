@@ -4,6 +4,9 @@
 // de los sensores de temperatura (Gestor CT). Desde el topic se indica de qué equipo o sensor sale cada tag.
 import { $, esc, fmt, fecha, api, icono, chipSalud, chipCal, avisar } from "../comun.js";
 import { abrirFicha } from "../ficha.js";
+import { dibujarPlano } from "./plano.js";
+// Modo de la vista (03-12-2026): «plano» (dibujo descendente, por defecto) o «lista» (el árbol de siempre).
+let modo = sessionStorage.getItem("traza-arq-modo") || "plano";
 
 const DRIVER = { SIDIR: "Siemens S7 (SIDIRECT)", MBTCP: "Modbus TCP", DASMBTCP: "Modbus TCP (DAS)", Gateway: "OI Gateway (OPC UA)", InSQL_Manual_Data: "Datos manuales",
   DASSIDirect: "Siemens S7 (DAS SIDirect)", OPCClient: "Cliente OPC", MDAS: "MDAS (interno del Historian)" };
@@ -58,20 +61,29 @@ function pintar() {
       <button type="button" class="pildora ${central === "" ? "activa" : ""}" data-c="">Todas <b>${fmt(tags)}</b></button>
       ${Object.entries(centrales).sort((a, b) => a[0].localeCompare(b[0])).map(([c, n]) => `<button type="button" class="pildora ${central === c ? "activa" : ""}" data-c="${esc(c)}">${c === "-" ? "Sin central" : esc(c)} <b>${fmt(n)}</b></button>`).join("")}
     </div>
-    <div class="arq">
+    <div class="arq ${modo === "plano" ? "arq-plano" : ""}">
       <div class="tarjeta arbol-tarjeta">
         <div class="filtros"><input class="campo" id="arq-q" type="search" placeholder="Filtrar topics, equipos o sensores…" value="${esc(filtro)}">
-          <span class="tenue" title="Tags vigentes con equipo o sensor asignado">${tags ? Math.round(100 * camino / tags) : 0} % con camino</span></div>
+          <span class="tenue" title="Tags vigentes con equipo o sensor asignado">${tags ? Math.round(100 * camino / tags) : 0} % con camino</span>
+          <span class="segmentos" role="radiogroup" aria-label="Vista"><button type="button" data-modo="plano" class="${modo === "plano" ? "activo" : ""}">Plano</button><button type="button" data-modo="lista" class="${modo === "lista" ? "activo" : ""}">Lista</button></span></div>
         <div class="arbol" id="arbol" role="tree"></div>
       </div>
       <div class="tarjeta detalle-arq" id="detalle"></div>
     </div>`;
+  raiz.querySelectorAll("[data-modo]").forEach(b => b.onclick = () => { modo = b.dataset.modo; sessionStorage.setItem("traza-arq-modo", modo); pintar(); });
   raiz.querySelectorAll(".pildoras .pildora").forEach(b => b.onclick = () => { central = b.dataset.c; guardarUrl(); pintar(); });
   $("#arq-q", raiz).oninput = e => { clearTimeout(tempo); tempo = setTimeout(() => { filtro = e.target.value.trim(); guardarUrl(); pintarArbol(); }, 200); };
   pintarArbol(); pintarDetalle();
 }
 
 function pintarArbol() {
+  if (modo === "plano") {
+    const arbol = $("#arbol", raiz); arbol.setAttribute("role", "region");
+    dibujarPlano(arbol, { mapa, idx, central, sel, abiertos, topicsVisibles,
+      alElegir: n => elegir(n),
+      alAlternar: (n, abrir) => { abrir ? abiertos.add(n) : abiertos.delete(n); guardarUrl(); pintarArbol(); } });
+    return;
+  }
   const topics = topicsVisibles();
   // Agrupa topics por IOServer y estos por nodo IDAS.
   const porIo = {}; for (const t of topics) (porIo[t.ioserver ?? "?"] ??= []).push(t);
