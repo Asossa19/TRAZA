@@ -641,3 +641,11 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | Solo navegador: se copiaron `vistas\planta.js`, `vistas\arquitectura.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312) |
 
 **Vuelta atrás:** volver a copiar esos tres archivos del commit `483fd64`.
+## Publicación · Planta: selector de área e IP y modelo de los equipos · 03-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Planta: botones «Toda la central · U1 · U2 · COM · ENB» que ajustan la vista al bloque (y clic en el título del bloque); IP y modelo bajo cada equipo desde `web\app\datos\planta_equipos.js` (CHDJ cargado desde las pantallas del SCADA; «?» = por confirmar). Commit `a8f986c` |
+| 1 | Solo navegador: se copiaron `vistas\planta.js`, `datos\planta_equipos.js` (nuevo) y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312) |
+
+**Vuelta atrás:** volver a copiar `planta.js` y `traza.css` del commit `92fe419`.
