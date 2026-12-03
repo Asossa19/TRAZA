@@ -658,3 +658,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | Solo navegador: se copiaron `vistas\planta.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312); verificado que el 5080 sirve la versión nueva |
 
 **Vuelta atrás:** volver a copiar `planta.js` y `traza.css` del commit `a8f986c`.
+
+## Publicación · Planta: sin cableado y un solo PLC por unidad · 03-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Se quita la capa de cableado (revert `8f123a7`, a pedido del responsable: «no sirve de mucho»); se quita el segundo dibujo «PLC de U1», que no tenía tags ni conexión, y la caja «PLC de la unidad» muestra sus IP y modelo. Commit `798da02` |
+| 1 | Solo navegador: se copiaron `vistas\planta.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312); verificado que el 5080 sirve la versión nueva |
+
+**Vuelta atrás:** volver a copiar `planta.js` y `traza.css` del commit `a8f986c` (estado sin cableado y con los dos PLC).
