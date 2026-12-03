@@ -491,3 +491,6 @@ svg.planta { height: min(80vh, 860px); }
 .pt-bloque { fill: none; stroke: var(--linea-f); stroke-width: 1; stroke-dasharray: 5 4; }
 .pt-rot-u { font: 700 14px var(--fuente); fill: var(--acento-tinta); }
 .cuerpo-modal .tabla { width: 100%; display: table; } .cuerpo-modal .tabla thead th { position: static; }
+.pt-ip { font: 10.5px var(--mono); fill: var(--acento-tinta); }
+.pt-rot-u { cursor: zoom-in; } .pt-rot-u:hover { text-decoration: underline; }
+.plano-barra .segmentos { flex: none; } .plano-barra { flex-wrap: wrap; }
