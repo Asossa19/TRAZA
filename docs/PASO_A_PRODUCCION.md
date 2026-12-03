@@ -632,3 +632,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 2 | Solo navegador: se copiaron `vistas\planta.js` (nuevo), `vistas\arquitectura.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312) |
 
 **Vuelta atrás:** volver a copiar `arquitectura.js` y `traza.css` del commit `9e8558e` (planta.js queda sin uso).
+## Publicación · Arquitectura: una central a la vez y Planta de toda la central · 03-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Arquitectura ya no tiene «Todas»: siempre una central (la última vista o la de más tags). Planta dibuja toda la central en un solo gráfico (un bloque por unidad U1, U2… y otro por los comunes COM, ENB…), con zoom, arrastre y «Ajustar»; clic en un sistema abre una ventana con sus tags. Commit `2695da2` |
+| 1 | Probado en el portal 5072 con CHDJ (1 110 tags: U1 426, U2 421, COM 261, ENB 2) |
+| 2 | Solo navegador: se copiaron `vistas\planta.js`, `vistas\arquitectura.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312) |
+
+**Vuelta atrás:** volver a copiar esos tres archivos del commit `483fd64`.
