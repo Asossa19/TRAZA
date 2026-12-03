@@ -57,10 +57,17 @@ function topicsVisibles() {
 
 function pintar() {
   const centrales = {}; for (const t of mapa.topics) if (t.tags) centrales[t.central || "-"] = (centrales[t.central || "-"] || 0) + t.tags;
-  const tags = mapa.topics.reduce((a, t) => a + t.tags, 0), camino = mapa.topics.reduce((a, t) => a + t.conCamino, 0);
+  // Una central a la vez (03-12-2026): no se mezclan centrales. Sin central elegida, la última vista o la de más tags.
+  if (central === "" || !centrales[central]) {
+    const ult = sessionStorage.getItem("traza-arq-central");
+    central = ult && centrales[ult] ? ult : (Object.entries(centrales).filter(([c]) => c !== "-").sort((a, b) => b[1] - a[1])[0] || ["-"])[0];
+    guardarUrl();
+  }
+  sessionStorage.setItem("traza-arq-central", central);
+  const tags = mapa.topics.filter(t => central === "-" ? !t.central : t.central === central).reduce((a, t) => a + t.tags, 0);
+  const camino = mapa.topics.filter(t => central === "-" ? !t.central : t.central === central).reduce((a, t) => a + t.conCamino, 0);
   raiz.innerHTML = `
     <div class="pildoras">
-      <button type="button" class="pildora ${central === "" ? "activa" : ""}" data-c="">Todas <b>${fmt(tags)}</b></button>
       ${Object.entries(centrales).sort((a, b) => a[0].localeCompare(b[0])).map(([c, n]) => `<button type="button" class="pildora ${central === c ? "activa" : ""}" data-c="${esc(c)}">${c === "-" ? "Sin central" : esc(c)} <b>${fmt(n)}</b></button>`).join("")}
     </div>
     <div class="arq ${modo !== "lista" ? "arq-plano" : ""}">
@@ -81,8 +88,9 @@ function pintar() {
 function pintarArbol() {
   if (modo === "planta") {
     // Planta (03-12-2026): la unidad como casa de máquinas, con todos sus tags en su lugar (vistas/planta.js).
-    dibujarPlanta($("#arbol", raiz), $("#detalle", raiz), { central, unidad: unidadPlanta,
-      alUnidad: u => { unidadPlanta = u; sessionStorage.setItem("traza-arq-unidad", u); pintarArbol(); } }).catch(e => { $("#arbol", raiz).innerHTML = `<div class="aviso">${esc(e.message)}</div>`; });
+    // Toda la central en un solo dibujo (U1, U2, comunes…); el detalle de un sistema se abre en una ventana.
+    $("#detalle", raiz).hidden = true;
+    dibujarPlanta($("#arbol", raiz), { central }).catch(e => { $("#arbol", raiz).innerHTML = `<div class="aviso">${esc(e.message)}</div>`; });
     return;
   }
   if (modo === "plano") {

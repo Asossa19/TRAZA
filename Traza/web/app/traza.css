@@ -472,7 +472,7 @@ svg.plano.moviendo { cursor: grabbing; }
 .pl-arista.on { stroke: var(--acento); stroke-width: 2.2; }
 
 /* ---------- Arquitectura · Planta: la unidad con todos sus tags (03-12-2026) ---------- */
-svg.planta { height: min(78vh, 820px); }
+svg.planta { height: min(80vh, 860px); }
 .pt-franjas rect { fill: none; stroke: var(--linea-f); stroke-width: 1; stroke-dasharray: 5 4; }
 .pt-rot text { font: 600 12px var(--fuente); fill: var(--tinta-2); }
 .pt-ctl path { fill: none; stroke: #7F77DD; stroke-width: 1.6; stroke-dasharray: 5 5; }
@@ -487,3 +487,7 @@ svg.planta { height: min(78vh, 820px); }
 .pt-ley { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tinta-2); }
 .pt-ley i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 6px; }
 .enlace-kpi { cursor: pointer; text-align: left; font: inherit; color: inherit; } .enlace-kpi:hover { border-color: var(--acento); }
+/* Planta de toda la central (03-12-2026): un bloque por unidad o grupo de equipos comunes */
+.pt-bloque { fill: none; stroke: var(--linea-f); stroke-width: 1; stroke-dasharray: 5 4; }
+.pt-rot-u { font: 700 14px var(--fuente); fill: var(--acento-tinta); }
+.cuerpo-modal .tabla { width: 100%; display: table; } .cuerpo-modal .tabla thead th { position: static; }

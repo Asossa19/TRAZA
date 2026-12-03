@@ -2,8 +2,9 @@
 // en su lugar. Arriba HISTORIAN03, la PC del SCADA y la red de planta con los PLC; abajo la unidad: tubería, válvula,
 // turbina, cojinetes DE y NDE, generador, transformador y medidor, y los auxiliares (HPU, lubricación, jacking oil,
 // enfriamiento, AVR). Cada tag es un punto en la bandeja de su sistema, del color de su salud; clic en un punto abre su
-// ficha y clic en un sistema muestra su lista abajo. Modelo: Doña Julia (pantallas del SCADA, 03-12-2026).
-import { $, esc, fmt, api, chipSalud } from "../comun.js";
+// ficha y clic en un sistema abre una ventana con sus tags. Modelo: Doña Julia (pantallas del SCADA, 03-12-2026).
+// Desde el 03-12-2026: toda la central en un solo dibujo (U1, U2 y comunes), con zoom y arrastre.
+import { esc, fmt, api, chipSalud } from "../comun.js";
 import { abrirFicha } from "../ficha.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -60,81 +61,155 @@ const PROCESO = [
   ["avr", "#7c3aed", 3, "M120 650 V610 H370 V560"],
 ];
 
-let cache = {};
-export async function dibujarPlanta(cont, det, { central, unidad, alUnidad }) {
-  const cen = central && central !== "-" ? central : "CHDJ";
-  cont.innerHTML = '<div class="cargando">Cargando los tags de la unidad…</div>';
+// Nombres de los sistemas (clasificación de TRAZA) y el dibujo que usa cada uno en el bloque de equipos comunes.
+const SISTEMA = { GEN: ["Generador", "generador"], TUR: ["Turbina", "turbina"], COJ: ["Cojinetes", "cojde"], REF: ["Refrigeración", "enfriamiento"],
+  EXC: ["Excitación / AVR", "avr"], OHR: ["Oleohidráulico de regulación", "hpu"], OHL: ["Oleohidráulico de lubricación", "lubricacion"],
+  MED: ["Medición eléctrica", "medidor"], PRO: ["Protecciones", "rele"], SAX: ["Servicios auxiliares", "plc"], OBH: ["Obra hidráulica", "tuberia"],
+  SUB: ["Subestación / transformador", "transformador"], OTR: ["Otros", "otros"], "": ["Sin sistema", "otros"] };
+const ANCHO_U = 1100, SEP = 50, Y0_BLOQUE = 350;
+
+let cache = {}, vistas = {};
+/* Toda la central en un solo dibujo: un bloque por unidad (U1, U2…, con la casa de máquinas) y otro por cada grupo de
+   equipos comunes (COM, embalse…), todos debajo del Historian, la PC del SCADA y la red de planta. */
+export async function dibujarPlanta(cont, { central }) {
+  const cen = central && central !== "-" ? central : null;
+  if (!cen) { cont.innerHTML = '<div class="aviso">Elija una central para ver su planta.</div>'; return; }
+  cont.innerHTML = '<div class="cargando">Cargando los tags de la central…</div>';
   let tags = cache[cen];
   if (!tags) {
     tags = []; let p = 0, total = 1;
-    while (tags.length < total && p < 20) { const r = await api(`/api/catalogo/tags?pagina=${p}&porPagina=500&estado=vigente&central=${encodeURIComponent(cen)}`); tags.push(...r.tags); total = r.total; p++; }
+    while (tags.length < total && p < 30) { const r = await api(`/api/catalogo/tags?pagina=${p}&porPagina=500&estado=vigente&central=${encodeURIComponent(cen)}`); tags.push(...r.tags); total = r.total; p++; }
     cache[cen] = tags;
   }
-  const unidades = [...new Set(tags.map(t => t.unidad).filter(Boolean))].sort();
-  const un = unidades.includes(unidad) ? unidad : (unidades.find(u => /^U\d/.test(u)) || unidades[0]);
-  const de = tags.filter(t => t.unidad === un).map(t => ({ ...t, txt: `${t.nombre} ${t.descripcion || ""}`.toUpperCase() }));
-  const grupos = {}; for (const k of Object.keys(LUGAR)) grupos[k] = [];
-  for (const t of de) { const r = REGLAS.find(([, f]) => f(t)); grupos[r[0]].push(t); }
-  for (const k of Object.keys(grupos)) grupos[k].sort((a, b) => ORDEN_SALUD.indexOf(a.salud) - ORDEN_SALUD.indexOf(b.salud) || a.nombre.localeCompare(b.nombre));
-  const peor = k => { const g = grupos[k]; return !g.length ? null : g.find(t => t.salud === "calidad_mala") ? "calidad_mala" : g.find(t => t.salud === "sin_actualizar") ? "sin_actualizar" : "ok"; };
-  const malos = de.filter(t => t.salud !== "ok").length;
-
-  // Bandeja de tags de un lugar: puntos de 9 px en filas, del color de su salud.
-  const bandeja = k => {
-    const [x, y, w, h] = LUGAR[k].n, g = grupos[k], paso = 11, porFila = Math.max(1, Math.floor((LUGAR[k].b === "derecha" ? 300 : w) / paso));
-    const filas = Math.ceil(g.length / porFila), alto = filas * paso;
-    const bx = LUGAR[k].b === "derecha" ? x + w + 12 : x, by = LUGAR[k].b === "arriba" ? y - 14 - alto : LUGAR[k].b === "abajo" ? y + h + 26 : y + 4;
-    return g.map((t, i) => { const cx = bx + (i % porFila) * paso + 5, cy = by + Math.floor(i / porFila) * paso + 5;
-      return `<circle class="pt-tag" data-tid="${esc(t.tid)}" cx="${cx}" cy="${cy}" r="4.2" fill="${SALUD[t.salud] || "#9ca3af"}"${t.excepcion ? ' stroke="#64748b" stroke-width="1.5"' : ""}><title>${esc(t.nombre)} · ${esc(t.descripcion || "")}</title></circle>`; }).join("");
-  };
-  const caja = k => { const [x, y, w, h] = LUGAR[k].n, p = peor(k);
-    return `<g class="pt-sis" data-k="${k}"><rect class="pt-caja${p ? " " + p : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>
-      ${dibujo(k, x, y, w, h)}
-      <text class="pt-t" x="${x + w / 2}" y="${y + h + (LUGAR[k].b === "abajo" ? 14 : 14)}" text-anchor="middle">${esc(LUGAR[k].t)} · ${fmt(grupos[k].length)}</text></g>`; };
-
-  cont.innerHTML = `<div class="plano-barra">
-      <span class="segmentos" role="radiogroup" aria-label="Unidad">${unidades.map(u => `<button type="button" data-u="${esc(u)}" class="${u === un ? "activo" : ""}">${esc(u)}</button>`).join("")}</span>
-      <span class="tenue">${esc(cen)} · ${esc(un)} · ${fmt(de.length)} tags · ${fmt(malos)} con problemas · clic en un punto: su ficha · clic en un sistema: su lista</span>
-      <span class="crece"></span><span class="pt-ley"><i style="background:${SALUD.ok}"></i>bien <i style="background:${SALUD.calidad_mala}"></i>calidad mala <i style="background:${SALUD.sin_actualizar}"></i>sin actualizar</span></div>
-    <svg class="plano planta" viewBox="0 -10 1100 820" role="img" aria-label="Planta de ${esc(cen)} ${esc(un)} con sus tags">
-      <g class="pt-franjas"><rect x="4" y="-6" width="1092" height="96" rx="10"/><rect x="4" y="96" width="1092" height="104" rx="10"/><rect x="4" y="206" width="1092" height="128" rx="10"/><rect x="4" y="340" width="1092" height="466" rx="10"/></g>
-      <g class="pt-rot"><text x="16" y="14">Centro de datos</text><text x="16" y="116">Sala de control</text><text x="16" y="226">Red de planta</text><text x="16" y="360">Casa de máquinas · ${esc(un)}</text></g>
-      <g class="pt-ctl"><path d="M550 84 V128"/><path d="M80 236 H1080"/><path d="M550 188 V236"/><path d="M115 236 V262"/><path d="M545 236 V262"/><path d="M880 236 V262"/>
-        <path d="M115 318 V400 H300"/><path d="M880 318 V420 H700"/></g>
-      ${PROCESO.map(([k, c, w, d, dash]) => `<path class="pt-proc" data-k="${k}" d="${d}" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`).join("")}
-      <g transform="translate(510 8)"><rect width="80" height="76" rx="6" fill="#1f2937"/><g fill="#374151"><rect x="8" y="8" width="64" height="13" rx="2"/><rect x="8" y="25" width="64" height="13" rx="2"/><rect x="8" y="42" width="64" height="13" rx="2"/></g><rect x="8" y="42" width="64" height="13" rx="2" fill="#4338ca"/></g>
-      <text class="pt-t" x="604" y="44">HISTORIAN03 · 172.23.102.194</text>
-      <g transform="translate(500 128)"><rect width="40" height="56" rx="4" fill="#374151"/><circle cx="9" cy="48" r="2.5" fill="#22c55e"/><rect x="52" y="4" width="62" height="42" rx="3" fill="#1f2937"/><rect x="56" y="8" width="54" height="32" fill="#0e7490"/><path d="M60 34l9-9 7 5 12-12 10 6" fill="none" stroke="#a7f3d0" stroke-width="1.4"/></g>
-      <text class="pt-t" x="628" y="152">PC del SCADA · driver + IDAS + InTouch</text>
-      ${plcDibujo(820, 262, "PLC de la unidad")}
-      ${Object.keys(LUGAR).map(caja).join("")}
-      ${Object.keys(LUGAR).map(bandeja).join("")}
-    </svg>`;
-  cont.querySelectorAll("[data-u]").forEach(b => b.onclick = () => alUnidad(b.dataset.u));
-  const svg = cont.querySelector("svg.planta");
-  svg.addEventListener("click", e => {
-    const p = e.target.closest(".pt-tag"); if (p) return abrirFicha(p.dataset.tid);
-    const s = e.target.closest(".pt-sis"); if (s) lista(det, s.dataset.k, grupos[s.dataset.k], cen, un);
-  });
-  svg.addEventListener("mouseover", e => { const s = e.target.closest(".pt-sis"); svg.querySelectorAll(".pt-proc").forEach(l => l.classList.toggle("on", !!s && l.dataset.k === s.dataset.k)); });
-  lista(det, null, de, cen, un, grupos);
-}
-
-/* Lista de tags de un sistema (o el resumen de la unidad), en el panel de detalle de la vista. */
-function lista(det, k, tags, cen, un, grupos) {
-  if (!det) return;
-  if (!k) {
-    det.innerHTML = `<h2>${esc(cen)} · ${esc(un)}</h2><p class="suave">Cada punto del dibujo es un tag de la unidad, en el sistema al que pertenece y del color de su salud. «Sin ubicar» junta los tags que todavía no tienen un sistema claro (se corrigen en el Taller de nombres).</p>
-      <div class="kpis compactos">${Object.entries(grupos).filter(([, g]) => g.length).map(([q, g]) => `<button type="button" class="kpi enlace-kpi" data-k="${q}"><div class="et">${esc(LUGAR[q].t)}</div><div class="n">${fmt(g.length)}</div></button>`).join("")}</div>`;
-    det.querySelectorAll("[data-k]").forEach(b => b.onclick = () => lista(det, b.dataset.k, grupos[b.dataset.k], cen, un));
-    return;
+  const todos = tags.map(t => ({ ...t, txt: `${t.nombre} ${t.descripcion || ""}`.toUpperCase() }));
+  const nombresU = [...new Set(todos.map(t => t.unidad || "—"))].sort((a, b) => (/^U\d/.test(b) - /^U\d/.test(a)) || a.localeCompare(b, "es", { numeric: true }));
+  // Bloques: las unidades (U1, U2…) con el dibujo de la casa de máquinas; lo demás, por sistema.
+  let ox = 0; const bloques = [];
+  for (const u of nombresU) {
+    const de = todos.filter(t => (t.unidad || "—") === u);
+    if (/^U\d/.test(u)) {
+      const g = {}; for (const k of Object.keys(LUGAR)) g[k] = [];
+      for (const t of de) g[REGLAS.find(([, f]) => f(t))[0]].push(t);
+      bloques.push({ u, tipo: "unidad", ox, ancho: ANCHO_U, grupos: g, n: de.length }); ox += ANCHO_U + SEP;
+    } else {
+      const g = {}; for (const t of de) (g[t.sistema || ""] ??= []).push(t);
+      const claves = Object.keys(g).sort((a, b) => g[b].length - g[a].length);
+      const porFila = Math.min(4, claves.length) || 1, anchoCaja = 240, ancho = porFila * (anchoCaja + 20) + 40;
+      bloques.push({ u, tipo: "comun", ox, ancho, grupos: g, claves, porFila, anchoCaja, n: de.length }); ox += ancho + SEP;
+    }
   }
-  det.innerHTML = `<h2>${esc(LUGAR[k].t)} <span class="tenue">· ${esc(cen)} ${esc(un)} · ${fmt(tags.length)} tags</span></h2>
-    ${tags.length ? `<table class="tabla"><thead><tr><th>Tag</th><th style="width:130px">Salud</th></tr></thead><tbody>
+  for (const b of bloques) for (const k of Object.keys(b.grupos)) b.grupos[k].sort((x, y) => ORDEN_SALUD.indexOf(x.salud) - ORDEN_SALUD.indexOf(y.salud) || x.nombre.localeCompare(y.nombre));
+  const anchoTotal = Math.max(ox - SEP, 900);
+  const malos = todos.filter(t => t.salud !== "ok").length;
+
+  let altoTotal = 820;
+  const partes = bloques.map(b => {
+    const r = b.tipo === "unidad" ? bloqueUnidad(b) : bloqueComun(b);
+    altoTotal = Math.max(altoTotal, r.alto);
+    return `<g transform="translate(${b.ox} 0)">${r.svg}</g>`;
+  }).join("");
+  const xm = anchoTotal / 2;
+  cont.innerHTML = `<div class="plano-barra">
+      <span class="tenue">${esc(cen)} · ${fmt(todos.length)} tags · ${fmt(malos)} con problemas · rueda: acercar · arrastrar: mover · clic en un sistema: sus tags · clic en un punto: la ficha</span>
+      <span class="crece"></span><span class="pt-ley"><i style="background:${SALUD.ok}"></i>bien <i style="background:${SALUD.calidad_mala}"></i>calidad mala <i style="background:${SALUD.sin_actualizar}"></i>sin actualizar</span>
+      <button class="boton-icono borde" type="button" data-z="-1" aria-label="Alejar">−</button><button class="boton-icono borde" type="button" data-z="1" aria-label="Acercar">+</button><button class="boton" type="button" data-z="0">Ajustar</button></div>
+    <svg class="plano planta" role="img" aria-label="Planta de ${esc(cen)} con todos sus tags">
+      <g class="pt-franjas"><rect x="-10" y="-6" width="${anchoTotal + 20}" height="96" rx="10"/><rect x="-10" y="96" width="${anchoTotal + 20}" height="104" rx="10"/><rect x="-10" y="206" width="${anchoTotal + 20}" height="128" rx="10"/></g>
+      <g class="pt-rot"><text x="4" y="14">Centro de datos</text><text x="4" y="116">Sala de control</text><text x="4" y="226">Red de planta</text></g>
+      <g class="pt-ctl"><path d="M${xm} 84 V128"/><path d="M0 236 H${anchoTotal}"/><path d="M${xm} 188 V236"/></g>
+      <g transform="translate(${xm - 40} 8)"><rect width="80" height="76" rx="6" fill="#1f2937"/><g fill="#374151"><rect x="8" y="8" width="64" height="13" rx="2"/><rect x="8" y="25" width="64" height="13" rx="2"/><rect x="8" y="42" width="64" height="13" rx="2"/></g><rect x="8" y="42" width="64" height="13" rx="2" fill="#4338ca"/></g>
+      <text class="pt-t" x="${xm + 54}" y="44">HISTORIAN03 · 172.23.102.194</text>
+      <g transform="translate(${xm - 50} 128)"><rect width="40" height="56" rx="4" fill="#374151"/><circle cx="9" cy="48" r="2.5" fill="#22c55e"/><rect x="52" y="4" width="62" height="42" rx="3" fill="#1f2937"/><rect x="56" y="8" width="54" height="32" fill="#0e7490"/><path d="M60 34l9-9 7 5 12-12 10 6" fill="none" stroke="#a7f3d0" stroke-width="1.4"/></g>
+      <text class="pt-t" x="${xm + 78}" y="152">PC del SCADA de ${esc(cen)} · driver + IDAS + InTouch</text>
+      ${partes}
+    </svg>`;
+
+  // Zoom y desplazamiento (viewBox), recordados por central mientras dure la sesión.
+  const svg = cont.querySelector("svg.planta");
+  const total = { x: -20, y: -16, w: anchoTotal + 40, h: altoTotal + 30 };
+  // Alto del área según la proporción del dibujo (sin franjas vacías), entre 420 px y el 80 % de la pantalla.
+  svg.style.height = Math.round(Math.min(Math.max(svg.getBoundingClientRect().width * total.h / total.w, 420), innerHeight * 0.8)) + "px";
+  const ajustar = () => { const r = svg.getBoundingClientRect(), asp = (r.width || 1000) / (r.height || 700);
+    let w = total.w, h = total.h; if (w / h < asp) w = h * asp; else h = w / asp; return { x: total.x - (w - total.w) / 2, y: total.y - (h - total.h) / 2, w, h }; };
+  let vb = vistas[cen] || ajustar();
+  const aplicar = () => { svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); vistas[cen] = vb; };
+  const zoom = (f, cx, cy) => { const r = svg.getBoundingClientRect(); const px = vb.x + (cx ?? r.width / 2) / r.width * vb.w, py = vb.y + (cy ?? r.height / 2) / r.height * vb.h;
+    const w = Math.min(Math.max(vb.w * f, 160), total.w * 3), k = w / vb.w; vb = { x: px - (px - vb.x) * k, y: py - (py - vb.y) * k, w, h: vb.h * k }; aplicar(); };
+  aplicar();
+  svg.addEventListener("wheel", e => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  let arr = null;
+  svg.addEventListener("pointerdown", e => { arr = { x: e.clientX, y: e.clientY, vb: { ...vb }, movio: false }; });
+  svg.addEventListener("pointermove", e => { if (!arr) return; const dx = e.clientX - arr.x, dy = e.clientY - arr.y;
+    if (!arr.movio && Math.hypot(dx, dy) < 4) return; arr.movio = true; svg.classList.add("moviendo");
+    const r = svg.getBoundingClientRect(); vb = { ...arr.vb, x: arr.vb.x - dx / r.width * vb.w, y: arr.vb.y - dy / r.height * vb.h }; aplicar(); });
+  const soltar = () => setTimeout(() => { arr = null; svg.classList.remove("moviendo"); }, 0);
+  svg.addEventListener("pointerup", soltar); svg.addEventListener("pointerleave", () => { if (arr && !arr.movio) arr = null; if (arr) soltar(); });
+  cont.querySelectorAll("[data-z]").forEach(b => b.onclick = () => { const z = +b.dataset.z; if (!z) { vb = ajustar(); aplicar(); } else zoom(z > 0 ? 1 / 1.3 : 1.3); });
+  svg.addEventListener("click", e => {
+    if (arr?.movio) return;
+    const p = e.target.closest(".pt-tag"); if (p) return abrirFicha(p.dataset.tid);
+    const s = e.target.closest(".pt-sis"); if (!s) return;
+    const b = bloques[+s.dataset.b], k = s.dataset.k;
+    modal(b.tipo === "unidad" ? `${LUGAR[k].t} · ${cen} ${b.u}` : `${(SISTEMA[k] || [k || "Sin sistema"])[0]} · ${cen} ${b.u}`, b.grupos[k] || []);
+  });
+  svg.addEventListener("mouseover", e => { const s = e.target.closest(".pt-sis"); svg.querySelectorAll(".pt-proc").forEach(l => l.classList.toggle("on", !!s && l.dataset.k === s.dataset.k && l.closest("g") === s.closest("g[transform]"))); });
+
+  /* Una unidad: el dibujo de la casa de máquinas (coordenadas propias de 0 a ANCHO_U) con sus tags. */
+  function bloqueUnidad(b) {
+    const bi = bloques.indexOf(b), g = b.grupos;
+    const peor = k => !g[k].length ? null : g[k].some(t => t.salud === "calidad_mala") ? "calidad_mala" : g[k].some(t => t.salud === "sin_actualizar") ? "sin_actualizar" : "ok";
+    const bandeja = k => {
+      const [x, y, w, h] = LUGAR[k].n, paso = 11, porFila = Math.max(1, Math.floor((LUGAR[k].b === "derecha" ? 300 : w) / paso));
+      const alto = Math.ceil(g[k].length / porFila) * paso;
+      const bx = LUGAR[k].b === "derecha" ? x + w + 12 : x, by = LUGAR[k].b === "arriba" ? y - 14 - alto : LUGAR[k].b === "abajo" ? y + h + 26 : y + 4;
+      return g[k].map((t, i) => punto(t, bx + (i % porFila) * paso + 5, by + Math.floor(i / porFila) * paso + 5)).join("");
+    };
+    const caja = k => { const [x, y, w, h] = LUGAR[k].n, p = peor(k);
+      return `<g class="pt-sis" data-b="${bi}" data-k="${k}"><rect class="pt-caja${p ? " " + p : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>${dibujo(k, x, y, w, h)}
+        <text class="pt-t" x="${x + w / 2}" y="${y + h + 14}" text-anchor="middle">${esc(LUGAR[k].t)} · ${fmt(g[k].length)}</text></g>`; };
+    const alto = 820;
+    return { alto, svg: `<rect class="pt-bloque" x="0" y="${Y0_BLOQUE - 10}" width="${ANCHO_U}" height="${alto - Y0_BLOQUE + 4}" rx="10"/>
+      <text class="pt-rot-u" x="14" y="${Y0_BLOQUE + 10}">Casa de máquinas · ${esc(b.u)} · ${fmt(b.n)} tags</text>
+      <g class="pt-ctl"><path d="M${ANCHO_U / 2} 236 V262"/><path d="M115 236 V262"/><path d="M545 236 V262"/></g>
+      ${PROCESO.map(([k, c, w, d, dash]) => `<path class="pt-proc" data-k="${k}" d="${d}" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`).join("")}
+      ${plcDibujo(ANCHO_U / 2 + 260, 262, "PLC de " + esc(b.u))}
+      ${Object.keys(LUGAR).map(caja).join("")}${Object.keys(LUGAR).map(bandeja).join("")}` };
+  }
+  /* Equipos comunes (COM, embalse…): una caja por sistema, en filas, con sus tags debajo. */
+  function bloqueComun(b) {
+    const bi = bloques.indexOf(b), paso = 11, porFilaP = Math.floor(b.anchoCaja / paso);
+    let y = Y0_BLOQUE + 40, filaAlto = 0, svg = "";
+    b.claves.forEach((k, i) => {
+      const col = i % b.porFila; if (col === 0 && i) { y += filaAlto + 30; filaAlto = 0; }
+      const x = 20 + col * (b.anchoCaja + 20), lista = b.grupos[k], [nom, dib] = SISTEMA[k] || [k, "otros"];
+      const p = lista.some(t => t.salud === "calidad_mala") ? "calidad_mala" : lista.some(t => t.salud === "sin_actualizar") ? "sin_actualizar" : "ok";
+      svg += `<g class="pt-sis" data-b="${bi}" data-k="${esc(k)}"><rect class="pt-caja ${p}" x="${x}" y="${y}" width="${b.anchoCaja}" height="70" rx="8"/>${dibujo(dib, x, y, b.anchoCaja, 70)}
+        <text class="pt-t" x="${x + b.anchoCaja / 2}" y="${y + 84}" text-anchor="middle">${esc(nom)} · ${fmt(lista.length)}</text></g>`;
+      svg += lista.map((t, j) => punto(t, x + (j % porFilaP) * paso + 5, y + 96 + Math.floor(j / porFilaP) * paso)).join("");
+      filaAlto = Math.max(filaAlto, 100 + Math.ceil(lista.length / porFilaP) * paso);
+    });
+    const alto = Math.max(820, y + filaAlto + 20);
+    return { alto, svg: `<rect class="pt-bloque" x="0" y="${Y0_BLOQUE - 10}" width="${b.ancho}" height="${alto - Y0_BLOQUE + 4}" rx="10"/>
+      <text class="pt-rot-u" x="14" y="${Y0_BLOQUE + 10}">${b.u === "COM" ? "Equipos comunes" : "Grupo " + esc(b.u)} · ${esc(b.u)} · ${fmt(b.n)} tags</text>
+      <g class="pt-ctl"><path d="M${b.ancho / 2} 236 V262"/></g>${plcDibujo(b.ancho / 2 - 60, 262, "PLC " + esc(b.u))}${svg}` };
+  }
+}
+const punto = (t, cx, cy) => `<circle class="pt-tag" data-tid="${esc(t.tid)}" cx="${cx}" cy="${cy}" r="4.2" fill="${SALUD[t.salud] || "#9ca3af"}"${t.excepcion ? ' stroke="#64748b" stroke-width="1.5"' : ""}><title>${esc(t.nombre)} · ${esc(t.descripcion || "")}</title></circle>`;
+
+/* Ventana con los tags de un sistema (clic en un tag: se cierra la ventana y se abre su ficha). */
+function modal(titulo, tags) {
+  const m = document.createElement("div"); m.className = "modal";
+  const ok = tags.filter(t => t.salud === "ok").length;
+  m.innerHTML = `<div class="caja-modal" role="dialog" aria-label="${esc(titulo)}"><header><b>${esc(titulo)}</b><span class="tenue">&nbsp;· ${fmt(tags.length)} tags · ${fmt(tags.length - ok)} con problemas</span><button class="boton-icono" data-x aria-label="Cerrar">✕</button></header>
+    <div class="cuerpo-modal">${tags.length ? `<table class="tabla"><thead><tr><th>Tag</th><th style="width:130px">Salud</th></tr></thead><tbody>
       ${tags.map(t => `<tr class="fila" data-tid="${esc(t.tid)}"><td><div class="nombre">${esc(t.nombre)}</div><div class="desc">${esc(t.descripcion || "Sin descripción")}</div></td><td>${chipSalud(t.salud)}</td></tr>`).join("")}</tbody></table>`
-      : '<div class="vacio">Esta unidad no tiene tags de este sistema.</div>'}`;
-  det.querySelectorAll("tr.fila").forEach(tr => tr.onclick = () => abrirFicha(tr.dataset.tid));
-  det.scrollIntoView({ block: "nearest" });
+      : '<div class="vacio">No hay tags de este sistema.</div>'}</div></div>`;
+  document.body.append(m);
+  const cerrar = () => { m.remove(); removeEventListener("keydown", tecla, true); };
+  const tecla = e => { if (e.key === "Escape") { e.stopImmediatePropagation(); cerrar(); } };
+  addEventListener("keydown", tecla, true);
+  m.querySelector("[data-x]").onclick = cerrar; m.addEventListener("mousedown", e => { if (e.target === m) cerrar(); });
+  m.querySelectorAll("tr.fila").forEach(tr => tr.onclick = () => { cerrar(); abrirFicha(tr.dataset.tid); });
 }
 
 const plcDibujo = (x, y, t) => `<g transform="translate(${x} ${y})"><rect width="120" height="56" rx="4" fill="#cfd5da" stroke="#9aa1a7"/><rect x="6" y="6" width="16" height="44" fill="#3f4750"/><g fill="#5b6b78"><rect x="26" y="6" width="14" height="44"/><rect x="42" y="6" width="14" height="44"/><rect x="58" y="6" width="14" height="44"/><rect x="74" y="6" width="14" height="44"/></g></g><text class="pt-t" x="${x + 60}" y="${y + 72}" text-anchor="middle">${t}</text>`;
