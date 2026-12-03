@@ -667,3 +667,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | Solo navegador: se copiaron `vistas\planta.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312); verificado que el 5080 sirve la versión nueva |
 
 **Vuelta atrás:** volver a copiar `planta.js` y `traza.css` del commit `a8f986c` (estado sin cableado y con los dos PLC).
+
+## Publicación · Planta: Operación (OPE) y equipos de todas las centrales · 03-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Caja «Operación» (OPE) en la franja de red de cada unidad; `datos\planta_equipos.js` con CUBU, CHPL, CHLE, CHAZ1, CHAZ2 y CHOCO1-3 desde la configuración de HISTORIAN03 (topics, nodo IDAS o lectura directa, AVR, medidores). Commit `131f3a7` |
+| 1 | Solo navegador: se copiaron `vistas\planta.js` y `datos\planta_equipos.js` a `publicar\web\app` sin reiniciar TRAZA (PID 27312); verificado que el 5080 sirve la versión nueva |
+
+**Vuelta atrás:** volver a copiar esos dos archivos del commit `798da02`.
