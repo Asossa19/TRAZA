@@ -127,8 +127,10 @@ export async function dibujarPlanta(cont, { central }) {
   // Zoom y desplazamiento (viewBox), recordados por central mientras dure la sesión.
   const svg = cont.querySelector("svg.planta");
   const total = { x: -20, y: -16, w: anchoTotal + 40, h: altoTotal + 30 };
-  // Alto del área según la proporción del dibujo (sin franjas vacías), entre 420 px y el 80 % de la pantalla.
-  svg.style.height = Math.round(Math.min(Math.max(svg.getBoundingClientRect().width * total.h / total.w, 420), innerHeight * 0.8)) + "px";
+  // El área de dibujo ocupa todo el alto que queda en la pantalla, hasta abajo (mínimo 420 px); se reajusta al cambiar la ventana.
+  const altoArea = () => { svg.style.height = Math.max(420, Math.round(innerHeight - svg.getBoundingClientRect().top - 16)) + "px"; };
+  altoArea();
+  if (!dibujarPlanta.alCambiar) { dibujarPlanta.alCambiar = true; addEventListener("resize", () => { const s = document.querySelector("svg.planta"); if (s) s.style.height = Math.max(420, Math.round(innerHeight - s.getBoundingClientRect().top - 16)) + "px"; }); }
   const ajustar = () => { const r = svg.getBoundingClientRect(), asp = (r.width || 1000) / (r.height || 700);
     let w = total.w, h = total.h; if (w / h < asp) w = h * asp; else h = w / asp; return { x: total.x - (w - total.w) / 2, y: total.y - (h - total.h) / 2, w, h }; };
   let vb = vistas[cen] || ajustar();
