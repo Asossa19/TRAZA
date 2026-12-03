@@ -623,3 +623,12 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 
 **Lección:** después de `publicar.ps1`, arrancar TRAZA SIEMPRE con `Start-ScheduledTask -TaskPath '\TRAZA\' -TaskName 'TRAZA · Portal 5080'`, no con `arrancar.ps1` desde una consola que se puede cerrar.
 **Nota:** en ese momento HISTORIAN03 (172.23.102.194) no respondía (sondeo de salud en error desde el 02-12 13:49; ¿VPN?).
+## Publicación · Arquitectura › Planta (la unidad con todos sus tags) · 03-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Nueva vista «Planta» en Arquitectura: la unidad Francis horizontal como casa de máquinas (modelo Doña Julia, pantallas del SCADA), con HISTORIAN03, PC del SCADA y red de planta arriba; cada tag de la unidad es un punto del color de su salud en la bandeja de su sistema; clic en punto = ficha, en sistema = su lista; selector de unidad. Commit `483fd64` |
+| 1 | Probado en el portal 5072 con CHDJ U1 (426 tags ubicados; 68 en «Sin ubicar») |
+| 2 | Solo navegador: se copiaron `vistas\planta.js` (nuevo), `vistas\arquitectura.js` y `traza.css` a `publicar\web\app` sin reiniciar TRAZA (PID 27312) |
+
+**Vuelta atrás:** volver a copiar `arquitectura.js` y `traza.css` del commit `9e8558e` (planta.js queda sin uso).
