@@ -5,6 +5,8 @@
 import { $, esc, fmt, fecha, api, icono, chipSalud, chipCal, avisar } from "../comun.js";
 import { abrirFicha } from "../ficha.js";
 import { dibujarPlano } from "./plano.js";
+import { dibujarPlanta } from "./planta.js";
+let unidadPlanta = sessionStorage.getItem("traza-arq-unidad") || "U1";
 // Modo de la vista (03-12-2026): «plano» (dibujo descendente, por defecto) o «lista» (el árbol de siempre).
 let modo = sessionStorage.getItem("traza-arq-modo") || "plano";
 
@@ -61,11 +63,11 @@ function pintar() {
       <button type="button" class="pildora ${central === "" ? "activa" : ""}" data-c="">Todas <b>${fmt(tags)}</b></button>
       ${Object.entries(centrales).sort((a, b) => a[0].localeCompare(b[0])).map(([c, n]) => `<button type="button" class="pildora ${central === c ? "activa" : ""}" data-c="${esc(c)}">${c === "-" ? "Sin central" : esc(c)} <b>${fmt(n)}</b></button>`).join("")}
     </div>
-    <div class="arq ${modo === "plano" ? "arq-plano" : ""}">
+    <div class="arq ${modo !== "lista" ? "arq-plano" : ""}">
       <div class="tarjeta arbol-tarjeta">
         <div class="filtros"><input class="campo" id="arq-q" type="search" placeholder="Filtrar topics, equipos o sensores…" value="${esc(filtro)}">
           <span class="tenue" title="Tags vigentes con equipo o sensor asignado">${tags ? Math.round(100 * camino / tags) : 0} % con camino</span>
-          <span class="segmentos" role="radiogroup" aria-label="Vista"><button type="button" data-modo="plano" class="${modo === "plano" ? "activo" : ""}">Plano</button><button type="button" data-modo="lista" class="${modo === "lista" ? "activo" : ""}">Lista</button></span></div>
+          <span class="segmentos" role="radiogroup" aria-label="Vista"><button type="button" data-modo="plano" class="${modo === "plano" ? "activo" : ""}">Plano</button><button type="button" data-modo="planta" class="${modo === "planta" ? "activo" : ""}" title="La unidad como casa de máquinas, con todos sus tags">Planta</button><button type="button" data-modo="lista" class="${modo === "lista" ? "activo" : ""}">Lista</button></span></div>
         <div class="arbol" id="arbol" role="tree"></div>
       </div>
       <div class="tarjeta detalle-arq" id="detalle"></div>
@@ -73,10 +75,16 @@ function pintar() {
   raiz.querySelectorAll("[data-modo]").forEach(b => b.onclick = () => { modo = b.dataset.modo; sessionStorage.setItem("traza-arq-modo", modo); pintar(); });
   raiz.querySelectorAll(".pildoras .pildora").forEach(b => b.onclick = () => { central = b.dataset.c; guardarUrl(); pintar(); });
   $("#arq-q", raiz).oninput = e => { clearTimeout(tempo); tempo = setTimeout(() => { filtro = e.target.value.trim(); guardarUrl(); pintarArbol(); }, 200); };
-  pintarArbol(); pintarDetalle();
+  pintarArbol(); if (modo !== "planta") pintarDetalle();
 }
 
 function pintarArbol() {
+  if (modo === "planta") {
+    // Planta (03-12-2026): la unidad como casa de máquinas, con todos sus tags en su lugar (vistas/planta.js).
+    dibujarPlanta($("#arbol", raiz), $("#detalle", raiz), { central, unidad: unidadPlanta,
+      alUnidad: u => { unidadPlanta = u; sessionStorage.setItem("traza-arq-unidad", u); pintarArbol(); } }).catch(e => { $("#arbol", raiz).innerHTML = `<div class="aviso">${esc(e.message)}</div>`; });
+    return;
+  }
   if (modo === "plano") {
     const arbol = $("#arbol", raiz); arbol.setAttribute("role", "region");
     dibujarPlano(arbol, { mapa, idx, central, sel, abiertos, topicsVisibles,
