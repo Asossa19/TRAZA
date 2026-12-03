@@ -613,3 +613,13 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 
 **Nota:** lo ya subido a SharePoint quedó en `TRAZA/Calibraciones/…`; lo nuevo va a `TRAZA/Verificaciones/…`.
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `d9e2682` y arrancar; reiniciar la Estación desde ese commit.
+## Publicación · Arquitectura con plano de red descendente · 03-12-2026 (con la aprobación del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Vista Arquitectura: plano descendente (SVG propio, sin librerías) con zonas por nodo IDAS acomodadas en filas, íconos, conexiones animadas, zoom y arrastre; «Lista» queda como segunda vista. Commit `9e8558e` |
+| 1 | Al publicar, TRAZA **estaba detenido** desde el 02-12 ~14:05: lo había arrancado `arrancar.ps1` desde la sesión de Claude (proceso hijo) y se cayó al reiniciarse esa sesión. Se arrancó con su tarea programada `\TRAZA\TRAZA · Portal 5080` → **TRAZA PID 27312**, independiente de la sesión |
+| 2 | Se copiaron `web\app\vistas\plano.js` (nuevo), `vistas\arquitectura.js`, `iconos.js` y `traza.css` a `publicar\web\app`; el portal sirve la versión nueva |
+
+**Lección:** después de `publicar.ps1`, arrancar TRAZA SIEMPRE con `Start-ScheduledTask -TaskPath '\TRAZA\' -TaskName 'TRAZA · Portal 5080'`, no con `arrancar.ps1` desde una consola que se puede cerrar.
+**Nota:** en ese momento HISTORIAN03 (172.23.102.194) no respondía (sondeo de salud en error desde el 02-12 13:49; ¿VPN?).
