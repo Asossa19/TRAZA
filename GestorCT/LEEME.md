@@ -2,6 +2,12 @@
 
 Sistema para registrar las pruebas de los sensores de temperatura de las centrales de generación de Coopelesca. Cada prueba queda clasificada por su **tag**, con el **sensor** que tenía instalado ese día.
 
+> **Rama `portal`, desde el 24-11-2026 (TRAZA T6):**
+> - El **servidor** se mudó a `..\Traza\Calibraciones\` y es el módulo Calibraciones de TRAZA: página en `/ct/` y API en `/ct/api/…`.
+> - La **Estación** sigue aquí, en `Estacion\`. Ahora apunta a TRAZA (`GestorCT:Url` = `…/ct`).
+> - `Comun\` (informe y logo) lo usan la Estación y el módulo.
+> - La tabla siguiente describe cómo era antes de la unión.
+
 ## Piezas
 
 | Pieza | Carpeta | Dónde corre | Puerto | Base de datos |

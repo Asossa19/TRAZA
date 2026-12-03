@@ -21,7 +21,9 @@ function mostrarPagina() {
   paginaActual = pag;
   document.querySelectorAll('.pagina').forEach(p => p.hidden = p.dataset.pagina !== pag);
   // "Preparar prueba" no está en el menú: se marca Inicio, que es desde donde se llega.
-  document.querySelectorAll('#menu a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#/' + (pag === 'preparar' ? 'inicio' : pag === 'calibracion' ? 'equipo' : pag) ? 'page' : 'false'));
+  // Corregir una prueba (#/preparar/corregir/ID) se abre desde Mis pruebas.
+  const marca = pag === 'preparar' ? (resto[0] === 'corregir' ? 'pruebas' : 'inicio') : pag === 'calibracion' ? 'equipo' : pag;
+  document.querySelectorAll('#menu a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#/' + marca ? 'page' : 'false'));
   document.body.dataset.pagina = pag;
   if (pag === 'prueba') { pintarFranjaTrabajo(); altoBarra(); redibujar(true); }
   if (pag === 'preparar') pintarPreparar(resto.map(decodeURIComponent));
@@ -96,21 +98,35 @@ const EST_RONDA = { aprobada: ['Aprobada', 'ok'], por_aprobar: ['Realizada · po
 const chipRonda = e => { const [t, c] = EST_RONDA[e] || ['', '']; return t ? `<span class="pill ${c}">${t}</span>` : ''; };
 async function datosRonda(r) {
   const [ts, ps] = await Promise.all([ct('tags?central=' + enc(r.central)), ct(`pruebas?central=${enc(r.central)}&simuladas=true&limite=2000`)]);
-  const practica = !!YO?.aprobar_simuladas, ult = new Map();   // tid → { estado, inicio } de la prueba más reciente
-  const anotar = (tid, estado, inicio) => { const t = new Date(inicio).getTime(), a = ult.get(tid); if (!a || t > a.t) ult.set(tid, { estado, t }); };
+  const practica = !!YO?.aprobar_simuladas, ult = new Map();   // tid → { estado, inicio, prueba } de la prueba más reciente
+  const anotar = (tid, estado, inicio, p = null) => { const t = new Date(inicio).getTime(), a = ult.get(tid); if (!a || t > a.t) ult.set(tid, { estado, t, p }); };
+  // Correcciones (como en «Mis pruebas»): una prueba de esta PC que el servidor ya tiene con otro tag se corrigió de tag.
+  // movidas: tag original → a qué tag pasó su prueba (para que el tag original no quede «pendiente» sin explicación).
+  const local = new Map(registro.map(e => [e.id, e])), movidas = new Map();
   for (const p of ps) {
     if (p.ronda_id !== r.id || !p.tid || (p.simulada && !practica)) continue;
-    anotar(p.tid, p.estado === 'aprobada' ? 'aprobada' : p.estado === 'rechazada' ? 'rechazada' : 'por_aprobar', p.inicio);
+    anotar(p.tid, p.estado === 'aprobada' ? 'aprobada' : p.estado === 'rechazada' ? 'rechazada' : 'por_aprobar', p.inicio, p);
+    const e = local.get(p.id);
+    if (e?.tid && e.tid !== p.tid) movidas.set(e.tid, { a: p.tag_nombre || p.tid, inicio: p.inicio });
   }
   // Pruebas guardadas en esta PC que todavía no llegan al servidor (dentro de las fechas de la ronda).
   const desde = new Date(r.inicio + 'T00:00:00').getTime(), hasta = new Date(r.fin + 'T23:59:59').getTime();
   for (const e of registro) {
     const t = new Date(e.inicio).getTime();
     if (!e.tid || !['sin_enviar', 'pendiente', 'enviando'].includes(e.estado) || (e.simulada && !practica) || t < desde || t > hasta) continue;
-    anotar(e.tid, 'sin_enviar', e.inicio);
+    anotar(e.tid, 'sin_enviar', e.inicio, { inicio: e.inicio, tecnico_nombre: e.tecnicoNombre, resultado: e.resultado });   // datos para la lista (no es del servidor)
   }
   const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)));   // ronda puntual: solo sus tags
-  tags.forEach(t => { t.estadoRonda = ult.get(t.tid)?.estado || ''; t.hecho = ['aprobada', 'por_aprobar', 'sin_enviar'].includes(t.estadoRonda); });
+  tags.forEach(t => {
+    const u = ult.get(t.tid), p = u?.p, e = p && local.get(p.id);
+    t.estadoRonda = u?.estado || ''; t.hecho = ['aprobada', 'por_aprobar', 'sin_enviar'].includes(t.estadoRonda);
+    // Lo mismo que muestra «Mis pruebas»: revisión, corrección por aprobar y, si se cambió el tag, cuál era antes.
+    t.rev = p?.rev || 0; t.corrPendiente = (p?.correccion_pendiente || 0) > 0;
+    t.antes = e?.tid && e.tid !== p.tid ? (e.tag || 'prueba libre') : null;
+    t.movida = movidas.get(t.tid) || null;
+    // Su prueba más reciente de la ronda: cuándo, quién y con qué resultado (para la lista de Inicio).
+    t.prueba = p ? { inicio: p.inicio, tecnico: p.tecnico_nombre || p.tecnico || '', resultado: p.resultado } : null;
+  });
   return { tags, hechos: tags.filter(t => t.hecho).length, aprobados: tags.filter(t => t.estadoRonda === 'aprobada').length, total: tags.length };
 }
 // Avance de la ronda: verde = aprobadas; claro = realizadas que esperan revisión o envío.
@@ -119,6 +135,61 @@ const barra = d => {
   return `<div class="avance"><div class="avance-barra"><i style="width:${p(d.aprobados)}%"></i><i class="realizada" style="width:${p(d.hechos - d.aprobados)}%"></i></div>
     <span><b>${d.hechos}</b> de ${d.total} realizadas · ${pr} % · <b>${d.aprobados}</b> aprobada${d.aprobados === 1 ? '' : 's'}</span></div>`;
 };
+
+/* ---- Tags ordenados y separados por unidad generadora (28-11-2026): U1, U2…, luego los comunes de la central y al final los
+   que no tienen unidad asignada. La unidad viene de la clasificación de TRAZA (campo unidad_gen de cada tag). ---- */
+const ordenUnidad = u => !u ? 99 : u === 'COM' ? 90 : /^U\d+$/.test(u) ? +u.slice(1) : 50;
+const textoUnidad = u => !u ? 'Sin unidad asignada' : u === 'COM' ? 'Comunes de la central' : /^U\d+$/.test(u) ? `Unidad ${u.slice(1)} · ${u}` : u;
+/* Casa de máquinas: en una central con más de una (hoy CHAZ: CHAZ1 con su U1, CHAZ2 con U1 y U2), la U1 de cada casa es otro
+   generador, así que se separan. Sale del nombre propuesto (CHAZ1_U1_…); si el tag no tiene, de su nombre (CHAZ_S2_… → CHAZ2).
+   En las demás centrales la casa es la central y no se muestra. */
+const casaPropuesta = t => { const c = String(t.central || ''), p = String(t.nombre_propuesto || '').split('_')[0]; return p !== c && p.startsWith(c) && /^\d+$/.test(p.slice(c.length)) ? p : null; };
+function casasDe(ts) {
+  const con = new Set(ts.filter(casaPropuesta).map(t => t.central));   // centrales con varias casas de máquinas
+  return t => { if (!con.has(t.central)) return ''; const p = casaPropuesta(t); if (p) return p; const m = String(t.tag || '').match(/_S(\d+)_/); return m ? t.central + m[1] : t.central; };
+}
+// Orden: (central con «Todas») → casa de máquinas → unidad (U1, U2…, comunes, sin unidad) → tag.
+function ordenarPorUnidad(ts, conCentral = false) {
+  const casa = casasDe(ts);
+  return [...ts].sort((a, b) => (conCentral ? String(a.central || '').localeCompare(String(b.central || '')) : 0)
+    || casa(a).localeCompare(casa(b))
+    || ordenUnidad(a.unidad_gen) - ordenUnidad(b.unidad_gen) || String(a.unidad_gen || '').localeCompare(String(b.unidad_gen || ''))
+    || String(a.tag).localeCompare(String(b.tag)));
+}
+// Filas de una tabla con una fila-título antes de cada unidad («Unidad 1 · U1 · 12 tags»). ts ya ordenados con ordenarPorUnidad.
+function filasPorUnidad(ts, cols, fila, conCentral = false) {
+  const casa = casasDe(ts);
+  const clave = t => (conCentral ? (t.central || '') + '|' : '') + casa(t) + '|' + (t.unidad_gen || '');
+  const cuenta = new Map(); ts.forEach(t => cuenta.set(clave(t), (cuenta.get(clave(t)) || 0) + 1));
+  let prev = null, html = '';
+  for (const t of ts) {
+    const k = clave(t);
+    if (k !== prev) {
+      const n = cuenta.get(k), cm = casa(t);
+      const titulo = [conCentral && !cm ? t.central || '—' : '', cm, textoUnidad(t.unidad_gen)].filter(Boolean).join(' · ');
+      html += `<tr class="fila-unidad"><td colspan="${cols}">${esc(titulo)} <span class="nota">· ${n} tag${n === 1 ? '' : 's'}</span></td></tr>`;
+      prev = k;
+    }
+    html += fila(t);
+  }
+  return html;
+}
+
+/* Pestañas por unidad (28-11-2026): se ve una unidad a la vez. Grupos en orden (U1, U2…, comunes, sin unidad; en CHAZ por casa
+   de máquinas). La pestaña elegida se recuerda por central en el navegador. */
+function gruposUnidad(ts) {
+  const casa = casasDe(ts), m = new Map();
+  for (const t of ordenarPorUnidad(ts)) {
+    const k = casa(t) + '|' + (t.unidad_gen || '');
+    if (!m.has(k)) m.set(k, { k, titulo: [casa(t), t.unidad_gen === 'COM' ? 'Comunes' : t.unidad_gen || 'Sin unidad'].filter(Boolean).join(' · '), tags: [] });
+    m.get(k).tags.push(t);
+  }
+  return [...m.values()];
+}
+const leerPestana = c => { try { return localStorage.getItem('ct.unidad.' + c); } catch { return null; } };
+const guardarPestana = (c, k) => { try { localStorage.setItem('ct.unidad.' + c, k); } catch { } };
+// Barra de pestañas: «U1 · 3/23» (realizadas/total si se da hecho()).
+const barraPestanas = (grupos, sel, hecho) => grupos.length < 2 ? '' : `<div class="pestanas-unidad" role="tablist">${grupos.map(g => `<button type="button" role="tab" aria-selected="${g.k === sel}" class="pestana-unidad${g.k === sel ? ' activa' : ''}" data-unidad="${esc(g.k)}">${esc(g.titulo)} <span>${hecho ? `${g.tags.filter(hecho).length}/` : ''}${g.tags.length}</span></button>`).join('')}</div>`;
 
 /* ================= Inicio ================= */
 async function pintarInicio() {
@@ -142,27 +213,74 @@ async function pintarInicio() {
   if (!r) return;
   const d = await datosRonda(r).catch(e => ({ error: e.message }));
   if (d.error) { $('inRonda').innerHTML = `<p class="no">${esc(d.error)}</p>`; return; }
-  const pend = d.tags.filter(t => !t.hecho), sig = pend[0];
-  $('inRonda').innerHTML = `<div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>
-    <p class="nota">${esc(r.central)} · ${fechaCorta(r.inicio)} – ${fechaCorta(r.fin)}${r.notas ? ' · ' + esc(r.notas) : ''}</p>
-    ${barra(d)}
-    ${sig ? `<div class="botones"><button class="primario" id="inSiguiente">Preparar el siguiente tag: ${esc(sig.tag)}</button></div>` : '<p class="ok-txt"><b>✔ Todos los tags de la ronda tienen su prueba realizada.</b></p>'}
-    <div class="dos-col">
-      <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true)}</div>
-      <div><h3>Realizados en la ronda (${d.hechos})</h3>${tablaTagsCorta(d.tags.filter(t => t.hecho), false)}</div>
-    </div>`;
-  const bs = $('inSiguiente'); if (bs) bs.onclick = () => probarTag(sig.tid);
-  v.querySelectorAll('[data-probar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); probarTag(b.dataset.probar); });
-  v.querySelectorAll('tr[data-ficha]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.ficha)));
+  // Pestañas por unidad: pendientes, realizados y «siguiente tag» son los de la unidad elegida. La barra de avance es de toda la ronda.
+  const grupos = gruposUnidad(d.tags);
+  // Buscador: busca dentro de la unidad elegida (pestaña). Palabras separadas deben aparecer todas, en cualquier orden y por partes:
+  // «CEG Metal» encuentra CHOCO2_U1_CEG_RH_TEMP_METAL. Mira tag, descripción, TG-, serie del sensor y nombre propuesto.
+  let filtro = '';
+  // Las palabras se separan solo por espacios; una palabra con «_» o «-» («w_3») se busca tal cual o con espacios en su lugar.
+  const plano = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const espaciado = s => s.replace(/[_\-.·]+/g, ' ');
+  const coincide = (t, palabras) => { const x = plano(`${t.tag} ${t.descripcion} ${t.tid} ${t.sensor_serie} ${t.nombre_propuesto}`), xe = espaciado(x); return palabras.every(p => x.includes(p) || xe.includes(espaciado(p))); };
+  const listas = (ts, titulo) => {
+    const palabras = plano(filtro).split(/\s+/).filter(Boolean), ver = palabras.length ? ts.filter(t => coincide(t, palabras)) : ts;
+    const pend = ver.filter(t => !t.hecho), hechos = ver.filter(t => t.hecho);
+    return `${palabras.length ? `<p class="nota">${ver.length} coincidencia${ver.length === 1 ? '' : 's'}${titulo ? ' en ' + esc(titulo) : ''}${ver.length ? '' : ' · pruebe con otra parte del nombre, la descripción o la serie'}</p>` : ''}
+      <div class="dos-col">
+        <div><h3>Pendientes (${pend.length})</h3>${tablaTagsCorta(pend, true)}</div>
+        <div><h3>Realizados en la ronda (${hechos.length})</h3>${tablaTagsCorta(hechos, false)}</div>
+      </div>`;
+  };
+  const enlazarListas = () => {
+    v.querySelectorAll('#inListas [data-probar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); probarTag(b.dataset.probar); });
+    v.querySelectorAll('#inListas tr[data-ficha]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.ficha)));
+  };
+  const pintar = () => {
+    let sel = leerPestana(r.central); if (!grupos.some(g => g.k === sel)) sel = grupos[0]?.k;
+    const g = grupos.find(x => x.k === sel), ts = g ? g.tags : d.tags;
+    const pend = ts.filter(t => !t.hecho), sig = pend[0];
+    $('inRonda').innerHTML = `<div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>
+      <p class="nota">${esc(r.central)} · ${fechaCorta(r.inicio)} – ${fechaCorta(r.fin)}${r.notas ? ' · ' + esc(r.notas) : ''}</p>
+      ${barra(d)}
+      ${barraPestanas(grupos, sel, t => t.hecho)}
+      ${sig ? `<div class="botones"><button class="primario" id="inSiguiente">Preparar el siguiente tag: ${esc(sig.tag)}</button></div>` : `<p class="ok-txt"><b>✔ Todos los tags${grupos.length > 1 && g ? ' de ' + esc(g.titulo) : ' de la ronda'} tienen su prueba realizada.</b></p>`}
+      <label class="buscador-ronda"><span aria-hidden="true">🔍</span><input id="inBuscar" type="search" value="${esc(filtro)}" placeholder="Buscar en ${grupos.length > 1 && g ? esc(g.titulo) : "la ronda"}: tag, descripción, TG- o serie (varias palabras)…" autocomplete="off"></label>
+      <div id="inListas">${listas(ts, grupos.length > 1 ? g?.titulo : null)}</div>`;
+    const bs = $('inSiguiente'); if (bs) bs.onclick = () => probarTag(sig.tid);
+    v.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { guardarPestana(r.central, b.dataset.unidad); pintar(); });
+    // Al escribir solo se rehacen las listas (el cuadro de búsqueda no pierde el foco). Esc borra la búsqueda.
+    const bi = $('inBuscar');
+    bi.oninput = () => { filtro = bi.value; $('inListas').innerHTML = listas(ts, grupos.length > 1 ? g?.titulo : null); enlazarListas(); };
+    bi.onkeydown = ev => { if (ev.key === 'Escape' && bi.value) { ev.preventDefault(); ev.stopPropagation(); bi.value = ''; bi.oninput(); } };
+    enlazarListas();
+  };
+  pintar();
 }
-function tablaTagsCorta(ts, conBoton) {
+function tablaTagsCorta(ts, conBoton, unidadDe = null) {
   if (!ts.length) return '<p class="nota">—</p>';
   // Pendientes: botón Preparar (y aviso si fue rechazada). Realizados: el estado (aprobada, por aprobar o sin enviar).
-  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
-    <td>${t.sensor_serie ? `<span class="mono">${esc(t.sensor_serie)}</span>` : '<span class="no">sin sensor</span>'}</td>
+  // Vienen de una sola unidad (la pestaña elegida); al buscar, de todas, y cada fila muestra su unidad (unidadDe: tid → título).
+  // Fila compacta (a lo sumo 3 líneas, la columna derecha solo con el estado):
+  //   1) TAG
+  //   2) descripción · 🕒 28/11 11:52 · Cumple   (técnico y fecha completa en el aviso al pasar el mouse; «sin sensor» o S/N si aplica)
+  //   3) solo si hubo corrección: Rev. 1 · antes: OTRO_TAG · corrección por aprobar   (o, en el tag original, a dónde pasó su prueba)
+  const fh = iso => new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+  const fl = iso => new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const linea2 = t => {
+    const p = t.prueba, [rt, rc] = p ? RESULTADO[p.resultado] || ['', ''] : ['', ''];
+    const partes = [t.descripcion ? esc(t.descripcion) : '',
+      p?.inicio ? `<span class="prueba-ronda" title="Prueba del ${esc(fl(p.inicio))}${p.tecnico ? ' · ' + esc(p.tecnico) : ''}">🕒 ${esc(fh(p.inicio))}${rt ? ` · <span class="res-${rc || 'n'}">${rt}</span>` : ''}</span>` : '',
+      !t.sensor_id ? '<span class="no">sin sensor</span>' : serieValida(t.sensor_serie) ? `S/N <span class="mono">${esc(t.sensor_serie)}</span>` : ''].filter(Boolean);
+    return partes.length ? `<div class="nota linea-ronda">${partes.join(' · ')}</div>` : '';
+  };
+  const linea3 = t => {
+    const partes = [t.rev > 0 && `Rev. ${t.rev}`, t.antes && `antes: ${esc(t.antes)}`, t.corrPendiente && '<span class="corr-pend">corrección por aprobar</span>',
+      t.movida && !t.hecho && `su prueba del ${fechaCorta(t.movida.inicio)} se corrigió a ${esc(t.movida.a)}`].filter(Boolean);
+    return partes.length ? `<div class="corr-ronda">${partes.join(' · ')}</div>` : '';
+  };
+  return `<div class="tabla-scroll"><table class="tabla compacta lista-tags"><tbody>${ts.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}"><td><b class="mono">${esc(t.tag)}</b>${unidadDe ? ` <span class="pill info">${esc(unidadDe.get(t.tid) || '')}</span>` : ''}${linea2(t)}${linea3(t)}</td>
     <td class="acc-ronda">${conBoton ? `${chipRonda(t.estadoRonda)} <button data-probar="${esc(t.tid)}">Preparar</button>` : chipRonda(t.estadoRonda)}</td></tr>`).join('')}</tbody></table></div>`;
-}
-function pintarResumenMisPruebas() {
+}function pintarResumenMisPruebas() {
   const box = $('inResumen'); if (!box) return;
   const sin = registro.filter(e => e.estado === 'sin_enviar').length, pend = registro.filter(e => ['pendiente', 'enviando', 'rechazada'].includes(e.estado)).length;
   const rep = typeof porRepetir === 'function' ? porRepetir().length : 0;
@@ -202,14 +320,20 @@ async function pintarTagsPagina(prm) {
   const r = central ? misRondas.en_curso.find(x => x.central === central) : null;
   const d = r ? await datosRonda(r).catch(() => null) : null;
   const estR = new Map((d?.tags || []).map(t => [t.tid, t.estadoRonda]));
-  const filas = lista.map(t => `<tr class="clic" data-ficha="${esc(t.tid)}">
+  // Con una central: pestañas por unidad (una a la vez). Con «Todas»: todas, separadas por central y unidad.
+  const ncols = 6 + (central ? 0 : 1) + (d ? 1 : 0);
+  const grupos = central ? gruposUnidad(lista) : [];
+  let sel = leerPestana(central); if (!grupos.some(g => g.k === sel)) sel = grupos[0]?.k;
+  const vis = grupos.find(g => g.k === sel)?.tags || lista;
+  const fila = t => `<tr class="clic" data-ficha="${esc(t.tid)}">
       <td class="mono">${esc(t.tid)}</td><td><b class="mono">${esc(t.tag)}</b><div class="nota">${esc(t.descripcion || '')}</div></td>
       ${central ? '' : `<td>${esc(t.central)}</td>`}
       <td>${t.sensor_id ? `${esc(t.sensor_modelo || '')}<div class="nota mono">${esc(t.sensor_serie)}</div>` : '<span class="no">Sin sensor registrado</span>'}</td>
       <td>${fechaCorta(t.ultima_aprobada)}</td>
       <td>${t.vence ? `${fechaCorta(t.vence)}<div class="nota">${t.dias_para_vencer < 0 ? `hace ${-t.dias_para_vencer} días` : `en ${t.dias_para_vencer} días`}</div>` : '—'}</td>
       <td>${chipCal(t.estado_cal)}${t.pendientes ? ` <span class="pill warn">${t.pendientes} por aprobar</span>` : ''}${textoProxima(t, rondas)}</td>
-      ${d ? `<td>${t.estado_cal === 'no_aplica' || !estR.has(t.tid) ? '' : chipRonda(estR.get(t.tid)) || '<span class="pill">Pendiente</span>'}</td>` : ''}</tr>`).join('');
+      ${d ? `<td>${t.estado_cal === 'no_aplica' || !estR.has(t.tid) ? '' : chipRonda(estR.get(t.tid)) || '<span class="pill">Pendiente</span>'}</td>` : ''}</tr>`;
+  const filas = central ? vis.map(fila).join('') : filasPorUnidad(ordenarPorUnidad(lista, true), ncols, fila, true);
   v.innerHTML = `<div class="pg-cab"><h2>Tags de temperatura${central ? ' · ' + esc(central) : ''}</h2></div>
     ${d ? `<div class="tarjeta"><div class="tarjeta-cab"><h2>Ronda ${esc(r.nombre)}</h2>${r.tipo === 'puntual' ? `<span class="pill info">Puntual · ${(r.tags || []).length} tags</span>` : ''}<span class="pill ok">En curso</span></div>${barra(d)}</div>` : ''}
     <form class="tarjeta filtros-tags" id="tgFiltros">
@@ -218,9 +342,10 @@ async function pintarTagsPagina(prm) {
       <label class="crece">Buscar<input name="q" type="search" value="${esc(q)}" placeholder="Tag, descripción, ID o serie del sensor"></label>
       <button class="primario">Filtrar</button><span class="nota">${lista.length} tags</span>
     </form>
-    <div class="tarjeta"><div class="tabla-scroll sin-limite"><table class="tabla compacta lista-tags">
+    <div class="tarjeta">${barraPestanas(grupos, sel)}<div class="tabla-scroll sin-limite"><table class="tabla compacta lista-tags">
       <thead><tr><th>ID</th><th>Tag</th>${central ? '' : '<th>Central</th>'}<th>Sensor instalado</th><th>Última aprobada</th><th>Vence</th><th>Estado</th>${d ? '<th>Ronda</th>' : ''}</tr></thead>
       <tbody>${filas || '<tr><td colspan="8" class="nota">Sin resultados.</td></tr>'}</tbody></table></div></div>`;
+  v.querySelectorAll('[data-unidad]').forEach(b => b.onclick = () => { guardarPestana(central, b.dataset.unidad); pintarTagsPagina(prm); });
   const fm = $('tgFiltros');
   // La central va siempre en la dirección (también vacía = Todas), así el filtro elegido se respeta al volver.
   fm.onsubmit = ev => { ev.preventDefault(); const fd = new FormData(fm); irA('#/tags?' + new URLSearchParams([['central', fd.get('central') || ''], ...[...fd].filter(([k, x]) => k !== 'central' && x)])); };
@@ -234,14 +359,15 @@ async function pintarFichaTag(tid) {
   const t = d.tag, actual = d.instalaciones.find(i => !i.hasta), enRonda = centralesRonda().includes(t.central);
   v.innerHTML = `<div class="migas"><a href="javascript:history.back()">← Volver</a></div>
     <div class="pg-cab"><h2 class="mono">${esc(t.tag)}</h2>${chipCal(t.estado_cal)}
+      <button id="ftEtiqueta" title="Etiqueta para este tag (sin hacer una prueba)">🏷 Imprimir etiqueta</button>
       <button class="primario" id="ftProbar">${enRonda ? 'Preparar prueba' : 'Preparar prueba (fuera de ronda)…'}</button></div>
     <div class="dos-col">
       <div class="tarjeta"><h3>Tag</h3><dl class="kv">
         <dt>ID</dt><dd class="mono">${esc(t.tid)}</dd><dt>Central</dt><dd>${esc(t.central)}${enRonda ? '' : ' <span class="pill warn">fuera de su ronda</span>'}</dd>
         <dt>Descripción</dt><dd>${esc(t.descripcion || '—')}</dd><dt>Rango Historian</dt><dd>${t.min_eu ?? '—'} a ${t.max_eu ?? '—'} ${esc(t.unidad || '')}</dd>
         <dt>Última aprobada</dt><dd>${fechaCorta(t.ultima_aprobada)}</dd><dt>Vence</dt><dd>${fechaCorta(t.vence)}</dd></dl></div>
-      <div class="tarjeta"><h3>Sensor instalado</h3>${actual ? `<dl class="kv"><dt>Sensor</dt><dd><a href="#/sensores/${actual.sensor_id}">${esc(actual.fabricante)} ${esc(actual.modelo)}</a></dd>
-          <dt>Serie</dt><dd class="mono">${esc(actual.serie)}</dd><dt>Tipo</dt><dd>${esc(actual.elemento || actual.tipo)}${actual.clase ? ' · clase ' + esc(actual.clase) : ''}</dd>
+      <div class="tarjeta"><h3>Sensor instalado</h3>${actual ? `<dl class="kv"><dt>Sensor</dt><dd><a href="#/sensores/${actual.sensor_id}">${esc(nombreSensor(actual))}</a></dd>
+          <dt>Serie</dt><dd class="mono">${serieTxt(actual)}</dd><dt>Tipo</dt><dd>${esc(actual.elemento || actual.tipo)}${actual.clase ? ' · clase ' + esc(actual.clase) : ''}</dd>
           <dt>Desde</dt><dd>${fechaCorta(actual.desde)}</dd></dl>` : '<p class="no">Sin sensor registrado.</p>'}</div>
     </div>
     ${d.pruebas.length ? `<div class="tarjeta"><div class="cabecera-tarjeta"><h3>Última prueba</h3><button data-infserv="${d.pruebas[0].id}">Informe</button></div>
@@ -249,9 +375,10 @@ async function pintarFichaTag(tid) {
     <div class="tarjeta"><h3>Historial de pruebas</h3>${tablaPruebasServ(d.pruebas)}</div>
     <div class="tarjeta"><h3>Sensores que tuvo este tag</h3>${d.instalaciones.length ? `<div class="tabla-scroll"><table class="tabla compacta"><thead><tr><th>Desde</th><th>Hasta</th><th>Sensor</th><th>Serie</th><th>Motivo</th></tr></thead><tbody>
       ${d.instalaciones.map(i => `<tr class="clic" data-sensor="${i.sensor_id}"><td>${fechaCorta(i.desde)}</td><td>${i.hasta ? fechaCorta(i.hasta) : '<span class="pill ok">Instalado</span>'}</td>
-        <td>${esc(i.fabricante)} ${esc(i.modelo)}</td><td class="mono">${esc(i.serie)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="nota">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td></tr>`).join('')}
+        <td>${esc(nombreSensor(i))}</td><td class="mono">${serieTxt(i)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="nota">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="nota">Sin registros.</p>'}</div>`;
   $('ftProbar').onclick = () => probarTag(t.tid);
+  $('ftEtiqueta').onclick = () => etiquetaDeTag($('ftEtiqueta'), t, actual);
   enlazarPruebasServ(v);
   // Gráficas de la última prueba del tag (la más reciente), con el mismo dibujo del informe.
   if (d.pruebas.length) ct('pruebas/' + d.pruebas[0].id + '?muestras=true')
@@ -309,9 +436,9 @@ async function pintarSensoresPagina(prm) {
       .sort((a, b) => b.length - a.length);
     $('snLista').innerHTML = `<p class="nota">${grupos.length} tipos · ${fil.length} sensores</p><div class="tabla-scroll sin-limite"><table class="tabla compacta"><thead><tr><th>Tipo de sensor</th><th>Elemento</th><th>Clase</th><th>Cantidad</th><th>Instalados</th><th>Libres</th></tr></thead><tbody>
       ${grupos.map((g, i) => { const s0 = g[0], inst = g.filter(s => s.tid).length;
-        return `<tr class="clic grupo" data-grupo="${i}"><td><span class="flecha-grupo">▸</span> <b>${esc(s0.fabricante)} ${esc(s0.modelo)}</b></td><td>${esc(s0.elemento || s0.tipo)}${s0.hilos ? ` · ${s0.hilos} hilos` : ''}</td>
+        return `<tr class="clic grupo" data-grupo="${i}"><td><span class="flecha-grupo">▸</span> <b>${esc(nombreSensor(s0))}</b></td><td>${esc(s0.elemento || s0.tipo)}${s0.hilos ? ` · ${s0.hilos} hilos` : ''}</td>
           <td>${esc(s0.clase || '—')}</td><td><b>${g.length}</b></td><td>${inst}</td><td>${g.length - inst || ''}</td></tr>
-          <tr class="detalle-grupo" data-detalle="${i}" hidden><td colspan="6"><table class="tabla compacta"><tbody>${g.map(s => `<tr class="clic" data-sensor="${s.id}"><td class="mono">${esc(s.serie)}</td>
+          <tr class="detalle-grupo" data-detalle="${i}" hidden><td colspan="6"><table class="tabla compacta"><tbody>${g.map(s => `<tr class="clic" data-sensor="${s.id}"><td class="mono">${serieTxt(s)} <span class="nota">n.º ${s.id}</span></td>
             <td>${s.tid ? `<span class="mono">${esc(s.tag)}</span> · ${esc(s.central)}` : '<span class="pill">Libre</span>'}</td></tr>`).join('')}</tbody></table></td></tr>`; }).join('') || '<tr><td colspan="6" class="nota">Sin sensores.</td></tr>'}
       </tbody></table></div>`;
     $('snLista').querySelectorAll('tr.grupo').forEach(tr => tr.onclick = () => { const d = $('snLista').querySelector(`[data-detalle="${tr.dataset.grupo}"]`); d.hidden = !d.hidden; tr.querySelector('.flecha-grupo').textContent = d.hidden ? '▸' : '▾'; });
@@ -325,18 +452,20 @@ async function pintarFichaSensor(id) {
   let d; try { d = await ct('sensores/' + id); } catch (e) { v.innerHTML = `<p class="no">${esc(e.message)}</p>`; return; }
   const s = d.sensor, dd = (k, t, u = '') => s[k] != null && s[k] !== '' ? `<dt>${t}</dt><dd>${esc(s[k])}${u}</dd>` : '';
   v.innerHTML = `<div class="migas"><a href="javascript:history.back()">← Volver</a></div>
-    <div class="pg-cab"><h2>${esc(s.fabricante)} ${esc(s.modelo)} · <span class="mono">${esc(s.serie)}</span></h2><button id="fsEditar">Editar datos</button>
+    <div class="pg-cab"><h2>${esc(nombreSensor(s))} · <span class="mono">${serieTxt(s)}</span> <span class="nota">n.º ${s.id}</span></h2><button id="fsEditar">Editar datos</button>
+      <button id="fsEtiqueta" title="Etiqueta para este sensor (sin hacer una prueba)">🏷 Imprimir etiqueta</button>
       ${d.instalaciones.some(i => !i.hasta) ? '' : `<a class="boton primario" href="#/preparar/libre/${s.id}">Prueba libre con este sensor</a>`}</div>
     <div class="dos-col">
       <div class="tarjeta"><h3>Datos del sensor</h3><dl class="kv"><dt>Tipo</dt><dd>${esc(TIPO_SENSOR[s.tipo] || s.tipo)}</dd>${dd('elemento', 'Elemento')}${dd('r0', 'R0', ' Ω')}${dd('hilos', 'Hilos')}
-        ${dd('clase', 'Clase IEC 60751')}${dd('r_cable_ohm', 'R de cable', ' Ω')}${dd('cable_m', 'Largo del cable', ' m')}${dd('diametro_mm', 'Diámetro de vaina', ' mm')}
-        ${dd('longitud_mm', 'Longitud total', ' mm')}${dd('insercion_mm', 'Inserción en la funda', ' mm')}${dd('material_vaina', 'Material vaina/funda')}${dd('cabezal', 'Cabezal')}${dd('notas', 'Notas')}</dl></div>
+        ${dd('clase', 'Clase IEC 60751')}${dd('r_cable_ohm', 'R de cable', ' Ω')}${dd('cable_m', 'Largo del cable', ' m')}${s.diametro_vaina_mm ? `<dt>Diámetro de vaina</dt><dd>${esc(/^na$/i.test(s.diametro_vaina_mm) ? 'NA' : s.diametro_vaina_mm + ' mm')}</dd>` : ''}
+        ${s.longitud_pulg ? `<dt>Longitud total</dt><dd>${esc(conPulg(s.longitud_pulg))}</dd>` : ''}${s.insercion_pulg ? `<dt>Inserción en la funda</dt><dd>${esc(conPulg(s.insercion_pulg))}</dd>` : ''}${dd('material_vaina', 'Material vaina/funda')}${dd('cabezal', 'Cabezal')}${dd('notas', 'Notas')}</dl></div>
       <div class="tarjeta"><h3>Dónde estuvo instalado</h3>${d.instalaciones.length ? `<table class="tabla compacta"><tbody>${d.instalaciones.map(i => `<tr class="clic" data-tag="${esc(i.tid)}">
         <td class="mono">${esc(i.tag)}<div class="nota">${esc(i.central)}</div></td><td>${fechaCorta(i.desde)}</td><td>${i.hasta ? fechaCorta(i.hasta) : '<span class="pill ok">Actual</span>'}</td></tr>`).join('')}</tbody></table>`
         : '<p class="nota">Nunca se instaló en un tag (sensor libre).</p>'}</div>
     </div>
     <div class="tarjeta"><h3>Pruebas de este sensor</h3>${tablaPruebasServ(d.pruebas)}</div>`;
   $('fsEditar').onclick = () => formSensor(s, () => mostrarPagina());
+  $('fsEtiqueta').onclick = () => etiquetaDeSensor($('fsEtiqueta'), s, d.instalaciones, d.pruebas);
   enlazarPruebasServ(v);
   v.querySelectorAll('tr[data-tag]').forEach(tr => tr.onclick = () => irA('#/tags/' + enc(tr.dataset.tag)));
 }

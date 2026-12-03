@@ -14,12 +14,21 @@
 
   <ItemGroup>
     <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+    <!-- Etiqueta del sensor: impresión en la cola de Windows (solo Windows; ver Etiquetas.cs) -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Instalador del controlador de la impresora de etiquetas: va junto a la Estación al publicar -->
+    <None Update="instalar_impresora.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Remove="datos\**" />
     <None Remove="datos\**" />
     <!-- Informe común con el servidor (informe.js y el logo): un solo juego de archivos en ..\Comun -->
+    <!-- Excel de la prueba: el mismo generador que el portal -->
+    <Compile Include="..\Comun\InformeExcel.cs" Link="Comun\InformeExcel.cs" />
     <None Include="..\Comun\informe.js;..\Comun\logo-coopelesca-electricidad.png" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

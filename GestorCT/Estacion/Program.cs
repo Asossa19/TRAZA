@@ -15,6 +15,7 @@ using System.Threading.Channels;
 var builder = WebApplication.CreateBuilder(args);
 var ajustesIniciales = builder.Configuration.GetSection("Pozo").Get<Ajustes>() ?? new Ajustes();
 var cfgServidor = builder.Configuration.GetSection("Servidor").Get<ConfigServidor>() ?? new ConfigServidor();
+var cfgEtiqueta = builder.Configuration.GetSection("Etiqueta").Get<ConfigEtiqueta>() ?? new ConfigEtiqueta();
 var raiz = builder.Environment.ContentRootPath;
 ajustesIniciales.Datos = Path.GetFullPath(Path.IsPathRooted(ajustesIniciales.Datos) ? ajustesIniciales.Datos : Path.Combine(raiz, ajustesIniciales.Datos));
 builder.Services.AddSingleton(new Pozo(ajustesIniciales));
@@ -135,6 +136,7 @@ app.MapPost("/api/barrido/iniciar", (ConfigBarrido cfg) =>
     catch (Exception ex) { return Error(ex.Message); }
 });
 app.MapPost("/api/barrido/detener", () => { pozo.DetenerBarrido(); return Results.Ok(pozo.Estado()); });
+// Timeout de un punto: el técnico decide seguir esperando o detener (la prueba no se corta sola).
 
 /* ---------- Calibración del pozo (fase 1: verificación y caracterización; no escribe constantes del 9143) ---------- */
 app.MapGet("/api/calibracion", () => Results.Ok(new { estado = pozo.Calibracion(), lista = regCal.Lista() }));
@@ -217,6 +219,62 @@ app.MapGet("/api/registro/{id}/json", (string id) =>
     var (ruta, nombre) = registro.Archivo(id, ".json");
     return ruta == null ? Results.NotFound(new { error = "No se encuentra esa prueba." }) : Results.File(File.ReadAllBytes(ruta), "application/json", nombre);
 });
+/* ---------- Etiqueta del sensor (impresora de etiquetas de Windows, p. ej. Brady M511; ver Etiquetas.cs) ---------- */
+// La imprime este proceso en la cola de Windows, sin diálogo. No toca el pozo: se puede imprimir aunque haya una prueba en curso.
+var etiquetadora = new Etiquetadora(cfgEtiqueta, app.Services.GetRequiredService<ILogger<Etiquetadora>>());
+(EntradaRegistro? e, IResult? error) PruebaParaEtiqueta(string id)
+{
+    var e = registro.Lista().FirstOrDefault(x => x.Id == id);
+    if (e == null) return (null, Error("No existe esa prueba en el registro local.", 404));
+    if (e.Estado == "descartada" || e.Terminacion != "completa") return (null, Error("La prueba no está completa o fue descartada: no lleva etiqueta."));
+    return (e, null);
+}
+app.MapGet("/api/etiqueta/estado", () => Results.Ok(etiquetadora.Estado()));
+// Valores por defecto de la etiqueta de una prueba, más datos para los atajos del editor (fecha de la prueba, hoy, serie, ID del tag).
+app.MapGet("/api/registro/{id}/etiqueta", (string id) =>
+{
+    var (e, err) = PruebaParaEtiqueta(id); if (err != null) return err;
+    var d = Etiquetadora.Armar(e!);
+    return Results.Ok(new { d.Linea1, d.Linea2, d.Linea3, d.Marco, fechaPrueba = (e!.Fin ?? e.Inicio).ToString("dd/MM/yyyy"), hoy = DateTime.Now.ToString("dd/MM/yyyy"),
+        tag = e.Tag, tid = e.Tid, serie = Etiquetadora.SerieDe(e), simulada = e.Simulada });
+});
+// Vista previa en vivo del editor: dibuja exactamente lo que se imprimiría. X-Letra-Legible=0 si algún texto quedó muy pequeño.
+app.MapGet("/api/etiqueta/vista.png", (HttpContext ctx, string? l1, string? l2, string? l3, bool? marco) =>
+{
+    try
+    {
+        var (png, min, legible) = etiquetadora.Png(DatosEtiqueta.Libre(l1, l2, l3, marco ?? true));
+        ctx.Response.Headers.CacheControl = "no-store";
+        ctx.Response.Headers["X-Letra-Minima"] = min.ToString("0.##", CultureInfo.InvariantCulture);
+        ctx.Response.Headers["X-Letra-Legible"] = legible ? "1" : "0";
+        return Results.File(png, "image/png");
+    }
+    catch (Exception ex) { return Error(ex.Message); }
+});
+app.MapPost("/api/registro/{id}/etiqueta", async (string id, ImprimirEtiquetaDto? d) =>
+{
+    var (e, err) = PruebaParaEtiqueta(id); if (err != null) return err;
+    try
+    {
+        // Lo que editó el técnico en el diálogo; lo que no tocó queda con el valor por defecto.
+        var datos = Etiquetadora.Armar(e!).Con(d?.Linea1, d?.Linea2, d?.Linea3, d?.Marco);
+        await etiquetadora.Imprimir(datos, d?.Copias ?? 1);
+        return Results.Ok(new { impresa = true, impresora = etiquetadora.Impresora, etiqueta = datos });
+    }
+    catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
+});
+// Etiqueta sin prueba de por medio: desde la ficha de un tag o de un sensor, o libre. El texto lo arma la página.
+app.MapPost("/api/etiqueta/imprimir", async (ImprimirEtiquetaDto? d) =>
+{
+    try
+    {
+        var datos = DatosEtiqueta.Libre(d?.Linea1, d?.Linea2, d?.Linea3, d?.Marco ?? true);
+        await etiquetadora.Imprimir(datos, d?.Copias ?? 1);
+        return Results.Ok(new { impresa = true, impresora = etiquetadora.Impresora, etiqueta = datos });
+    }
+    catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
+});
+
 // Puente al servidor central: la página de la Estación solo habla con esta PC; desde aquí se llama al servidor
 // con la cuenta de Windows de quien usa la Estación. Solo se permiten estas rutas.
 string[] rutasCt = ["yo", "centrales", "tags", "sensores", "instalaciones", "pruebas", "tablero", "rondas", "mis-rondas", "sincronizacion", "estacion/version",
@@ -342,7 +400,7 @@ public class PerfilSensor
     public double R0 { get; set; } = 100;              // 100 = Pt100, 1000 = Pt1000 (IEC 60751, α = 0,00385)
     public int Hilos { get; set; } = 3;                // 2, 3 o 4
     public double RCableOhm { get; set; }              // resistencia de cable no compensada que se resta de SENS2
-    public string ClaseObjetivo { get; set; } = "B";   // AA, A, B o C (IEC 60751)
+    public string ClaseObjetivo { get; set; } = "B";   // AA, A, B o C (IEC 60751), Estándar (interna) o NA
     public string Notas { get; set; } = "";
 
     public void Validar()
@@ -354,7 +412,7 @@ public class PerfilSensor
         if (Hilos is not (2 or 3 or 4)) throw new ArgumentException("Conexión inválida (2, 3 o 4 hilos).");
         if (Hilos == 4) RCableOhm = 0;   // a 4 hilos la resistencia de los cables no influye
         if (RCableOhm < 0 || RCableOhm > 20) throw new ArgumentException("Resistencia de cable inválida (0–20 Ω).");
-        if (ClaseObjetivo is not ("AA" or "A" or "B" or "C")) throw new ArgumentException("Clase objetivo inválida (AA, A, B o C).");
+        if (ClaseObjetivo is not ("AA" or "A" or "B" or "C" or "Estándar" or "NA")) throw new ArgumentException("Clase objetivo inválida (AA, A, B, C, Estándar o NA).");
         if (string.IsNullOrWhiteSpace(Id) || Id.Length > 40) Id = Guid.NewGuid().ToString("N")[..12];
     }
 }
@@ -411,10 +469,15 @@ public class EstadoBarrido
     public DateTime? InicioRegistro { get; set; }
     public double RegistroS { get; set; }
     public List<ResultadoPunto> Resultados { get; set; } = [];
+    // Revisión de la referencia (CH1): avisos al iniciar (configuración del 9143) y de los puntos donde se separó del bloque.
+    public List<string> AvisosReferencia { get; set; } = [];
+    public double?[]? CoefReferencia { get; set; }      // R0, α, δ, β que tenía cargados el 9143 (solo con CVD)
     public ConfigBarrido? Config { get; set; }
     public PerfilSensor? Sensor { get; set; }            // sensor con el que se hizo la prueba
     public Trabajo? Trabajo { get; set; }                // tag y sensor del servidor (Gestor CT)
     public string? Id { get; set; }                      // id (GUID) con el que la prueba se registra y se envía al servidor
+    // 28-11-2026: si un punto no se estabiliza en el timeout, la prueba NO se corta: solo se avisa (texto del aviso) y se sigue esperando.
+    public string? Pregunta { get; set; }
     // Rampa en curso, para dibujar la consigna ideal: T(t) = Desde ± Velocidad·(t − T0)/60, acotada en Hacia.
     public DateTime? Inicio { get; set; }
     public DateTime? Fin { get; set; }
@@ -494,6 +557,8 @@ public class ConfigSim
     public double BloqueHisteresisC { get; set; } = 0;
     public double GradAxial350C { get; set; } = 0;
     // Fallas
+    // Referencia mal configurada como el 28-11-2026: el 9143 en ITS-90 (I90) con una Pt100 común lee ~1,95 % de menos (se ve al reconectar).
+    public bool ReferenciaI90 { get; set; }
     public bool FallaSensorAbierto { get; set; }
     public bool FallaComunicacion { get; set; }
 
@@ -598,8 +663,8 @@ public sealed class Simulador(Func<ConfigSim> cfg) : ITransporte
 
     // Lecturas de los canales según el modelo de error configurado.
     // La referencia mide el bloque REAL; si el operador la sube, mide el gradiente axial (proporcional a T − ambiente y a la altura).
-    double RefC(ConfigSim c) => refT + c.RefOffsetC - c.RefInmersionPct / 100 * (refT - c.AmbienteC)
-                                + c.GradAxial350C * (refT - c.AmbienteC) / (350 - c.AmbienteC) * posRefMm / 40 + Ruido(c.RuidoRefC);
+    double RefC(ConfigSim c) => (refT + c.RefOffsetC - c.RefInmersionPct / 100 * (refT - c.AmbienteC)
+                                + c.GradAxial350C * (refT - c.AmbienteC) / (350 - c.AmbienteC) * posRefMm / 40) * (c.ReferenciaI90 ? 0.9805 : 1) + Ruido(c.RuidoRefC);
     double UutVerdC(ConfigSim c) => uutT - c.UutInmersionPct / 100 * (uutT - c.AmbienteC)
                                      + (tasaC > 1e-4 ? -1 : tasaC < -1e-4 ? 1 : 0) * c.UutHisteresisC / 2;   // retrasa en el sentido del cambio
     double UutR(ConfigSim c)
@@ -635,7 +700,7 @@ public sealed class Simulador(Func<ConfigSim> cfg) : ITransporte
             "SENS1:DATA?" => Pt100.R(RefC(c)).ToString("F4", ci),
             "CALC2:DATA?" => c.FallaSensorAbierto ? Abierto : Pt100.T(UutR(c)).ToString("F2", ci),   // el equipo convierte con PT_A385 estándar
             "SENS2:DATA?" => c.FallaSensorAbierto ? Abierto : UutR(c).ToString("F4", ci),
-            "CALC1:CONV:NAME?" => "CVD",
+            "CALC1:CONV:NAME?" => c.ReferenciaI90 ? "I90" : "CVD",
             "CALC1:CONV:SNUM?" => "SIM-REF",
             "CALC2:CONV:NAME?" => "PT_A385",
             _ => constantes.TryGetValue(k, out var cv) ? cv : null
@@ -821,6 +886,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         finally { bus.Release(); }
         NuevaSesion();
         Aviso("ok", $"Conectado: {idn} ({(aj.Simulado ? "simulado" : $"{aj.Puerto} {aj.Baudios} bps")})");
+        foreach (var a in refAvisos) Aviso("warn", a);
         Publicar("estado", Estado());
     }
 
@@ -828,9 +894,11 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
     // Un comando no soportado no tiene respuesta (timeout), así que se prueba una vez al conectar y se limpia la cola de errores.
     bool proceso;
     string ch1Conv = "", ch1Serie = "", ch2Conv = "";
+    double ch1R0 = double.NaN, ch1Alfa = double.NaN, ch1Delta = double.NaN, ch1Beta = double.NaN;
+    List<string> refAvisos = [];
     void DetectarCanales(ITransporte t)
     {
-        proceso = false; ch1Conv = ch1Serie = ch2Conv = "";
+        proceso = false; ch1Conv = ch1Serie = ch2Conv = ""; ch1R0 = ch1Alfa = ch1Delta = ch1Beta = double.NaN;
         try
         {
             proceso = !double.IsNaN(Num(t.Consultar("CALC2:DATA?")));
@@ -839,11 +907,36 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 ch1Conv = t.Consultar("CALC1:CONV:NAME?");
                 ch1Serie = t.Consultar("CALC1:CONV:SNUM?");
                 ch2Conv = t.Consultar("CALC2:CONV:NAME?");
+                if (ch1Conv.Trim().Equals("CVD", StringComparison.OrdinalIgnoreCase))
+                {
+                    ch1R0 = Num(t.Consultar("CALC1:CONV:PAR:VAL? R0")); ch1Alfa = Num(t.Consultar("CALC1:CONV:PAR:VAL? AL"));
+                    ch1Delta = Num(t.Consultar("CALC1:CONV:PAR:VAL? DE")); ch1Beta = Num(t.Consultar("CALC1:CONV:PAR:VAL? BE"));
+                }
             }
         }
         catch (TimeoutException) { }
         try { for (var i = 0; i < 5 && !t.Consultar("SYST:ERR?").StartsWith("0"); i++) { } } catch (TimeoutException) { }
+        refAvisos = proceso ? RevisarReferencia(ch1Conv, ch1R0, ch1Alfa) : [];
     }
+
+    /* Revisión de la sonda de referencia (CH1) al conectar. El 28-11-2026 el 9143 estaba en ITS-90 (I90) con una sonda
+       Pt100 común: la referencia leyó ~2 % de menos (−1,9 °C a 100 °C) y tres sensores salieron «no cumple» sin serlo. */
+    public static List<string> RevisarReferencia(string conv, double r0, double alfa)
+    {
+        var l = new List<string>();
+        var c = (conv ?? "").Trim().ToUpperInvariant();
+        if (c.Contains("I90") || c.Contains("ITS"))
+            l.Add("La referencia (CH1) está en ITS-90 (I90). Esa conversión es para sondas de platino puro; con una sonda Pt100 común lee " +
+                  "alrededor de 2 % de menos (≈ −1,9 °C a 100 °C) y los errores de los sensores salen mal. Si la sonda es Pt100, en el 9143 " +
+                  "(CONFIG. SONDA REFERENCIA) ponga el tipo CVD con los coeficientes de su certificado.");
+        else if (c == "CVD" && double.IsFinite(r0) && double.IsFinite(alfa) && Math.Abs(r0 - 100) < 0.00005 && Math.Abs(alfa - 0.00385055) < 0.00000001)
+            l.Add("La referencia (CH1) usa los coeficientes genéricos de la norma (R0 = 100,0000 Ω, α = 0,00385055), no los del certificado " +
+                  "de la sonda. Puede errar varias décimas de grado y la prueba pierde trazabilidad: cargue en el 9143 los coeficientes del certificado vigente.");
+        return l;
+    }
+    static double? Nn(double v) => double.IsFinite(v) ? v : null;
+    // Referencia − bloque admisible en un punto estable: el doble de la exactitud del bloque (Fluke: ±0,2 °C → 0,4 °C).
+    double UmbralRefBloque => Math.Max(0.3, 2 * aj.ExactitudEquipoC);
 
     public async Task Desconectar()
     {
@@ -1100,7 +1193,8 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         var at = Math.Abs(tRef);
         double aa = 0.1 + 0.0017 * at, a = 0.15 + 0.002 * at, b = 0.3 + 0.005 * at, c = 0.6 + 0.01 * at;
         var ae = Math.Abs(e);
-        var clase = ae <= aa ? "AA" : ae <= a ? "A" : ae <= b ? "B" : ae <= c ? "C" : "Fuera de clase";
+        var est = 1.0 + 0.015 * at;   // clase «Estándar» de Coopelesca (interna, menos exigente que C)
+        var clase = ae <= aa ? "AA" : ae <= a ? "A" : ae <= b ? "B" : ae <= c ? "C" : ae <= est ? "Estándar" : "Fuera de clase";
         return new EstadisticaSensor(n, tRef, p.Average(x => x.Uut), rs.Count > 0 ? rs.Average(x => x.RUut) : double.NaN, e, s, uA,
             dif.Max() - dif.Min(), uRef, uRes, uc, aj.FactorK * uc, aj.FactorK, aa, a, b, c, clase, SensorActivo.RCableOhm);
     }
@@ -1147,13 +1241,15 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         foreach (var p in pts.Append(c.AlTerminar == "consigna" ? c.ConsignaFinal : pts[0]))
             if (p < aj.ConsignaMinC || p > aj.ConsignaMaxC) throw new ArgumentException($"El punto {p} °C está fuera de los límites configurados ({aj.ConsignaMinC}–{aj.ConsignaMaxC} °C).");
         barrido = new EstadoBarrido { Activo = true, Fase = "calentando", Puntos = pts, Config = c, RegistroS = c.RegistroS, Inicio = DateTime.Now, Sensor = SensorActivo,
-            Trabajo = trabajo, Id = Guid.NewGuid().ToString("D") };
+            Trabajo = trabajo, Id = Guid.NewGuid().ToString("D"), AvisosReferencia = [.. refAvisos],
+            CoefReferencia = double.IsFinite(ch1R0) ? [Nn(ch1R0), Nn(ch1Alfa), Nn(ch1Delta), Nn(ch1Beta)] : null };
         archivoBarrido = null;
         NuevaSesion();   // cada prueba arranca con la gráfica limpia y su propio archivo de sesión (el anterior queda en el historial)
         ctsBarrido = new CancellationTokenSource();
         var ct = ctsBarrido.Token;
         _ = Task.Run(() => EjecutarBarrido(c, pts, ct));
         Aviso("info", $"Barrido iniciado: {pts.Length} puntos ({string.Join(" → ", pts.Select(x => x.ToString("0.##", CI)))} °C)");
+        foreach (var a in refAvisos) Aviso("warn", a);
         Publicar("estado", Estado());
     }
 
@@ -1163,6 +1259,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         ctsBarrido?.Cancel();
     }
 
+    const double VelocidadMaxCPorMin = 100;   // SOUR:RATE por gradas (decisión del usuario 28-11-2026: 100 °C/min)
     async Task EjecutarBarrido(ConfigBarrido c, double[] pts, CancellationToken ct)
     {
         double rateOriginal = double.NaN;
@@ -1174,6 +1271,21 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 rateOriginal = Num(await Consultar("SOUR:RATE?"));
                 await EjecutarRampa(c, pts, double.IsNaN(rateOriginal) ? 200 : rateOriginal, ct);
                 pts = [];   // la rampa ya hizo todo
+            }
+            else
+            {
+                // Por gradas, el pozo va a 100 °C/min: un SOUR:RATE bajo (p. ej. 1 °C/min, dejado por una rampa cortada)
+                // frena cada cambio de consigna. Si el equipo no lo acepta, solo se avisa: la prueba sigue igual.
+                try
+                {
+                    var r = Num(await Consultar("SOUR:RATE?"));
+                    if (double.IsNaN(r) || Math.Abs(r - VelocidadMaxCPorMin) > 0.01)
+                    {
+                        await FijarVelocidad(VelocidadMaxCPorMin);
+                        Aviso("info", $"Velocidad de cambio del pozo: {(double.IsNaN(r) ? "?" : r.ToString("0.##", CI))} → {VelocidadMaxCPorMin:0} °C/min.");
+                    }
+                }
+                catch (Exception ex) { Aviso("warn", $"No se pudo poner la velocidad del pozo en {VelocidadMaxCPorMin:0} °C/min ({ex.Message}); la prueba sigue."); }
             }
             for (var i = 0; i < pts.Length; i++)
             {
@@ -1199,6 +1311,14 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 var asS = est.Sensor is { } se ? Asentamiento(grada, x => x.Uut - x.Ref, se.Error, aj.CriterioSensorC, t0) : double.NaN;
                 barrido.Resultados.Add(new ResultadoPunto(i + 1, pts[i], inicio, estable, DateTime.Now, (estable - inicio).TotalSeconds, est, t0, asB, asS));
                 if (!double.IsNaN(asS)) Aviso("info", $"{pts[i]:0.##} °C: Δt de asentamiento — bloque {asB:0} s, error del sensor {asS:0} s; error {est.Sensor!.Error:+0.000;-0.000} °C");
+                // Referencia contra bloque: con el pozo estable no deberían separarse más que la exactitud del bloque.
+                if (est.Sensor is { } sr && double.IsFinite(sr.MediaRef) && double.IsFinite(est.Media) && Math.Abs(sr.MediaRef - est.Media) > UmbralRefBloque)
+                {
+                    var txt = $"{pts[i]:0.##} °C: la referencia (CH1) difiere del bloque {sr.MediaRef - est.Media:+0.00;-0.00} °C (lo esperable es ±{aj.ExactitudEquipoC:0.0#} °C). " +
+                              "Revise la configuración de la sonda de referencia: el error del sensor de este punto puede estar mal.";
+                    if (!barrido.AvisosReferencia.Contains(txt)) barrido.AvisosReferencia.Add(txt);
+                    Aviso("warn", txt);
+                }
                 GuardarResultados();
                 Publicar("estado", Estado());
             }
@@ -1238,6 +1358,8 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
     async Task<DateTime> EsperarEstable(double sp, ConfigBarrido c, CancellationToken ct)
     {
         var limite = DateTime.Now.AddMinutes(c.TimeoutMin);
+        var inicioEspera = DateTime.Now;
+        barrido.Pregunta = null;   // el aviso de un punto o prueba anterior no vale aquí
         while (true)
         {
             await Task.Delay(1000, ct);
@@ -1252,8 +1374,15 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                 if (barrido.Fase != "sensor") { barrido.Fase = "sensor"; barrido.Mensaje = $"{sp:0.##} °C: bloque estable, esperando al sensor (error ±{aj.CriterioSensorC} °C)"; Publicar("estado", Estado()); }
                 ok = false;
             }
-            if (ok) return DateTime.Now;
-            if (DateTime.Now > limite) throw new TimeoutException($"{sp:0.##} °C no se estabilizó dentro del timeout por punto ({c.TimeoutMin} min). El 9143 suele tardar ~7 min por grada (más al enfriar): aumente 'Timeout/punto'.");
+            if (ok) { if (barrido.Pregunta != null) { barrido.Pregunta = null; Publicar("estado", Estado()); } return DateTime.Now; }
+            if (DateTime.Now > limite)
+            {
+                // Una prueba nunca se corta por tiempo: solo se avisa (y se vuelve a avisar en cada nuevo plazo) y se sigue esperando.
+                var min = (DateTime.Now - inicioEspera).TotalMinutes;
+                barrido.Pregunta = $"{sp:0.##} °C lleva {min:0} min sin estabilizarse{(barrido.Fase == "sensor" ? " (esperando al sensor)" : "")}. La prueba sigue esperando; puede detenerla usted si lo decide.";
+                Aviso("warn", barrido.Pregunta); Publicar("estado", Estado());
+                limite = DateTime.Now.AddMinutes(c.TimeoutMin);
+            }
         }
     }
 
@@ -1319,7 +1448,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                     Aviso("warn", $"La velocidad medida ({e.VelocidadCPorMin:0.00} °C/min) supera mucho la programada; el equipo podría no estar aplicando SOUR:RATE.");
                 }
                 if (pend.Count == 0 && Math.Abs(u.Temp - hacia) <= Math.Max(aj.CriterioEstabilidadC * 5, 0.1)) break;
-                if (DateTime.Now > limite) throw new TimeoutException($"La rampa hacia {hacia:0.##} °C no terminó en el tiempo esperado.");
+                if (DateTime.Now > limite) { Aviso("warn", $"La rampa hacia {hacia:0.##} °C está tardando más de lo esperado; la prueba sigue."); limite = DateTime.Now.AddMinutes(c.TimeoutMin); }
             }
             barrido.RampaT0 = null;
             await FijarVelocidad(rateOriginal);
@@ -1381,7 +1510,8 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
             conectado = tr != null, idn, simulado = aj.Simulado, ajustes = aj, ultima = ult, muestras = n,
             inicioSesion, archivoSesion, corteSoft = double.IsNaN(corteSoft) ? (double?)null : corteSoft,
             corteHard = double.IsNaN(corteHard) ? (double?)null : corteHard, ultimoError, barrido,
-            canales = new { proceso, ch1Conv, ch1Serie, ch2Conv }, sensor = SensorActivo, trabajo, calibracion = cal
+            canales = new { proceso, ch1Conv, ch1Serie, ch2Conv, ch1R0 = Nn(ch1R0), ch1Alfa = Nn(ch1Alfa), ch1Delta = Nn(ch1Delta), ch1Beta = Nn(ch1Beta), refAvisos },
+            sensor = SensorActivo, trabajo, calibracion = cal
         };
     }
 }

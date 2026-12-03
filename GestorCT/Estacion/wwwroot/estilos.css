@@ -545,6 +545,11 @@ nav.menu a[aria-current="page"] { background: var(--acento-bg); color: var(--ace
 .avance-barra i { display: block; height: 100%; background: var(--ok); flex: none; }
 .avance-barra i.realizada { background: var(--warn); opacity: .55; }
 .lista-tags td.acc-ronda { text-align: right; white-space: nowrap; }
+.lista-tags .corr-ronda { margin-top: 1px; font-size: 12px; color: var(--texto2); }   /* línea 3: «Rev. 1 · antes: … · corrección por aprobar» */
+.lista-tags .corr-ronda .corr-pend { color: var(--warn); font-weight: 600; }
+.lista-tags .linea-ronda { margin-top: 1px; }   /* línea 2: descripción · fecha y resultado de la prueba */
+.lista-tags .prueba-ronda { white-space: nowrap; }
+.lista-tags .prueba-ronda .res-ok { color: var(--ok); font-weight: 600; } .lista-tags .prueba-ronda .res-err { color: var(--err); font-weight: 600; }
 .avisos-in { display: flex; gap: 8px; flex-wrap: wrap; }
 .aviso-in { padding: 8px 12px; border-radius: 8px; text-decoration: none; font-size: 13px; }
 .aviso-in.warn { background: var(--warn-bg); color: var(--warn); } .aviso-in.err { background: var(--err-bg); color: var(--err); }
@@ -639,3 +644,72 @@ table.revision td.opciones { white-space: nowrap; text-align: right; }
 .cal-vivo tr.cal-actual td { background: var(--acento-bg); }
 .franja-prueba.pide { background: var(--warn-bg); border-color: var(--warn); color: var(--texto); }
 .franja-prueba.pide b { color: var(--warn); }
+
+/* Separador por unidad generadora en las listas de tags (U1, U2, comunes) */
+.lista-tags tr.fila-unidad td { background: var(--acento-bg); color: var(--acento); font-weight: 600; font-size: 12.5px; padding: 6px 10px; border-top: 2px solid var(--acento); letter-spacing: .02em; }
+.lista-tags tr.fila-unidad .nota { color: var(--texto2); font-weight: 400; }
+
+/* Pestañas por unidad (U1, U2, comunes): una unidad a la vez en Inicio y Tags */
+.pestanas-unidad { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid var(--borde); margin: 12px 0 10px; }
+.pestana-unidad { font: inherit; font-weight: 600; padding: 7px 16px; border: 1px solid var(--borde); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--superficie2); color: var(--texto2); cursor: pointer; margin-bottom: -2px; }
+.pestana-unidad span { font-weight: 400; font-size: 12px; color: var(--tenue); margin-left: 4px; }
+.pestana-unidad:hover { color: var(--acento); }
+.pestana-unidad.activa { background: var(--superficie); color: var(--acento); border-color: var(--acento); border-bottom: 2px solid var(--superficie); }
+.pestana-unidad.activa span { color: var(--acento); }
+
+/* Buscador de la ronda en Inicio */
+.buscador-ronda { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; padding: 6px 12px; border: 1px solid var(--borde); border-radius: 8px; background: var(--superficie2); }
+.buscador-ronda:focus-within { border-color: var(--acento); box-shadow: 0 0 0 2px var(--acento-bg); }
+.buscador-ronda input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--texto); font: inherit; padding: 4px 0; }
+
+/* Ficha: pregunta obligatoria «¿Se cambió el sensor?» */
+.pregunta-cambio { border: 1px solid var(--acento); background: var(--acento-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+.opciones-cambio { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; }
+.opciones-cambio .opcion { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* Editor de la etiqueta del sensor (Imprimir etiqueta): vista previa en vivo a la izquierda, líneas y atajos a la derecha. */
+.etq-editor { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.1fr); gap: 18px; align-items: start; }
+@media (max-width: 760px) { .etq-editor { grid-template-columns: 1fr; } }
+.etq-vista { position: sticky; top: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px;
+  background: repeating-linear-gradient(45deg, var(--superficie2), var(--superficie2) 8px, var(--fondo) 8px, var(--fondo) 16px); border: 1px solid var(--borde); border-radius: 10px; }
+.etq-papel { background: #fff; border-radius: 6px; padding: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.25), 0 0 0 1px rgba(0,0,0,.08); line-height: 0; }
+.etq-papel img { width: min(100%, 360px); aspect-ratio: 2 / 1; image-rendering: pixelated; display: block; }
+.etq-medida { font-size: 12px; color: var(--texto2); font-family: var(--mono); }
+.etq-aviso { font-size: 12px; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 6px 10px; max-width: 380px; }
+.etq-campos { display: flex; flex-direction: column; gap: 4px; }
+.etq-campos > label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; font-size: 13px; margin-top: 6px; }
+.etq-campos > label .nota { font-weight: 400; }
+.etq-campos input:not([type=checkbox]) { width: 100%; box-sizing: border-box; }
+.etq-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.etq-chip { font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--borde); background: var(--superficie2); color: var(--texto2); cursor: pointer; }
+.etq-chip:hover { background: var(--acento-bg); color: var(--acento); border-color: var(--acento); }
+.etq-fila { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.etq-copias { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.etq-copias input { width: 64px; }
+
+/* Fotos: se pueden ampliar con un clic (visor de fotos, app.js). */
+.fotos img, .ict-fotos img { cursor: zoom-in; transition: filter .15s; }
+.fotos figure:hover img, .ict-fotos img:hover { filter: brightness(1.08); }
+.fotos figure:hover { outline: 2px solid var(--acento); outline-offset: 1px; }
+.visor-foto { width: 96vw; height: 94vh; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 10px; background: #0c0d0f; color: #e8eaed;
+  display: none; grid-template-columns: 56px 1fr 56px; grid-template-rows: auto 1fr; overflow: hidden; }
+.visor-foto[open] { display: grid; }
+.visor-foto::backdrop { background: rgba(0,0,0,.7); }
+.vf-barra { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(255,255,255,.06); font-size: 13px; }
+.vf-barra .crece { flex: 1; }
+.vf-barra button { background: rgba(255,255,255,.1); color: #e8eaed; border: 1px solid rgba(255,255,255,.2); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.vf-barra button:hover { background: rgba(255,255,255,.2); }
+.vf-marco { grid-row: 2; grid-column: 2; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 0; cursor: zoom-out; }
+.vf-marco img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; box-shadow: 0 4px 24px rgba(0,0,0,.6); }
+.vf-marco.real { display: block; overflow: auto; cursor: default; }
+.vf-marco.real img { max-width: none; max-height: none; cursor: zoom-out; }
+.vf-nav { grid-row: 2; align-self: center; justify-self: center; width: 44px; height: 64px; font-size: 34px; line-height: 1; border: 0; border-radius: 8px;
+  background: rgba(255,255,255,.08); color: #fff; cursor: pointer; }
+.vf-nav:hover { background: rgba(255,255,255,.2); }
+.vf-ant { grid-column: 1; } .vf-sig { grid-column: 3; }
+
+/* Revisión de la sonda de referencia (CH1) */
+.aviso-ref { margin: 4px 0 8px; padding: 4px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
+.aviso-ref summary { cursor: pointer; }
+.aviso-ref ul { margin: 4px 0 2px 18px; padding: 0; color: var(--texto, inherit); }
+.aviso-ref li { margin: 3px 0; }

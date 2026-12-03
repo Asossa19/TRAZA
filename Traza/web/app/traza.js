@@ -1,0 +1,197 @@
+// TRAZA · cascarón del portal: barra superior (dónde estoy, búsqueda, alertas, tema y menú de usuario), menú lateral por perfil,
+// rutas (#/area?param=valor) y ficha del tag.
+// Perfiles (lista central, 25-11-2026): administrador, todo; técnico, Verificaciones y el Taller; cualquier otra cuenta del dominio, el Taller.
+// Verificaciones y el Taller se muestran en un marco del mismo servidor, sin sus propios controles de usuario ni de tema.
+import { marca } from "./iconos.js";
+import { $, esc, fmt, api, icono, chipSalud, actualizarCuentas } from "./comun.js";
+import { abrirFicha, cerrarFicha } from "./ficha.js";
+
+/* ---------------- Áreas del portal ---------------- */
+const AREAS = [
+  { id: "situacion", titulo: "Situación", sub: "Qué hay que corregir hoy en HISTORIAN03", icono: "situacion", vista: () => import("./vistas/situacion.js"), perfil: "admin" },
+  { id: "tags", titulo: "Tags", sub: "Catálogo vivo de HISTORIAN03: todos los tags, con su historia y su clasificación", icono: "tags", vista: () => import("./vistas/tags.js"), perfil: "admin" },
+  { id: "alertas", titulo: "Cambios y alertas", sub: "Altas, bajas, renombres, configuración y salud de los datos", icono: "alertas", vista: () => import("./vistas/alertas.js"), perfil: "admin" },
+  { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor: nodos IDAS, IOServers, topics, equipos y sensores", icono: "arquitectura", vista: () => import("./vistas/arquitectura.js"), perfil: "admin" },
+  { id: "graficas", titulo: "Gráficas", sub: "Historia, tiempo real, rangos largos, vistas guardadas y lista de seguimiento", icono: "graficas", vista: () => import("./vistas/graficas.js"), perfil: "admin" },
+  { rotulo: "Herramientas" },
+  { id: "calibraciones", titulo: "Verificaciones", sub: "Sensores de temperatura, pruebas, rondas, patrones e informes", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
+  { id: "taller", titulo: "Taller de nombres", sub: "Propuesta de nombres para el renombre futuro", icono: "taller", marco: "/taller", perfil: "dominio" },
+  { id: "admin", titulo: "Administración", sub: "Usuarios y permisos, revisiones de HISTORIAN03 y bitácora de consultas", icono: "admin", vista: () => import("./vistas/admin.js"), perfil: "admin" },
+];
+const NOMBRE_PERFIL = { administrador: "Administrador", tecnico: "Técnico", ninguno: "Cuenta del dominio" };
+const ORIGEN = { owner: "Owner, en la configuración del servidor", lista: "por la lista de TRAZA", grupo: "por su grupo de Active Directory", dominio: "cualquier cuenta del dominio" };
+const portal = { yo: null };
+let areas = [], porId = {};
+const puede = a => a.perfil === "dominio" || (a.perfil === "tecnico" && portal.yo?.tecnico) || portal.yo?.admin;
+
+/* ---------------- Tema ---------------- */
+const tema = () => document.documentElement.dataset.tema;
+function pintarBotonTema() { $("#tema").innerHTML = icono(tema() === "oscuro" ? "sol" : "luna"); }
+function cambiarTema() {
+  document.documentElement.dataset.tema = tema() === "oscuro" ? "claro" : "oscuro";
+  localStorage.setItem("traza-tema", tema()); pintarBotonTema(); pintarMenuUsuario();
+  for (const f of document.querySelectorAll("iframe[data-mismo-origen]")) decir(f, { tipo: "tema", tema: tema() });
+  dispatchEvent(new CustomEvent("traza-tema"));
+}
+$("#tema").addEventListener("click", cambiarTema);
+
+/* ---------------- Menú lateral ---------------- */
+function pintarMenu() {
+  const visibles = AREAS.filter(a => a.rotulo || puede(a));
+  // Sin rótulos huérfanos (p. ej. un técnico no ve las áreas del portal, solo «Herramientas»).
+  const limpias = visibles.filter((a, i) => !a.rotulo || (i > 0 && visibles.slice(i + 1).some(x => !x.rotulo)));
+  $("#menu").innerHTML = limpias.map(a => a.rotulo
+    ? `<div class="sep"></div><div class="rotulo">${esc(a.rotulo)}</div>`
+    : `<a href="#/${a.id}" data-area="${a.id}" title="${esc(a.titulo)}">${icono(a.icono)}<span>${esc(a.titulo)}</span></a>`).join("");
+}
+$("#plegar").addEventListener("click", () => {
+  const p = document.documentElement.classList.toggle("plegada");
+  localStorage.setItem("traza-plegada", p ? "1" : "0");
+});
+
+/* ---------------- Menú de usuario ---------------- */
+function iniciales(n) { const p = String(n || "?").trim().split(/\s+/); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); }
+function pintarMenuUsuario() {
+  const y = portal.yo; if (!y) return;
+  $("#menu-usuario").innerHTML = `
+    <div class="mu-cab"><span class="avatar grande">${esc(iniciales(y.nombre))}</span><div><b>${esc(y.nombre)}</b><small>${esc(y.correo || y.cuenta)}</small></div></div>
+    <div class="mu-perfil"><span class="chip ${y.admin ? "nuevo" : ""}">${y.owner ? "Owner" : esc(NOMBRE_PERFIL[y.perfil] || y.perfil)}</span><small>${esc(ORIGEN[y.origen] || "")}</small></div>
+    <div class="mu-perfil tenue"><small>Entra con su cuenta de Windows (${esc(y.cuenta)}): no hay contraseñas propias.</small></div>
+    ${y.admin ? `<a href="#/admin?s=usuarios" role="menuitem">${icono("admin")} Usuarios y permisos</a>` : ""}
+    <button type="button" role="menuitem" id="mu-tema">${icono(tema() === "oscuro" ? "sol" : "luna")} Tema ${tema() === "oscuro" ? "claro" : "oscuro"}</button>
+    <div class="mu-pie tenue">TRAZA ${esc(y.version || "")} · Automatización · Generación</div>`;
+  $("#mu-tema").onclick = cambiarTema;
+  $("#menu-usuario").querySelectorAll("a").forEach(a => a.addEventListener("click", cerrarMenuUsuario));
+}
+function cerrarMenuUsuario() { $("#menu-usuario").classList.add("oculto"); $("#usuario-btn").setAttribute("aria-expanded", "false"); }
+$("#usuario-btn").addEventListener("click", e => {
+  e.stopPropagation();
+  const abierto = $("#menu-usuario").classList.toggle("oculto") === false;
+  $("#usuario-btn").setAttribute("aria-expanded", String(abierto));
+});
+document.addEventListener("click", e => { if (!e.target.closest(".usuario-menu")) cerrarMenuUsuario(); });
+
+/* ---------------- Rutas ---------------- */
+function leerRuta() {
+  const [ruta, q] = location.hash.replace(/^#\/?/, "").split("?");
+  return { id: porId[ruta] ? ruta : areas[0]?.id, pedida: ruta, params: new URLSearchParams(q || "") };
+}
+const marcos = {};   // un marco por área, que se conserva al cambiar de área
+let vistaActual = null, idActual = null;
+function decir(f, msg) { try { f.contentWindow?.postMessage({ gestor: true, ...msg }, location.origin); } catch { } }
+
+async function mostrar() {
+  const { id, pedida, params } = leerRuta(), a = porId[id];
+  if (!a) return;
+  if (pedida && pedida !== id) history.replaceState(null, "", "#/" + id);   // área que su perfil no ve: a la primera que sí
+  document.querySelectorAll("#menu a").forEach(x => x.classList.toggle("activo", x.dataset.area === id));
+  $("#titulo").textContent = a.titulo; $("#subtitulo").textContent = a.sub; document.title = `${a.titulo} · TRAZA`;
+  const vista = $("#vista");
+  if (vistaActual && idActual === id && vistaActual.cambiarParams) { vistaActual.cambiarParams(params); return; }
+  vistaActual?.salir?.(); vistaActual = null; idActual = id;
+  for (const [k, f] of Object.entries(marcos)) { const visible = k === id; f.classList.toggle("oculto", !visible); decir(f, { tipo: "visible", visible }); }
+  [...vista.children].forEach(c => { if (!c.matches("iframe")) c.remove(); });
+
+  if (a.marco) {
+    vista.className = "contenido lleno";
+    let f = marcos[id];
+    if (!f) {
+      f = marcos[id] = document.createElement("iframe");
+      f.className = "marco"; f.title = a.titulo; f.dataset.mismoOrigen = "1";
+      f.src = urlMarco(a, params); vista.append(f);
+    } else if (params.toString()) f.src = urlMarco(a, params);
+    return;
+  }
+  vista.className = "contenido";
+  const cont = document.createElement("div"); vista.append(cont);
+  cont.innerHTML = '<div class="cargando">Cargando…</div>';
+  try {
+    const mod = await a.vista();
+    if (leerRuta().id !== id) return;
+    vistaActual = mod.default; await vistaActual.entrar(cont, params);
+  } catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
+}
+function urlMarco(a, params) {
+  const p = new URLSearchParams(params);
+  p.set("embebido", "1"); p.set("tema", tema());
+  return a.marco + "?" + p.toString() + (a.hash ? "#" + a.hash : "");
+}
+
+/* Mensajes de las páginas en marco: un enlace a /graficas salta al área Gráficas. */
+addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data?.gestor || e.data.tipo !== "ir") return;
+  const url = String(e.data.url || ""); if (!url.startsWith("/graficas")) return;
+  const p = new URLSearchParams(url.split("?")[1] || ""); p.delete("embebido"); p.delete("tema");
+  location.hash = "#/graficas" + (p.toString() ? "?" + p : "");
+});
+
+/* ---------------- Búsqueda global (Ctrl+K, solo administradores) ---------------- */
+let paleta = null;
+function abrirBuscar() {
+  if (paleta || !portal.yo?.admin) return;
+  paleta = document.createElement("div"); paleta.className = "paleta";
+  paleta.innerHTML = `<div class="caja" role="dialog" aria-label="Buscar tag"><div class="entrada">${icono("buscar")}<input id="q-buscar" placeholder="CUBU_U1_CEG_TEMP, TG-000123, temp aceite cubu…" autocomplete="off" spellcheck="false"></div>
+    <ul id="r-buscar"><li class="tenue" style="display:block">Escriba al menos 2 caracteres. Cada palabra puede estar en el nombre, la descripción, el TG-, el topic o la central.</li></ul>
+    <div class="pista"><span><kbd>↑</kbd> <kbd>↓</kbd> elegir</span><span><kbd>Enter</kbd> abrir ficha</span><span><kbd>Esc</kbd> cerrar</span></div></div>`;
+  document.body.append(paleta);
+  const inp = $("#q-buscar"), ul = $("#r-buscar");
+  let sel = 0, res = [], tempo = null, pedido = 0;
+  const pintar = () => { ul.querySelectorAll("li[data-tid]").forEach((li, i) => li.classList.toggle("sel", i === sel)); ul.querySelector("li.sel")?.scrollIntoView({ block: "nearest" }); };
+  inp.addEventListener("input", () => {
+    clearTimeout(tempo);
+    tempo = setTimeout(async () => {
+      const q = inp.value.trim(); if (q.length < 2) return;
+      const n = ++pedido;
+      try {
+        const r = await api("/api/situacion/buscar?" + new URLSearchParams({ q, max: 12 }));
+        if (n !== pedido) return;
+        res = r.tags || []; sel = 0;
+        ul.innerHTML = res.length ? res.map(t => `<li data-tid="${esc(t.tid)}"><span class="nombre">${esc(t.nombre)}</span>
+            <span class="lado">${t.central ? `<span class="chip">${esc(t.central)}</span>` : ""}${chipSalud(t.salud)}<span class="chip mono">${esc(t.tid)}</span></span>
+            <span class="desc">${esc(t.descripcion || "Sin descripción")}${t.topic ? ` · <span class="tenue">${esc(t.topic)}</span>` : ""}</span></li>`).join("")
+          : `<li class="tenue" style="display:block">Ningún tag coincide con «${esc(q)}».</li>`;
+        if (r.total > res.length) ul.insertAdjacentHTML("beforeend", `<li class="tenue" style="display:block;font-size:12px">${fmt(r.total)} resultados; se muestran los primeros ${res.length}.
+          <a href="#/tags?q=${encodeURIComponent(q)}" id="ver-todos">Ver todos en Tags</a></li>`);
+        $("#ver-todos")?.addEventListener("click", cerrarBuscar);
+        pintar();
+      } catch (e) { ul.innerHTML = `<li class="aviso" style="display:block">${esc(e.message)}</li>`; }
+    }, 180);
+  });
+  inp.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown") { sel = Math.min(sel + 1, res.length - 1); pintar(); e.preventDefault(); }
+    if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); pintar(); e.preventDefault(); }
+    if (e.key === "Enter" && res[sel]) { cerrarBuscar(); abrirFicha(res[sel].tid); }
+  });
+  ul.addEventListener("click", e => { const li = e.target.closest("li[data-tid]"); if (li) { cerrarBuscar(); abrirFicha(li.dataset.tid); } });
+  paleta.addEventListener("mousedown", e => { if (e.target === paleta) cerrarBuscar(); });
+  inp.focus();
+}
+function cerrarBuscar() { paleta?.remove(); paleta = null; }
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { if (!portal.yo?.admin) return; e.preventDefault(); paleta ? cerrarBuscar() : abrirBuscar(); }
+  else if (e.key === "Escape") { if (paleta) cerrarBuscar(); else if (!$("#menu-usuario").classList.contains("oculto")) cerrarMenuUsuario(); else if ($("#ficha").classList.contains("abierta")) cerrarFicha(); }
+});
+$("#abrir-buscar").addEventListener("click", abrirBuscar);
+
+/* ---------------- Arranque ---------------- */
+$("#marca-svg").innerHTML = marca;
+$("#ic-buscar").innerHTML = icono("buscar");
+$("#ic-campana").innerHTML = icono("alertas");
+$("#ic-abajo").innerHTML = icono("abajo");
+$("#plegar").innerHTML = icono("menu");
+pintarBotonTema();
+addEventListener("hashchange", mostrar);
+(async () => {
+  try { portal.yo = await api("/api/portal"); }
+  catch (e) { $("#vista").innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
+  const y = portal.yo;
+  areas = AREAS.filter(a => a.id && puede(a)); porId = Object.fromEntries(areas.map(a => [a.id, a]));
+  $("#avatar").textContent = iniciales(y.nombre);
+  $("#nombre-sup").textContent = y.nombre;
+  $("#usuario-btn").title = `${y.nombre} · ${y.owner ? "Owner" : NOMBRE_PERFIL[y.perfil] || y.perfil}`;
+  $("#abrir-buscar").classList.toggle("oculto", !y.admin);
+  $("#campana").classList.toggle("oculto", !y.admin);
+  pintarMenu(); pintarMenuUsuario();
+  mostrar();
+  if (y.admin && leerRuta().id !== "situacion") api("/api/situacion").then(actualizarCuentas).catch(() => { });
+})();

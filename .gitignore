@@ -14,7 +14,7 @@ publicar/
 *.user
 
 # ---- Datos de las aplicaciones (bases, respaldos, sesiones del pozo, registros) ----
-# Excepción: Tags_Historian/gestor/.gitignore deja entrar gestor/datos/pruebas/ (scripts de prueba).
+# Excepción: Traza/.gitignore deja entrar Traza/datos/pruebas/ (scripts de prueba).
 datos/
 *.db
 *.db-shm

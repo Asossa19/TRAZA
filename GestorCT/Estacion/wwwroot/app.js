@@ -91,7 +91,10 @@ const gErr = new Chart($('gErrUut'), {
       label: i => i.datasetIndex === 3 ? `Sensor asentado · Δt ${hms(i.raw.dt)} (grada ${i.raw.sp} °C)` : 'CH2 − CH1: ' + fs(i.parsed.y, 3) + ' °C' } } },
     scales: ejes('error °C') }
 });
-const tolB = t => 0.3 + 0.005 * Math.abs(t);
+// Tolerancia IEC 60751 de la clase del sensor que se está probando (la misma del informe); sin sensor elegido, clase B.
+const TOL_IEC = { AA: [0.10, 0.0017], A: [0.15, 0.002], B: [0.30, 0.005], C: [0.60, 0.01], 'Estándar': [1.0, 0.015] };   // Estándar: clase interna de Coopelesca
+const claseGraf = () => { const s = estado?.barrido?.activo ? estado.barrido.sensor : estado?.sensor; const c = s?.claseObjetivo; return TOL_IEC[c] ? c : c === 'NA' ? 'C' : 'B'; };
+const tolClase = (c, t) => TOL_IEC[c][0] + TOL_IEC[c][1] * Math.abs(t);
 
 let pendiente = false;
 function redibujar(forzar) {
@@ -107,7 +110,8 @@ function redibujar(forzar) {
     const tFin = z ? z.fin : serie.t[n - 1], tIni = z ? z.ini : v > 0 ? tFin - v : serie.t[0];
     let i0 = 0; while (i0 < n && serie.t[i0] < tIni) i0++;
     let i1 = n; if (z) while (i1 > i0 && serie.t[i1 - 1] > tFin) i1--;
-    const exa = estado?.ajustes?.exactitudEquipoC ?? 0.2, banda = $('gBanda').checked;
+    const exa = estado?.ajustes?.exactitudEquipoC ?? 0.2, banda = $('gBanda').checked, clase = claseGraf();
+    gErr.data.datasets[1].label = `+Tol. ${clase}`; gErr.data.datasets[2].label = `−Tol. ${clase}`;
     const T = [], S = [], Su = [], In = [], E = [], R = [], U = [], D = [], Bp = [], Bm = [];
     for (let i = i0; i < i1; i++) {
       const x = serie.t[i];
@@ -115,7 +119,7 @@ function redibujar(forzar) {
       if (serie.uut[i] !== null) U.push({ x, y: serie.uut[i] });
       if (serie.ref[i] !== null && serie.uut[i] !== null) {
         D.push({ x, y: serie.uut[i] - serie.ref[i] });
-        Bp.push({ x, y: tolB(serie.ref[i]) }); Bm.push({ x, y: -tolB(serie.ref[i]) });
+        Bp.push({ x, y: tolClase(clase, serie.ref[i]) }); Bm.push({ x, y: -tolClase(clase, serie.ref[i]) });
       }
       if (serie.temp[i] !== null) T.push({ x, y: serie.temp[i] });
       if (serie.sp[i] !== null) { S.push({ x, y: serie.sp[i] }); if (banda) { Su.push({ x, y: serie.sp[i] + exa }); In.push({ x, y: serie.sp[i] - exa }); } }
@@ -376,6 +380,7 @@ function tablaSensor(s) {
     ['Clase A · ±' + f(s.tolA, 3) + ' °C', marca(s.tolA), '±(0,15 + 0,002·|t|)'],
     ['Clase B · ±' + f(s.tolB, 3) + ' °C', marca(s.tolB), '±(0,30 + 0,005·|t|)'],
     ['Clase C · ±' + f(s.tolC, 3) + ' °C', marca(s.tolC), '±(0,60 + 0,010·|t|)'],
+    ['Estándar · ±' + f(1.0 + 0.015 * Math.abs(s.mediaRef), 3) + ' °C', marca(1.0 + 0.015 * Math.abs(s.mediaRef)), '±(1,0 + 0,015·|t|)'],
     ['Clasificación', `<b>${s.clase}</b>`, 'la mejor clase cuya tolerancia contiene el error medio']
   ];
   $('tSensor').tBodies[0].innerHTML = filas.map(r => `<tr${AYUDA_FILAS[r[0]] ? ` data-fila="${r[0]}"` : ""}><td>${r[0]}</td><td class="v">${r[1]}</td><td class="d">${r[2]}</td></tr>`).join('');
@@ -395,6 +400,7 @@ function aplicarEstado(s) {
   ['btnDesconectar', 'btnConsigna', 'swCalor', 'btnBarrido'].forEach(id => $(id).disabled = !s.conectado);
   $('btnConectar').disabled = false;
   $('btnDetener').disabled = !s.barrido.activo;
+  preguntaTimeout(s.barrido);
   // Con una prueba en curso no se cambian las reglas: sensor, criterios ni medición y metrología.
   const enPrueba = !!s.barrido.activo;
   ['btnAjustes', ...Object.keys(CRITERIOS), 'aExactitud', 'aResolucion', 'aK', 'aURef', 'aPeriodo', 'aVentana', 'aMin', 'aMax']
@@ -406,6 +412,12 @@ function aplicarEstado(s) {
   document.querySelectorAll('.sensor').forEach(el => el.hidden = !hay);
   $('sCanales').textContent = hay ? `CH1: ${ch.ch1Conv} (serie ${ch.ch1Serie}) · CH2: ${ch.ch2Conv}` : '';
   $('sCanalesBanda').textContent = !s.conectado ? '' : hay ? `Canales: CH1 ${ch.ch1Conv} (serie ${ch.ch1Serie}) · CH2 ${ch.ch2Conv}` : 'Sin electrónica de proceso: solo se mide el bloque.';
+  // Aviso de la referencia: el de la configuración del 9143 y, durante la prueba, los de puntos donde CH1 se separó del bloque.
+  const avR = (s.conectado && hay ? (s.barrido?.activo ? s.barrido.avisosReferencia : ch.refAvisos) : null) || [];
+  $('avisoRef').hidden = !avR.length;
+  // Discreto: una línea; el detalle se abre al hacer clic (se conserva abierto entre actualizaciones).
+  const abiertoR = $('avisoRef').querySelector('details')?.open;
+  $('avisoRef').innerHTML = avR.length ? `<details ${abiertoR ? 'open' : ''}><summary>ⓘ Revise la configuración de la sonda de referencia (CH1)${avR.length > 1 ? ` · ${avR.length} avisos` : ''}</summary><ul>${avR.map(a => `<li>${esc(a)}</li>`).join('')}</ul></details>` : '';
   $('bandaCfg').disabled = enPrueba;   // toda la banda queda en solo lectura durante la prueba
   if (primera) cargarFormularios(s.ajustes);
   if (!primera) {
@@ -431,7 +443,7 @@ function banner() {
   $('banda').classList.toggle('en-prueba', on);
   document.body.classList.toggle('en-prueba', on);
   const tr = on ? b.trabajo : estado?.trabajo, s = tr ? (on ? b.sensor : estado.sensor) : null;
-  $('brSensor').innerHTML = s ? `<b>${tr.libre ? 'Prueba libre' : esc(tr.tag)}</b> ${esc(s.nombre)} · ${esc(s.serie)} · Pt${s.r0} · ${s.hilos} hilos · obj. ${s.claseObjetivo}` : '<b>Tag</b> sin elegir';
+  $('brSensor').innerHTML = s ? `<b>${tr.libre ? 'Prueba libre' : esc(tr.tag)}</b> ${esc(s.nombre)} · ${s.serie ? esc(s.serie) : 'sin serie'} · Pt${s.r0} · ${s.hilos} hilos · obj. ${s.claseObjetivo}` : '<b>Tag</b> sin elegir';
   if (!on) {
     document.title = TITULO; $('brTitulo').textContent = 'Sin prueba en curso';
     const r = b?.resultados?.length ? `última: ${(FASES[b.fase] || [b.fase])[0].toLowerCase()} · ${b.resultados.length} gradas` : '';
@@ -483,6 +495,16 @@ function vistaBanda(v, guardar) {
 // Se repite cada 15 s, como máximo 4 veces, hasta cerrar el informe o pulsar "Silenciar".
 // Al silenciar se cierra el AudioContext: cualquier pitido en curso se corta en el acto.
 let audio = null, alarmaTimer = null, alarmaVeces = 0;
+// Un punto que tarda en estabilizarse no detiene la prueba: la Estación solo avisa (una vez por aviso) y sigue esperando.
+let avisoVisto = null, avisoCerrado = null;
+function preguntaTimeout(b) {
+  const d = $('dlgTimeout'), p = b && b.activo ? b.pregunta : null;
+  if (!d) return;
+  if (!p) { if (d.open) d.close(); avisoVisto = avisoCerrado = null; return; }
+  $('toTexto').textContent = p;
+  if (avisoVisto !== p) { avisoVisto = p; pitidos(); evento('warn', p); }
+  if (!d.open && avisoCerrado !== p) d.showModal();
+}
 function pitidos() {
   try {
     if (!audio || audio.state === 'closed') audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -537,7 +559,7 @@ function resumenGeneral(res) {
   const porSp = {}; pts.forEach(p => (porSp[p.sp] = porSp[p.sp] || []).push(p.e));
   const hist = Object.values(porSp).filter(v => v.length > 1).map(v => Math.max(...v) - Math.min(...v));
   const as = pts.map(p => p.as).filter(v => num(v) !== null), ab = pts.map(p => p.ab).filter(v => num(v) !== null);
-  const orden = ['AA', 'A', 'B', 'C', 'Fuera de clase'];
+  const orden = ['AA', 'A', 'B', 'C', 'Estándar', 'Fuera de clase'];
   const peor = usarSensor ? pts.map(p => p.clase).sort((a, b) => orden.indexOf(b) - orden.indexOf(a))[0] : null;
   return { usarSensor, n: pts.length, media: es.reduce((a, b) => a + b) / es.length, max: Math.max(...abs), rms: Math.sqrt(es.reduce((a, b) => a + b * b, 0) / es.length),
     fit, hist: hist.length ? Math.max(...hist) : null, Umax: Math.max(...pts.map(p => p.U)), asMed: as.length ? as.reduce((a, b) => a + b) / as.length : null,
@@ -588,11 +610,11 @@ function barrido(b) {
   const esRampa = b.config?.modo === 'rampa';
   $('bProgreso').textContent = esRampa && b.puntos?.length ? 'Rampa continua: cada fila es un corte de estadística (la rampa no se detiene).' : '';
   // Gradas en el panel derecho: resultado (error ± U y clase) de las registradas, la actual y las pendientes.
-  const ORD = ['AA', 'A', 'B', 'C', 'Fuera de clase'], obj = b.sensor?.claseObjetivo;
+  const ORD = ['AA', 'A', 'B', 'C', 'Estándar', 'Fuera de clase'], obj = b.sensor?.claseObjetivo;
   $('pGradas').innerHTML = (b.puntos?.length && (b.activo || b.resultados?.length)) ? b.puntos.map((p, i) => {
     const r = esRampa ? b.resultados.find(x => x.consigna === p) : b.resultados[i];
     if (r) {
-      const s = r.est.sensor, ok = s ? (obj ? ORD.indexOf(s.clase) <= ORD.indexOf(obj) : s.clase !== 'Fuera de clase') : r.est.cumpleExactitud;
+      const s = r.est.sensor, ok = s ? (obj && obj !== 'NA' ? ORD.indexOf(s.clase) <= ORD.indexOf(obj) : s.clase !== 'Fuera de clase') : r.est.cumpleExactitud;
       const val = s ? `${fs(s.error, 3)} ± ${f(s.uExpandida, 3)}` : `${fs(r.est.error, 3)} ± ${f(r.est.uExpandida, 3)}`;
       return `<li title="${s ? 'Error del sensor (CH2 − CH1) ± U' : 'Error del bloque ± U'}"><span>${f(p, 2)} °C</span><span>${val}</span><span class="cl ${ok ? 'ok' : 'err'}">${s ? s.clase : ok ? 'cumple' : 'no cumple'}</span></li>`;
     }
@@ -681,7 +703,7 @@ function resumenBarrido() {
     return;
   }
   $('bTimeout').classList.toggle('alerta', c.timeoutMin < 10);
-  if (c.timeoutMin < 10) { $('bResumen').innerHTML = `<b class="no">⚠ Timeout/punto de ${c.timeoutMin} min es muy corto:</b> el 9143 tarda ~7 min en estabilizar cada grada (más al enfriar). Use 15–30 min o la prueba se detendrá con error.`; return; }
+  if (c.timeoutMin < 10) { $('bResumen').innerHTML = `<b class="no">⚠ Timeout/punto de ${c.timeoutMin} min es muy corto:</b> el 9143 tarda ~7 min en estabilizar cada grada (más al enfriar). Use 15–30 min (si un punto tarda más, solo se avisa; la prueba no se detiene).`; return; }
   if (rampa) {
     const tramos = c.idaYVuelta ? 2 : 1, min = tramos * Math.abs(c.fin - c.inicio) / (c.velocidadCPorMin || 1);
     $('bResumen').textContent = c.velocidadCPorMin > 0 && c.fin !== c.inicio
@@ -835,26 +857,40 @@ function dialogoCT(titulo, cuerpo, { ok = 'Guardar', alGuardar } = {}) {
   };
   dlg.showModal(); return fm;
 }
+// Sugerencias de los campos de texto (se puede escribir otro valor). Dimensiones en pulgadas desde el 28-11-2026.
+const SUGERENCIAS = {
+  mm: ['NA', '3', '4.5', '6', '6.35', '8', '9.5', '10', '12.7'],
+  pulg: ['NA', '1/8', '1/4', '3/8', '1/2', '3/4', '1', '1 1/2', '2', '3', '4', '6', '8', '10', '12', '18', '24'],
+  mat: ['Acero inoxidable 316', 'Acero inoxidable 304', 'Inconel 600', 'Latón', 'NA'],
+  cab: ['Cabezal DIN B (aluminio)', 'Cabezal DIN A', 'Cabezal miniatura (MA)', 'Sin cabezal: cable de 3 conductores', 'Sin cabezal: cable de 4 conductores', 'Conector', 'NA']
+};
+const conPulg = v => v == null || v === '' ? '' : /^na$/i.test(String(v)) ? 'NA' : `${v} pulg`;
+// Marca, modelo y serie son OPCIONALES desde el 30-11-2026 (en planta casi nunca se encuentran): el seguimiento es por tag.
+const nombreSensor = s => [s?.fabricante, s?.modelo].filter(Boolean).join(' ') || (s?.elemento ? `${s.elemento} sin marca ni modelo` : 'Sensor sin marca ni modelo');
+const serieTxt = s => serieValida(s?.serie) ? esc(s.serie) : '<span class="nota">sin serie</span>';
 const CAMPOS_SENSOR = [
-  ['Identificación', [['tipo', 'Tipo', 'sel', true], ['elemento', 'Elemento (Pt100…)'], ['fabricante', 'Fabricante', 't', true], ['modelo', 'Modelo', 't', true], ['serie', 'N.º de serie', 't', true]]],
+  ['Identificación', [['tipo', 'Tipo', 'sel', true], ['elemento', 'Elemento (Pt100…)'], ['fabricante', 'Fabricante (si se conoce)'], ['modelo', 'Modelo (si se conoce)'], ['serie', 'N.º de serie (si el sensor la trae)']]],
   ['Eléctrico', [['r0', 'R0 (Ω)', 'r0', true], ['hilos', 'Hilos', 'hilos', true], ['clase', 'Clase IEC 60751', 'clase', true], ['r_cable_ohm', 'R de cable a restar (Ω)', 'n'], ['cable_m', 'Largo del cable (m)', 'n']]],
-  ['Dimensiones', [['diametro_mm', 'Diámetro de vaina (mm)', 'n'], ['longitud_mm', 'Longitud total (mm)', 'n'], ['insercion_mm', 'Long. de inserción en la funda (mm)', 'n'], ['material_vaina', 'Material vaina / funda'], ['cabezal', 'Cabezal / conexión']]],
+  ['Dimensiones', [['diametro_vaina_mm', 'Diámetro de vaina (mm)', 'mm'], ['longitud_pulg', 'Longitud total (pulg)', 'pulg'], ['insercion_pulg', 'Long. de inserción en la funda (pulg)', 'pulg'], ['material_vaina', 'Material vaina / funda', 'mat'], ['cabezal', 'Cabezal / conexión', 'cab']]],
   ['Operación', [['rango_min', 'Rango mín. (°C)', 'n'], ['rango_max', 'Rango máx. (°C)', 'n']]]];
 function campoSensor([k, et, tipo = 't', req], s) {
   const val = s?.[k] ?? (k === 'tipo' ? 'RTD' : '');
   const sel = ops => `<select name="${k}" ${req ? 'required' : ''}><option value=""></option>${ops.map(([v, t]) => `<option value="${v}" ${String(val) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const ctl = tipo === 'sel' ? sel(Object.entries(TIPO_SENSOR)) : tipo === 'r0' ? sel([[100, '100 Ω (Pt100)'], [1000, '1000 Ω (Pt1000)']])
-    : tipo === 'hilos' ? sel([[2, '2 hilos'], [3, '3 hilos'], [4, '4 hilos']]) : tipo === 'clase' ? sel([['AA', 'AA'], ['A', 'A'], ['B', 'B'], ['C', 'C']])
+    : tipo === 'hilos' ? sel([[2, '2 hilos'], [3, '3 hilos'], [4, '4 hilos']]) : tipo === 'clase' ? sel([['AA', 'AA'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['Estándar', 'Estándar (menos exigente que C)'], ['NA', 'NA (no aplica)']])
+    : SUGERENCIAS[tipo] ? `<input name="${k}" list="dl-${k}" value="${esc(val)}" ${req ? 'required' : ''} maxlength="80" ${tipo === 'pulg' ? 'placeholder="0.25, 1/4 o NA"' : tipo === 'mm' ? 'placeholder="6, 6.35 o NA"' : ''}><datalist id="dl-${k}">${SUGERENCIAS[tipo].map(o => `<option value="${esc(o)}">`).join('')}</datalist>`
     : `<input name="${k}" ${tipo === 'n' ? 'inputmode="decimal"' : ''} value="${esc(val)}" ${req ? 'required' : ''} maxlength="80">`;
   return `<label class="${req ? 'obligatorio' : ''}">${et}${ctl}</label>`;
 }
-function formSensor(s, despues) {
-  const fm = dialogoCT(s ? 'Editar datos del sensor' : 'Registrar sensor', `<p class="nota" style="margin:0 0 10px">Los campos con * son obligatorios. Los datos quedan en el servidor del Gestor CT y en el historial del sensor.</p>
-    <div class="ct-form">${CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => campoSensor(c, s)).join('')}</fieldset>`).join('')}
-    <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(s?.notas || '')}</textarea></label></div>`, {
+// plantilla: datos con los que se propone un sensor NUEVO (p. ej. los técnicos del sensor que se reemplaza).
+function formSensor(s, despues, plantilla = null) {
+  const base = s || plantilla;
+  const fm = dialogoCT(s ? 'Editar datos del sensor' : 'Registrar sensor', `<p class="nota" style="margin:0 0 10px">Los campos con * son obligatorios. Marca, modelo y serie son opcionales: escríbalos solo si el sensor los trae. Los datos quedan en el servidor del Gestor CT y en el historial del sensor.</p>
+    <div class="ct-form">${CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => campoSensor(c, base)).join('')}</fieldset>`).join('')}
+    <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(base?.notas || '')}</textarea></label></div>`, {
     alGuardar: async fd => {
       const o = Object.fromEntries([...fd.entries()].map(([k, v]) => [k, String(v).trim()]));
-      for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'diametro_mm', 'longitud_mm', 'insercion_mm', 'rango_min', 'rango_max']) o[k] = o[k] === '' || o[k] == null ? null : Number(o[k].replace(',', '.'));
+      for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'rango_min', 'rango_max']) o[k] = o[k] === '' || o[k] == null ? null : Number(o[k].replace(',', '.'));
       const r = s ? await ct('sensores/' + s.id, { method: 'PUT', json: o }) : await ct('sensores', { json: o });
       aviso('ok', s ? 'Datos del sensor actualizados.' : 'Sensor registrado.', 3500);
       await despues?.(r);
@@ -904,24 +940,47 @@ function pintarRegistro(lista, desdeRevision) {
   $('tRegistro').tBodies[0].innerHTML = visibles.slice(0, 300).map(e => {
     const [et, ec] = ENVIO[e.estado] || [e.estado, ''], [rt, rc] = RESULTADO[e.resultado] || [e.resultado, ''];
     const sv = estServ[e.id], [vt, vc] = sv ? REV[sv.estado] || [sv.estado, ''] : ['', ''], repetir = rep.includes(e);
+    // Prueba corregida en el servidor (tag, sensor, clase u observaciones): se muestra lo vigente; el registro de esta PC no cambia.
+    const corregida = sv && sv.rev > 0, cambioTag = corregida && sv.tid !== e.tid;
+    const [rt2, rc2] = corregida ? RESULTADO[sv.resultado] || [sv.resultado, ''] : [rt, rc];
     const revision = e.estado !== 'recibida' ? '<span class="nota">—</span>' : !sv ? '<span class="nota">consultando…</span>'
-      : `<span class="pill ${vc}">${vt}</span>${repetir ? ' <b class="no">Repetir la prueba</b>' : ''}${sv.observaciones ? `<div class="nota">${esc(sv.observaciones)}${sv.revisor_nombre ? ' — ' + esc(sv.revisor_nombre) : ''}</div>` : ''}`;
+      : `<span class="pill ${vc}">${vt}</span>${corregida ? ` <span class="pill">Rev. ${sv.rev}</span>` : ''}${sv.correccion_pendiente > 0 ? ' <span class="pill warn">Corrección por aprobar</span>' : ''}${repetir ? ' <b class="no">Repetir la prueba</b>' : ''}${sv.observaciones ? `<div class="nota">${esc(sv.observaciones)}${sv.revisor_nombre ? ' — ' + esc(sv.revisor_nombre) : ''}</div>` : ''}`;
     const accionPrincipal = e.estado === 'sin_enviar' ? `<button class="primario" data-informe="${e.id}">Revisar y enviar</button>` : `<button data-informe="${e.id}">Informe</button>`;
-    return `<tr class="${repetir ? 'fila-rechazada' : ''}${e.estado === 'descartada' ? ' fila-descartada' : ''}"><td>${new Date(e.inicio).toLocaleString()}</td><td>${e.tag ? esc(e.tag) : '<i>Libre</i>'}${e.simulada ? ' <span class="pill">sim.</span>' : ''}</td><td>${esc(e.sensor)}</td>
-      <td>${TIPO_PRUEBA[e.tipo] || e.tipo}${e.momento ? ' · ' + MOMENTO[e.momento] : ''}</td><td><span class="pill ${rc}">${rt}</span></td>
+    const puedeCorregir = e.estado === 'recibida' && sv && sv.estado !== 'rechazada' && !(sv.correccion_pendiente > 0) && YO?.tecnico;
+    return `<tr class="${repetir ? 'fila-rechazada' : ''}${e.estado === 'descartada' ? ' fila-descartada' : ''}"><td>${new Date(e.inicio).toLocaleString()}</td>
+      <td>${cambioTag ? `<b>${esc(sv.tag_nombre || 'Libre')}</b><div class="nota">corregida · antes: ${esc(e.tag || 'libre')}</div>` : e.tag ? esc(e.tag) : '<i>Libre</i>'}${e.simulada ? ' <span class="pill">sim.</span>' : ''}</td>
+      <td>${corregida && sv.sensor_modelo ? `${esc(sv.sensor_modelo)} · ${esc(sv.sensor_serie || '')}` : esc(e.sensor)}</td>
+      <td>${TIPO_PRUEBA[e.tipo] || e.tipo}${e.momento ? ' · ' + MOMENTO[e.momento] : ''}</td><td><span class="pill ${rc2}">${rt2}</span>${corregida && sv.clase_objetivo ? `<div class="nota">clase ${esc(sv.clase_objetivo)}</div>` : ''}</td>
       <td><span class="pill ${ec}" title="${esc(e.error || e.motivoDescarte || (e.recibida ? 'Acuse: ' + new Date(e.recibida).toLocaleString() + ' · huella ' + e.hash : ''))}">${et}</span>${e.error ? `<div class="nota">${esc(e.error)}</div>` : ''}${e.motivoDescarte ? `<div class="nota">${esc(e.motivoDescarte)}</div>` : ''}${e.estado === 'descartada' ? `<div class="nota">${e.descarteInformado ? '✔ El ingeniero recibió el aviso' : e.errorDescarte ? 'Aviso al ingeniero: ' + esc(e.errorDescarte) : '⏳ Aviso al ingeniero pendiente'}</div>` : ''}
         ${['pendiente', 'rechazada', 'sin_enviar'].includes(e.estado) ? `<div class="acc-envio">${['pendiente', 'rechazada'].includes(e.estado) ? `<button type="button" class="enlace" data-reenviar="${e.id}">Reintentar</button>` : ''}<button type="button" class="enlace" data-descartar="${e.id}">Descartar…</button></div>` : ''}</td>
       <td>${revision}</td>
-      <td class="acc"><div class="acc-btns">${accionPrincipal}<a class="boton" href="/api/registro/${e.id}/excel">Excel</a></div></td></tr>`;
+      <td class="acc"><div class="acc-btns">${accionPrincipal}<a class="boton" href="/api/registro/${e.id}/excel">Excel</a>${puedeCorregir ? `<button data-corregir="${e.id}" title="Tag equivocado, clase del sensor u observaciones">Corregir…</button>` : ''}</div></td></tr>`;
   }).join('') || `<tr><td colspan="8" class="nota">${registro.length ? 'Ninguna prueba con ese filtro.' : 'Todavía no hay pruebas guardadas en esta PC.'}</td></tr>`;
   document.dispatchEvent(new Event('ct-registro'));   // Inicio muestra el resumen de pendientes
   if (!desdeRevision && registro.some(e => e.estado === 'recibida' && !estServ[e.id])) pedirRevision();
   $('tRegistro').querySelectorAll('[data-reenviar]').forEach(b => b.onclick = () => reenviar(b.dataset.reenviar));
   $('tRegistro').querySelectorAll('[data-informe]').forEach(b => b.onclick = () => abrirInforme(b.dataset.informe));
   $('tRegistro').querySelectorAll('[data-descartar]').forEach(b => b.onclick = () => pedirDescarte(registro.find(x => x.id === b.dataset.descartar)));
+  $('tRegistro').querySelectorAll('[data-corregir]').forEach(b => b.onclick = () => irA('#/preparar/corregir/' + enc(b.dataset.corregir)));
   const id = $('infEnvio').dataset.id; if (id && $('dlgFin').open) pintarEnvio(id);
 }
 async function reenviar(id) { await accion(() => api(`/api/registro/${id}/enviar`, {})); cargarRegistro(); }
+/* Corregir una prueba ya enviada (28-11-2026): se hace en la pantalla de "Preparar prueba" (preparar.js, #/preparar/corregir/ID).
+   Envío de la corrección al servidor: si el tag correcto ya tiene una prueba en la ronda, se pregunta si intercambiarlas o dejar las dos.
+   Devuelve la respuesta del servidor, o false si el técnico no eligió ninguna opción. */
+async function enviarCorreccionCT(id, cuerpo, destino, conflicto = null) {
+  const r = await fetch(`/api/ct/pruebas/${enc(id)}/corregir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cuerpo, conflicto }) });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 409 && d.conflicto && !conflicto) {
+    const o = d.conflicto, dest = destino || 'Ese tag';
+    if (confirm(`${dest} ya tiene otra prueba en esta ronda (${new Date(o.inicio).toLocaleString()}).\n\nAceptar = INTERCAMBIAR: esa prueba pasa a ${d.tag_anterior || 'el tag actual'} (lo típico cuando se confundieron dos tags).\nCancelar = ver la otra opción.`))
+      return enviarCorreccionCT(id, cuerpo, destino, 'intercambiar');
+    if (confirm(`¿Dejar las dos pruebas en ${dest}?`)) return enviarCorreccionCT(id, cuerpo, destino, 'dejar');
+    return false;
+  }
+  if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+  return d;
+}
 $('pillPendientes').onclick = () => { const s = registro.find(e => e.estado === 'sin_enviar'); if (s) abrirInforme(s.id); else { $('regFiltro').value = 'pendiente'; location.hash = '#/pruebas'; pintarRegistro(registro, true); } };
 $('pillRechazadas').onclick = () => { $('regFiltro').value = 'rechazada_ing'; location.hash = '#/pruebas'; pintarRegistro(registro, true); };
 $('regFiltro').onchange = () => pintarRegistro(registro, true);
@@ -976,7 +1035,9 @@ function pintarEnvio(id) {
   if (e.estado === 'sin_enviar' && d.dataset.modo === 'sin_enviar') return;
   d.dataset.modo = e.estado;
   if (infActual?.id === id) pintarCuerpoInforme(e);
-  const descargas = `<button type="button" id="btnInfPdf">Descargar PDF</button> <a class="boton" href="/api/registro/${e.id}/excel">Descargar Excel</a>`;
+  // Etiqueta del sensor: se puede imprimir apenas termina la prueba (sin esperar el envío ni la aprobación), y reimprimir después.
+  const conEtiqueta = e.estado !== 'descartada' && (!e.terminacion || e.terminacion === 'completa');
+  const descargas = `${conEtiqueta ? '<button type="button" id="btnInfEtiqueta" title="Imprimir la etiqueta del sensor en la impresora de etiquetas">🏷 Imprimir etiqueta</button> ' : ''}<button type="button" id="btnInfPdf">Descargar PDF</button> <a class="boton" href="/api/registro/${e.id}/excel">Descargar Excel</a>`;
   if (e.estado === 'sin_enviar') {
     d.className = 'envio decidir';
     d.innerHTML = `<b>Revise el informe antes de enviarlo.</b> La prueba ya está guardada en esta PC; todavía no se envió al servidor.
@@ -1024,6 +1085,134 @@ function pintarEnvio(id) {
     $('btnReenviarInf').onclick = () => reenviar(e.id);
   }
   const bp = $('btnInfPdf'); if (bp) bp.onclick = () => infActual && GestorCTInforme.imprimir(infActual.pq, extraInforme(registro.find(x => x.id === id) || e));
+  const be = $('btnInfEtiqueta'); if (be) be.onclick = () => imprimirEtiqueta(registro.find(x => x.id === id) || e);
+}
+/* Etiqueta (Brady M511 u otra impresora de etiquetas de Windows). La imprime la Estación, sin diálogo de Windows; no toca el pozo.
+   El mismo editor sirve para cuatro casos:
+   - una prueba de esta PC (informe → «Imprimir etiqueta»): nombre del tag · «Verificado el:» · fecha de la prueba;
+   - cualquier tag (ficha del tag): nombre del tag · «Verificado el:» · fecha de su última prueba aprobada (vacía si no tiene);
+   - cualquier sensor (ficha del sensor): su tag actual (o su serie) · «Verificado el:» · su última prueba aprobada;
+   - una etiqueta libre (Mis pruebas): las líneas en blanco.
+   Las tres líneas se editan, con atajos y vista previa en vivo (la dibuja la Estación: lo que se ve es lo que sale). */
+const ETQ_TEXTO2 = ['Verificado el:', 'Probado el:', 'Instalado el:'];
+const fechaEtq = iso => { if (!iso) return ''; const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso); return isNaN(d) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
+// Serie real: no vacía, ni de relleno («NA», «N/A», «NA1», «S/N», «-») ni provisional «GEN-…».
+const serieValida = s => !!s && !/^(N\.?\s*\/?\s*A\.?\d*|S\s*\/?\s*N|-+|—|GEN-.*)$/i.test(String(s).trim());
+// Consulta la impresora (la primera vez tarda unos segundos: el botón lo indica) y, si se pide, los valores por defecto.
+async function prepararEtiqueta(boton, pedirDef) {
+  const txt = boton?.textContent;
+  if (boton) { boton.disabled = true; boton.textContent = '⏳ Consultando la impresora…'; }
+  try { return await Promise.all([api('/api/etiqueta/estado').catch(er => ({ lista: false, mensaje: er.message })), pedirDef ? pedirDef() : null]); }
+  finally { if (boton?.isConnected) { boton.disabled = false; boton.textContent = txt; } }
+}
+// Desde el informe de una prueba de esta PC.
+async function imprimirEtiqueta(e) {
+  if (!e) return;
+  let est, def;
+  try { [est, def] = await prepararEtiqueta($('btnInfEtiqueta'), () => api(`/api/registro/${e.id}/etiqueta`)); } catch (er) { aviso('error', er.message); return; }
+  editorEtiqueta({
+    est, def: { ...def, fechas: [[def.fechaPrueba, `Fecha de la prueba (${def.fechaPrueba})`]] },
+    cab: `<b>${e.tag ? esc(e.tag) : 'Prueba libre'}</b> · prueba del ${new Date(e.fin || e.inicio).toLocaleString()}${e.simulada ? ' · simulada' : ''}`,
+    imprimir: cuerpo => api(`/api/registro/${e.id}/etiqueta`, cuerpo)
+  });
+}
+// Etiqueta sin prueba de por medio (ficha de un tag, de un sensor o libre).
+async function etiquetaSuelta(boton, { cab, def }) {
+  let est; try { [est] = await prepararEtiqueta(boton); } catch (er) { aviso('error', er.message); return; }
+  editorEtiqueta({ est, cab, def: { linea1: '', linea2: '', linea3: '', marco: true, fechas: [], ...def }, imprimir: cuerpo => api('/api/etiqueta/imprimir', cuerpo) });
+}
+function etiquetaDeTag(boton, t, sensorActual) {
+  const ult = fechaEtq(t.ultima_aprobada);
+  etiquetaSuelta(boton, {
+    cab: `<b>${esc(t.tag)}</b> · ${esc(t.tid)} · ${ult ? `última prueba aprobada: ${ult}` : 'sin pruebas aprobadas: escriba la fecha o use «Hoy»'}`,
+    def: { linea1: t.tag, linea2: 'Verificado el:', linea3: ult, tag: t.tag, tid: t.tid, serie: serieValida(sensorActual?.serie) ? sensorActual.serie : '',
+      fechas: ult ? [[ult, `Última aprobada (${ult})`]] : [] }
+  });
+}
+function etiquetaDeSensor(boton, s, instalaciones, pruebas) {
+  const inst = instalaciones.find(i => !i.hasta), serie = serieValida(s.serie) ? s.serie : '';
+  const ap = (pruebas || []).filter(p => p.estado === 'aprobada').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)))[0];
+  const ult = fechaEtq(ap?.inicio);
+  etiquetaSuelta(boton, {
+    cab: `<b>${esc(nombreSensor(s))}</b> · ${serie ? 'serie ' + esc(serie) : 'sin serie'}${inst ? ` · instalado en ${esc(inst.tag)}` : ' · libre'} · ${ult ? `última prueba aprobada: ${ult}` : 'sin pruebas aprobadas'}`,
+    def: { linea1: inst?.tag || (serie ? 'S/N ' + serie : ''), linea2: 'Verificado el:', linea3: ult, tag: inst?.tag, tid: inst?.tid, serie,
+      fechas: ult ? [[ult, `Última aprobada (${ult})`]] : [] }
+  });
+}
+function etiquetaLibre(boton) {
+  etiquetaSuelta(boton, { cab: 'Etiqueta libre: escriba lo que necesite (por ejemplo, para un patrón, el pozo o una caja).', def: {} });
+}
+$('btnEtqLibre').onclick = () => etiquetaLibre($('btnEtqLibre'));
+/* El editor: vista previa en vivo, tres líneas con atajos, marco, copias y «Restablecer».
+   def: { linea1, linea2, linea3, marco, tag?, tid?, serie?, fechas: [[valor, rótulo]] }; imprimir(cuerpo) hace el envío. */
+function editorEtiqueta({ est, def, cab, imprimir }) {
+  const cabecera = `<p class="nota" style="margin:0 0 10px">${cab}</p>`;
+  if (!est.lista) {
+    dialogoCT('Imprimir etiqueta', cabecera + `<p class="no" style="margin:0 0 8px">${esc(est.mensaje || 'La impresora de etiquetas no está disponible.')}</p>`, { ok: 'Cerrar', alGuardar: async () => { } });
+    return;
+  }
+  const hoy = fechaEtq(new Date().toISOString());
+  const chip = (campo, valor, rotulo) => `<button type="button" class="etq-chip" data-campo="${campo}" data-valor="${esc(valor)}">${esc(rotulo ?? valor)}</button>`;
+  const chips1 = [def.tag && chip('l1', def.tag, 'Nombre del tag'), def.tid && chip('l1', def.tid, 'ID ' + def.tid),
+    def.tag && def.tid && chip('l1', `${def.tag} ${def.tid}`, 'Nombre + ID'), def.serie && chip('l1', 'S/N ' + def.serie, 'Serie del sensor')].filter(Boolean).join('');
+  const chips2 = ETQ_TEXTO2.map(t => chip('l2', t)).join('') + chip('l2', '', 'Sin texto');
+  const fechas = (def.fechas || []).filter(([v]) => v);
+  const chips3 = fechas.map(([v, r]) => chip('l3', v, r)).join('') + (fechas.some(([v]) => v === hoy) ? '' : chip('l3', hoy, `Hoy (${hoy})`)) + chip('l3', '', 'Sin fecha');
+  const fm = dialogoCT('Imprimir etiqueta', cabecera + `
+    <div class="etq-editor">
+      <div class="etq-vista">
+        <div class="etq-papel"><img id="etqImg" alt="Vista previa de la etiqueta"></div>
+        <div class="etq-medida">${est.anchoMm} × ${est.altoMm} mm · ${esc(est.impresora)}</div>
+        <div class="etq-aviso" id="etqAviso" hidden></div>
+      </div>
+      <div class="etq-campos">
+        <label>Línea 1 <span class="nota">(negrita; si es larga va en dos líneas)</span>
+          <input name="l1" maxlength="${est.max1}" value="${esc(def.linea1)}" autocomplete="off"></label>
+        ${chips1 ? `<div class="etq-chips">${chips1}</div>` : ''}
+        <label>Línea 2<input name="l2" maxlength="${est.max2}" value="${esc(def.linea2)}" autocomplete="off"></label>
+        <div class="etq-chips">${chips2}</div>
+        <label>Línea 3 <span class="nota">(negrita)</span><input name="l3" maxlength="${est.max3}" value="${esc(def.linea3)}" autocomplete="off"></label>
+        <div class="etq-chips">${chips3}</div>
+        <div class="etq-fila">
+          <label class="check"><input type="checkbox" name="marco" ${def.marco ? 'checked' : ''}> Marco</label>
+          <label class="etq-copias">Copias<input name="copias" type="number" min="1" max="5" value="1" required></label>
+          <button type="button" class="etq-chip" id="etqRestablecer" title="Volver al texto por defecto">↺ Restablecer</button>
+        </div>
+      </div>
+    </div>
+    <p class="nota" style="margin:8px 0 0">Encienda la impresora antes de imprimir. Los cambios valen solo para esta impresión.</p>`, {
+    ok: '🏷 Imprimir', alGuardar: async fd => {
+      const linea = n => String(fd.get(n) ?? '');
+      if (!(linea('l1') + linea('l2') + linea('l3')).trim()) throw new Error('La etiqueta está vacía: escriba al menos una línea.');
+      const r = await imprimir({ copias: Math.max(1, Math.min(5, +fd.get('copias') || 1)), linea1: linea('l1'), linea2: linea('l2'), linea3: linea('l3'), marco: fd.get('marco') === 'on' });
+      aviso('ok', `🏷 Etiqueta enviada a la impresora ${r.impresora}.`, 4000);
+    }
+  });
+  // Vista previa en vivo: se redibuja al escribir (con una pausa corta) y avisa si algún texto queda con letra muy pequeña.
+  let t, ctrl, url;
+  const pintar = () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      ctrl?.abort(); ctrl = new AbortController();
+      const q = new URLSearchParams({ l1: fm.l1.value, l2: fm.l2.value, l3: fm.l3.value, marco: fm.marco.checked });
+      try {
+        const r = await fetch('/api/etiqueta/vista.png?' + q, { signal: ctrl.signal });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+        if (url) URL.revokeObjectURL(url);
+        url = URL.createObjectURL(await r.blob()); $('etqImg').src = url;
+        const legible = r.headers.get('X-Letra-Legible') !== '0', av = $('etqAviso');
+        av.hidden = legible;
+        if (!legible) av.textContent = `⚠ El texto es largo: saldrá con letra muy pequeña (${r.headers.get('X-Letra-Minima')} pt). Acórtelo si puede.`;
+      } catch (er) { if (er.name !== 'AbortError') { $('etqAviso').hidden = false; $('etqAviso').textContent = 'Vista previa: ' + er.message; } }
+    }, 180);
+  };
+  fm.querySelectorAll('.etq-chip[data-campo]').forEach(c => c.onclick = () => { const i = fm[c.dataset.campo]; i.value = c.dataset.valor; i.focus(); pintar(); });
+  $('etqRestablecer').onclick = () => { fm.l1.value = def.linea1; fm.l2.value = def.linea2; fm.l3.value = def.linea3; fm.marco.checked = def.marco; pintar(); };
+  ['l1', 'l2', 'l3'].forEach(n => fm[n].addEventListener('input', pintar));
+  fm.marco.addEventListener('change', pintar);
+  $('dlgCT').addEventListener('close', () => { clearTimeout(t); ctrl?.abort(); if (url) URL.revokeObjectURL(url); }, { once: true });
+  pintar();
+  return fm;
 }
 /* Descartar una prueba que no se va a enviar: confirmación con motivo obligatorio. La prueba no se borra (queda en la PC como
    descartada) y el servidor recibe un aviso con el motivo, para que el ingeniero vea también lo que no se envió. */
@@ -1099,6 +1288,8 @@ $('btnSalirConfirmar').onclick = () => { $('dlgSalir').close(); $('dlgFin').clos
 $('dlgFin').addEventListener('close', () => { detenerAlarma(); $('infEnvio').dataset.modo = ''; $('infEnvio').dataset.id = ''; infActual = null; });
 $('btnSilenciar').onclick = detenerAlarma;
 $('btnDetOk').onclick = () => $('dlgDetenida').close();
+$('btnToOk').onclick = () => $('dlgTimeout').close();
+$('dlgTimeout').addEventListener('close', () => { avisoCerrado = avisoVisto; });   // cerrado (botón o Esc): no se reabre hasta el próximo aviso
 // Limpiar exige dos confirmaciones (tres clics en total).
 function limpiarGrafica(ev) {
   confirmarEnBoton(ev.currentTarget, { etiqueta: '¿Limpiar?', pasos: 2, detalle: 'Se inicia una sesión nueva. Los datos actuales NO se borran: quedan en "Historial".' },
@@ -1194,14 +1385,14 @@ let simCfg = null;
 function llenarSim(c) {
   simCfg = c;
   for (const [id, k] of Object.entries(SIM)) $(id).value = c[k];
-  $('sFallaAbierto').checked = c.fallaSensorAbierto; $('sFallaCom').checked = c.fallaComunicacion;
+  $('sFallaAbierto').checked = c.fallaSensorAbierto; $('sFallaCom').checked = c.fallaComunicacion; $('sRefI90').checked = !!c.referenciaI90;
   $('sPreset').value = ['real', 'ideal', 'claseA', 'claseB', 'fuera'].includes(c.preset) ? c.preset : 'personalizado';
   notaSim(); estadoSim();
 }
 function leerSim() {
   const c = { ...simCfg };
   for (const [id, k] of Object.entries(SIM)) c[k] = +$(id).value;
-  c.fallaSensorAbierto = $('sFallaAbierto').checked; c.fallaComunicacion = $('sFallaCom').checked;
+  c.fallaSensorAbierto = $('sFallaAbierto').checked; c.fallaComunicacion = $('sFallaCom').checked; c.referenciaI90 = $('sRefI90').checked;
   c.preset = $('sPreset').value;
   return c;
 }
@@ -1425,7 +1616,7 @@ const AYUDA_FILAS = {
   'U expandida': 'u combinada × k. Intervalo de ~95 % de confianza con k = 2.',
   'Error del PT100': 'Media de (CH2 − CH1): desviación del sensor bajo prueba respecto de la referencia.',
   'Error estabilizado': 'Si el error CH2 − CH1 ya dejó de cambiar (dentro de ±criterio del sensor).',
-  'Clasificación': 'Mejor clase IEC 60751 (AA, A, B, C) cuya tolerancia contiene el error medido.',
+  'Clasificación': 'Mejor clase cuya tolerancia contiene el error medido: IEC 60751 (AA, A, B, C) o, después de C, la clase Estándar ±(1,0 + 0,015·|t|).',
   'Diferencia de resistencia': 'R medida − R esperada de un Pt100 ideal a la temperatura de la referencia. 0,385 Ω ≈ 1 °C.'
 };
 (function iniciarAyuda() {
@@ -1473,3 +1664,54 @@ const AYUDA_FILAS = {
   conectarStream();
   iniciarTrabajo();
 })();
+
+/* ---------- Visor de fotos: clic en una foto para verla grande (Preparar prueba, ficha de la prueba en curso e informes) ----------
+   Pasar con ← → o las flechas de los lados; «100 %» (o clic en la foto) para verla a tamaño real y recorrerla; Esc, ✕ o clic
+   fuera de la foto para cerrar. No sale de la página: las fotos nuevas todavía no están guardadas en ningún lado. */
+const visorFotos = { lista: [], i: 0 };
+function abrirVisorFotos(lista, i = 0) {
+  if (!lista.length) return;
+  let dlg = $('dlgFoto');
+  if (!dlg) {
+    dlg = document.createElement('dialog'); dlg.id = 'dlgFoto'; dlg.className = 'visor-foto';
+    dlg.innerHTML = `<div class="vf-barra"><span id="vfTxt"></span><span class="crece"></span>
+        <button type="button" id="vfZoom" title="Ver a tamaño real (también con clic en la foto)">100 %</button>
+        <button type="button" id="vfCerrar" title="Cerrar (Esc)" aria-label="Cerrar">✕</button></div>
+      <button type="button" class="vf-nav vf-ant" id="vfAnt" title="Foto anterior (←)" aria-label="Foto anterior">‹</button>
+      <div class="vf-marco" id="vfMarco"><img id="vfImg" alt=""></div>
+      <button type="button" class="vf-nav vf-sig" id="vfSig" title="Foto siguiente (→)" aria-label="Foto siguiente">›</button>`;
+    document.body.append(dlg);
+    const zoom = on => { $('vfMarco').classList.toggle('real', on ?? !$('vfMarco').classList.contains('real')); $('vfZoom').textContent = $('vfMarco').classList.contains('real') ? 'Ajustar' : '100 %'; };
+    $('vfZoom').onclick = () => zoom();
+    $('vfImg').onclick = ev => { ev.stopPropagation(); zoom(); };
+    $('vfCerrar').onclick = () => dlg.close();
+    $('vfAnt').onclick = () => mostrarFotoVisor(visorFotos.i - 1);
+    $('vfSig').onclick = () => mostrarFotoVisor(visorFotos.i + 1);
+    $('vfMarco').onclick = ev => { if (ev.target === $('vfMarco')) dlg.close(); };   // clic fuera de la foto
+    dlg.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); mostrarFotoVisor(visorFotos.i - 1); }
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); mostrarFotoVisor(visorFotos.i + 1); }
+    });
+    dlg.zoom = zoom;
+  }
+  visorFotos.lista = lista;
+  dlg.zoom(false);
+  mostrarFotoVisor(i);
+  if (!dlg.open) dlg.showModal();
+}
+function mostrarFotoVisor(i) {
+  const n = visorFotos.lista.length; if (!n) return;
+  visorFotos.i = (i + n) % n;
+  const f = visorFotos.lista[visorFotos.i];
+  $('vfImg').src = f.src; $('vfImg').alt = f.alt || '';
+  $('vfTxt').textContent = `${f.alt || 'Foto'}${n > 1 ? ` · ${visorFotos.i + 1} de ${n}` : ''}`;
+  $('vfAnt').hidden = $('vfSig').hidden = n < 2;
+  $('vfMarco').scrollTo(0, 0);
+}
+// Cualquier foto de una galería (.fotos) o de la ficha de un informe (.ict-fotos): se abre en el visor con las demás de su grupo.
+document.addEventListener('click', ev => {
+  const img = ev.target.closest?.('.fotos img, .ict-fotos img'); if (!img || img.id === 'vfImg') return;
+  ev.preventDefault(); ev.stopPropagation();   // las fotos de una prueba guardada venían en un enlace a otra pestaña
+  const grupo = [...img.closest('.fotos, .ict-fotos').querySelectorAll('img')];
+  abrirVisorFotos(grupo.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), grupo.indexOf(img));
+}, true);

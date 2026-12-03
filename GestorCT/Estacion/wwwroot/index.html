@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gestor CT · Estación</title>
-<link rel="stylesheet" href="estilos.css?v=ct21">
+<link rel="stylesheet" href="estilos.css?v=ct27">
 </head>
 <body>
 <header class="barra">
@@ -35,6 +35,9 @@
 
 <!-- Qué se va a probar: tag, sensor y ficha. Para cambiar de tag se vuelve a Inicio. La arma paginas.js (pintarFranjaTrabajo). -->
 <div class="franja-trabajo" id="franjaTrabajo"></div>
+
+<!-- Revisión de la sonda de referencia (CH1): configuración del 9143 al conectar y separación referencia − bloque en cada punto. -->
+<div class="aviso-ref" id="avisoRef" role="alert" hidden></div>
 
 <!-- Banda superior: configuración de Prueba, Pozo y Sensor. Durante una prueba se contrae a una barra de estado
      y la configuración queda en solo lectura (fieldset deshabilitado). -->
@@ -226,7 +229,8 @@
     <label class="filtro-inline">Mostrar<select id="regFiltro">
       <option value="activas" selected>Sin descartadas</option><option value="">Todas</option><option value="sin_enviar">Sin enviar</option><option value="pendiente">Pendientes de envío</option>
       <option value="rechazada_ing">Rechazadas por el ingeniero</option><option value="recibida">Enviadas</option><option value="descartada">Descartadas</option></select></label>
-    <label class="filtro-inline">Ronda<select id="regRonda"><option value="">Todas</option></select></label></div>
+    <label class="filtro-inline">Ronda<select id="regRonda"><option value="">Todas</option></select></label>
+    <button id="btnEtqLibre" title="Etiqueta con el texto que usted escriba (sin una prueba)">🏷 Etiqueta libre…</button></div>
   <p class="nota">Cada prueba se guarda en esta PC (JSON + Excel), en una carpeta por ronda (<code>datos\pruebas\central\ronda</code>, «Fuera de ronda» o «Pruebas libres»), y se envía al servidor cuando usted lo decide. Se conservan 12 meses.
     Una prueba que no se va a enviar se <b>descarta</b> con su motivo: no se borra, y el ingeniero ve el aviso.</p>
   <div class="tarjeta">
@@ -335,6 +339,7 @@
         <div class="subtitulo">Fallas</div>
         <label class="check"><input id="sFallaAbierto" type="checkbox"> PT100 desconectado (circuito abierto)</label>
         <label class="check"><input id="sFallaCom" type="checkbox"> Sin comunicación con el pozo</label>
+        <label class="check" title="Como el 28-11-2026: la referencia lee ~2 % de menos. Se nota al volver a conectar el pozo."><input id="sRefI90" type="checkbox"> Referencia en ITS-90 (I90) con una Pt100 común</label>
       </div>
       <div class="botones">
         <button id="btnSimAplicar" class="primario">Aplicar</button>
@@ -410,7 +415,14 @@
 </dialog>
 
 <!-- Prueba detenida o interrumpida: incompleta, no se envía ni se aprueba; solo se avisa (sin informe). -->
-<dialog id="dlgDetenida" class="modal modal-confirmar" aria-labelledby="detTitulo">
+<dialog id="dlgTimeout" class="modal modal-confirmar" aria-labelledby="toTitulo">
+  <h2 id="toTitulo">El punto está tardando en estabilizarse</h2>
+  <p id="toTexto"></p>
+  <p class="nota">La prueba no se detiene: sigue esperando y continúa sola en cuanto el punto se estabilice.</p>
+  <div class="botones"><button id="btnToOk" class="primario">Entendido</button></div>
+</dialog>
+
+<dialog id="dlgDetenida"class="modal modal-confirmar" aria-labelledby="detTitulo">
   <h2 id="detTitulo">Prueba detenida</h2>
   <p id="detTexto"></p>
   <p class="nota" id="detDatos"></p>
@@ -443,17 +455,17 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="comun/informe.js?v=10"></script>
-<script src="app.js?v=ct22"></script>
+<script src="comun/informe.js?v=24"></script>
+<script src="app.js?v=ct32"></script>
 <!-- Cámara de la PC para la foto del sensor (Preparar prueba). -->
 <dialog id="dlgCamara" class="modal modal-camara" aria-labelledby="camTitulo">
-  <div class="tarjeta-cab"><h2 id="camTitulo">Foto del sensor</h2></div>
+  <div class="tarjeta-cab"><h2 id="camTitulo">Foto del sensor</h2><label class="filtro-inline" id="camElegir" hidden>Cámara<select id="camSelect"></select></label></div>
   <video id="camVideo" autoplay playsinline muted></video>
   <p class="nota" id="camMsg"></p>
   <div class="botones"><button id="btnCamCancelar">Cancelar</button><button id="btnCamCapturar" class="primario">Tomar foto</button></div>
 </dialog>
-<script src="paginas.js?v=12"></script>
+<script src="paginas.js?v=20b"></script>
 <script src="calibracion.js?v=1"></script>
-<script src="preparar.js?v=2"></script>
+<script src="preparar.js?v=9"></script>
 </body>
 </html>

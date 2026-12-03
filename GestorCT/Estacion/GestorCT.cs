@@ -24,7 +24,7 @@ public sealed class ConfigServidor
 
 public sealed record TrabajoDto(string? Tid, bool Libre, long SensorId, string? Momento, string? MotivoFueraRonda = null, FichaDto? Ficha = null);
 // Ficha del sensor que el técnico llena en "Preparar prueba": revisión visual, observaciones, confirmaciones y fotos (data URL o base64).
-public sealed record FichaDto(string? Observaciones, Dictionary<string, string>? Revision, bool SerieConfirmada, bool DimensionesConfirmadas, List<FotoDto>? Fotos);
+public sealed record FichaDto(string? Observaciones, Dictionary<string, string>? Revision, bool SerieConfirmada, bool DimensionesConfirmadas, List<FotoDto>? Fotos, bool? SensorCambiado = null);
 public sealed record FotoDto(string? Mime, string? Datos);
 
 /* Ficha aceptada (va en el trabajo y luego dentro del JSON de la prueba). Las fotos se guardan aparte de lo que se publica
@@ -36,6 +36,7 @@ public sealed class Ficha
     public Dictionary<string, string> Revision { get; set; } = new();
     public bool SerieConfirmada { get; set; }
     public bool DimensionesConfirmadas { get; set; }
+    public bool? SensorCambiado { get; set; }   // ¿el sensor físico se cambió en esta visita? (pregunta obligatoria en la ficha de un tag)
     public List<FotoMeta> Fotos { get; set; } = new();
     [JsonIgnore] public List<byte[]> Datos { get; set; } = new();
 }
@@ -142,8 +143,9 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
             Tecnico = S(yo, "cuenta"), TecnicoNombre = S(yo, "nombre"),
             Perfil = new PerfilSensor
             {
-                Id = "ct-" + d.SensorId, Nombre = $"{S(s, "fabricante")} {S(s, "modelo")}".Trim(), Serie = S(s, "serie") ?? "",
-                R0 = D(s, "r0") ?? 100, Hilos = (int)(L(s, "hilos") ?? 3), RCableOhm = D(s, "r_cable_ohm") ?? 0, ClaseObjetivo = S(s, "clase") ?? "B",
+                // Marca, modelo y serie son opcionales (30-11-2026): sin ellos, el nombre es el elemento y el n.º interno del sensor.
+                Id = "ct-" + d.SensorId, Nombre = NombreSensor(s, d.SensorId), Serie = SinRelleno(S(s, "serie")) ?? "",
+                R0 = D(s, "r0") ?? 100, Hilos = (int)(L(s, "hilos") ?? 3), RCableOhm = D(s, "r_cable_ohm") ?? 0, ClaseObjetivo = S(s, "clase") is "NA" ? "C" : S(s, "clase") ?? "B",   // clase NA (no aplica): se evalúa como clase C
                 Notas = S(s, "notas") ?? ""
             }
         };
@@ -156,7 +158,7 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
             if (string.IsNullOrWhiteSpace(d.Tid)) throw new ArgumentException("Elija el tag.");
             var dt = await Get("tags/" + Uri.EscapeDataString(d.Tid));
             var tag = dt.GetProperty("tag");
-            if (L(tag, "aplica") == 0) throw new InvalidOperationException("Ese tag está marcado como “no se calibra”.");
+            if (L(tag, "aplica") == 0) throw new InvalidOperationException("Ese tag está marcado como “no se verifica”.");
             if (L(tag, "sensor_id") != d.SensorId) throw new InvalidOperationException("Ese sensor no es el que está instalado en el tag. Registre primero el cambio de sensor.");
             t.Tid = S(tag, "tid"); t.Tag = S(tag, "tag"); t.Central = S(tag, "central"); t.Descripcion = S(tag, "descripcion");
             // Opción C: fuera de las rondas en curso asignadas al técnico se puede probar, pero con motivo (el servidor también lo valida).
@@ -172,15 +174,23 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
         return t;
     }
 
+    // «NA», «N/A», «NA1», «S/N», «GEN-…», «Genérico»…: el dato no existe (marca, modelo y serie son opcionales desde el 30-11-2026).
+    public static string? SinRelleno(string? s) => s == null || s.Trim().Length == 0 || s.Trim().StartsWith("GEN-", StringComparison.OrdinalIgnoreCase)
+        || System.Text.RegularExpressions.Regex.IsMatch(s.Trim(), @"^(N\.?\s*/?\s*A\.?\d*|S\s*/?\s*N|-+|—|gen[eé]rico|no\s+aplica|sin\s+(serie|marca|modelo))$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? null : s.Trim();
+    static string NombreSensor(JsonElement s, long id)
+    {
+        var n = string.Join(' ', new[] { SinRelleno(S(s, "fabricante")), SinRelleno(S(s, "modelo")) }.Where(x => x != null));
+        return n.Length > 0 ? n : $"{S(s, "elemento") ?? "Sensor"} n.º {id}";
+    }
     static readonly string[] ItemsRevision = ["vaina", "cabezal", "cable"];
     static readonly string[] ValoresRevision = ["bien", "danado", "na"];
     /* La ficha es obligatoria: sin ella no hay trabajo y no se puede iniciar la prueba. El servidor vuelve a validarla al recibir la prueba. */
     static Ficha ValidarFicha(FichaDto? f, string serie)
     {
         if (f == null) throw new InvalidOperationException("Falta la ficha del sensor: complete “Preparar prueba” (revisión, observaciones y foto).");
-        if (serie.StartsWith("GEN-", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"El sensor tiene una serie genérica ({serie}). Escriba los datos reales del sensor físico (fabricante, modelo y serie).");
-        if (!f.SerieConfirmada) throw new InvalidOperationException("Confirme que la serie del sensor físico coincide con la registrada.");
+        // La serie es opcional: solo si el sensor tiene una se pide confirmarla en el sensor físico.
+        var conSerie = serie.Length > 0;
+        if (conSerie && !f.SerieConfirmada) throw new InvalidOperationException("Confirme que la serie del sensor físico coincide con la registrada.");
         if (!f.DimensionesConfirmadas) throw new InvalidOperationException("Confirme las dimensiones del sensor.");
         var rev = f.Revision ?? new();
         var falta = ItemsRevision.FirstOrDefault(k => !rev.TryGetValue(k, out var v) || !ValoresRevision.Contains(v));
@@ -193,7 +203,7 @@ public sealed class ServidorCT(IHttpClientFactory http, ConfigServidor cfg)
         var r = new Ficha
         {
             Observaciones = obs.Length > 2000 ? obs[..2000] : obs, Revision = ItemsRevision.ToDictionary(k => k, k => rev[k]),
-            SerieConfirmada = true, DimensionesConfirmadas = true
+            SerieConfirmada = conSerie, DimensionesConfirmadas = true, SensorCambiado = f.SensorCambiado
         };
         foreach (var x in fotos)
         {
@@ -333,7 +343,7 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
 
     /* ---------- Al terminar una prueba: armar el JSON, guardarlo con su Excel y enviarlo ---------- */
     static double? N(double v) => double.IsFinite(v) ? Math.Round(v, 6) : null;
-    static readonly Dictionary<string, (double a, double b)> Tol = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01) };
+    static readonly Dictionary<string, (double a, double b)> Tol = new() { ["AA"] = (0.10, 0.0017), ["A"] = (0.15, 0.002), ["B"] = (0.30, 0.005), ["C"] = (0.60, 0.01), ["Estándar"] = (1.0, 0.015) };   // «Estándar»: clase interna de Coopelesca, menos exigente que C
     static string Iso(DateTime d) => new DateTimeOffset(d).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CI);
 
     public void PruebaTerminada(PruebaCerrada pc)
@@ -354,7 +364,8 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
                 inicio = Iso(r.Inicio), estable = Iso(r.Estable), fin = Iso(r.Fin),
                 t_ref = s == null ? null : N(s.MediaRef), t_sen = s == null ? null : N(s.MediaUut), r_sen = s == null ? null : N(s.MediaR),
                 error = s == null ? null : N(s.Error), desv_est = s == null ? null : N(s.DesvEst), u_exp = s == null ? null : N(s.UExpandida),
-                k = s == null ? null : N(s.K), tolerancia = tol is double x ? N(x) : null, cumple, n_muestras = s?.N
+                k = s == null ? null : N(s.K), tolerancia = tol is double x ? N(x) : null, cumple, n_muestras = s?.N,
+                bloque = N(r.Est.Media), ref_menos_bloque = s == null ? null : N(s.MediaRef - r.Est.Media)
             };
         }).ToList();
         var resultado = puntos.Count == 0 || puntos.Any(p => p.cumple == null) ? "sin_veredicto" : puntos.All(p => p.cumple == true) ? "cumple" : "no_cumple";
@@ -370,7 +381,10 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
                 fabricante = idn.Length > 0 ? CultureInfo.CurrentCulture.TextInfo.ToTitleCase(idn[0].Trim().ToLowerInvariant()) : "", modelo = idn.ElementAtOrDefault(1)?.Trim(),
                 serie = idn.ElementAtOrDefault(2)?.Trim(), firmware = idn.ElementAtOrDefault(3)?.Trim(), idn = pc.Idn,
                 sonda_ref = string.IsNullOrEmpty(pc.Ch1Serie) ? null : $"serie {pc.Ch1Serie} ({pc.Ch1Conv})", conversion_ch2 = pc.Ch2Conv,
-                incert_ref_k2_c = pc.Ajustes.IncertReferenciaC, simulado = pc.Simulado
+                incert_ref_k2_c = pc.Ajustes.IncertReferenciaC, simulado = pc.Simulado,
+                // Coeficientes de la referencia en el 9143 y avisos de su revisión (van al informe).
+                coef_ref = b.CoefReferencia is { } cr ? new { r0 = cr[0], alfa = cr[1], delta = cr[2], beta = cr[3] } : null,
+                avisos_ref = b.AvisosReferencia.Count > 0 ? b.AvisosReferencia : null
             },
             config = new
             {
@@ -385,7 +399,7 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
             ficha = t.Ficha == null ? null : new
             {
                 preparada = Iso(t.Ficha.Preparada), observaciones = t.Ficha.Observaciones, revision = t.Ficha.Revision,
-                serie_confirmada = t.Ficha.SerieConfirmada, dimensiones_confirmadas = t.Ficha.DimensionesConfirmadas,
+                serie_confirmada = t.Ficha.SerieConfirmada, dimensiones_confirmadas = t.Ficha.DimensionesConfirmadas, sensor_cambiado = t.Ficha.SensorCambiado,
                 fotos = t.Ficha.Fotos.Select((f, i) => new { n = f.N, mime = f.Mime, sha256 = f.Sha256, bytes = f.Bytes, datos = Convert.ToBase64String(t.Ficha.Datos[i]) })
             },
             puntos,
@@ -399,13 +413,13 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var inicio = b.Inicio ?? DateTime.Now;
         var nombre = CarpetaDe(t.Libre ? null : t.Tid, t.Central, t.Ronda, t.FueraRonda) + "/"
-            + $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? "LIBRE_" + t.Perfil.Serie : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
+            + $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? "LIBRE_" + (t.Perfil.Serie.Length > 0 ? t.Perfil.Serie : "sensor" + t.SensorId) : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
         Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, nombre))!);
         File.WriteAllBytes(Path.Combine(dir, nombre + ".json"), bytes);
         var e = new EntradaRegistro
         {
             Id = id, Archivo = nombre, Inicio = inicio, Fin = b.Fin, Tid = t.Libre ? null : t.Tid, Tag = t.Libre ? null : t.Tag, Central = t.Central,
-            Sensor = $"{t.Perfil.Nombre} · {t.Perfil.Serie}", Tipo = tipo, Momento = t.Momento, Resultado = resultado, Terminacion = terminacion,
+            Sensor = t.Perfil.Serie.Length > 0 ? $"{t.Perfil.Nombre} · {t.Perfil.Serie}" : t.Perfil.Nombre, Tipo = tipo, Momento = t.Momento, Resultado = resultado, Terminacion = terminacion,
             Simulada = pc.Simulado, Hash = hash, Bytes = bytes.Length, NPuntos = puntos.Count, NMuestras = pc.Muestras.Count,
             TecnicoNombre = t.TecnicoNombre ?? t.Tecnico, Descripcion = t.Descripcion,
             FueraRonda = t.FueraRonda, MotivoFueraRonda = t.MotivoFueraRonda, Ronda = t.Ronda
@@ -604,46 +618,22 @@ public sealed class Registro(string datos, ServidorCT srv, Pozo pozo, ConfigServ
         }
     }
 
-    /* ---------- Excel de respaldo (3 hojas: Resumen, Puntos, Muestras) ---------- */
+    /* ---------- Excel de la prueba: el mismo formato que el portal (GestorCT\Comun\InformeExcel.cs) ---------- */
     // Se arma desde el JSON de la prueba (el mismo que se envía), así siempre coincide con lo enviado, observaciones incluidas.
     void EscribirExcel(string ruta, EntradaRegistro e, byte[] json)
     {
-        using var doc = JsonDocument.Parse(json); var r = doc.RootElement;
-        static string? T(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
-        static object? V(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) ? v.ValueKind switch
-        { JsonValueKind.Number => v.GetDouble(), JsonValueKind.True => "Sí", JsonValueKind.False => "No", JsonValueKind.Null or JsonValueKind.Undefined => null, _ => v.ToString() } : null;
-        var s = r.TryGetProperty("sensor", out var sx) ? sx : default; var eq = r.TryGetProperty("equipo", out var ex) ? ex : default;
-        var fi = r.TryGetProperty("ficha", out var fx) ? fx : default;
-        var resumen = new List<object?[]>
+        var logo = new[] { Path.Combine(AppContext.BaseDirectory, "comun", "logo-coopelesca-electricidad.png"), Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Comun", "logo-coopelesca-electricidad.png") }
+            .Select(Path.GetFullPath).FirstOrDefault(File.Exists);
+        var extra = new InformeExcel.Extra
         {
-            new object?[] { "Gestor CT · prueba de sensor de temperatura", null },
-            new object?[] { "Id de la prueba", e.Id }, new object?[] { "Huella SHA-256 del envío", e.Hash },
-            new object?[] { "Tipo", e.Tipo + (string.IsNullOrEmpty(e.Momento) ? "" : " · " + e.Momento) },
-            new object?[] { "Tag", e.Tag ?? "Prueba libre (sin tag)" }, new object?[] { "ID del tag", e.Tid }, new object?[] { "Central", e.Central }, new object?[] { "Descripción", e.Descripcion },
-            new object?[] { "Sensor", $"{T(s, "fabricante")} {T(s, "modelo")}" }, new object?[] { "Serie", T(s, "serie") }, new object?[] { "Elemento", T(s, "elemento") },
-            new object?[] { "R0 (Ω)", T(s, "r0") }, new object?[] { "Hilos", T(s, "hilos") }, new object?[] { "Clase objetivo", T(r, "clase_objetivo") }, new object?[] { "R de cable (Ω)", T(s, "r_cable_ohm") },
-            new object?[] { "Diámetro (mm)", T(s, "diametro_mm") }, new object?[] { "Longitud (mm)", T(s, "longitud_mm") }, new object?[] { "Inserción (mm)", T(s, "insercion_mm") },
-            new object?[] { "Inicio", e.Inicio.ToString("yyyy-MM-dd HH:mm:ss") }, new object?[] { "Fin", e.Fin?.ToString("yyyy-MM-dd HH:mm:ss") },
-            new object?[] { "Terminación", e.Terminacion }, new object?[] { "Resultado", e.Resultado }, new object?[] { "Técnico", e.TecnicoNombre },
-            new object?[] { "Equipo", T(eq, "idn") }, new object?[] { "Referencia CH1", T(eq, "sonda_ref") },
-            new object?[] { "U referencia (k=2, °C)", V(eq, "incert_ref_k2_c") }, new object?[] { "Simulada", e.Simulada ? "SÍ (sin validez metrológica)" : "No" },
-            new object?[] { "Observaciones del técnico", T(r, "notas") },
-            new object?[] { "Ficha · observaciones del sensor", T(fi, "observaciones") },
-            new object?[] { "Ficha · revisión visual", fi.ValueKind == JsonValueKind.Object && fi.TryGetProperty("revision", out var rv) && rv.ValueKind == JsonValueKind.Object
-                ? string.Join(" · ", rv.EnumerateObject().Select(x => $"{x.Name}: {x.Value.GetString() switch { "bien" => "bien", "danado" => "con daño", "na" => "no aplica", var o => o }}")) : null },
-            new object?[] { "Ficha · fotos", fi.ValueKind == JsonValueKind.Object && fi.TryGetProperty("fotos", out var fo) && fo.ValueKind == JsonValueKind.Array ? $"{fo.GetArrayLength()} (dentro del JSON de la prueba)" : null },
-            new object?[] { "Estación", T(r, "estacion") }, new object?[] { "Versión", T(r, "version_estacion") },
+            Tag = e.Tag, Tid = e.Tid, Central = e.Central, Descripcion = e.Descripcion, Tecnico = e.TecnicoNombre, Ronda = e.Ronda, Hash = e.Hash,
+            Estado = e.Simulada ? "simulada" : e.EstadoServidor ?? (e.Estado == "recibida" ? "recibida" : e.Estado), Logo = logo != null ? File.ReadAllBytes(logo) : null,
         };
-        var cabP = new object?[] { "#", "Sentido", "Consigna (°C)", "T ref (°C)", "T sensor (°C)", "R (Ω)", "Error (°C)", "U k=2 (°C)", "Tolerancia (°C)", "Resultado", "n", "Inicio", "Fin" };
-        var puntos = r.GetProperty("puntos").EnumerateArray().Select(p => new object?[] { V(p, "n"), V(p, "sentido"), V(p, "consigna"), V(p, "t_ref"), V(p, "t_sen"), V(p, "r_sen"),
-            V(p, "error"), V(p, "u_exp"), V(p, "tolerancia"), T(p, "cumple") switch { "True" or "true" => "Cumple", "False" or "false" => "No cumple", _ => "" }, V(p, "n_muestras"), V(p, "inicio"), V(p, "fin") }).ToList();
-        var cabM = new object?[] { "t (s)", "Hora", "Bloque (°C)", "Consigna (°C)", "Calor (%)", "Estable equipo", "T ref (°C)", "T sensor (°C)", "R (Ω)" };
-        var muestras = r.GetProperty("muestras").EnumerateArray().Select(m => new object?[] { V(m, "t"), V(m, "hora"), V(m, "bloque"), V(m, "consigna"), V(m, "calor"),
-            T(m, "estable_eq") is "True" or "true" ? 1 : 0, V(m, "t_ref"), V(m, "t_sen"), V(m, "r_sen") }).ToList();
-        Xlsx.Escribir(ruta, [("Resumen", resumen, false), ("Puntos", puntos.Prepend(cabP), true), ("Muestras", muestras.Prepend(cabM), true)]);
+        var tmp = ruta + ".tmp";
+        File.WriteAllBytes(tmp, InformeExcel.Generar(json, extra));
+        File.Move(tmp, ruta, true);
     }
 }
-
 /* Escritor mínimo de .xlsx (Office Open XML) sin librerías externas: celdas numéricas o de texto en línea. */
 public static class Xlsx
 {

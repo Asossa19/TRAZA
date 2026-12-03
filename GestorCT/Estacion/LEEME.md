@@ -13,7 +13,7 @@ Regla de diseño: las pestañas con el **mismo nombre** en la Estación y en el 
 | **Inicio** | La ronda en curso de su central: avance, tags pendientes y probados, "Preparar el siguiente tag", y avisos de pruebas sin enviar o rechazadas |
 | **Preparar prueba** (no está en el menú; se llega desde Inicio, Tags o Sensores) | **Ficha obligatoria del sensor** antes de probar (ver abajo) |
 | **Prueba** | Franja con el tag, el sensor y la ficha (**← Inicio** para cambiar de tag). Pasos **1 Pozo → 2 Configurar e iniciar**, la gráfica en vivo y el informe final |
-| **Tags** | Igual que en el Gestor CT: filtros **Central · Estado · Buscar** y la tabla de tags (sensor, última aprobada, vence, estado y próxima prueba). Por defecto filtra la **central de su ronda en curso** y agrega la columna **Ronda**; con "Todas" se consulta cualquier tag. La ficha del tag tiene la última prueba (gráficas), el historial y "Preparar prueba" (fuera de ronda pide motivo) |
+| **Tags** | Igual que en el Gestor CT: filtros **Central · Estado · Buscar** y la tabla de tags (sensor, última aprobada, vence, estado y próxima prueba). Por defecto filtra la **central de su ronda en curso** y agrega la columna **Ronda**; con "Todas" se consulta cualquier tag. Los tags se ven **por unidad, en pestañas** (U1, U2, Comunes; una a la vez, la elegida se recuerda por central); con "Todas" se listan todos, separados por central y unidad. En CHAZ, que tiene dos casas de máquinas, se separan CHAZ1 · U1, CHAZ2 · U1, CHAZ2 · U2 y CHAZ2 · Comunes. Igual en Inicio: cada pestaña muestra «U1 · realizadas/total», y pendientes, realizados y "Preparar el siguiente tag" son de la unidad elegida (la barra de avance es de toda la ronda). Un **buscador** en la ronda busca dentro de la unidad elegida (pestaña): tag, descripción, TG- o serie del sensor; varias palabras deben aparecer todas, en cualquier orden y por partes («CEG Metal» encuentra CHOCO2_U1_CEG_RH_TEMP_METAL); Esc lo borra. La unidad es la de la clasificación de TRAZA (desde el 28-11-2026) La ficha del tag tiene la última prueba (gráficas), el historial y "Preparar prueba" (fuera de ronda pide motivo) |
 | **Mis pruebas** | Lo guardado en esta PC: envío, revisión del ingeniero, informe y descargas. Filtros: **Mostrar** (sin enviar, pendientes, rechazadas, enviadas y descartadas) y **Ronda** (cada ronda, «Fuera de ronda» por central y «Pruebas libres», con su cantidad) |
 | **Sensores** | Tipos de sensor (agrupados), ficha de cada sensor, alta y edición |
 | **Equipo** | Comunicación y metrología del pozo, **modo avanzado** (muestra el simulador), historial de sesiones, sesión y eventos, y **Calibración del pozo** (verificación del bloque, ver abajo) |
@@ -25,10 +25,12 @@ La prueba la ejecuta el motor, así que **cambiar de página no la interrumpe**.
 Flujo: **Inicio / Tags → Preparar prueba → Prueba**. Sin ficha no hay trabajo y no se puede iniciar. Para cambiar de tag se vuelve a Inicio.
 
 1. **Datos técnicos del sensor.** Vienen precargados y se revisan y corrigen; se guardan en el servidor (con bitácora).
-   - La **serie** solo se edita si es **genérica (GEN-…)**: un sensor genérico no se puede probar hasta escribir sus datos reales.
-   - Si el sensor físico es **otro**, se usa **"Es otro sensor (cambio)…"**: queda como cambio de sensor en el historial del tag.
-2. **Inspección:** de **1 a 3 fotos** (archivo o cámara de la PC; se reducen a 1600 px JPEG), **revisión visual** (vaina / funda, cabezal y borneras, cable y conexión: bien, con daño o no aplica), **observaciones** (botón "Sin observaciones"; si hay un daño hay que describirlo) y, si aplica, as-found / as-left.
-3. **Confirmaciones:** la serie del sensor físico coincide y las dimensiones corresponden.
+   - **Marca, modelo y serie son opcionales** (desde el 30-11-2026). En planta los sensores casi nunca los traen, así que el seguimiento es **por tag**: qué sensor estuvo instalado y desde cuándo. Sin esos datos, el sensor se muestra como «sin serie», con su **n.º interno** (por ejemplo, n.º 122). Lo obligatorio es lo que la medición necesita: tipo, R0, hilos y clase.
+   - Si el sensor ya tiene una serie registrada, no se cambia aquí. Si no tiene, se puede escribir cuando se encuentre.
+   - Los valores de relleno («NA», «N/A», «NA1», «S/N», «Genérico», «GEN-…») se guardan como vacíos.
+   - Si el sensor físico es **otro**, se usa **"Es otro sensor (cambio)…"**: queda como cambio de sensor en el historial del tag. Un sensor nuevo se propone con los mismos datos técnicos del anterior, sin marca, modelo ni serie.
+2. **Inspección:** de **1 a 3 fotos** (archivo o cámara; con varias cámaras, por ejemplo la de la PC y una USB, se elige en la lista «Cámara» de la ventana y queda recordada; se reducen a 1600 px JPEG), **revisión visual** (vaina / funda, cabezal y borneras, cable y conexión: bien, con daño o no aplica), **observaciones** (botón "Sin observaciones"; si hay un daño hay que describirlo) y, si aplica, as-found / as-left.
+3. **Confirmaciones:** las dimensiones corresponden y, **solo si el sensor tiene serie**, que la serie del sensor físico coincide.
 
 La lista "Falta para poder probar" se actualiza en vivo. Lo escrito queda como **borrador** en el navegador hasta guardar.
 La ficha queda en el trabajo (se puede reusar si la prueba se repite) y viaja **dentro del JSON de la prueba**, con las fotos, cubierta por la huella SHA-256. El servidor la vuelve a validar (pruebas `formato: 2`), guarda las fotos en `fotos_prueba` y el informe muestra la sección **"Ficha del sensor"**.
@@ -92,7 +94,8 @@ Para cada técnico, una ronda está "en curso" si no está cerrada, el día de h
   La rampa continua quedó fuera, porque no es un tipo de prueba registrable.
 - **Al terminar**, la prueba se guarda en `datos\pruebas\` (`AAAAMMDD_HHMMSS_<tag>_<id>.json` más el `.xlsx`) como **"Sin enviar"**, y se abre el **informe**, que es el mismo formato del servidor (`..\Comun\informe.js`). Debajo del informe, el técnico:
   1. escribe sus **observaciones** (opcional);
-  2. elige **Enviar al servidor**, **Descartar** o **Descargar PDF / Excel**.
+  2. elige **Enviar al servidor**, **Descartar** o **Descargar PDF / Excel**;
+  3. puede pulsar **🏷 Imprimir etiqueta** apenas termina la prueba (sin esperar el envío ni la aprobación) o después, desde el Registro, para reimprimirla. Ver *Impresora de etiquetas*.
 
   Estados del envío:
   - **Sin enviar:** el técnico todavía no decidió. No sale nada de la PC. El encabezado avisa "N sin enviar" y el botón **Revisar y enviar** de la tabla reabre el informe.
@@ -111,6 +114,40 @@ Para cada técnico, una ronda está "en curso" si no está cerrada, el día de h
 | `UsuarioDesarrollo` | Solo si el servidor está en modo Desarrollo en esta misma PC: cuenta con la que se presenta |
 | `ReintentoMin` | Cada cuántos minutos se reintentan las pruebas pendientes (2) |
 | `ConservarDias` | Días que se guardan las pruebas ya recibidas en esta PC (365) |
+
+## Impresora de etiquetas (opcional): Brady M511
+
+- **Qué imprime por defecto** (etiqueta de 25,4 × 12,7 mm, con el texto a lo largo):
+  - el **nombre del tag**, en negrita (si es largo, va en dos líneas, cortado en «_», «-» o espacio);
+  - «Verificado el:»;
+  - la **fecha de la prueba** (dd/mm/aaaa). Si se imprime apenas termina la prueba, es la de hoy; si se reimprime después, conserva la fecha real de la verificación.
+- **Se puede editar antes de imprimir**: el diálogo tiene las tres líneas editables, con vista previa en vivo (la dibuja la Estación, así que lo que se ve es lo que sale). Los cambios valen solo para esa impresión.
+  - Atajos de la línea 1: nombre del tag, ID (TG-…), nombre + ID y serie del sensor.
+  - Atajos de la línea 2: «Verificado el:», «Calibrado el:», «Probado el:», «Instalado el:» o sin texto.
+  - Atajos de la línea 3: fecha de la prueba, hoy (si es otro día) o sin fecha.
+  - Opción de marco, copias (1 a 5) y **↺ Restablecer**. Si una línea queda vacía, las otras usan su espacio.
+  - Si el texto es tan largo que sale con letra de menos de 5 pt, el diálogo lo avisa.
+- Las pruebas libres (sin tag) llevan «Prueba libre» y la serie del sensor. Las simuladas dicen «SIMULADA» junto a la fecha. Las descartadas o incompletas no llevan etiqueta.
+- **Etiquetas sin hacer una prueba** (mismo diálogo; se imprimen con `POST /api/etiqueta/imprimir`):
+  - **Ficha de un tag** (Tags → tag → 🏷 Imprimir etiqueta): nombre del tag · «Verificado el:» · fecha de su **última prueba aprobada** en el servidor. Si nunca se aprobó una, la fecha queda vacía, para escribirla o usar el atajo «Hoy».
+  - **Ficha de un sensor** (Sensores → sensor → 🏷 Imprimir etiqueta): su tag actual (o «S/N serie» si está libre) · «Verificado el:» · fecha de su última prueba aprobada.
+  - **Etiqueta libre** (Mis pruebas → 🏷 Etiqueta libre…): las tres líneas en blanco.
+- La imprime la Estación en la cola de Windows, **sin diálogo** (`Etiquetas.cs`). No toca el pozo ni el COM. El diálogo muestra una vista previa al tamaño real.
+- **Instalación, una vez por PC:**
+  1. Desconectar la impresora.
+  2. Ejecutar `powershell -ExecutionPolicy Bypass -File instalar_impresora.ps1` y aceptar el aviso de administrador (UAC).
+     - El script descarga el controlador oficial de Brady y verifica que esté firmado por Brady Corporation. Después lo instala con `pnputil`, sin el asistente de Brady.
+     - Con `-Origen <zip o carpeta>` usa un archivo ya descargado. Con `-SoloVerificar`, solo revisa el controlador.
+  3. Conectar la impresora por USB-C y encenderla. Windows crea la impresora **«M511»** y reconoce el tamaño del cartucho.
+- `iniciar.ps1` avisa si falta el controlador. La Estación funciona igual sin la impresora.
+- Configuración en `appsettings.json` → `Etiqueta`:
+
+| Clave | Para qué |
+|---|---|
+| `Impresora` | Nombre de la impresora en Windows (`M511`) |
+| `MaxCopias` | Máximo de copias por impresión (5) |
+
+- Cartucho probado: **M4-131-499** (B-499, tela de nailon, 12,7 × 25,4 mm, 180 etiquetas; de −40 a 90 °C).
 
 ---
 
