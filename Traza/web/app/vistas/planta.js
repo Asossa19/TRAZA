@@ -26,6 +26,7 @@ const REGLAS = [
   ["turbina", t => t.sistema === "TUR"],
   ["generador", t => t.sistema === "GEN"],
   ["medidor", t => t.sistema === "MED"],
+  ["operacion", t => t.sistema === "OPE"],
   ["rele", t => t.sistema === "PRO" || /\b489\b|RELE\b|SOBRECORRIENTE/.test(t.txt)],
   ["transformador", t => t.sistema === "SUB" || /52G\d|TRANSFORM/.test(t.txt)],
   ["plc", t => t.sistema === "SAX" || /\bPLC\b|PLG FALLA/.test(t.txt)],
@@ -48,8 +49,9 @@ const LUGAR = {
   lubricacion: { t: "Lubricación", s: "OHL · TE2-TE4", n: [510, 650, 166, 70], b: "abajo" },
   hpu: { t: "HPU", s: "OHR · 110 bar", n: [692, 650, 180, 70], b: "abajo" },
   otros: { t: "Sin ubicar", s: "revisar en el Taller", n: [888, 650, 182, 70], b: "abajo" },
-  plc: { t: "PLC de la unidad", s: "SAX", n: [40, 262, 150, 56], b: "derecha" },
-  rele: { t: "Relé de protección", s: "PRO", n: [470, 262, 150, 56], b: "derecha" },
+  plc: { t: "PLC de la unidad", s: "SAX", n: [20, 262, 150, 56], b: "derecha", bw: 180 },
+  rele: { t: "Relé de protección", s: "PRO", n: [400, 262, 150, 56], b: "derecha", bw: 180 },
+  operacion: { t: "Operación", s: "OPE · mandos y estados", n: [770, 262, 150, 56], b: "derecha", bw: 158 },
 };
 // Conexiones del proceso (agua, aceite, eje, energía) y del control (cada sistema a su PLC; supuesto hasta leer los topics).
 const PROCESO = [
@@ -66,7 +68,7 @@ const PROCESO = [
 const SISTEMA = { GEN: ["Generador", "generador"], TUR: ["Turbina", "turbina"], COJ: ["Cojinetes", "cojde"], REF: ["Refrigeración", "enfriamiento"],
   EXC: ["Excitación / AVR", "avr"], OHR: ["Oleohidráulico de regulación", "hpu"], OHL: ["Oleohidráulico de lubricación", "lubricacion"],
   MED: ["Medición eléctrica", "medidor"], PRO: ["Protecciones", "rele"], SAX: ["Servicios auxiliares", "plc"], OBH: ["Obra hidráulica", "tuberia"],
-  SUB: ["Subestación / transformador", "transformador"], OTR: ["Otros", "otros"], "": ["Sin sistema", "otros"] };
+  SUB: ["Subestación / transformador", "transformador"], OPE: ["Operación", "operacion"], OTR: ["Otros", "otros"], "": ["Sin sistema", "otros"] };
 const ANCHO_U = 1100, SEP = 50, Y0_BLOQUE = 350;
 
 let cache = {}, vistas = {};
@@ -177,7 +179,7 @@ export async function dibujarPlanta(cont, { central }) {
     const bi = bloques.indexOf(b), g = b.grupos;
     const peor = k => !g[k].length ? null : g[k].some(t => t.salud === "calidad_mala") ? "calidad_mala" : g[k].some(t => t.salud === "sin_actualizar") ? "sin_actualizar" : "ok";
     const bandeja = k => {
-      const [x, y, w, h] = LUGAR[k].n, paso = 11, porFila = Math.max(1, Math.floor((LUGAR[k].b === "derecha" ? 300 : w) / paso));
+      const [x, y, w, h] = LUGAR[k].n, paso = 11, porFila = Math.max(1, Math.floor((LUGAR[k].b === "derecha" ? LUGAR[k].bw || 300 : w) / paso));
       const alto = Math.ceil(g[k].length / porFila) * paso;
       const bx = LUGAR[k].b === "derecha" ? x + w + 12 : x, by = LUGAR[k].b === "arriba" ? y - 14 - alto : LUGAR[k].b === "abajo" ? y + h + 26 + nLineas(b.u, k) * 12 : y + 4;
       return g[k].map((t, i) => punto(t, bx + (i % porFila) * paso + 5, by + Math.floor(i / porFila) * paso + 5)).join("");
@@ -190,7 +192,7 @@ export async function dibujarPlanta(cont, { central }) {
     const alto = 840;
     return { alto, svg: `<rect class="pt-bloque" x="0" y="${Y0_BLOQUE - 10}" width="${ANCHO_U}" height="${alto - Y0_BLOQUE + 4}" rx="10"/>
       <text class="pt-rot-u" data-b="${bi}" x="14" y="${Y0_BLOQUE + 10}">Casa de máquinas · ${esc(b.u)} · ${fmt(b.n)} tags</text>
-      <g class="pt-ctl"><path d="M115 236 V262"/><path d="M545 236 V262"/></g>
+      <g class="pt-ctl"><path d="M95 236 V262"/><path d="M475 236 V262"/><path d="M845 236 V262"/></g>
       ${PROCESO.map(([k, c, w, d, dash]) => `<path class="pt-proc" data-k="${k}" d="${d}" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`).join("")}
       ${Object.keys(LUGAR).map(caja).join("")}${Object.keys(LUGAR).map(bandeja).join("")}` };
   }
@@ -250,6 +252,7 @@ function dibujo(k, x, y, w, h) {
     case "enfriamiento": return `<path d="M${x + w - 42} ${cy - 26} l26 26 -26 26 -26 -26z" fill="#a855f7" stroke="#334155"/><circle cx="${x + 30}" cy="${cy}" r="14" fill="#1d4ed8"/><circle cx="${x + 66}" cy="${cy}" r="14" fill="#1d4ed8"/>`;
     case "avr": return `<rect x="${cx - 30}" y="${y + 6}" width="60" height="${h - 12}" rx="3" fill="#f3f4f6" stroke="#9aa1a7"/><rect x="${cx - 24}" y="${y + 12}" width="48" height="16" fill="#1e3a8a"/><g fill="#16a34a"><rect x="${cx - 36}" y="${y + 14}" width="6" height="22"/><rect x="${cx + 30}" y="${y + 14}" width="6" height="22"/></g>`;
     case "rele": return `<rect x="${x + 50}" y="${y + 4}" width="50" height="${h - 8}" rx="3" fill="#d8dcd4" stroke="#9aa1a7"/><rect x="${x + 56}" y="${y + 10}" width="38" height="14" fill="#1f2937"/>`;
+    case "operacion": return `<rect x="${cx - 34}" y="${y + 6}" width="68" height="${h - 24}" rx="3" fill="#1f2937" stroke="#9aa1a7"/><rect x="${cx - 29}" y="${y + 10}" width="58" height="${h - 32}" fill="#0e7490"/><path d="M${cx - 24} ${y + h - 26} l10-8 8 4 12-10 10 6" fill="none" stroke="#a7f3d0" stroke-width="1.4"/><rect x="${cx - 44}" y="${y + h - 16}" width="88" height="10" rx="2" fill="#cfd5da" stroke="#9aa1a7"/><g fill="#16a34a"><circle cx="${cx - 30}" cy="${y + h - 11}" r="2.5"/><circle cx="${cx - 20}" cy="${y + h - 11}" r="2.5"/></g><circle cx="${cx + 30}" cy="${y + h - 11}" r="2.5" fill="#dc2626"/>`;
     case "plc": return `<rect x="${x + 10}" y="${y + 6}" width="${w - 20}" height="${h - 12}" rx="3" fill="#cfd5da" stroke="#9aa1a7"/><rect x="${x + 16}" y="${y + 12}" width="14" height="${h - 24}" fill="#3f4750"/><g fill="#5b6b78"><rect x="${x + 34}" y="${y + 12}" width="12" height="${h - 24}"/><rect x="${x + 50}" y="${y + 12}" width="12" height="${h - 24}"/><rect x="${x + 66}" y="${y + 12}" width="12" height="${h - 24}"/></g>`;
     default: return `<g fill="#9ca3af"><circle cx="${cx - 16}" cy="${cy}" r="5"/><circle cx="${cx}" cy="${cy}" r="5"/><circle cx="${cx + 16}" cy="${cy}" r="5"/></g>`;
   }
