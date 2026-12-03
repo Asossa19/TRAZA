@@ -48,7 +48,7 @@ const LUGAR = {
   lubricacion: { t: "Lubricación", s: "OHL · TE2-TE4", n: [510, 650, 166, 70], b: "abajo" },
   hpu: { t: "HPU", s: "OHR · 110 bar", n: [692, 650, 180, 70], b: "abajo" },
   otros: { t: "Sin ubicar", s: "revisar en el Taller", n: [888, 650, 182, 70], b: "abajo" },
-  plc: { t: "PLC y control", s: "SAX", n: [40, 262, 150, 56], b: "derecha" },
+  plc: { t: "PLC de la unidad", s: "SAX", n: [40, 262, 150, 56], b: "derecha" },
   rele: { t: "Relé de protección", s: "PRO", n: [470, 262, 150, 56], b: "derecha" },
 };
 // Conexiones del proceso (agua, aceite, eje, energía) y del control (cada sistema a su PLC; supuesto hasta leer los topics).
@@ -184,13 +184,14 @@ export async function dibujarPlanta(cont, { central }) {
     };
     const caja = k => { const [x, y, w, h] = LUGAR[k].n, p = peor(k);
       return `<g class="pt-sis" data-b="${bi}" data-k="${k}"><rect class="pt-caja${p ? " " + p : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>${dibujo(k, x, y, w, h)}
-        <text class="pt-t" x="${x + w / 2}" y="${y + h + 14}" text-anchor="middle">${esc(LUGAR[k].t)} · ${fmt(g[k].length)}</text>${k === "plc" ? "" : lineas(b.u, k, x + w / 2, y + h + 27)}</g>`; };
+        <text class="pt-t" x="${x + w / 2}" y="${y + h + 14}" text-anchor="middle">${esc(LUGAR[k].t)} · ${fmt(g[k].length)}</text>${k === "plc" ? lineasPlc(x + w + 12, y + 36) : lineas(b.u, k, x + w / 2, y + h + 27)}</g>`; };
+    // El PLC de la unidad es uno solo: la caja de la izquierda, con sus IP y modelo a la derecha, debajo de sus tags.
+    const lineasPlc = (x, y) => (infB(b.u).plc || []).slice(0, 2).map((l, i) => `<text class="pt-ip" x="${x}" y="${y + i * 12}">${esc(l)}</text>`).join("");
     const alto = 840;
     return { alto, svg: `<rect class="pt-bloque" x="0" y="${Y0_BLOQUE - 10}" width="${ANCHO_U}" height="${alto - Y0_BLOQUE + 4}" rx="10"/>
       <text class="pt-rot-u" data-b="${bi}" x="14" y="${Y0_BLOQUE + 10}">Casa de máquinas · ${esc(b.u)} · ${fmt(b.n)} tags</text>
-      <g class="pt-ctl"><path d="M${ANCHO_U / 2} 236 V262"/><path d="M115 236 V262"/><path d="M545 236 V262"/></g>
+      <g class="pt-ctl"><path d="M115 236 V262"/><path d="M545 236 V262"/></g>
       ${PROCESO.map(([k, c, w, d, dash]) => `<path class="pt-proc" data-k="${k}" d="${d}" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`).join("")}
-      ${plcDibujo(ANCHO_U / 2 + 260, 262, "PLC de " + esc(b.u))}${lineas(b.u, "plc", ANCHO_U / 2 + 320, 347)}
       ${Object.keys(LUGAR).map(caja).join("")}${Object.keys(LUGAR).map(bandeja).join("")}` };
   }
   /* Equipos comunes (COM, embalse…): una caja por sistema, en filas, con sus tags debajo. */
