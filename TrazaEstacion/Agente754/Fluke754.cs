@@ -1,0 +1,466 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace TrazaEstacion.Agente754;
+
+/// <summary>
+/// Operaciones con el Fluke 754 por dpclnk3.dll. Una operación a la vez (cerrojo) y todas en el mismo hilo (HiloDpc).
+/// Reglas:
+///  - Subir solo usa comandos de lectura.
+///  - Antes de bajar SIEMPRE se sube y se respalda la memoria (resultados incluidos) en datos\respaldos.
+///  - Bajar reescribe toda la memoria de tareas y la librería termina con «mc r», que borra los resultados:
+///    si hay resultados, se exige AceptarBorrarResultados.
+///  - Nunca hay reintentos automáticos ni operaciones en bucle por cuenta propia.
+/// </summary>
+public sealed class Fluke754 : IDisposable
+{
+    readonly ConfigAgente cfg;
+    readonly ILogger<Fluke754> log;
+    readonly HiloDpc hilo = new();
+    readonly SemaphoreSlim cerrojo = new(1, 1);
+    volatile string? operacion;
+    Instrumento? ultimo;
+    DateTime? ultimaOperacion;
+    string? ultimoError;
+
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+
+    public Fluke754(ConfigAgente cfg, ILogger<Fluke754> log) { this.cfg = cfg; this.log = log; }
+
+    public string RutaDll => Path.Combine(cfg.CarpetaDll, "dpclnk3.dll");
+    string CarpetaRespaldos => Path.Combine(cfg.Datos, "respaldos");
+
+    public object Estado() => new
+    {
+        proceso32Bits = !Environment.Is64BitProcess,
+        dll = RutaDll,
+        dllExiste = File.Exists(RutaDll),
+        puerto = cfg.Puerto,
+        ocupado = operacion != null,
+        operacion,
+        instrumento = ultimo,
+        ultimaOperacion,
+        ultimoError,
+    };
+
+    // ------------------------------------------------------------------ operaciones públicas
+
+    public Task<Instrumento> Identificar() => Exclusivo("identificar", () =>
+    {
+        Abrir();
+        try { return LeerIdentidad(); } finally { Dpc.DPC3close(); }
+    });
+
+    /// <summary>Sube toda la memoria (solo lectura). Si hay resultados, los respalda en disco.</summary>
+    public Task<Memoria754> Subir() => Exclusivo("subir", () =>
+    {
+        var m = LeerMemoria(SubirMemoria());
+        if (m.Resultados.Count > 0) m.Respaldo = Respaldar(m, "subida");
+        return m;
+    });
+
+    /// <summary>Diagnóstico: entradas de un mapa de la librería (por ejemplo «loop»). No habla con el 754; requiere una subida previa.</summary>
+    public Task<List<object>> Mapa(string nombre) => Exclusivo("mapa", () =>
+    {
+        var lista = new List<object>();
+        for (int i = 0; i < 500; i++)
+        {
+            var n = new byte[64]; var alt = new byte[64];
+            if (Dpc.MAP3iEntry(nombre, i, out int codigo, n, 32, alt, 32) != 0) break;
+            lista.Add(new { indice = i, codigo, nombre = Txt(n), alterno = Txt(alt) });
+        }
+        return lista;
+    });
+
+    public IEnumerable<object> Respaldos()
+    {
+        if (!Directory.Exists(CarpetaRespaldos)) return [];
+        return new DirectoryInfo(CarpetaRespaldos).GetDirectories().OrderByDescending(d => d.Name)
+            .Select(d => (object)new { nombre = d.Name, fecha = d.CreationTime, ruta = d.FullName });
+    }
+
+    /// <summary>Arma las tareas y, si no es simulación, las baja al 754. Siempre respalda la memoria antes.</summary>
+    public Task<ResultadoBajada> Bajar(SolicitudBajada s)
+    {
+        var tareas = Validar(s);   // errores de datos: antes de tocar el equipo
+        return Exclusivo(s.Simular ? "armar" : "bajar", () =>
+        {
+            var id = SubirMemoria();
+            var antes = LeerMemoria(id);
+            var r = new ResultadoBajada { Instrumento = id, Simulado = s.Simular };
+            r.Respaldo = antes.Respaldo = Respaldar(antes, s.Simular ? "antes-de-armar" : "antes-de-bajar");
+
+            var existentes = antes.Tareas.Select(t => t.Nombre).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var repetidas = tareas.Select(NombreTarea).Where(existentes.Contains).ToList();
+            if (repetidas.Count > 0)
+                throw new ConflictoException($"Ya existe en el 754: {string.Join(", ", repetidas)}. Bórrela en el 754 (memoria de tareas) o use otro tag.");
+            if (!s.Simular && antes.Resultados.Count > 0 && !s.AceptarBorrarResultados)
+                throw new ConflictoException($"El 754 tiene {antes.Resultados.Count} resultado(s). Quedaron respaldados en {r.Respaldo}, pero bajar tareas los borra: " +
+                                             "envíelos primero y luego confirme con aceptarBorrarResultados.");
+
+            // MEM3dump (en el respaldo) deja la memoria de la librería en un estado en que leer un grupo recién armado
+            // provoca una violación de acceso (2026-12-06). Por eso se vuelve a subir la memoria limpia antes de armar.
+            var id2 = SubirMemoria();
+            if (id2.Serie != id.Serie) throw new ConflictoException($"Cambió el 754 conectado ({id.Serie} → {id2.Serie}) durante la operación.");
+            Dpc.MEM3ngroups(1, out int n0);
+            if (n0 != antes.Tareas.Count) throw new ConflictoException("La memoria de tareas del 754 cambió durante la operación; vuelva a intentarlo.");
+            foreach (var t in tareas)
+            {
+                int g = t.Tipo == "presostato" ? ArmarPresostato(t) : ArmarTransmisor(t);
+                log.LogInformation("Armada {Nombre} ({Tipo}) en el grupo {G}", NombreTarea(t), t.Tipo, g);
+            }
+            Dpc.MEM3ngroups(1, out int n1);
+            // MEM3groupDir no da el nombre de un grupo que todavía no se ha bajado (repite uno viejo): se usa el nombre armado.
+            for (int g = n0; g < n1; g++)
+            {
+                var gt = LeerGrupoTarea(g);
+                if (g - n0 < tareas.Count) gt.Nombre = NombreTarea(tareas[g - n0]);
+                r.TareasArmadas.Add(gt);
+            }
+            if (s.Simular) { log.LogInformation("Armadas {N} tareas (simulación, no se escribió en el 754)", tareas.Count); return r; }
+
+            log.LogWarning("Bajando {N} tareas al 754 {Serie}; se borran {R} resultados (respaldo {Dir})", tareas.Count, id.Serie, antes.Resultados.Count, r.Respaldo);
+            r.ResultadosBorrados = antes.Resultados.Count;
+            r.Validacion = BajarMemoria();
+
+            // Verificación: subir de nuevo y comprobar que las tareas quedaron en el 754.
+            var despues = LeerMemoria(SubirMemoria());
+            r.TareasEnEl754 = despues.Tareas.Select(t => t.Nombre).ToList();
+            r.Verificado = tareas.All(t => r.TareasEnEl754.Contains(NombreTarea(t), StringComparer.OrdinalIgnoreCase));
+            return r;
+        });
+    }
+
+    // ------------------------------------------------------------------ infraestructura
+
+    async Task<T> Exclusivo<T>(string nombre, Func<T> f)
+    {
+        if (!await cerrojo.WaitAsync(0)) throw new OcupadoException(operacion);
+        operacion = nombre;
+        try
+        {
+            var r = await hilo.Ejecutar(f);
+            ultimoError = null;
+            return r;
+        }
+        catch (Exception ex) when (ex is not ConflictoException)
+        {
+            ultimoError = ex.Message;
+            log.LogError(ex, "Falló la operación {Op}", nombre);
+            throw;
+        }
+        finally
+        {
+            operacion = null;
+            ultimaOperacion = DateTime.Now;
+            cerrojo.Release();
+        }
+    }
+
+    /// <summary>
+    /// Texto de un buffer de la DLL hasta el primer NUL. El 754 entrega UTF-8 («Calibración», símbolos de flecha en
+    /// las estrategias); si los bytes no son UTF-8 válido, se leen como Latin-1.
+    /// </summary>
+    static string Txt(byte[] b)
+    {
+        int n = Array.IndexOf(b, (byte)0);
+        if (n < 0) n = b.Length;
+        try { return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(b, 0, n); }
+        catch (DecoderFallbackException) { return Encoding.Latin1.GetString(b, 0, n); }
+    }
+
+    static void Chk(string que, int r)
+    {
+        if (r != 0) throw new InvalidOperationException($"{que} devolvió {r}");
+    }
+
+    void Abrir()
+    {
+        int r = Dpc.DPC3open(cfg.Baudios, @"\\.\" + cfg.Puerto, cfg.TimeoutMs, cfg.Reintentos);
+        if (r != 0)
+            throw new InvalidOperationException($"No se pudo abrir el 754 en {cfg.Puerto} (DPC3open={r}, error de comunicación {Dpc.DPC3getCommError()}). " +
+                                                "Revise que esté encendido, conectado por USB y que ningún otro programa (DPCTrack2) esté usando el puerto.");
+    }
+
+    Instrumento LeerIdentidad()
+    {
+        var m = new byte[64]; var s = new byte[64]; var f = new byte[64];
+        Chk("DPC3get7XX", Dpc.DPC3get7XX(m, 16, s, 10, f, 40, IntPtr.Zero));
+        return ultimo = new Instrumento(Txt(m).Trim(), Txt(s).Trim(), Txt(f).Trim());
+    }
+
+    /// <summary>MEM3clear + mapas + subida completa (comandos de lectura). Deja la memoria del 754 en la memoria de la PC.</summary>
+    Instrumento SubirMemoria()
+    {
+        Dpc.MEM3clear();
+        Abrir();
+        try
+        {
+            var id = LeerIdentidad();
+            Chk("DPC3mapStart", Dpc.DPC3mapStart(out int n));
+            for (int i = 0; n > 0; i++) { if (i > 100_000) throw new InvalidOperationException("La lectura de mapas no termina."); Chk("DPC3mapStep", Dpc.DPC3mapStep(out n)); }
+            Chk("DPC3uplStart", Dpc.DPC3uplStart(out n));
+            for (int i = 0; n > 0; i++) { if (i > 100_000) throw new InvalidOperationException("La subida no termina."); Chk("DPC3uplStep", Dpc.DPC3uplStep(out n)); }
+            return id;
+        }
+        finally { Dpc.DPC3close(); }
+    }
+
+    /// <summary>Baja TODA la memoria de tareas de la PC al 754 (ds, mc p, mg/ma/mbp/mv/mf; la librería manda mc r al final).</summary>
+    List<string> BajarMemoria()
+    {
+        var avisos = new List<string>();
+        Abrir();
+        try
+        {
+            Chk("DPC3dnlStart", Dpc.DPC3dnlStart(out int n));
+            log.LogInformation("Bajada: {N} elementos", n);
+            int rest, i = 0;
+            do
+            {
+                Chk("DPC3dnlStep", Dpc.DPC3dnlStep(out rest, out int t, out int g, out int a));
+                var msg = new byte[256];
+                int rv = Dpc.DPC3validate(t, g, a, out int e1, out int e2, msg, 255);
+                string txt = Txt(msg);
+                if (rv != 0 || e1 != 0 || e2 != 0 || txt.Length > 0) avisos.Add($"validar {t},{g},{a}: r={rv} e1={e1} e2={e2} {txt}".Trim());
+                if (++i > 100_000) throw new InvalidOperationException("La bajada no termina.");
+            } while (rest > 0);
+        }
+        finally { Dpc.DPC3close(); }
+        return avisos;
+    }
+
+    string Respaldar(Memoria754 m, string motivo)
+    {
+        var dir = Path.Combine(CarpetaRespaldos, $"{m.Instrumento?.Serie ?? "754"}_{DateTime.Now:yyyyMMdd_HHmmss}_{motivo}");
+        var volcado = Path.Combine(dir, "volcado");
+        Directory.CreateDirectory(volcado);
+        m.Respaldo = dir;
+        File.WriteAllText(Path.Combine(dir, "memoria.json"), JsonSerializer.Serialize(m, Json), new UTF8Encoding(false));
+        int r = Dpc.MEM3dump(volcado);
+        if (r != 0) log.LogWarning("MEM3dump devolvió {R} en {Dir}", r, volcado);
+        log.LogInformation("Respaldo de la memoria del 754: {Dir} ({N} resultados)", dir, m.Resultados.Count);
+        return dir;
+    }
+
+    // ------------------------------------------------------------------ lectura de la memoria de la PC
+
+    Memoria754 LeerMemoria(Instrumento id)
+    {
+        var m = new Memoria754 { Instrumento = id };
+        Dpc.MEM3ngroups(1, out int nt);
+        for (int g = 0; g < nt; g++) m.Tareas.Add(LeerGrupoTarea(g));
+        Dpc.MEM3ngroups(2, out int nr);
+        for (int g = 0; g < nr; g++) m.Resultados.Add(LeerResultado(g));
+        return m;
+    }
+
+    static (string nombre, string fecha, int a4) Grupo(int tipo, int g)
+    {
+        var sb = new byte[64];
+        Dpc.MEM3groupDir(tipo, g, out _, out int a4, out _, sb, 33, out _, out short y, out short mo, out short d, out _, out short h, out short mi, out short s);
+        string fecha = y > 0 ? $"{y:0000}-{mo:00}-{d:00} {h:00}:{mi:00}:{s:00}" : "";
+        return (Txt(sb), fecha, a4);
+    }
+
+    static List<AtomoInfo> Atomos(int tipo, int g)
+    {
+        Dpc.MEM3natoms(tipo, g, out int na);
+        var lista = new List<AtomoInfo>();
+        for (int a = 0; a < na; a++)
+        {
+            var sb = new byte[64];
+            Dpc.MEM3atomDir(tipo, g, a, out int x4, out int x5, out int x6, sb, 33, out int x9);
+            lista.Add(new AtomoInfo(a, Txt(sb), x4, x5, x6, x9));
+        }
+        return lista;
+    }
+
+    static GrupoTarea LeerGrupoTarea(int g)
+    {
+        var (nombre, fecha, _) = Grupo(1, g);
+        var t = new GrupoTarea { Grupo = g, Nombre = nombre, Fecha = fecha, Atomos = Atomos(1, g) };
+        // A9 = código del átomo: 1407 datos de la tarea, 1401 estado de ajuste, 1409 estrategia, 1405 calibración (transmisor), 1415 prueba de interruptor.
+        t.Tipo = t.Atomos.Any(a => a.A9 == 1405) ? "transmisor" : t.Atomos.Any(a => a.A9 == 1415) ? "presostato" : "otro";
+        foreach (var a in t.Atomos.Where(a => a.A9 == 1409))
+        {
+            var sn = new byte[128]; var pts = new float[999];
+            if (Dpc.MEM3strategyDefnInfo(1, g, a.Atomo, sn, 100, out int np, pts, pts.Length) == 0 && np > 0 && np <= pts.Length)
+                t.Estrategias.Add(new Estrategia { Nombre = Txt(sn), Puntos = pts[..np] });
+        }
+        return t;
+    }
+
+    static Resultado754 LeerResultado(int g)
+    {
+        var (nombre, fecha, a4) = Grupo(2, g);
+        var r = new Resultado754
+        {
+            Grupo = g, Nombre = nombre, Fecha = fecha, TipoCrudo = a4,
+            Tipo = a4 switch { 102 => "presostato", 100 => "medicion", _ => $"desconocido({a4})" },
+        };
+        foreach (var info in Atomos(2, g))
+        {
+            var ar = new AtomoResultado { Info = info };
+            var t1 = new byte[260]; var t2 = new byte[260]; var t3 = new byte[260];
+            if (Dpc.MEM3instrTagInfo(2, g, info.Atomo, t1, 256, t2, 256, t3, 256) == 0) ar.TagInfo = [Txt(t1), Txt(t2), Txt(t3)];
+            if (a4 == 102 && Dpc.MEM3switchTestResultInfo(2, g, info.Atomo, out int s4, out int s5, out int s6, out int s7, out int s8, out int s9) == 0)
+                ar.PresostatoInfo = [s4, s5, s6, s7, s8, s9];
+            if (Dpc.STA3restore(2, g, info.Atomo, out int nListas) == 0 && nListas > 0) ar.Estado = LeerEstado(nListas);
+            r.Atomos.Add(ar);
+        }
+        return r;
+    }
+
+    /// <summary>Recorre todas las cubetas válidas del estado cargado con STA3restore (igual que DPCTrack2).</summary>
+    static Dictionary<string, Dictionary<string, Cubeta>> LeerEstado(int nListas)
+    {
+        var estado = new Dictionary<string, Dictionary<string, Cubeta>>();
+        for (int l = 0; l < nListas && l < 64; l++)
+        {
+            var ln = new byte[64];
+            if (Dpc.STA3getBktListName(l, ln, 32) != 0) continue;
+            string lista = Txt(ln);
+            if (Dpc.STA3getBktListInfo(lista, out int nc) != 0) continue;
+            var cubetas = new Dictionary<string, Cubeta>();
+            for (int c = 0; c < nc && c < 4096; c++)
+            {
+                var bn = new byte[260];
+                if (Dpc.STA3getBktName(lista, c, bn, 256) != 0) continue;
+                string cub = Txt(bn);
+                if (Dpc.STA3isValid(lista, cub) != 1) continue;
+                Dpc.STA3getType(lista, cub, out int tipo);
+                var val = new byte[260]; var uni = new byte[260];
+                bool fmt = Dpc.STA3formatValue(lista, cub, 0, val, 256, uni, 256) == 0;
+                double? num = Dpc.STA3getFloat(lista, cub, out _, out _, out float f) == 0 && float.IsFinite(f) ? Math.Round(f, 7) : null;
+                string? cad = null;
+                if (num == null)
+                {
+                    var sb = new byte[260];
+                    if (Dpc.STA3getStr(lista, cub, out _, out _, sb, 256) == 0) cad = Txt(sb);
+                    else if (Dpc.STA3getInt(lista, cub, out _, out _, out int iv) == 0) num = iv;
+                }
+                cubetas[cub] = new Cubeta(tipo, fmt ? Txt(val).Trim() : null, fmt ? Txt(uni).Trim() : null, num, cad);
+            }
+            estado[lista] = cubetas;
+        }
+        return estado;
+    }
+
+    // ------------------------------------------------------------------ armado de tareas (receta de DPCTrack2, verificada byte a byte el 2026-12-04)
+
+    static string NombreTarea(TareaSpec t) => "G1-" + t.Tag;
+
+    static List<TareaSpec> Validar(SolicitudBajada s)
+    {
+        if (s.Tareas.Count == 0) throw new ArgumentException("No hay tareas.");
+        if (s.Tareas.Count > 20) throw new ArgumentException("Máximo 20 tareas por bajada.");
+        var nombres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in s.Tareas)
+        {
+            t.Tipo = (t.Tipo ?? "").Trim().ToLowerInvariant();
+            t.Tag = (t.Tag ?? "").Trim();
+            t.Serie = (t.Serie ?? "").Trim();
+            string q = $"Tarea «{t.Tag}»";
+            if (t.Tag.Length == 0) throw new ArgumentException("Falta el tag de una tarea.");
+            if (t.Tag.Any(ch => ch < 0x21 || ch > 0x7E)) throw new ArgumentException($"{q}: el tag solo puede tener letras, números y signos ASCII, sin espacios ni tildes.");
+            if (NombreTarea(t).Length > 32) throw new ArgumentException($"{q}: el nombre en el 754 («{NombreTarea(t)}») pasa de 32 caracteres.");
+            if (t.Serie.Length > 16 || t.Serie.Any(ch => ch < 0x20 || ch > 0x7E)) throw new ArgumentException($"{q}: la serie debe tener hasta 16 caracteres ASCII.");
+            if (!nombres.Add(NombreTarea(t))) throw new ArgumentException($"{q} está repetida en la solicitud.");
+            switch (t.Tipo)
+            {
+                case "transmisor":
+                    if (t.RangoMin is not { } mn || t.RangoMax is not { } mx || !(mx > mn)) throw new ArgumentException($"{q}: rango inválido (rangoMin < rangoMax, en bar).");
+                    if (t.ToleranciaPct is not { } tol || tol <= 0 || tol > 10) throw new ArgumentException($"{q}: toleranciaPct debe estar entre 0 y 10 % del span.");
+                    t.Puntos ??= TareaSpec.PuntosPorDefecto;
+                    if (t.Puntos.Length < 2 || t.Puntos.Length > 21) throw new ArgumentException($"{q}: entre 2 y 21 puntos.");
+                    if (t.Puntos.Any(p => !float.IsFinite(p) || p < 0 || p > 1)) throw new ArgumentException($"{q}: los puntos van en fracción del rango (0 a 1).");
+                    break;
+                case "presostato":
+                    if (t.PuntoDisparo is not { } sp || !float.IsFinite(sp) || sp <= 0) throw new ArgumentException($"{q}: falta el punto de disparo (bar).");
+                    if (t.Tolerancia is not { } tp || tp <= 0) throw new ArgumentException($"{q}: falta la tolerancia del disparo (bar).");
+                    if (t.BandaMuertaMin is not { } bmn || t.BandaMuertaMax is not { } bmx || bmn < 0 || !(bmx > bmn)) throw new ArgumentException($"{q}: banda muerta inválida (mín. < máx., en bar).");
+                    break;
+                default:
+                    throw new ArgumentException($"{q}: tipo «{t.Tipo}» desconocido (transmisor o presostato).");
+            }
+        }
+        return s.Tareas;
+    }
+
+    static void M(string lista, string cub, string v) => Chk($"{lista}/{cub}={v}", Dpc.STA3setMappedOp(lista, cub, v));
+    static void F(string lista, string cub, float v) => Chk($"{lista}/{cub}={v.ToString(CultureInfo.InvariantCulture)}", Dpc.STA3setFloatOp(lista, cub, v));
+    static void I(string lista, string cub, int v) => Chk($"{lista}/{cub}={v}", Dpc.STA3setIntOp(lista, cub, v));
+    static void U(string lista, string cub, string v) => Chk($"{lista}/{cub}={v}", Dpc.STA3setUnitOp(lista, cub, v));
+
+    static int IniciarTarea(TareaSpec t)
+    {
+        Chk("MEM3startTask", Dpc.MEM3startTask(out _, out int g, NombreTarea(t), $"G1xIT=IxIC={t.Tag}x1034CN=Cliente Fluke"));
+        Chk("STA3beginOps", Dpc.STA3beginOps());
+        Chk("STA3initOp", Dpc.STA3initOp());
+        return g;
+    }
+
+    static void GuardarOps(Action ops)
+    {
+        try
+        {
+            ops();
+            Chk("STA3evalOp", Dpc.STA3evalOp());
+            Chk("STA3saveOps", Dpc.STA3saveOps(out _, out _, out _));
+        }
+        finally { Dpc.STA3freeOps(); }
+    }
+
+    /// <summary>Transmisor 4–20 mA: el 754 mide presión (módulo 750P) y corriente; estrategia de puntos que sube y baja.</summary>
+    static int ArmarTransmisor(TareaSpec t)
+    {
+        int g = IniciarTarea(t);
+        float mn = t.RangoMin!.Value, mx = t.RangoMax!.Value;
+        GuardarOps(() =>
+        {
+            M("root", "mcMode", "Current"); M("root", "scMode", "Pressure"); M("root", "scDamping", "Off"); M("root", "mcDamping", "On"); M("root", "mcMinmax", "Off");
+            F("root", "sUutZero", mn); F("root", "sUutFS", mx); F("root", "sZero", mn); F("root", "sFS", mx); F("root", "sRequest", mn);
+            M("root", "scScale", "None"); M("root", "mcScale", "None");
+            F("root", "mUutZero", 0.004f); F("root", "mUutFS", 0.02f); F("root", "mZero", 0.004f); F("root", "mFS", 0.02f);
+            U("root", "defaultPres", "bar");
+            // Mapa «loop» del 754: Disabled, Enabled 24V, Enabled 28V (leído con /api/mapa/loop el 2026-12-06).
+            M("root", "loop", t.AlimentarLazo ? "Enabled 24V" : "Disabled");
+            M("root", "cError", "Normal");
+            F("root", "tol", t.ToleranciaPct!.Value);
+        });
+        var pts = t.Puntos!;
+        Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out _, out _, out _, $"CST{pts.Length}", pts, pts.Length));
+        Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, 1, 2, 2, 1, 2, 1, 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
+        Chk("MEM3endTask", Dpc.MEM3endTask());
+        return g;
+    }
+
+    /// <summary>Presostato: un límite, disparo y reposición con banda muerta (receta de PRUEBA-PS-01).</summary>
+    static int ArmarPresostato(TareaSpec t)
+    {
+        int g = IniciarTarea(t);
+        GuardarOps(() =>
+        {
+            I("swt", "swtTripDetectDelay", 0);
+            M("root", "mcMode", "Trip Cont"); M("root", "scMode", "Pressure"); M("root", "scDamping", "On");
+            F("root", "sUutZero", 0); F("root", "sUutFS", 0); F("root", "sZero", 0); F("root", "sFS", 0); F("root", "sRequest", 0);
+            U("root", "defaultPres", "bar");
+            M("root", "loop", "Disabled");
+            F("root", "sIncr", t.Incremento ?? 10f);
+            I("swt", "swtNumLimits", 1);
+            F("swt", "swtMinDeadband", t.BandaMuertaMin!.Value);
+            F("swt", "swtMaxDeadband", t.BandaMuertaMax!.Value);
+            F("swt", "swtTolerance", t.Tolerancia!.Value);
+            F("swt", "swtSetpoint1", t.PuntoDisparo!.Value);
+            I("swt", "swtIsNC1", t.NormalCerrado ? 1 : 0);
+            I("swt", "swtIsHigh1", t.Sube ? 1 : 0);
+        });
+        Chk("MEM3switchTestTemplate", Dpc.MEM3switchTestTemplate(out _, out _, out _, 1, 1, 1, NombreTarea(t), t.Serie ?? ""));
+        Chk("MEM3endTask", Dpc.MEM3endTask());
+        return g;
+    }
+
+    public void Dispose() => hilo.Dispose();
+}
