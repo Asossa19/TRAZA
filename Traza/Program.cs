@@ -178,6 +178,7 @@ builder.Services.AddSingleton<Hub>();
 // Lista central de usuarios y perfiles (Nucleo/Acceso.cs). Con SQLite no existe: se usa la lista anterior de administradores.
 var acceso = store is AlmacenSqlServer stAcc ? new Acceso(stAcc.Conexion, cfg.Owners, builder.Configuration.GetSection("Acceso").Get<AccesoCfg>() ?? new AccesoCfg()) : null;
 GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Verificaciones (Gestor CT)
+GestorCP.ModuloPresion.Registrar(builder, dev);                // Gestor CP (/cp): verificaciones de presión, base propia GestorCP
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
 // Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
@@ -233,7 +234,8 @@ app.Use(async (ctx, next) =>
     {
         if (ctx.User.Identity?.IsAuthenticated != true) { await next(); return; }   // la política de autorización responde 401/Negotiate
         // /ct (Verificaciones) tiene su propio grupo y sus roles: los técnicos entran ahí desde la Estación aunque no sean de TRAZA.
-        if (!string.IsNullOrWhiteSpace(cfg.GrupoPermitido) && !ctx.User.IsInRole(cfg.GrupoPermitido) && !ctx.Request.Path.StartsWithSegments(GestorCT.ModuloCalibraciones.Prefijo))
+        if (!string.IsNullOrWhiteSpace(cfg.GrupoPermitido) && !ctx.User.IsInRole(cfg.GrupoPermitido) && !ctx.Request.Path.StartsWithSegments(GestorCT.ModuloCalibraciones.Prefijo)
+            && !ctx.Request.Path.StartsWithSegments(GestorCP.ModuloPresion.Prefijo))
         { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para TRAZA."); return; }
         cuenta = ctx.User.Identity!.Name;
     }
@@ -249,6 +251,9 @@ app.Use(async (ctx, next) =>
 GestorCT.ModuloCalibraciones.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
 if (acceso != null) acceso.AlCambiar = (c, n, e, nivel) => GestorCT.ModuloCalibraciones.Sincronizar(c, n, e, GestorCT.ModuloCalibraciones.RolDeNivel(nivel, false));
 GestorCT.ModuloCalibraciones.Mapear(app);
+// Gestor CP (/cp, verificaciones de presión): mismos roles que Verificaciones, desde la lista central.
+GestorCP.ModuloPresion.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
+GestorCP.ModuloPresion.Mapear(app);
 
 Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
 Perfil P(HttpContext c) => (Perfil)c.Items["perfil"]!;
