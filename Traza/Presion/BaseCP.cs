@@ -15,7 +15,7 @@ public static class BaseCP
 
     /* Tablas en orden de carga (las referenciadas primero): respaldos y comparaciones. */
     public static readonly string[] Tablas =
-        { "usuarios", "plantillas", "tags", "sensores", "instalaciones", "patrones", "pruebas", "pruebas_crudo", "puntos",
+        { "usuarios", "plantillas", "tags", "sensores", "instalaciones", "patrones", "rondas", "ronda_tags", "pruebas", "pruebas_crudo", "puntos",
           "presostato_resultados", "fotos_prueba", "envios", "bitacora" };
 
     public static string Preparar(string conexion)
@@ -173,7 +173,28 @@ public static class BaseCP
             }) Exec(c, t, sql);
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 2) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (2, ...) }
+        if (actual < 2)
+        {
+            // Rondas compartidas (fase 1b, 06-12-2026): copia del calendario central de TRAZA con los mismos ids. ronda_auto = 1 si la
+            // ronda de la prueba la eligió el servidor por fecha (se recalcula cuando el calendario cambia); 0 si la mandó la Estación.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                $@"CREATE TABLE dbo.rondas (
+                    id bigint NOT NULL CONSTRAINT PK_rondas PRIMARY KEY,
+                    central nvarchar(100) {Bin} NOT NULL, unidad_gen nvarchar(20) {Bin} NULL, nombre nvarchar(200) NOT NULL,
+                    inicio nvarchar(40) {Bin} NOT NULL, fin nvarchar(40) {Bin} NOT NULL, tipo nvarchar(20) {Bin} NOT NULL, tecnicos nvarchar(max) {Bin} NULL, notas nvarchar(max) NULL,
+                    cerrada bigint NOT NULL, cerrada_por nvarchar(128) {Bin} NULL, cerrada_en nvarchar(40) {Bin} NULL, modificado nvarchar(40) {Bin} NULL)",
+                $@"CREATE TABLE dbo.ronda_tags (
+                    ronda_id bigint NOT NULL CONSTRAINT FK_ronda_tags_rondas REFERENCES dbo.rondas(id) ON DELETE CASCADE,
+                    tid nvarchar(64) {Bin} NOT NULL, CONSTRAINT PK_ronda_tags PRIMARY KEY (ronda_id, tid))",
+                "ALTER TABLE dbo.pruebas ADD ronda_auto bigint NOT NULL CONSTRAINT DF_pruebas_ronda_auto DEFAULT 1",
+                "CREATE INDEX IX_pruebas_ronda ON dbo.pruebas (ronda_id)",
+                "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (2, N'Rondas: copia del calendario central')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 3) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (3, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }

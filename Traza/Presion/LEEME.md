@@ -45,10 +45,24 @@ Cuerpo de una prueba:
 - Presostato:
   - error del disparo contra el punto de disparo ± tolerancia;
   - banda muerta = |disparo − reposición| contra el mínimo y el máximo.
-- `ronda_id` queda guardado sin validar hasta la fase 1b (calendario central de rondas en TRAZA).
+- Ronda de la prueba:
+  - Si llega `ronda_id`, debe existir en el calendario y ser de la central del tag (si no, 400). Queda fija (`ronda_auto = 0`).
+  - Si no llega, el servidor elige la ronda de la central (y unidad) cuyas fechas contienen el día de la prueba; una puntual, solo para sus tags (`ronda_auto = 1`). Si el calendario cambia, se vuelve a calcular.
+
+## Rondas (fase 1b, 06-12-2026)
+- El calendario vive en TRAZA (`gestion.ronda`). Se crea, edita y cierra en el área **Calendario de rondas** del portal (`/api/rondas`, solo administradores) o desde Verificaciones de temperatura. Otras aplicaciones lo leen en `GET /api/v1/rondas`.
+- En el portal, este módulo es el área **Verificaciones de presión** (marco `/cp/`, perfil técnico). `#/presion?ruta=ronda/17` abre una ronda dentro del marco.
+- Este módulo guarda una copia con los mismos ids (`rondas`, `ronda_tags`, esquema v2) que se refresca sola cuando el calendario cambia.
+- Una ronda con pruebas de presión no se puede eliminar desde ningún módulo: se cierra.
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | `/cp/api/rondas?central=&cerradas=` | Rondas con el avance de presión: `tags_total`, `tags_probados`, `tags_aprobados`, `n_por_aprobar`, `estado`. |
+| GET | `/cp/api/rondas/{id}` | La ronda, sus tags de presión con su estado en ella (`pendiente`, `por_aprobar`, `aprobada`, `rechazada`) y sus pruebas. Es lo que verá la Estación al elegir la ronda. |
+
+Alcance de una ronda en presión: transmisores en bar y presostatos confirmados, que se verifican, de la central; si la ronda tiene unidad, solo esa unidad; si es puntual, solo sus tags. Las pruebas simuladas cuentan solo con `PermitirAprobarSimuladas`.
 
 ## Pendiente
 - Respaldo automático de la base GestorCP (CT usa `Traspaso`; aquí falta).
-- Rondas centrales (fase 1b) y regla «fuera de ronda».
+- Regla «fuera de ronda» (motivo obligatorio) en la Estación.
 - Informe PDF de la prueba.
-- Entrada en el menú del portal (`web/app/traza.js`, `marco: "/cp/"`) al publicar.

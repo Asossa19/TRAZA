@@ -53,6 +53,50 @@ public static class ModuloCalibraciones
     /* Usuarios del módulo con su rol, para la carga inicial de la lista central. */
     public static List<(string cuenta, string? nombre, string? correo, string rol)> Usuarios() => dbModulo?.UsuariosTodos() ?? new();
 
+    /* ---- Rondas compartidas (06-12-2026, fase 1b del plan de presión) ----
+       Con el calendario central conectado, las rondas se crean, cambian y eliminan en TRAZA (RondasCentrales) y la tabla «rondas» de
+       este módulo es su copia con los mismos ids: las consultas, los informes y la Estación siguen igual. Sin calendario central (null),
+       el módulo trabaja como antes, con sus propias rondas. */
+    public static RondasCentrales? Centrales { get; private set; }
+    static Config? cfgModulo; static Archivero? archiveroModulo; static ILogger? logModulo;
+    public const string NombreEnCalendario = "Verificaciones (temperatura)";
+    /* Rondas propias del módulo, para la importación única al calendario central. */
+    public static (List<Dictionary<string, object?>> rondas, List<(long, string)> tags) RondasParaImportar() => dbModulo!.RondasParaImportar();
+    public static void ConectarRondas(RondasCentrales r)
+    {
+        var db = dbModulo ?? throw new InvalidOperationException("El módulo Verificaciones no está mapeado.");
+        Centrales = r;
+        r.PruebasDe[NombreEnCalendario] = id => db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE ronda_id=@id", new { id });
+        r.AvanceDe["ct"] = id => db.Rondas(cfgModulo!, null, id).Select(x => new { tags = x["tags_total"], probados = x["tags_probados"], aprobados = x["tags_aprobados"], por_aprobar = x["n_por_aprobar"] }).FirstOrDefault();
+        r.AlCambiar += RefrescarRondas;
+        RefrescarRondas();
+    }
+    static readonly object refrescando = new();
+    static void RefrescarRondas()
+    {
+        if (Centrales == null || dbModulo == null) return;
+        lock (refrescando)
+        {
+            var (centrales, algo) = dbModulo.EspejoRondas(Centrales.Lista());
+            foreach (var c in centrales) dbModulo.ReasignarRonda(c);
+            if (algo) archiveroModulo?.Avisar();
+            if (algo) logModulo?.LogInformation("Verificaciones: copia de rondas actualizada ({n} centrales con cambios).", centrales.Count);
+        }
+    }
+    /* Pedido al calendario central desde el formulario de este módulo. La unidad que no viene se conserva; los tags de otras magnitudes
+       de una ronda puntual (que esta página no muestra) también. */
+    static RondaPedido PedidoCentral(RondaDto d, Dictionary<string, object?>? actual, Db db)
+    {
+        var tags = d.Tags ?? [];
+        if (actual != null && d.Tipo == "puntual")
+        {
+            var propios = db.Q("SELECT tid FROM tags").Select(x => (string)x["tid"]!).ToHashSet();
+            tags = tags.Concat(((string[])actual["tags"]!).Where(t => !propios.Contains(t))).Distinct().ToList();
+        }
+        return new RondaPedido { Central = d.Central, UnidadGen = d.UnidadGen ?? (string?)actual?.GetValueOrDefault("unidad_gen"), Nombre = d.Nombre, Inicio = d.Inicio, Fin = d.Fin,
+            Tipo = d.Tipo, Tecnicos = d.Tecnicos, Notas = d.Notas, Cerrada = d.Cerrada, Tags = tags };
+    }
+
 /* ---- Comandos (no levantan la web) ----
    ct-migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  copia el archivo SQLite (abierto en solo lectura) a la base de ConexionSql
                                                               y verifica tabla por tabla filas y contenido
@@ -153,6 +197,7 @@ var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.Ordina
 var root = AppContext.BaseDirectory;
 var sincro = app.Services.GetRequiredService<SincroTags>();
 var archivero = app.Services.GetRequiredService<Archivero>();
+cfgModulo = cfg; archiveroModulo = archivero; logModulo = app.Logger;
 var JS = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
 /* ---- Identidad de cada pedido (solo en /ct) ---- */
@@ -685,6 +730,15 @@ g.MapGet("/api/rondas", (string? central, bool? cerradas) =>
 g.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    if (Centrales != null)
+    {
+        // Calendario central: TRAZA valida (nombre, traslapes) y guarda; la copia de este módulo se refresca sola.
+        if (d.Validar() is string ev) return Err(ev, 409);
+        var (nid, err, st) = Centrales.Guardar(null, PedidoCentral(d, null, db), u.Cuenta);
+        if (err != null) return Err(err, st == 400 ? 409 : st);
+        db.Bitacora(u.Cuenta, "ronda.crear", nid.ToString(), $"{d.Central} {d.Inicio}…{d.Fin} · {d.Tipo} · calendario central");
+        return Results.Json(db.Rondas(cfg, null, nid).First());
+    }
     var e = d.Validar() ?? db.RondaChoca(d, null); if (e != null) return Err(e, 409);
     var id = db.Insertar(@"INSERT INTO rondas (central, nombre, inicio, fin, tecnicos, notas, cerrada, tipo, creado, creado_por, modificado)
         VALUES (@c,@n,@i,@f,@tec,@no,0,@tipo,@t,@u,@t)",
@@ -698,6 +752,16 @@ g.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
 g.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id, RondaDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    if (Centrales != null)
+    {
+        if (d.Validar() is string ev) return Err(ev, 409);
+        var actual = Centrales.Una(id);
+        if (actual == null) return Err("No existe esa ronda.", 404);
+        var (_, err, st) = Centrales.Guardar(id, PedidoCentral(d, actual, db), u.Cuenta);
+        if (err != null) return Err(err, st == 400 ? 409 : st);
+        db.Bitacora(u.Cuenta, d.Cerrada ? "ronda.cerrar" : "ronda.editar", id.ToString(), $"{d.Central} {d.Inicio}…{d.Fin} · calendario central");
+        return Results.Json(db.Rondas(cfg, null, id).First());
+    }
     var e = d.Validar() ?? (d.Cerrada ? null : db.RondaChoca(d, id)); if (e != null) return Err(e, 409);
     var n = db.X("UPDATE rondas SET central=@c, nombre=@n, inicio=@i, fin=@f, tecnicos=@tec, notas=@no, cerrada=@ce, tipo=@tipo, modificado=@t WHERE id=@id",
         new { c = d.Central, n = d.Nombre!.Trim(), i = d.Inicio, f = d.Fin, tec = string.Join(",", d.Tecnicos ?? []), no = d.Notas, ce = d.Cerrada ? 1 : 0, tipo = d.Tipo, t = Db.Ahora(), id });
@@ -711,6 +775,14 @@ g.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id, RondaDto d) =>
 g.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    if (Centrales != null)
+    {
+        // TRAZA pregunta a cada módulo (temperatura y presión) si la ronda tiene pruebas antes de eliminarla.
+        var (err, st) = Centrales.Eliminar(id, u.Cuenta);
+        if (err != null) return Err(err, st);
+        db.Bitacora(u.Cuenta, "ronda.eliminar", id.ToString(), "calendario central");
+        return Results.Ok();
+    }
     if (db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE ronda_id=@id", new { id }) > 0) return Err("La ronda ya tiene pruebas: ciérrela en lugar de eliminarla.", 409);
     db.X("DELETE FROM rondas WHERE id=@id", new { id });
     db.Bitacora(u.Cuenta, "ronda.eliminar", id.ToString(), null);
@@ -931,6 +1003,8 @@ namespace GestorCT
         public List<string>? Tecnicos { get; set; } public string? Notas { get; set; } public bool Cerrada { get; set; }
         public string? Tipo { get; set; }            // "completa" (todos los tags de la central) o "puntual" (solo Tags)
         public List<string>? Tags { get; set; }      // tids de una ronda puntual
+        // Rondas compartidas (06-12-2026): unidad generadora de la ronda. "" = toda la central; null (no viene) = se conserva la que tenga.
+        public string? UnidadGen { get; set; }
         public string? Validar()
         {
             if (string.IsNullOrWhiteSpace(Central)) return "Falta la central.";
@@ -1134,6 +1208,9 @@ namespace GestorCT
             // Rondas puntuales (solo los tags elegidos); las de antes son completas (todos los tags de la central).
             if (!c.Query<string>("SELECT name FROM pragma_table_info('rondas')").Contains("tipo"))
                 c.Execute("ALTER TABLE rondas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'completa'");
+            // Rondas compartidas (06-12-2026, ver BaseSqlServer versión 7): unidad de la ronda y quién la cerró.
+            if (!c.Query<string>("SELECT name FROM pragma_table_info('rondas')").Contains("unidad_gen"))
+                c.Execute("ALTER TABLE rondas ADD COLUMN unidad_gen TEXT; ALTER TABLE rondas ADD COLUMN cerrada_por TEXT; ALTER TABLE rondas ADD COLUMN cerrada_en TEXT;");
             // Unidad generadora de cada tag (U1, U2, COM), copiada de TRAZA (28-11-2026).
             if (!c.Query<string>("SELECT name FROM pragma_table_info('tags')").Contains("unidad_gen"))
                 c.Execute("ALTER TABLE tags ADD COLUMN unidad_gen TEXT");
@@ -1580,7 +1657,9 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
 
         /* ---- Rondas ---- */
         // Ronda de una prueba: la de su central que abarca la fecha. Una ronda puntual solo cuenta para sus tags.
-        const string RondaIncluyeTag = "(r.tipo='completa' OR EXISTS (SELECT 1 FROM ronda_tags rt WHERE rt.ronda_id=r.id AND rt.tid=@t))";
+        // Ronda de una unidad (06-12-2026, rondas compartidas): solo los tags de esa unidad generadora. Sin unidad = toda la central.
+        const string RondaIncluyeTag = "(r.tipo='completa' OR EXISTS (SELECT 1 FROM ronda_tags rt WHERE rt.ronda_id=r.id AND rt.tid=@t))"
+            + " AND (r.unidad_gen IS NULL OR EXISTS (SELECT 1 FROM tags tu WHERE tu.tid=@t AND tu.unidad_gen=r.unidad_gen))";
         public long? RondaPara(string? central, string? tid, string inicioUtc)
         {
             if (central == null || !DateTime.TryParse(inicioUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)) return null;
@@ -1594,6 +1673,63 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             foreach (var p in Q("SELECT id, tid, inicio FROM pruebas WHERE central=@c", new { c = central }))
                 X("UPDATE pruebas SET ronda_id=@r WHERE id=@id", new { r = RondaPara(central, (string?)p["tid"], (string)p["inicio"]!), id = p["id"] });
         }
+        /* Calendario central (06-12-2026): la tabla rondas es una COPIA del calendario de TRAZA con los mismos ids. Se actualiza aquí,
+           sin borrar historia: una ronda que ya no está en el calendario solo desaparece si no tiene pruebas (TRAZA no deja borrar una
+           ronda con pruebas). Devuelve las centrales cuyas rondas cambiaron de fechas, tipo, unidad, tags o estado (hay que reasignar sus
+           pruebas) y si cambió algo (para el archivo de informes, que usa los nombres). */
+        public (HashSet<string> centrales, bool algo) EspejoRondas(List<Dictionary<string, object?>> filas)
+        {
+            static string Firma(object? central, object? ug, object? ini, object? fin, object? tipo, object? cerrada, IEnumerable<string> tags) =>
+                $"{central}|{ug}|{ini}|{fin}|{tipo}|{Convert.ToInt64(cerrada ?? 0L)}|{string.Join(",", tags.OrderBy(x => x, StringComparer.Ordinal))}";
+            lock (wlock)
+            {
+                using var c = Open(); using var tx = c.BeginTransaction();
+                var tagsAntes = c.Query("SELECT ronda_id, tid FROM ronda_tags", transaction: tx).GroupBy(x => Convert.ToInt64(x.ronda_id)).ToDictionary(g => g.Key, g => g.Select(x => (string)x.tid).ToList());
+                var antes = c.Query("SELECT * FROM rondas", transaction: tx).Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).ToDictionary(r => Convert.ToInt64(r["id"]));
+                var centrales = new HashSet<string>(); var algo = false;
+                var ids = filas.Select(f => Convert.ToInt64(f["id"])).ToHashSet();
+                foreach (var (id, r) in antes.Where(a => !ids.Contains(a.Key)))
+                {
+                    if (c.ExecuteScalar<long>("SELECT COUNT(*) FROM pruebas WHERE ronda_id=@id", new { id }, tx) > 0) continue;
+                    c.Execute("DELETE FROM ronda_tags WHERE ronda_id=@id; DELETE FROM rondas WHERE id=@id", new { id }, tx);
+                    centrales.Add((string)r["central"]!); algo = true;
+                }
+                foreach (var f in filas)
+                {
+                    var id = Convert.ToInt64(f["id"]); var tags = ((string[]?)f["tags"]) ?? [];
+                    var p = new { id, central = f["central"], ug = f["unidad_gen"], nombre = f["nombre"], inicio = f["inicio"], fin = f["fin"], tec = string.Join(",", (string[]?)f["tecnicos"] ?? []),
+                        notas = f["notas"], cerrada = Convert.ToInt64(f["cerrada"]), tipo = f["tipo"], creado = f["creado"], creado_por = f["creado_por"], modificado = f["modificado"],
+                        cp = f["cerrada_por"], cen = f["cerrada_en"] };
+                    var nueva = Firma(p.central, p.ug, p.inicio, p.fin, p.tipo, p.cerrada, tags);
+                    if (antes.TryGetValue(id, out var a))
+                    {
+                        var vieja = Firma(a["central"], a.GetValueOrDefault("unidad_gen"), a["inicio"], a["fin"], a["tipo"], a["cerrada"], tagsAntes.GetValueOrDefault(id) ?? []);
+                        var igual = vieja == nueva && Equals(a["nombre"], p.nombre) && Equals(a["notas"], p.notas) && Equals(a["tecnicos"] ?? "", p.tec)
+                            && Equals(a.GetValueOrDefault("cerrada_por"), p.cp) && Equals(a.GetValueOrDefault("modificado"), p.modificado);
+                        if (igual) continue;
+                        if (vieja != nueva) { centrales.Add((string)a["central"]!); centrales.Add((string)p.central!); }
+                        c.Execute(@"UPDATE rondas SET central=@central, unidad_gen=@ug, nombre=@nombre, inicio=@inicio, fin=@fin, tecnicos=@tec, notas=@notas, cerrada=@cerrada, tipo=@tipo,
+                            creado=@creado, creado_por=@creado_por, modificado=@modificado, cerrada_por=@cp, cerrada_en=@cen WHERE id=@id", p, tx);
+                    }
+                    else
+                    {
+                        var ins = @"INSERT INTO rondas (id, central, unidad_gen, nombre, inicio, fin, tecnicos, notas, cerrada, tipo, creado, creado_por, modificado, cerrada_por, cerrada_en)
+                            VALUES (@id, @central, @ug, @nombre, @inicio, @fin, @tec, @notas, @cerrada, @tipo, @creado, @creado_por, @modificado, @cp, @cen)";
+                        c.Execute(Sql ? "SET IDENTITY_INSERT dbo.rondas ON; " + ins + "; SET IDENTITY_INSERT dbo.rondas OFF;" : ins, p, tx);
+                        centrales.Add((string)p.central!);
+                    }
+                    c.Execute("DELETE FROM ronda_tags WHERE ronda_id=@id", new { id }, tx);
+                    if (tags.Length > 0) c.Execute("INSERT INTO ronda_tags (ronda_id, tid) VALUES (@id, @tid)", tags.Select(tid => new { id, tid }), tx);
+                    algo = true;
+                }
+                tx.Commit();
+                return (centrales, algo);
+            }
+        }
+        /* Rondas que tenía el módulo antes del calendario central (importación única a TRAZA, con los mismos ids). */
+        public (List<Dictionary<string, object?>> rondas, List<(long, string)> tags) RondasParaImportar() =>
+            (Q("SELECT * FROM rondas ORDER BY id"), Q("SELECT ronda_id, tid FROM ronda_tags").Select(x => (Convert.ToInt64(x["ronda_id"]), (string)x["tid"]!)).ToList());
+
         // Tags de una ronda puntual: se reemplazan; solo se aceptan tags de la misma central. Una ronda completa no tiene lista.
         public void GuardarTagsRonda(long id, RondaDto d)
         {
@@ -1621,7 +1757,7 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
                 (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND p.estado='aprobada') AS n_aprobadas,
                 -- Correcciones por aprobar (de pruebas ya enviadas o aprobadas): se muestran aparte de las pruebas por aprobar.
                 (SELECT COUNT(*) FROM correcciones k JOIN pruebas p ON p.id=k.prueba_id WHERE p.ronda_id=r.id AND k.estado='pendiente') AS n_corr_por_aprobar,
-                (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1
+                (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1 AND (r.unidad_gen IS NULL OR t.unidad_gen=r.unidad_gen)
                     AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total
                 FROM rondas r WHERE 1=1" + (central != null ? " AND r.central=@central" : "") + (id != null ? " AND r.id=@id" : "") + " ORDER BY r.inicio DESC",
                 new { central, id, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });
@@ -1661,8 +1797,8 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             foreach (var k in new[] { "tags_probados", "n_pruebas", "n_por_aprobar", "n_corr_por_aprobar" }) r?.Remove(k);   // cuentan también las realizadas sin aprobar: no van en este informe
             if (r == null) return null;
             var tags = Q(@"SELECT t.tid, t.tag, t.nombre_propuesto, t.descripcion, t.aplica, t.motivo_no_aplica FROM tags t
-                WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
-                ORDER BY t.tag", new { c = r["central"], tipo = r["tipo"], id });
+                WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@ug IS NULL OR t.unidad_gen=@ug) AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
+                ORDER BY t.tag", new { c = r["central"], tipo = r["tipo"], id, ug = r.GetValueOrDefault("unidad_gen") });
             var pruebas = Q(SqlPruebas + " WHERE p.ronda_id=@id AND p.estado='aprobada'" + (cfg.PermitirAprobarSimuladas ? "" : " AND p.simulada=0")
                 + " ORDER BY p.tag_nombre, p.inicio", new { id });
             var ids = pruebas.Select(p => (string)p["id"]!).ToList();
@@ -1700,7 +1836,12 @@ CREATE TABLE IF NOT EXISTS bitacora (id INTEGER PRIMARY KEY, at TEXT NOT NULL, c
             };
             // Firma del ingeniero: quien cerró la ronda (último «ronda.cerrar» de la bitácora). Ronda abierta: firma en blanco.
             Dictionary<string, object?>? firma = null;
-            if (Convert.ToInt64(r["cerrada"]) == 1)
+            if (Convert.ToInt64(r["cerrada"]) == 1 && r.GetValueOrDefault("cerrada_por") is string cpor)
+            {
+                // Calendario central (06-12-2026): la ronda guarda quién la cerró, aunque la haya cerrado desde otro módulo.
+                firma = new() { ["nombre"] = Q1<string>("SELECT nombre FROM usuarios WHERE cuenta=@c", new { c = cpor }) ?? cpor, ["cuenta"] = cpor, ["fecha"] = r.GetValueOrDefault("cerrada_en") };
+            }
+            else if (Convert.ToInt64(r["cerrada"]) == 1)
             {
                 var b = Q("SELECT b.cuenta, b.at, u.nombre FROM bitacora b LEFT JOIN usuarios u ON u.cuenta=b.cuenta WHERE b.accion='ronda.cerrar' AND b.objeto=@o ORDER BY b.id DESC" + Lim("1"),
                     new { o = id.ToString() }).FirstOrDefault();

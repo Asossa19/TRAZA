@@ -385,6 +385,36 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 12)
+        {
+            // Rondas compartidas (plan de verificación de presión, fase 1b, 06-12-2026): el calendario de paros vive aquí y lo usan
+            // Verificaciones (/ct, temperatura) y el Gestor CP (/cp, presión). Cada módulo guarda en su base solo una copia con los mismos ids.
+            // Fechas como texto ISO (inicio/fin AAAA-MM-DD; marcas AAAA-MM-DDTHH:MM:SS.fffZ), igual que en los módulos.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE gestion.ronda (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_ronda PRIMARY KEY,
+                    central nvarchar(100) NOT NULL, unidad_gen nvarchar(20) NULL,   -- NULL = toda la central
+                    nombre nvarchar(200) NOT NULL, inicio varchar(10) NOT NULL, fin varchar(10) NOT NULL,
+                    tipo varchar(20) NOT NULL CONSTRAINT DF_ronda_tipo DEFAULT 'completa' CONSTRAINT CK_ronda_tipo CHECK (tipo IN ('completa','puntual')),
+                    tecnicos nvarchar(max) NULL, notas nvarchar(max) NULL,
+                    cerrada bit NOT NULL CONSTRAINT DF_ronda_cerrada DEFAULT 0, cerrada_por nvarchar(128) NULL, cerrada_en varchar(40) NULL,
+                    creado varchar(40) NULL, creado_por nvarchar(128) NULL, modificado varchar(40) NULL, modificado_por nvarchar(128) NULL)",
+                // Tags de una ronda puntual (de cualquier magnitud: cada módulo cuenta los suyos).
+                @"CREATE TABLE gestion.ronda_tag (
+                    ronda_id bigint NOT NULL CONSTRAINT FK_ronda_tag_ronda REFERENCES gestion.ronda(id) ON DELETE CASCADE,
+                    tid nvarchar(64) NOT NULL, CONSTRAINT PK_ronda_tag PRIMARY KEY (ronda_id, tid))",
+                @"CREATE TABLE gestion.ronda_cambio (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_ronda_cambio PRIMARY KEY,
+                    cuando varchar(40) NOT NULL, cuenta nvarchar(128) NULL, ronda_id bigint NULL, accion varchar(40) NOT NULL, detalle nvarchar(max) NULL)",
+                // Importaciones únicas (las rondas que tenía el Gestor CT antes de la fase 1b).
+                @"CREATE TABLE gestion.ronda_importacion (
+                    origen varchar(40) NOT NULL CONSTRAINT PK_ronda_importacion PRIMARY KEY, cuando varchar(40) NOT NULL, rondas int NOT NULL, tags int NOT NULL)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (12, N'Rondas compartidas (calendario central de paros)')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
@@ -392,7 +422,8 @@ public sealed class AlmacenSqlServer : IAlmacen
         { "catalogo.tag_historian", "catalogo.tag_version", "catalogo.infra_version", "catalogo.clasificacion", "ingesta.corrida", "operacion.tarea", "gestion.alerta",
           "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido", "gestion.vista",
           "arquitectura.equipo", "arquitectura.tag_equipo",    // TRAZA T3: equipos y sensores cargados a mano
-          "acceso.persona", "acceso.cambio" };                 // TRAZA: lista central de usuarios
+          "acceso.persona", "acceso.cambio",                   // TRAZA: lista central de usuarios
+          "gestion.ronda", "gestion.ronda_tag", "gestion.ronda_cambio", "gestion.ronda_importacion" };   // rondas compartidas (fase 1b)
     // La copia por minuto (series.valor_seguimiento) no entra: puede ocupar GB y se reconstruye desde HISTORIAN03.
     public string Conexion => cs;
 

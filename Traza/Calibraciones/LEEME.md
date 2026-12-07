@@ -51,7 +51,7 @@ Todas las respuestas usan **snake_case**.
 | `GET /api/pruebas/{id}/acuse` | Confirmar si el servidor tiene una prueba |
 | `POST /api/pruebas/{id}/revisar` | Admin: `{decision: aprobar\|rechazar, observaciones}`. El rechazo exige observaciones. Una prueba revisada no cambia |
 | `POST /api/pruebas/{id}/asociar` | Asociar una prueba libre a un tag (y opcionalmente instalar el sensor) |
-| `GET/POST /api/rondas` · `PUT/DELETE /api/rondas/{id}` | Rondas por central |
+| `GET/POST /api/rondas` · `PUT/DELETE /api/rondas/{id}` | Rondas por central (`unidad_gen` opcional). Con calendario central, los cambios se guardan en TRAZA (ver «Rondas compartidas») |
 | `GET /api/pruebas?estado=&central=&ronda_id=&tid=&sensor_id=&simuladas=&limite=` | Lista de pruebas. `ronda_id=0`: las que no cayeron en ninguna ronda |
 | `GET /api/rondas/{id}/informe` | Admin: datos del informe general (solo aprobadas), carpeta de la ronda en el servidor y sus archivos |
 | `GET /api/rondas/{id}/descargar` | Admin: .zip con el informe general y el de cada prueba aprobada de la ronda |
@@ -67,7 +67,15 @@ Todas las respuestas usan **snake_case**.
 - **Vencimiento:** última prueba aprobada + `IntervaloDias` (182). El aviso empieza `AvisoDias` (30) antes.
 - **Ronda de una prueba:** la ronda de su central cuyas fechas contienen el día de la prueba. Una ronda **puntual** solo toma las pruebas de sus tags. Se recalcula si la ronda se mueve.
 - **Tipos de ronda:** **completa** (todos los tags de la central; las semestrales) o **puntual** (solo los tags elegidos, con atajos: rechazadas, vencidos y por vencer, sin prueba). Su avance cuenta solo sus tags, y en sus fechas solo esos tags están "en ronda" para el técnico; los demás se prueban fuera de ronda, con motivo.
-- **Sin duplicados:** en una central no puede haber dos rondas con el mismo nombre ni dos rondas abiertas con fechas que se traslapen (tampoco entre una completa y una puntual).
+- **Sin duplicados:** en una central no puede haber dos rondas con el mismo nombre ni dos rondas abiertas con fechas que se traslapen (tampoco entre una completa y una puntual). Con unidad: no se traslapan dos rondas de la misma unidad, ni una de unidad con una de toda la central.
+- **Rondas compartidas (desde el 06-12-2026, fase 1b):**
+  - El calendario vive en la base de TRAZA (`gestion.ronda`, `gestion.ronda_tag`, `gestion.ronda_cambio`). Una ronda es un paro: se prueban **todos** los sensores de esa unidad, de temperatura (/ct) y de presión (/cp).
+  - Al arrancar, TRAZA importa **una sola vez** las rondas que tenía este módulo, con sus mismos ids (`gestion.ronda_importacion`). Solo si el calendario central está vacío.
+  - La tabla `rondas` de este módulo pasa a ser una **copia** con los mismos ids: consultas, informes y la Estación siguen igual. Los `POST/PUT/DELETE /api/rondas` van al calendario central, y al cambiar algo se refrescan las copias de CT y CP.
+  - **Unidad** (`unidad_gen`): vacía = toda la central; `U1`, `U2`… o `COM` = solo los tags de esa unidad (en el avance, el informe y la asignación de pruebas).
+  - Una ronda con pruebas en cualquiera de los dos módulos no se elimina: se cierra. Al cerrarla queda quién y cuándo (`cerrada_por`, `cerrada_en`); el informe general firma con eso.
+  - Al editar una ronda puntual desde aquí se conservan los tags de presión que tenga.
+  - Sin SQL Server en TRAZA (motor SQLite), el módulo trabaja como antes, con sus propias rondas.
 
 ## Configuración (`appsettings.json`, sección `GestorCT`)
 

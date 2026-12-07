@@ -494,3 +494,24 @@ svg.planta { height: min(80vh, 860px); }
 .pt-ip { font: 10.5px var(--mono); fill: var(--acento-tinta); }
 .pt-rot-u { cursor: zoom-in; } .pt-rot-u:hover { text-decoration: underline; }
 .plano-barra .segmentos { flex: none; } .plano-barra { flex-wrap: wrap; }
+
+/* Calendario de rondas (fase 1b): línea de tiempo del año, una fila por central */
+.linea-r { margin-top: 6px; }
+.fila-r { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; min-height: 30px; border-bottom: 1px solid var(--linea); }
+.fila-r.cab { min-height: 22px; border-bottom-color: var(--linea-f); }
+.nom-r { font-size: 12.5px; font-weight: 600; padding-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pista-r { position: relative; height: 30px; }
+.fila-r.cab .pista-r { height: 22px; }
+.mes-r { position: absolute; top: 3px; font-size: 11px; color: var(--tinta-3); padding-left: 4px; }
+.div-r { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--linea); }
+.hoy-r { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--critica); opacity: .7; z-index: 1; }
+.barra-ronda { position: absolute; top: 7px; height: 16px; min-width: 8px; border-radius: 4px; border: 0; padding: 0; cursor: pointer; z-index: 2; background: var(--baja); }
+.barra-ronda:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
+.barra-ronda.e-programada { background: var(--baja); } .barra-ronda.e-en_curso { background: var(--acento); }
+.barra-ronda.e-atrasada { background: var(--alta); } .barra-ronda.e-cerrada { background: var(--bien); opacity: .75; }
+.leyenda-r { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; align-items: center; }
+.leyenda-r span { display: inline-flex; gap: 6px; align-items: center; }
+.leyenda-r i.barra-ronda { position: static; display: inline-block; width: 18px; height: 10px; cursor: default; }
+.avance-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.barra-r { display: inline-block; width: 70px; height: 7px; border-radius: 4px; background: var(--linea); overflow: hidden; }
+.barra-r i { display: block; height: 100%; background: var(--acento); }

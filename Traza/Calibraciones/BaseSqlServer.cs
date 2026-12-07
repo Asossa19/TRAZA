@@ -272,7 +272,16 @@ namespace GestorCT
                 Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (6, N'Sensor: marca, modelo y serie opcionales; series de relleno a NULL')");
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 7) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (7, ...) }
+            if (actual < 7)
+            {
+                // Versión 7 (06-12-2026, rondas compartidas): el calendario vive en TRAZA central y esta tabla pasa a ser su copia, con los
+                // mismos ids. Se agregan la unidad de la ronda (NULL = toda la central) y quién la cerró y cuándo (firma del informe general).
+                using var t = c.BeginTransaction();
+                Exec(c, t, $"ALTER TABLE dbo.rondas ADD unidad_gen nvarchar(20) {Bin} NULL, cerrada_por nvarchar(128) {Bin} NULL, cerrada_en nvarchar(40) {Bin} NULL");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (7, N'Rondas: copia del calendario central (unidad, cerrada por y cuándo)')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 8) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (8, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 

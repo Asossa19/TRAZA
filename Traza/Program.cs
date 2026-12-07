@@ -254,6 +254,23 @@ GestorCT.ModuloCalibraciones.Mapear(app);
 // Gestor CP (/cp, verificaciones de presión): mismos roles que Verificaciones, desde la lista central.
 GestorCP.ModuloPresion.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
 GestorCP.ModuloPresion.Mapear(app);
+// Rondas compartidas (fase 1b, 06-12-2026): el calendario de paros vive en la base de TRAZA (gestion.ronda). La primera vez se importan las
+// rondas que ya tenía Verificaciones (mismos ids); después CT y CP guardan solo una copia y la ronda_id de cada prueba.
+RondasCentrales? rondas = null;
+if (store is AlmacenSqlServer stRon)
+{
+    rondas = new RondasCentrales(stRon.Conexion,
+        () => store.TagsApi(null).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().Central), app.Logger);
+    try
+    {
+        var imp = GestorCT.ModuloCalibraciones.RondasParaImportar();
+        app.Logger.LogInformation("Rondas: {m}", rondas.Importar("GestorCT", imp.rondas, imp.tags));
+        GestorCT.ModuloCalibraciones.ConectarRondas(rondas);
+    }
+    catch (Exception e) { app.Logger.LogError(e, "Rondas: Verificaciones no quedó conectado al calendario central."); }
+    try { GestorCP.ModuloPresion.ConectarRondas(rondas); }
+    catch (Exception e) { app.Logger.LogError(e, "Rondas: Gestor CP no quedó conectado al calendario central."); }
+}
 
 Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
 Perfil P(HttpContext c) => (Perfil)c.Items["perfil"]!;
@@ -433,6 +450,64 @@ app.MapGet("/api/v1/tags/{tid}", (string tid) =>
     var t = store.TagsApi(tid).FirstOrDefault();
     return t == null ? Err(404, "not_found", "No existe un tag con ese ID.") : Results.Json(t, J);
 });
+/* Calendario de rondas (paros de unidad): una ronda junta temperatura y presión. Solo lectura; se edita desde los módulos. */
+app.MapGet("/api/v1/rondas", (string? central, bool? cerradas) =>
+{
+    if (rondas == null) return SinCatalogo();
+    var r = rondas.Lista(string.IsNullOrWhiteSpace(central) ? null : central.Trim()).Where(x => cerradas == true || (string?)x["estado"] != "cerrada").ToList();
+    return Results.Json(new { version = 1, generado = DateTime.UtcNow.ToString("o"), total = r.Count, rondas = r }, J);
+});
+app.MapGet("/api/v1/rondas/{id:long}", (long id) =>
+{
+    if (rondas == null) return SinCatalogo();
+    var r = rondas.Una(id);
+    if (r == null) return Err(404, "not_found", "No existe esa ronda.");
+    r["avance"] = rondas.Avance(id);
+    return Results.Json(r, J);
+});
+app.MapGet("/api/v1/rondas/{id:long}/cambios", (long id) => rondas == null ? SinCatalogo() : Results.Json(rondas.Cambios(id, 200), J));
+
+/* ---- Calendario de rondas en el portal (área «Calendario de rondas»): técnicos y administradores lo ven; solo administradores lo cambian ---- */
+var JR = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true };
+IResult? NoTecnico(HttpContext ctx) => P(ctx).Tecnico ? null : Err(403, "permission_denied", "Solo técnicos y administradores.");
+app.MapGet("/api/rondas", (HttpContext ctx, int? anio, string? central) =>
+{
+    if (NoTecnico(ctx) is { } no) return no;
+    if (rondas == null) return SinCatalogo();
+    var a = anio ?? DateTime.Today.Year;
+    var lista = rondas.Lista(string.IsNullOrWhiteSpace(central) ? null : central.Trim())
+        .Where(r => string.CompareOrdinal((string)r["fin"]!, $"{a - 1}-12-01") >= 0 && string.CompareOrdinal((string)r["inicio"]!, $"{a + 1}-01-31") <= 0).ToList();
+    foreach (var r in lista) r["avance"] = rondas.Avance((long)r["id"]!);
+    var centrales = store.TagsApi(null).Where(t => !t.Baja && !string.IsNullOrWhiteSpace(t.Central)).Select(t => t.Central!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+    object? tecnicos = null;
+    if (P(ctx).Admin && acceso != null && acceso.Lista()["personas"] is JsonArray personas)
+        tecnicos = personas.OfType<JsonObject>().Where(p => (string?)p["perfil"] is "tecnico" or "administrador" || (string?)p["perfil_grupo"] is "tecnico" or "administrador")
+            .Select(p => new { cuenta = (string?)p["cuenta"], nombre = (string?)p["nombre"] ?? (string?)p["cuenta"] }).ToList();
+    return Results.Json(new { anio = a, rondas = lista, centrales, tecnicos, puede_editar = P(ctx).Admin }, JR);
+});
+async Task<IResult> GuardarRonda(HttpContext ctx, long? id)
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (rondas == null) return SinCatalogo();
+    RondaPedido? d;
+    try { d = await JsonSerializer.DeserializeAsync<RondaPedido>(ctx.Request.Body, JR); } catch (JsonException) { d = null; }
+    if (d == null) return Err(400, "invalid_argument", "Cuerpo no válido.");
+    var (nid, err, st) = rondas.Guardar(id, d, U(ctx).Cuenta);
+    if (err != null) return Err(st, st == 404 ? "not_found" : st == 409 ? "conflict" : "invalid_argument", err);
+    var r = rondas.Una(nid!.Value)!; r["avance"] = rondas.Avance(nid.Value);
+    return Results.Json(r, JR);
+}
+// Tipo de retorno explícito: sin él, «(HttpContext) => Task» se toma como RequestDelegate y el IResult no se escribe.
+app.MapPost("/api/rondas", Task<IResult> (HttpContext ctx) => GuardarRonda(ctx, null));
+app.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id) => GuardarRonda(ctx, id));
+app.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    if (rondas == null) return SinCatalogo();
+    var (err, st) = rondas.Eliminar(id, U(ctx).Cuenta);
+    return err != null ? Err(st, st == 404 ? "not_found" : "conflict", err) : Results.NoContent();
+});
+app.MapGet("/api/rondas/{id:long}/cambios", (HttpContext ctx, long id) => NoTecnico(ctx) ?? (rondas == null ? SinCatalogo() : Results.Json(rondas.Cambios(id, 200), JR)));
 
 /* ---- Etapa 2: catálogo vivo (solo administradores: el Owner y los de p3_config/admins) ---- */
 /* Sin lista central (motor SQLite): administrador = Owner o la lista anterior p3_config/admins. */

@@ -906,6 +906,7 @@ async function formRonda(r, tecnicos, nueva = {}) {
   const tipo = r?.tipo || nueva.tipo || 'completa', elegidos = new Set(r?.tags || []);
   const f = dialogo(r?.id ? 'Editar ronda' : 'Agregar ronda', `<div class="form">
       <label class="obligatorio">Central<select name="central" ${r?.id ? 'disabled' : ''}>${centrales.map(c => `<option ${c.central === central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
+      <label>Unidad<select name="unidad_gen">${[['', 'Toda la central'], ['U1', 'U1'], ['U2', 'U2'], ['U3', 'U3'], ['COM', 'Común (COM)']].map(([v, t]) => `<option value="${v}" ${(r?.unidad_gen || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="obligatorio">Nombre<input name="nombre" required maxlength="80" value="${esc(r?.nombre || nueva.nombre || `${central} ${semestre(ini)}`)}"></label>
       <label class="obligatorio">Inicio<input type="date" name="inicio" required value="${esc(ini)}"></label>
       <label class="obligatorio">Fin<input type="date" name="fin" required value="${esc(r?.fin || sumaDias(ini, DIAS_RONDA))}"></label>
@@ -928,7 +929,7 @@ async function formRonda(r, tecnicos, nueva = {}) {
       const t = fd.get('tipo') || 'completa';
       if (t === 'puntual' && !elegidos.size) throw new Error('Elija al menos un tag para la ronda puntual.');
       const o = { central: r?.central || fd.get('central'), nombre: fd.get('nombre'), inicio: fd.get('inicio'), fin: fd.get('fin'), tecnicos: fd.getAll('tec'), notas: fd.get('notas'),
-        cerrada: fd.get('cerrada') === 'on', tipo: t, tags: t === 'puntual' ? [...elegidos] : [] };
+        cerrada: fd.get('cerrada') === 'on', tipo: t, tags: t === 'puntual' ? [...elegidos] : [], unidad_gen: fd.get('unidad_gen') || '' };
       r?.id ? await api('api/rondas/' + r.id, { method: 'PUT', json: o }) : await api('api/rondas', { json: o });
       toast('Ronda guardada.'); navegar();
     }

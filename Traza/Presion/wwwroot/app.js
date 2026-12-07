@@ -46,6 +46,9 @@ const ROL = { owner: 'Owner', admin: 'Administrador', tecnico: 'Técnico', sin_a
 const chipPr = p => chip(p.estado, EST_PR[p.estado] || p.estado);
 const chipRes = r => r ? chip(r, RES[r] || r) : '';
 const sensorTxt = (marca, modelo, serie) => [marca, modelo].filter(Boolean).join(' ') + (serie ? ` · S/N ${serie}` : '') || '—';
+const EST_RONDA = { programada: ['info', 'Programada'], en_curso: ['por_vencer', 'En curso'], atrasada: ['vencido', 'Atrasada'], cerrada: ['cumple', 'Cerrada'] };
+const chipRonda = r => chip(...(EST_RONDA[r.estado] || ['info', r.estado]));
+const rondaTxt = r => `${r.central}${r.unidad_gen ? ' ' + r.unidad_gen : ''} · ${r.nombre}`;
 const rangoTxt = (a, b) => a == null || b == null ? '—' : `${+a}–${+b} bar`;
 
 /* ---------- Diálogo genérico ---------- */
@@ -65,7 +68,7 @@ function dialogo(titulo, cuerpo, { ok = 'Guardar', alGuardar, ancho } = {}) {
 }
 
 /* ---------- Enrutador ---------- */
-const RUTAS = { '': inicio, tags, tag, presostatos, sensores, sensor, pruebas, prueba, plantillas, patrones };
+const RUTAS = { '': inicio, tags, tag, presostatos, sensores, sensor, pruebas, prueba, plantillas, patrones, ronda };
 async function navegar() {
   const [ruta, qs] = (location.hash.replace(/^#\/?/, '') || '').split('?');
   const [nombre, ...resto] = ruta.split('/');
@@ -102,6 +105,12 @@ async function inicio(v) {
       ${kpi(e.no_cumple, 'No cumplen', '#/tags?estado=no_cumple')}
       ${kpi(d.patrones_vencidos, 'Patrones vencidos', '#/patrones')}
     </div>
+    <div class="tarjeta"><h3>Rondas abiertas</h3>
+    ${d.rondas_conectadas ? '' : '<div class="aviso warn">El calendario central de rondas no está conectado (TRAZA sin SQL Server): no se asignan rondas.</div>'}
+    <table><thead><tr><th>Ronda</th><th>Fechas</th><th>Estado</th><th class="num">Presión probados</th><th class="num">Aprobados</th><th class="num">Por aprobar</th></tr></thead>
+    <tbody>${(d.rondas || []).map(r => `<tr class="clic" onclick="irA('#/ronda/${r.id}')"><td><b>${esc(rondaTxt(r))}</b>${r.tipo === 'puntual' ? ' <span class="sub">puntual</span>' : ''}</td>
+      <td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chipRonda(r)}</td><td class="num">${r.tags_probados} / ${r.tags_total}</td><td class="num">${r.tags_aprobados}</td><td class="num">${r.n_por_aprobar}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="vacio">No hay rondas abiertas. Las rondas se programan en el Calendario de rondas de TRAZA.</td></tr>'}</tbody></table></div>
     <div class="tarjeta"><h3>Por central</h3>
     <table><thead><tr><th>Central</th><th class="num">Transmisores</th><th class="num">Presostatos</th><th class="num">Candidatos sin revisar</th><th class="num">Con sensor</th></tr></thead>
     <tbody>${d.centrales.map(c => `<tr class="clic" onclick="irA('#/tags?central=${encodeURIComponent(c.central)}')"><td>${esc(c.central)}</td>
@@ -112,6 +121,30 @@ async function inicio(v) {
     ev.target.disabled = true;
     try { const s = await api('api/tags/sincronizar', { method: 'POST' }); toast(s.mensaje, !s.ok); navegar(); } catch (x) { toast(x.message, true); ev.target.disabled = false; }
   });
+}
+
+/* ================= Ronda (del calendario central; aquí solo se ve el avance de presión) ================= */
+const EST_TR = { pendiente: ['info', 'Pendiente'], por_aprobar: ['por_vencer', 'Por aprobar'], aprobada: ['cumple', 'Aprobada'], rechazada: ['vencido', 'Rechazada'] };
+async function ronda(v, [id]) {
+  const d = await api('api/rondas/' + id); const r = d.ronda;
+  v.innerHTML = `${volver('#/', 'Inicio')}
+    <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}</div>
+    <div class="tarjeta"><dl class="kv">
+      <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${r.unidad_gen ? 'unidad ' + esc(r.unidad_gen) : 'toda la central'}</dd>
+      <dt>Técnicos</dt><dd>${esc((r.tecnicos || []).join(', ') || '—')}</dd>${r.notas ? `<dt>Notas</dt><dd>${esc(r.notas)}</dd>` : ''}
+      <dt>Presión</dt><dd>${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados · ${r.n_por_aprobar} pruebas por aprobar</dd>
+      ${r.cerrada_por ? `<dt>Cerrada</dt><dd>${esc(r.cerrada_por)} · ${fFecha(r.cerrada_en)}</dd>` : ''}</dl>
+      <p class="sub">La ronda se crea, edita y cierra en el calendario central de TRAZA; es la misma ronda para temperatura y presión.</p></div>
+    <div class="tarjeta"><h3>Tags de presión de la ronda</h3>
+    <table><thead><tr><th>Tag</th><th>Unidad</th><th>Sensor</th><th>En la ronda</th><th>Resultado</th></tr></thead>
+    <tbody>${d.tags.map(t => `<tr class="clic" onclick="irA('${t.prueba_ronda ? '#/prueba/' + t.prueba_ronda : '#/tag/' + encodeURIComponent(t.tid)}')">
+      <td><b>${esc(t.tag)}</b><div class="sub mono">${esc(t.tid)}</div></td><td>${esc(t.unidad_gen || '')}</td>
+      <td>${t.sensor_id ? esc(sensorTxt(t.sensor_marca, t.sensor_modelo, t.sensor_serie)) : '<span class="sub">sin sensor</span>'}</td>
+      <td>${chip(...(EST_TR[t.estado_ronda] || ['info', t.estado_ronda]))}</td><td>${chipRes(t.resultado_ronda)}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="vacio">La ronda no abarca tags de presión.</td></tr>'}</tbody></table></div>
+    ${d.pruebas.length ? `<div class="tarjeta"><h3>Pruebas de presión en la ronda</h3><table><thead><tr><th>Inicio</th><th>Tag</th><th>Técnico</th><th>Resultado</th><th>Estado</th></tr></thead>
+    <tbody>${d.pruebas.map(p => `<tr class="clic" onclick="irA('#/prueba/${p.id}')"><td>${fFecha(p.inicio)}</td><td>${esc(p.tag_nombre || '—')}</td><td>${esc(p.tecnico_nombre || p.tecnico)}</td>
+      <td>${chipRes(p.resultado)}</td><td>${chipPr(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 
 /* ================= Tags ================= */
@@ -332,6 +365,7 @@ async function prueba(v, [id]) {
       <dt>Fase</dt><dd>${esc(FASE[p.fase] || p.fase)}</dd><dt>Inicio</dt><dd>${fFecha(p.inicio)}</dd><dt>Fin</dt><dd>${fFecha(p.fin)}</dd>
       <dt>Tag</dt><dd>${p.tid ? `<a href="#/tag/${encodeURIComponent(p.tid)}">${esc(p.tag_nombre)}</a> · ${esc(p.central)}` : '—'}</dd>
       <dt>Sensor</dt><dd><a href="#/sensor/${p.sensor_id}">${esc(sensorTxt(s.marca, s.modelo, s.serie))}</a>${s.tipo === 'transmisor' ? ' · ' + rangoTxt(s.rango_min, s.rango_max) : ''}</dd>
+      <dt>Ronda</dt><dd>${p.ronda_id ? `<a href="#/ronda/${p.ronda_id}">${esc(p.ronda_nombre || '#' + p.ronda_id)}</a>${p.ronda_auto ? ' <span class="sub">(por fecha)</span>' : ''}` : '—'}</dd>
       <dt>Técnico</dt><dd>${esc(p.tecnico_nombre || p.tecnico)} · ${esc(p.estacion || '')}</dd>
       <dt>Patrones</dt><dd>${(d.patrones || []).map(x => `${esc(TIPO_PAT[x.tipo] || x.tipo)} ${esc(x.serie)} (vence ${fDia(x.vence)})`).join('<br>') || '—'}</dd>
       <dt>Huella SHA-256</dt><dd class="mono" style="word-break:break-all">${esc(p.hash)}</dd>

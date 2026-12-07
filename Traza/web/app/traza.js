@@ -14,7 +14,9 @@ const AREAS = [
   { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor: nodos IDAS, IOServers, topics, equipos y sensores", icono: "arquitectura", vista: () => import("./vistas/arquitectura.js"), perfil: "admin" },
   { id: "graficas", titulo: "Gráficas", sub: "Historia, tiempo real, rangos largos, vistas guardadas y lista de seguimiento", icono: "graficas", vista: () => import("./vistas/graficas.js"), perfil: "admin" },
   { rotulo: "Herramientas" },
-  { id: "calibraciones", titulo: "Verificaciones", sub: "Sensores de temperatura, pruebas, rondas, patrones e informes", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
+  { id: "rondas", titulo: "Calendario de rondas", sub: "Paros de unidad: en cada ronda se verifican los sensores de temperatura y de presión", icono: "rondas", vista: () => import("./vistas/rondas.js"), perfil: "tecnico" },
+  { id: "calibraciones", titulo: "Verificaciones de temperatura", sub: "Sensores de temperatura, pruebas, rondas, patrones e informes", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
+  { id: "presion", titulo: "Verificaciones de presión", sub: "Gestor CP: transmisores y presostatos, sensores, pruebas con el Fluke 754, plantillas y patrones", icono: "presion", marco: "/cp/", perfil: "tecnico" },
   { id: "taller", titulo: "Taller de nombres", sub: "Propuesta de nombres para el renombre futuro", icono: "taller", marco: "/taller", perfil: "dominio" },
   { id: "admin", titulo: "Administración", sub: "Usuarios y permisos, revisiones de HISTORIAN03 y bitácora de consultas", icono: "admin", vista: () => import("./vistas/admin.js"), perfil: "admin" },
 ];
@@ -113,8 +115,10 @@ async function mostrar() {
 }
 function urlMarco(a, params) {
   const p = new URLSearchParams(params);
+  // ?ruta=ronda/17 abre esa página dentro del marco (p. ej. desde el Calendario de rondas), sin salir de TRAZA.
+  const ruta = p.get("ruta"); p.delete("ruta");
   p.set("embebido", "1"); p.set("tema", tema());
-  return a.marco + "?" + p.toString() + (a.hash ? "#" + a.hash : "");
+  return a.marco + "?" + p.toString() + (ruta ? "#/" + ruta : a.hash ? "#" + a.hash : "");
 }
 
 /* Mensajes de las páginas en marco: un enlace a /graficas salta al área Gráficas. */
