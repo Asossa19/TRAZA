@@ -688,3 +688,14 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 
 **Desde ahora** las rondas se crean, cambian y cierran en el calendario central (área «Calendario de rondas» o la página de rondas de Verificaciones); las dos bases guardan una copia con los mismos ids.
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `6299b3f` y arrancar con la tarea. Las columnas y tablas nuevas no estorban al código anterior; si hiciera falta, restaurar los dos `.bak` de arriba (y la base `GestorCP` se puede borrar).
+
+## Publicación · Taller de nombres: reorganización de los sistemas · 07-12-2026, 09:02–09:04 (pedido del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Rama `sistemas-taller` (commit `e112753`) unida a `portal` por avance rápido. Probado antes en un TRAZA de desarrollo en el 5071 sobre `GestorTags_prueba` (diccionario, árbol de carpetas, sugerencia automática, Planta). Simulación contra el 5080 con los mismos números que en desarrollo |
+| 1 | Respaldo nativo con `CHECKSUM` y `RESTORE VERIFYONLY`: `MSSQL\Backup\GestorTags_antes_sistemas_publicacion_20261207_0902.bak` |
+| 2 | `detener.ps1 -Que traza` (PID 51416), `publicar.ps1` y `Start-ScheduledTask '\TRAZA\TRAZA · Portal 5080'` → **TRAZA PID 1944**. Fuera de servicio 15 s. Sin cambios de esquema |
+| 3 | `migraciones\2026-12-07_sistemas_taller.ps1 -Url http://localhost:5080 -Produccion -Aplicar` (por la API: bitácora `gestion.cambios` y tiempo real). COJ → CEG 237, CGG 208, CET 158, CGT 77; OHR→HPU 298, OHL→LPU 338, PRO→PROT 414, SUB→ST 155, MED→MET 543, OPE→CONT 243, SAX→SSP 93 y PLG 30; TRAFO 178 (SUB 133, OBH 20, GEN 12, SAX 7, PRO 6). 2.972 tags movidos, 19 códigos de sistema, 8 borrados, 1 solicitud de cambio al día. Los 6 `CUBU_U*_CCG_*` (bajas; CCG = CGG) con clasificación manual CGG en el catálogo. Informe y respaldo JSON previo en `publicar\datos\migraciones\` |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `9e8b261` y arrancar con la tarea; restaurar el `.bak` de arriba (o volver a escribir los documentos del respaldo JSON por la API).
