@@ -1378,7 +1378,10 @@ html.dzm-open{overflow:hidden}
 .p3-t.done .o{text-decoration:line-through;color:var(--ink-3)}
 .p3-t .nw{display:block;font:700 11.8px var(--mono);color:var(--brand-text);overflow-wrap:anywhere}
 .p3-t.dl .nw{color:var(--s-del)}
-#p3-rtree .p3-t .o{display:block;font-size:11px;color:var(--ink-3);text-decoration:none}
+/* Carpetas de la propuesta: arriba el nombre actual (grande), abajo el propuesto (07-12-2026) */
+#p3-rtree .p3-t .o{display:block;font:700 11.8px var(--mono);color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+#p3-rtree .p3-t .nw{font:600 11px var(--mono);margin-top:1px}
+#p3-rtree .p3-t .nw::before{content:"\2192  ";color:var(--ink-3);font-weight:400}
 .p3-pfx{font:600 11px var(--mono);color:var(--ink-3);white-space:nowrap}
 .p3-mv{font-size:11.5px;padding:1px 8px;flex:none}
 .p3-del>.p3-n{border:1px dashed color-mix(in srgb,var(--s-del) 60%,transparent);margin-bottom:4px}
@@ -4920,7 +4923,7 @@ function p3TagRow(p, side) {
   const d = p3In(p), dl = !!d && d.tpl === '__del';
   return `<div class="p3-t${d ? ' done' : ''}${dl ? ' dl' : ''}${DZB.sel.has(p.k) ? ' sel' : ''}${DZB.q.trim() ? ' hit' : ''}" data-rk="${p.k}" ${can ? 'draggable="true"' : ''}>
     ${can ? `<input type="checkbox" data-ck="${p.k}" ${DZB.sel.has(p.k) ? 'checked' : ''} aria-label="Seleccionar ${esc(p.old)}">` : '<span></span>'}
-    <span>${d && !dl ? `<span class="nw">${esc(p3NameOf(d))}</span>` : ''}<code class="o">${esc(p.old)}</code></span>
+    <span><code class="o">${esc(p.old)}</code>${d && !dl ? `<span class="nw" data-tip="Nombre propuesto">${esc(p3NameOf(d))}</span>` : ''}</span>
     <span class="ty">${DZB.unit ? '' : `<span class="uchip d-${p3DeptOf(p)}" data-tip="${esc('Unidad responsable: ' + DEPT[p3DeptOf(p)])}">${p3DeptOf(p)}</span> `}${p3StChip(p, d, L)}${d && !p3Draft() && p3Off(d) ? `<span class="rwarn" data-tip="${esc('<b>Aprobado con la regla anterior</b><br>Se aprobó como ' + d.name + '. Con la regla actual de 7.1 sería ' + p3Rule(d) + '. Abra la ficha para decidir.')}">≠</span> ` : ''}${A ? 'A' : 'D'}${unit}</span>
     <span class="ds">${esc(cleanDesc(p.t.Description).slice(0, 90)) || '<i>sin descripción</i>'}</span>${can ? `<span class="p3-acts"><button class="p3-act" type="button" data-mvone="${p.k}" aria-label="Mover ${esc(p.old)}" data-tip="${dl ? 'Sacar de Eliminar: elegir unidad y sistema' : 'Cambiar de unidad o sistema'}">${MOVE_SVG}</button>${dl ? '' : `<button class="p3-act p3-trash" type="button" data-trash="${p.k}" aria-label="Eliminar ${esc(p.old)}" data-tip="Eliminar este tag (pide el motivo)">${TRASH_SVG}</button>`}</span>` : ''}</div>`;
 }
