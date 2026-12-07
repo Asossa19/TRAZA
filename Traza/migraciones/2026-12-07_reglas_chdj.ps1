@@ -9,6 +9,7 @@
 #     - Cojinetes: AX1 → AXT (axial lado turbina), AX2 → AXG (axial lado generador);
 #       eje de la vibración pegado: VIB_AX → VIB_AXX, RAD_X → RADX, RAD_Y → RADY.
 #   Carpeta (cojinetes, igual que en U1 CEG): CAUDAL_…_OK → LPU; JACKING_OIL_BOMBA_… → PLG; JACKING_OIL_PRUEBA → eliminar.
+#   Topic CHDJ_U1_old / CHDJ_U2_old → eliminar todos (cualquier sistema).
 #     La parte libre de los movidos conserva el código del cojinete (CHDJ_U2_LPU_CEG_CAUDAL_AX_GEN_OK).
 #   Mensajes (discretas): ALARM y TRIP → NORMAL/ACTIVADO; FAIL → NORMAL/FALLA; todo _OK → FALLA/NORMAL (0 falla, 1 correcto).
 #     NORMAL/ACTIVADA es lo mismo que NORMAL/ACTIVADO: se escribe NORMAL/ACTIVADO (y ACTIVADA/NORMAL → ACTIVADO/NORMAL).
@@ -157,6 +158,9 @@ foreach ($d in $docs[$col]) {
         elseif ($j -match '(^|_)JACKING_OIL_BOMBA_(BREAKER|ON|OK)$') { $nPath = @($path[0], $path[1], 'PLG'); if ($j -match '_OK$') { $dud += 'JACKING_OIL_BOMBA_OK no existe en U1: se manda a PLG como las otras bombas' } }
         elseif ($j -match '(^|_)JACKING_OIL_PRUEBA$') { $nTpl = '__del'; $nPath = @(); $motivo = 'NO APORTA (igual que en U1 CEG)' }
     }
+    # Topic viejo de la unidad (CHDJ_U1_old / CHDJ_U2_old): se eliminan todos (pedido 07-12-2026)
+    $topic = if ($x['cfg']) { [string]$x['cfg']['topic'] } else { '' }
+    if ($nTpl -ne '__del' -and $topic -match '^CHDJ_U\d+_old$') { $nTpl = '__del'; $nPath = @(); $motivo = "topic viejo ($topic)" }
     if ($nTpl -ne '__del' -and $tk.Count -and $umbral -contains $tk[-1] -and (EsTemp $tk) -and $tk[-1] -in 'L', 'LL') {
         $nTpl = '__del'; $nPath = @(); $motivo = 'umbral bajo de temperatura (L/LL), no se usa'
     }
