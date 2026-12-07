@@ -4011,7 +4011,9 @@ function openDecision(C, p) {
   const cf = Object.assign(cfgNow(t), d && d.cfg ? d.cfg : {}), okPrev = (d && d.ok) || {};
   const FD = findingsOf(p);
   const cfgN = (() => { const now = cfgNow(t); return Object.keys(Object.assign({}, now, cf)).filter(k => k !== 'sfd' && String(now[k] ?? '') !== String(cf[k] ?? '')).length; })();
-  const nav = C.filtered(), pos = nav.indexOf(p);
+  /* En la propuesta, ‹ › recorre solo la carpeta del tag (central › unidad › sistema), en el orden del árbol (pedido 07-12-2026) */
+  const navW = C === C3 && p3In(p) ? p3Where(p3Doc(p)) : null;
+  const nav = navW ? C.filtered().filter(q => p3Where(p3Doc(q)) === navW) : C.filtered(), pos = nav.indexOf(p);
   const opt = (arr, v, lab) => arr.concat(arr.includes(v) || v === '' ? [] : [v]).map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(lab && lab[o] ? lab[o] : o)}</option>`).join('');
   /* Ayuda de cada campo de la sección 3 (se ve al pasar el mouse por el título) */
   const tl = (label, k) => CFG_TIP[k] ? `<span class="tlab" data-tip="${esc(CFG_TIP[k])}">${label}</span>` : label;
