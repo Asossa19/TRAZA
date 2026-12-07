@@ -1,6 +1,6 @@
 // TRAZA · datos de equipos para Arquitectura › Planta (IP y modelo bajo cada equipo). Editar aquí; «?» = por confirmar.
 // Por central: «scada» (PC del SCADA) y, por bloque (U1, U2, COM…), una o dos líneas por lugar: «plc» = PLC del bloque;
-// en las unidades, los lugares del dibujo (generador, turbina, rele, avr, hpu…); en los comunes, el código de sistema (SUB, SAX…).
+// en las unidades, los lugares del dibujo (generador, turbina, rele, avr, hpu…); en los comunes, el código de sistema (TRAFO, SSP…).
 export default {
   "_nota": "Datos de equipos para Arquitectura › Planta: por central, la PC del SCADA y, por bloque (U1, U2, COM…), una o dos líneas por lugar (plc = PLC del bloque; el resto son los lugares de la unidad o el código de sistema en los comunes). «?» = por confirmar. Fuente CHDJ: pantallas del SCADA, 03-12-2026.",
   "CHDJ": {
@@ -28,7 +28,7 @@ export default {
       },
       "COM": {
         "plc": ["GDS · PLC .11 · panel .10", "Q03+COM · PLC .14"],
-        "SUB": ["2 × 14,5 MVA · 69/13,8 kV", "salida a subestación Cubujuquí"]
+        "TRAFO": ["2 × 14,5 MVA · 69/13,8 kV", "salida a subestación Cubujuquí"]
       }
     }
   },
@@ -51,7 +51,7 @@ export default {
               "medidor": ["ION7650 · Kepware"], "cojde": ["vibración: CHPL_U1_VIB"], "transformador": ["monitor Coretec 4 ?"] },
       "U2": { "plc": ["S7 · topic CHPL_U2 · 189 tags", "IDAS 172.21.61.1 · SIDIR"], "avr": ["Basler DECS-200", "Kepware"],
               "medidor": ["ION7650 · Kepware"], "cojde": ["vibración: CHPL_U2_VIB"], "transformador": ["monitor Coretec 4 ?"] },
-      "COM": { "plc": ["S7 · topics CHPL_COMUN y CHPL_TOMA", "IDAS 172.21.61.1 · SIDIR"], "MED": ["ION7650 · Modbus"] },
+      "COM": { "plc": ["S7 · topics CHPL_COMUN y CHPL_TOMA", "IDAS 172.21.61.1 · SIDIR"], "MET": ["ION7650 · Modbus"] },
       "ENB": { "plc": ["S7 · toma, embalse, antecámara", "IDAS 172.21.61.1 · SIDIR"] }
     }
   },
@@ -60,7 +60,7 @@ export default {
     "bloques": {
       "U1": { "plc": ["S7 · topic CHLE_U1 · 172 tags", "HISTORIAN03 directo (+8 IDAS .71.1)"], "avr": ["Basler DECS-250", "Kepware"] },
       "U2": { "plc": ["S7 · topic CHLE_U2 · 163 tags", "HISTORIAN03 directo (+10 IDAS .71.1)"], "avr": ["Basler DECS-250", "Kepware"] },
-      "COM": { "plc": ["S7 · topic CHLE_COMUN · 36 tags", "HISTORIAN03 directo · SIDIR"], "MED": ["ION7650 · Modbus"], "SAX": ["reconectador · DNP3 (Kepware)"] },
+      "COM": { "plc": ["S7 · topic CHLE_COMUN · 36 tags", "HISTORIAN03 directo · SIDIR"], "MET": ["ION7650 · Modbus"], "SSP": ["reconectador · DNP3 (Kepware)"] },
       "ENB": { "plc": ["S7 · toma y limpieza de embalse", "HISTORIAN03 directo · SIDIR"] }
     }
   },
@@ -69,7 +69,7 @@ export default {
     "bloques": {
       "U1": { "plc": ["S7 · topic CHAZ_S2_U1 · 232 tags", "IDAS 172.21.82.11 · SIDIR"], "avr": ["Basler DECS-200", "Kepware"], "medidor": ["PM800 · Modbus"] },
       "U2": { "plc": ["S7 · topic CHAZ_S2_U2 · 226 tags", "IDAS 172.21.82.11 · SIDIR"], "avr": ["Basler DECS-200", "Kepware"], "medidor": ["PM800 · Modbus"] },
-      "COM": { "plc": ["S7 · topic CHAZ_S2_COMUN · 47 tags", "HISTORIAN03 directo · SIDIR"], "MED": ["ION7550 · Modbus"] }
+      "COM": { "plc": ["S7 · topic CHAZ_S2_COMUN · 47 tags", "HISTORIAN03 directo · SIDIR"], "MET": ["ION7550 · Modbus"] }
     }
   },
   "CHAZ1": {

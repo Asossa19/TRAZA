@@ -4480,8 +4480,10 @@ function dzSet(el, html) {
    - CENTRAL: no se agregan ni se borran centrales, ni se cambia su código.
    - UNIDAD: U1, U2, COM y ENB no se borran ni cambian de código; los demás sí, y se pueden agregar más. */
 const DZ_FIX = ['CENTRAL', 'UNIDAD', 'SISTEMA'];
-/* SISTEMA: los 14 sistemas básicos (sección 04) no se borran ni cambian de código; sí se limita en qué unidades aplican (2026-11-10) */
-const DZ_KEEP = { CENTRAL: null, UNIDAD: ['U1', 'U2', 'COM', 'ENB'], SISTEMA: ['COJ', 'OHR', 'OHL', 'REF', 'EXC', 'PRO', 'TUR', 'GEN', 'OBH', 'SUB', 'MED', 'SAX', 'OPE', 'OTR'] };
+/* SISTEMA: los sistemas básicos (sección 04) no se borran ni cambian de código; sí se limita en qué unidades aplican (2026-11-10).
+   07-12-2026 (reunión): COJ se divide en CEG/CGG/CET/CGT; OHR→HPU, OHL→LPU, PRO→PROT, SUB→ST, MED→MET, SAX→SSP, OPE→CONT;
+   nuevos TRAFO (transformador) y PLG (panel local generador). */
+const DZ_KEEP = { CENTRAL: null, UNIDAD: ['U1', 'U2', 'COM', 'ENB'], SISTEMA: ['CEG', 'CGG', 'CET', 'CGT', 'HPU', 'LPU', 'REF', 'EXC', 'PROT', 'TUR', 'GEN', 'OBH', 'ST', 'TRAFO', 'MET', 'SSP', 'PLG', 'CONT', 'OTR'] };
 const dzFixed = fid => DZ_FIX.includes(fid);
 const dzNorm = F => DZ_FIX.filter(x => DZ.F.has(x) || F.includes(x)).concat(F.filter(x => !dzFixed(x)));
 /* TEMPORAL (13-11-2026, pedido del Owner): códigos de UNIDAD y SISTEMA desbloqueados para Owner y admins.
@@ -5191,13 +5193,27 @@ function p3Right() {
 const P3AUTO = {
   UNIDAD: { 'Unidad 1': 'U1', 'Unidad 2': 'U2', 'Sitio 1 · Unidad 1': 'U1', 'Sitio 2 · Unidad 1': 'U1', 'Sitio 2 · Unidad 2': 'U2', 'Sitio 2 · Común y línea': 'COM',
     'Común y subestación': 'COM', 'Obra de toma y embalse': 'ENB', 'Punto de interconexión': 'PIN', 'Pruebas': 'PRU', 'Interno': 'INT' },
-  SISTEMA: { 'Cojinetes': 'COJ', 'Oleohidr. regulación': 'OHR', 'Oleohidr. lubricación': 'OHL', 'Refrigeración': 'REF', 'Excitación / AVR': 'EXC', 'Protecciones': 'PRO', 'Turbina': 'TUR',
-    'Generador': 'GEN', 'Obra hidráulica': 'OBH', 'Subestación / trafo': 'SUB', 'Medición eléctrica': 'MED', 'Servicios auxiliares': 'SAX', 'Operación (contadores)': 'OPE', 'Otros': 'OTR' }
+  SISTEMA: { 'Oleohidr. regulación': 'HPU', 'Oleohidr. lubricación': 'LPU', 'Refrigeración': 'REF', 'Excitación / AVR': 'EXC', 'Protecciones': 'PROT', 'Turbina': 'TUR',
+    'Generador': 'GEN', 'Obra hidráulica': 'OBH', 'Subestación / trafo': 'ST', 'Medición eléctrica': 'MET', 'Servicios auxiliares': 'SSP', 'Operación (contadores)': 'CONT', 'Otros': 'OTR' }
 };
+/* Sistema sugerido (07-12-2026), con las mismas reglas con que se reordenaron los tags ya clasificados:
+   - Cojinetes: el código del nombre (CEG, CGG, CET o CGT; CCG se toma como CGG); sin código no se sugiere.
+   - Transformador: TRAFO, TRAF, TRANSFORMADOR, TR1/TR2/TR-1/TR-2 o TSA-n en el nombre (no las celdas CTR1/CTR2); vale para
+     Subestación, Protecciones (salvo los relés: PROT, RELE_BLOQ, 86-TR, 7UT85, SR745), Obra hidráulica, Generador y Servicios auxiliares.
+   - Servicios auxiliares: PLG en el nombre → PLG (panel local generador); el resto → SSP. */
+const P3TRAFO = /(^|[_\- ])(TRAFO\d*|TRAF|TRANSFORMADOR|TR-?\d|TSA-?\d)(?=$|[_\- ])/, P3RELE = /PROT|RELE_BLOQ|86-TR|7UT85|SR745/;
+const P3TRAFO_DE = ['Subestación / trafo', 'Protecciones', 'Obra hidráulica', 'Generador', 'Servicios auxiliares'];
+function p3SisAuto(p) {
+  const s = p.t.sistema, n = String(p.t.TagName || '').toUpperCase();
+  if (s === 'Cojinetes') { const m = n.match(/(?:^|[^A-Z])(CEG|CGG|CCG|CET|CGT)(?![A-Z])/); return m ? (m[1] === 'CCG' ? 'CGG' : m[1]) : null; }
+  if (P3TRAFO_DE.includes(s) && P3TRAFO.test(n) && !/(^|_)CTR\d/.test(n) && !(s === 'Protecciones' && P3RELE.test(n))) return 'TRAFO';
+  if (s === 'Servicios auxiliares') return /PLG/.test(n) ? 'PLG' : 'SSP';
+  return P3AUTO.SISTEMA[s];
+}
 function p3AutoKey(p) {
   const tid = dzTid(), T = tid && DZ.T.get(tid), F = T ? T.fields || [] : [];
   if (!F.length) return null;
-  const src = { CENTRAL: () => p3Central(p), UNIDAD: () => P3AUTO.UNIDAD[p.t.area], SISTEMA: () => P3AUTO.SISTEMA[p.t.sistema] };
+  const src = { CENTRAL: () => p3Central(p), UNIDAD: () => P3AUTO.UNIDAD[p.t.area], SISTEMA: () => p3SisAuto(p) };
   const path = F.map(f => src[f] ? src[f]() : null);
   return path.every(c => c) && p3Valid(tid, path) ? tid + '|' + path.join('/') : null;
 }
