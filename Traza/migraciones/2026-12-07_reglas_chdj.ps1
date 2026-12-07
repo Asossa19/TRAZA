@@ -10,13 +10,17 @@
 #       eje de la vibración pegado: VIB_AX → VIB_AXX, RAD_X → RADX, RAD_Y → RADY.
 #   Carpeta (cojinetes, igual que en U1 CEG): CAUDAL_…_OK → LPU; JACKING_OIL_BOMBA_… → PLG; JACKING_OIL_PRUEBA → eliminar.
 #     La parte libre de los movidos conserva el código del cojinete (CHDJ_U2_LPU_CEG_CAUDAL_AX_GEN_OK).
-#   Mensajes (discretas): ALARM y TRIP → NORMAL/ACTIVADO; FAIL → NORMAL/FALLA; CAUDAL_…_OK → FALLA/NORMAL (0 falla, 1 correcto).
+#   Mensajes (discretas): ALARM y TRIP → NORMAL/ACTIVADO; FAIL → NORMAL/FALLA; todo _OK → FALLA/NORMAL (0 falla, 1 correcto).
+#     NORMAL/ACTIVADA es lo mismo que NORMAL/ACTIVADO: se escribe NORMAL/ACTIVADO (y ACTIVADA/NORMAL → ACTIVADO/NORMAL).
 #     Si hoy el 0 es el estado activo (p. ej. FALLA/NORMAL) se respeta la polaridad (ACTIVADO/NORMAL) y sale como dudoso;
 #     si son estados de otro tipo (ABIERTA/CERRADA…) no se tocan y salen como dudosos.
-#   Vibración (analógicas de cojinetes): VRMS (velocidad) mm/s 0–5; ARMS (aceleración) mm/s2 0–3; PEAK (aceleración) mm/s2 0–10.
+#   Vibración (analógicas de cojinetes): VRMS (velocidad) mm/s 0–5; ARMS (aceleración) mm/s2 0–3; PEAK (aceleración) mm/s2 0–10;
+#     banda muerta de tiempo 0.1 ms (quita el aviso «almacenamiento delta sin banda muerta»).
 #   Marca de tiempo del servidor (cfg.sts) = Yes en todos los tags.
 #   Descripción (cojinetes): en mayúsculas y sin abreviar (AX1, AX2, RH, TEMP, RAD); el código del cojinete al inicio
-#     es el de la carpeta; en las vibraciones radiales, AXIAL → RADIAL; FILTRO OBSTRUIDO → FILTRO OBSTRUIDO/COLMATADO.
+#     es el de la carpeta y va completo (CGG → COJINETE GUIA GENERADOR, CEG → COJINETE EMPUJE GENERADOR);
+#     en las vibraciones radiales, AXIAL → RADIAL; FILTRO OBSTRUIDO → FILTRO OBSTRUIDO/COLMATADO.
+#   Descripción (temperaturas, todo sistema): ALARMA ALTA → ALARMA, DISPARO ALTO → DISPARO (ya no hay bajos).
 # El estado no cambia (salvo un aprobado cuyo nombre cambie, que pasa a «rev», como en la página). Cada tag tocado recibe
 # una línea en su bitácora con el antes y el después de cada campo.
 #
@@ -73,7 +77,7 @@ $uid = [string]$yo['id']; if (-not $uid) { throw 'No se pudo leer el usuario (/a
 Write-Host "Usuario: $($yo['name']) ($uid)"
 $col = "p3_$Central"
 $crudo = [ordered]@{}; $docs = @{}
-foreach ($c in @('p3_valores', 'p3_estructuras', $col)) {
+foreach ($c in @('p3_valores', 'p3_estructuras', 'p3_estados', $col)) {
     $t = Llamar 'GET' "/api/col?path=$c"; $crudo[$c] = $t
     $docs[$c] = (Lista ($js.DeserializeObject($t))['docs'])
 }
@@ -109,6 +113,7 @@ function Donde($tpl, $path) { if ($tpl -eq '__del') { 'Eliminar' } else { ($path
 
 # ---- Reglas ----
 $cojinetes = @('CEG', 'CGG', 'CET', 'CGT')
+$cojNombre = @{ CEG = 'COJINETE EMPUJE GENERADOR'; CGG = 'COJINETE GUIA GENERADOR'; CET = 'COJINETE EMPUJE TURBINA'; CGT = 'COJINETE GUIA TURBINA' }
 $umbral = @('H', 'HH', 'L', 'LL')
 function Tokens([string]$s) { return , @($s.Split('_') | Where-Object { $_ }) }   # la coma evita que un solo token se vuelva texto
 function EsTemp($toks) { $toks -contains 'TEMP' -or $toks -contains 'TEMPERATURA' }
@@ -199,12 +204,12 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
     if (-not $del -and $tipoD) {
         $m = "$([string]$cfg['msg0'])/$([string]$cfg['msg1'])".ToUpperInvariant()
         $obj = $null; $inv = $null
-        if ($nk2 -contains 'CAUDAL' -and $nk2[-1] -eq 'OK') { $obj = @('FALLA', 'NORMAL'); $inv = $obj }
+        if ($nk2[-1] -eq 'OK') { $obj = @('FALLA', 'NORMAL'); $inv = $obj; if (@('OFF/ON', 'DESACTIVADO/ACTIVADO', 'DESACTIVADA/ACTIVADA', 'FALLA/NORMAL', 'NORMAL/FALLA', '/') -notcontains $m) { $dud += "_OK con mensajes ${m}: se ponen FALLA/NORMAL" } }
         elseif ($nk2 -contains 'FAIL') { $obj = @('NORMAL', 'FALLA'); $inv = @('FALLA', 'NORMAL') }
         elseif ($nk2 -contains 'ALARM' -or $nk2 -contains 'TRIP') { $obj = @('NORMAL', 'ACTIVADO'); $inv = @('ACTIVADO', 'NORMAL') }
         if ($obj) {
             $nuevo = $null
-            if ($nk2 -contains 'CAUDAL' -and $nk2[-1] -eq 'OK') { $nuevo = $obj }
+            if ($nk2[-1] -eq 'OK') { $nuevo = $obj }
             elseif ($normal0 -contains $m) { $nuevo = $obj }
             elseif ($activo0 -contains $m) { $nuevo = $inv; $dud += "mensajes ${m}: el 0 es el estado activo; se deja $($inv -join '/')" }
             else { $dud += "mensajes ${m} no son de alarma/falla: no se tocan" }
@@ -212,6 +217,10 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
                 $nCfg['msg0'] = $nuevo[0]; $nCfg['msg1'] = $nuevo[1]; $reglas += "mensajes $($nuevo -join '/')"
             }
         }
+        # NORMAL/ACTIVADA = NORMAL/ACTIVADO (decisión 07-12-2026): se escribe en masculino
+        $m2 = "$([string]$nCfg['msg0'])/$([string]$nCfg['msg1'])".ToUpperInvariant()
+        if ($m2 -eq 'NORMAL/ACTIVADA') { $nCfg['msg0'] = 'NORMAL'; $nCfg['msg1'] = 'ACTIVADO'; $reglas += 'mensajes NORMAL/ACTIVADO' }
+        elseif ($m2 -eq 'ACTIVADA/NORMAL') { $nCfg['msg0'] = 'ACTIVADO'; $nCfg['msg1'] = 'NORMAL'; $reglas += 'mensajes ACTIVADO/NORMAL' }
     }
     # vibración
     if (-not $del -and $p.coj -and -not $tipoD -and $nk2 -contains 'VIB' -and $nk2[-1] -in 'VRMS', 'ARMS', 'PEAK') {
@@ -219,10 +228,11 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
         $antes = "$([string]$cfg['unit']) $([string]$cfg['minEU'])–$([string]$cfg['maxEU'])"
         $nCfg['unit'] = $r[0]; $nCfg['minEU'] = '0'; $nCfg['maxEU'] = $r[1]; $nCfg['minRaw'] = '0'; $nCfg['maxRaw'] = $r[1]
         if ($antes -ne "$($r[0]) 0–$($r[1])") { $reglas += "rango $($r[0]) 0–$($r[1])" }
+        if ([string]$cfg['tdb'] -ne '0.1') { $nCfg['tdb'] = '0.1'; $reglas += 'banda muerta de tiempo 0.1 ms' }
     }
     # marca de tiempo del servidor
     if (-not $del -and $cfg.Count -and [string]$cfg['sts'] -ne 'Yes') { $nCfg['sts'] = 'Yes' }
-    foreach ($k in @('msg0', 'msg1', 'unit', 'minEU', 'maxEU', 'minRaw', 'maxRaw', 'sts')) {
+    foreach ($k in @('msg0', 'msg1', 'unit', 'minEU', 'maxEU', 'minRaw', 'maxRaw', 'tdb', 'sts')) {
         $a = [string]$cfg[$k]; $b = [string]$nCfg[$k]
         if ($a -ne $b -and -not ($null -eq $cfg[$k] -and $null -eq $nCfg[$k])) { $ch["cfg.$k"] = @($a, $b) }
     }
@@ -236,9 +246,14 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
         $s = [regex]::Replace($s, '\bRAD\b', 'RADIAL')
         if ($nk2 -contains 'RADX' -or $nk2 -contains 'RADY') { $s = [regex]::Replace($s, '\bAXIAL\b', 'RADIAL') }
         $s = [regex]::Replace($s, 'FILTRO OBSTRUIDO(?!/)', 'FILTRO OBSTRUIDO/COLMATADO')
+        $cod = [string]$p.nPath[2]; if ($s.StartsWith("$cod ")) { $s = $cojNombre[$cod] + $s.Substring($cod.Length) }
         $nDesc = $s
-        if ($nDesc -ne $desc) { $reglas += 'descripción' }
     }
+    # descripción de temperaturas (todo sistema): ya no hay bajos, el umbral no lleva ALTA/ALTO
+    if (-not $del -and (EsTemp $nk2) -and ($nk2 -contains 'ALARM' -or $nk2 -contains 'TRIP')) {
+        $nDesc = [regex]::Replace([regex]::Replace($nDesc, '\bALARMA ALTA\b', 'ALARMA'), '\bDISPARO ALTO\b', 'DISPARO')
+    }
+    if ($nDesc -ne $desc) { $reglas += 'descripción' }
     # bitácora y documento
     $st = if ($x['state']) { [string]$x['state'] } else { 'pend' }
     $nst = if ($del) { 'del' } elseif ($st -eq 'apr' -and $nNombre -ne $nombre) { 'rev' } else { $st }
@@ -282,6 +297,17 @@ $filas | ForEach-Object { foreach ($r in ($_.reglas -split ' · ' | Where-Object
 Write-Host ('  {0,-34} {1,5}' -f 'marca de tiempo del servidor', @($filas | Where-Object sts).Count)
 Write-Host ("Nombres repetidos: {0}. Dudosos: {1}." -f $dup.Count, @($filas | Where-Object dudoso).Count)
 Write-Host "Informe: $csv"
+# Catálogo de estados (7.1, igual para todas las centrales): NORMAL/ACTIVADA pasa a NORMAL/ACTIVADO y ACTIVADA/NORMAL a ACTIVADO/NORMAL.
+function CatId([string]$s) { -join ($s.ToCharArray() | ForEach-Object { if ($_ -match '[A-Za-z0-9]') { $_ } else { '~' + ([int]$_).ToString('x') + '.' } }) }
+$estados = @{}; foreach ($d in $docs['p3_estados']) { $estados["$($d['data']['m0'])/$($d['data']['m1'])"] = $d }
+$catalogo = @()
+foreach ($par in @(@('NORMAL', 'ACTIVADA', 'NORMAL', 'ACTIVADO'), @('ACTIVADA', 'NORMAL', 'ACTIVADO', 'NORMAL'))) {
+    $viejo = $estados["$($par[0])/$($par[1])"]; if (-not $viejo) { continue }
+    $nuevoId = 'E_' + (CatId "$($par[2])__$($par[3])")
+    $b = Copia $viejo['data']; $b['m0'] = $par[2]; $b['m1'] = $par[3]; $b['at'] = $ahora; $b['by'] = $uid
+    $catalogo += , @{ viejo = [string]$viejo['id']; existe = $estados.ContainsKey("$($par[2])/$($par[3])"); id = $nuevoId; data = $b; txt = "$($par[0])/$($par[1]) → $($par[2])/$($par[3])" }
+}
+Write-Host ("Catálogo de estados: {0}" -f $(if ($catalogo.Count) { ($catalogo | ForEach-Object { $_.txt }) -join '; ' } else { 'sin cambios' }))
 if (-not $Aplicar) { Write-Host 'Simulación: no se escribió nada.'; return }
 if ($dup.Count) { throw 'Hay nombres repetidos: no se aplica. Revise el informe.' }
 
@@ -296,3 +322,8 @@ foreach ($c in $cambios) {
     if ($i % 200 -eq 0) { Write-Host "  $i de $($cambios.Count)…" }
 }
 Write-Host "Listo: $i tags actualizados."
+foreach ($e in $catalogo) {
+    if (-not $e.existe) { Guardar 'p3_estados' $e.id $e.data }
+    [void](Llamar 'DELETE' (Ruta 'p3_estados' $e.viejo))
+    Write-Host "Catálogo: $($e.txt)"
+}

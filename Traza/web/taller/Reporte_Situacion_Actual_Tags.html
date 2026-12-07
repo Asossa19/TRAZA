@@ -5349,9 +5349,9 @@ const catUnits = () => [...DZ.U.entries()].map(([id, u]) => ({ id, ...u })).sort
 const catPair = (m0, m1) => catPairs().find(e => e.m0 === m0 && e.m1 === m1) || null;
 const catHasUnit = u => catUnits().some(x => x.u === u);
 const catOn = k => !!DZ.ready[k] && DZ[k].size > 0;   // catálogo leído y con datos: la ficha usa listas
-const CAT_SEED_E = [['NORMAL', 'FALLA'], ['NORMAL', 'ALARMA'], ['NORMAL', 'ACTIVADA'], ['DESACTIVADO', 'ACTIVADO'], ['DESACTIVADA', 'ACTIVADA'], ['OFF', 'ON'],
+const CAT_SEED_E = [['NORMAL', 'FALLA'], ['NORMAL', 'ALARMA'], ['NORMAL', 'ACTIVADO'], ['DESACTIVADO', 'ACTIVADO'], ['DESACTIVADA', 'ACTIVADA'], ['OFF', 'ON'],
   ['APAGADO', 'ENCENDIDO'], ['APAGADA', 'ENCENDIDA'], ['ABIERTO', 'CERRADO'], ['ABIERTA', 'CERRADA'], ['CERRADO', 'ABIERTO'], ['CERRADA', 'ABIERTA'],
-  ['DETENIDO', 'MARCHA'], ['LOCAL', 'REMOTO'], ['AUTO', 'MANUAL'], ['ABIERTO', 'ATERRIZADO'], ['FALLA', 'NORMAL', 1], ['ACTIVADA', 'NORMAL', 1], ['ACTIVADA', 'DESACTIVADA', 1]];
+  ['DETENIDO', 'MARCHA'], ['LOCAL', 'REMOTO'], ['AUTO', 'MANUAL'], ['ABIERTO', 'ATERRIZADO'], ['FALLA', 'NORMAL', 1], ['ACTIVADO', 'NORMAL', 1], ['ACTIVADA', 'DESACTIVADA', 1]];   /* NORMAL/ACTIVADA = NORMAL/ACTIVADO (07-12-2026) */
 const CAT_SEED_U = [['°C', 'Grados Celsius'], ['V', 'Voltios'], ['kV', 'Kilovoltios'], ['A', 'Amperios'], ['kW', 'Kilovatios'], ['MW', 'Megavatios'],
   ['kVAR', 'Kilovoltamperios reactivos'], ['MVAR', 'Megavoltamperios reactivos'], ['kVA', 'Kilovoltamperios'], ['MVA', 'Megavoltamperios'],
   ['kWh', 'Kilovatios hora'], ['kVARh', 'Kilovoltamperios reactivos hora'], ['kVAh', 'Kilovoltamperios hora'], ['Hz', 'Hercios'], ['%', 'Porcentaje'],
