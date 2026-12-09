@@ -710,3 +710,20 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 
 **Desde ahora** `POST /cp/api/pruebas` exige motivo en las pruebas fuera de ronda y rechaza una prueba real cuyo tag no cae en ninguna ronda ese día. El portal de la Estación (`TrazaEstacion\Portal`, 5082) todavía no corre en producción.
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `e5edd19` y arrancar con la tarea. Las columnas nuevas tienen valor por defecto y no estorban al código anterior; si hiciera falta, restaurar el `.bak` de arriba.
+
+## Publicación · Gestor CP fase 4 (informes PDF y tablero) · 09-12-2026, 12:14 (pedido del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Se unió `presion` en `portal` (`38acb78`, fase 4, y `cdd76c2`, diseño de la Estación) → `4319aa1`. La página del Taller sigue siendo la de `e5edd19` (`71b0602…` en la rama y en `publicar`). Antes se probó en el 5070 sobre `GestorCP_prueba` el PDF del transmisor, el del presostato y el de la ronda 17, y en el 5082 el puente de la Estación |
+| 1 | Respaldo nativo con `CHECKSUM` y `RESTORE VERIFYONLY`: `MSSQL\Backup\GestorCP_antes_fase4_publicacion_20261209_1214.bak` (GestorCP v3, 0 pruebas) |
+| 2 | `detener.ps1 -Que traza` (PID 26820), `publicar.ps1` y `Start-ScheduledTask '\TRAZA\TRAZA · Portal 5080'` → **TRAZA PID 13016**. Estuvo fuera de servicio 17 s. **El esquema no cambia** (sigue en v3) |
+| 3 | Verificación: responden 200 `/`, `/cp/` (`app.js?v=5`), `/cp/informe_cp.js`, `/cp/api/yo`, `/cp/api/tablero` (trae las listas nuevas), `/cp/api/rondas`, `/api/v1/rondas` y `/ct/api/rondas`. Una prueba inexistente en `/cp/api/pruebas/{id}/informe.pdf` responde 404. Todavía no hay rondas ni pruebas de presión en producción: el primer PDF real saldrá con la primera prueba. Usa el mismo motor que los informes de Gestor CT |
+
+**Desde ahora:**
+- Gestor CP ofrece «Ver informe» y «Descargar PDF» en cada prueba y en cada ronda.
+- El informe general de la ronda incluye solo las pruebas aprobadas.
+- El tablero muestra las pruebas por aprobar, los vencimientos de patrones y lo que no cumplió.
+- El portal de la Estación (5082) todavía no corre en producción.
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `9a03bb5` y arrancar con la tarea. No hay cambios de base.
