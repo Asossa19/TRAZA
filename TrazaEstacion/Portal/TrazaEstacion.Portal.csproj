@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- TRAZA Estación · portal (fase 3 del plan de verificación de presión, 2026-12-07).
+       Una sola página para el técnico: lo común (ingreso, rondas, tags, ficha con fotos, bandeja de envío con huella SHA-256,
+       Mis pruebas, etiquetas y equipos) y un banco por magnitud. Cada instrumento lo maneja su agente, en otro proceso.
+       Por ahora: banco Presión (agente del Fluke 754, http://127.0.0.1:5091). La Estación de temperatura (5081) sigue aparte. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TrazaEstacion.Portal</RootNamespace>
+    <AssemblyName>TrazaEstacion.Portal</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Etiquetas Brady M511: el mismo código que la Estación de temperatura (cola de Windows, vista previa en PNG). -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
+    <Compile Include="..\..\GestorCT\Estacion\Etiquetas.cs" Link="Comun\Etiquetas.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Remove="datos\**" />
+    <None Remove="datos\**" />
+  </ItemGroup>
+
+</Project>

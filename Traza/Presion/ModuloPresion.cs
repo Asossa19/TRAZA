@@ -593,6 +593,8 @@ public static class ModuloPresion
         public List<PuntoEnvio> Puntos { get; set; } = new();
         public PresostatoEnvio? Presostato { get; set; }
         public string? Notas { get; set; }
+        /* Fuera de ronda (fase 3): el técnico prueba un tag que no está en una ronda de ese día; el motivo es obligatorio. */
+        public bool FueraRonda { get; set; } public string? MotivoFueraRonda { get; set; }
     }
     public sealed class PuntoEnvio { public int N { get; set; } public string? Sentido { get; set; } public double? NominalPct { get; set; } public double? Presion { get; set; } public double? Salida { get; set; } }
     public sealed class PresostatoEnvio { public double? Disparo { get; set; } public double? Reposicion { get; set; } }
@@ -733,7 +735,7 @@ public static class ModuloPresion
         public void PorDefecto(long id) => X("UPDATE plantillas SET por_defecto = CASE WHEN id=@id THEN 1 ELSE 0 END, activo = CASE WHEN id=@id THEN 1 ELSE activo END", new { id });
 
         /* ---- Pruebas ---- */
-        public const string SqlPruebas = @"SELECT p.id, p.tipo, p.fase, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, rd.nombre AS ronda_nombre, p.ronda_auto, p.tecnico, ut.nombre AS tecnico_nombre, p.estacion,
+        public const string SqlPruebas = @"SELECT p.id, p.tipo, p.fase, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, rd.nombre AS ronda_nombre, p.ronda_auto, p.fuera_ronda, p.motivo_fuera_ronda, p.tecnico, ut.nombre AS tecnico_nombre, p.estacion,
               p.version_estacion, p.inicio, p.fin, p.simulada, p.resultado, p.error_max_pct, p.histeresis_max_pct, p.n_puntos, p.hash, p.bytes, p.recibida, p.estado,
               p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie
             FROM pruebas p LEFT JOIN usuarios ut ON ut.cuenta=p.tecnico LEFT JOIN usuarios ur ON ur.cuenta=p.revisor LEFT JOIN sensores s ON s.id=p.sensor_id
@@ -765,16 +767,32 @@ public static class ModuloPresion
                 tag = Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = p.Tid }).FirstOrDefault();
                 if (tag == null) return ("El tag de la prueba no existe.", 400, false);
             }
-            // Ronda: la que eligió el técnico (debe existir y ser de la central del tag) o, si no eligió, la del calendario para ese día.
+            // Ronda: la que eligió el técnico (debe existir, ser de la central del tag e incluirlo) o, si no eligió, la del calendario para ese día.
+            // Regla «fuera de ronda» (fase 3): si el tag no cae en ninguna ronda ese día, la prueba real se acepta solo con motivo.
             long? ronda; long rondaAuto;
-            if (p.RondaId is long rid)
+            var motivoFuera = T(p.MotivoFueraRonda, 1000);
+            if (p.FueraRonda)
+            {
+                if (p.RondaId != null) return ("Una prueba no puede tener ronda y estar fuera de ronda a la vez.", 400, false);
+                if ((motivoFuera ?? "").Length < 3) return ("Indique el motivo de la prueba fuera de ronda.", 400, false);
+                ronda = null; rondaAuto = 0;
+            }
+            else if (p.RondaId is long rid)
             {
                 var r = Q("SELECT id, central FROM rondas WHERE id=@rid", new { rid }).FirstOrDefault();
                 if (r == null) return ("La ronda de la prueba no existe en el calendario.", 400, false);
                 if (tag != null && !Equals(r["central"], tag["central"])) return ("La ronda de la prueba es de otra central.", 400, false);
+                if (tag != null && Q1<long>($"SELECT COUNT(*) FROM rondas r WHERE r.id=@rid AND {RondaIncluyeTag}", new { rid, t = tag["tid"] }) == 0)
+                    return ("El tag no forma parte de esa ronda (otra unidad, o no está en la lista de la ronda puntual).", 400, false);
                 ronda = rid; rondaAuto = 0;
             }
-            else { ronda = RondaPara((string?)tag?["central"], (string?)tag?["tid"], inicio); rondaAuto = 1; }
+            else
+            {
+                ronda = RondaPara((string?)tag?["central"], (string?)tag?["tid"], inicio); rondaAuto = 1;
+                if (ronda == null && tag != null && !p.Simulada)
+                    return ("El tag no está en ninguna ronda para el día de la prueba: envíela como «fuera de ronda», con el motivo.", 400, false);
+            }
+            if (!p.FueraRonda) motivoFuera = null;
             if (p.Puntos.Count > 200) return ("Demasiados puntos (máx. 200).", 400, false);
             if (p.Puntos.Select(x => x.N).Distinct().Count() != p.Puntos.Count) return ("Hay puntos con el mismo número.", 400, false);
             if (p.Puntos.Any(x => !Fin(x.NominalPct, x.Presion, x.Salida))) return ("Hay un valor no válido (NaN o infinito) en los puntos.", 400, false);
@@ -814,10 +832,11 @@ public static class ModuloPresion
             lock (wlock)
             {
                 using var c = Open(); using var tx = c.BeginTransaction();
-                c.Execute(@"INSERT INTO pruebas (id, tipo, fase, sensor_id, tid, tag_nombre, central, ronda_id, ronda_auto, tecnico, estacion, version_estacion, inicio, fin, simulada,
+                c.Execute(@"INSERT INTO pruebas (id, tipo, fase, sensor_id, tid, tag_nombre, central, ronda_id, ronda_auto, fuera_ronda, motivo_fuera_ronda, tecnico, estacion, version_estacion, inicio, fin, simulada,
                     equipo_json, config_json, sensor_json, ficha_json, patrones_json, resultado_754_json, resultado, error_max_pct, histeresis_max_pct, n_puntos, hash, bytes, recibida, estado, notas)
-                    VALUES (@id,@tipo,@fase,@sid,@tid,@tag,@cen,@ronda,@rauto,@tec,@est,@ver,@ini,@fin,@sim,@eq,@cf,@sj,@fj,@pj,@r7,@res,@em,@hm,@np,@h,@b,@t,@estado,@notas)",
+                    VALUES (@id,@tipo,@fase,@sid,@tid,@tag,@cen,@ronda,@rauto,@fr,@mfr,@tec,@est,@ver,@ini,@fin,@sim,@eq,@cf,@sj,@fj,@pj,@r7,@res,@em,@hm,@np,@h,@b,@t,@estado,@notas)",
                     new { id = p.Id, tipo = p.Tipo, fase = p.Fase, sid = p.SensorId, tid = tag?["tid"], tag = tag?["tag"], cen = tag?["central"], ronda, rauto = rondaAuto,
+                        fr = p.FueraRonda ? 1 : 0, mfr = motivoFuera,
                         tec = u.Cuenta, est = T(p.Estacion, 200), ver = T(p.VersionEstacion, 40), ini = inicio, fin = Utc(p.Fin), sim = p.Simulada ? 1 : 0,
                         eq = p.Equipo?.GetRawText(), cf = p.Config?.GetRawText(), sj = sensorJson, fj = fichaJson, pj = patronesJson, r7 = p.Resultado754?.GetRawText(),
                         res = calc.Resultado, em = Finito(calc.ErrorMaxPct), hm = Finito(calc.HisteresisMaxPct), np = calc.Puntos.Count == 0 ? (int?)null : calc.Puntos.Count,

@@ -48,6 +48,12 @@ Cuerpo de una prueba:
 - Ronda de la prueba:
   - Si llega `ronda_id`, debe existir en el calendario y ser de la central del tag (si no, 400). Queda fija (`ronda_auto = 0`).
   - Si no llega, el servidor elige la ronda de la central (y unidad) cuyas fechas contienen el día de la prueba; una puntual, solo para sus tags (`ronda_auto = 1`). Si el calendario cambia, se vuelve a calcular.
+  - Una ronda explícita además debe incluir el tag (central, unidad o lista puntual); si no, 400.
+- **Fuera de ronda** (esquema v3, 07-12-2026; columnas `fuera_ronda` y `motivo_fuera_ronda`):
+  - `fuera_ronda: true` exige `motivo_fuera_ronda` (3 caracteres o más) y no admite `ronda_id` (400).
+  - La prueba queda sin ronda (`ronda = NULL`, `ronda_auto = 0`) y no se reasigna al cambiar el calendario.
+  - Una prueba real sin ronda ni `fuera_ronda` cuyo tag no cae en ninguna ronda ese día se rechaza (400): la Estación debe enviarla como fuera de ronda, con el motivo. Las simuladas no tienen esta exigencia.
+  - El detalle de la prueba muestra «Fuera de ronda: motivo».
 
 ## Rondas (fase 1b, 06-12-2026)
 - El calendario vive en TRAZA (`gestion.ronda`). Se crea, edita y cierra en el área **Calendario de rondas** del portal (`/api/rondas`, solo administradores) o desde Verificaciones de temperatura. Otras aplicaciones lo leen en `GET /api/v1/rondas`.
@@ -64,5 +70,6 @@ Alcance de una ronda en presión: transmisores en bar y presostatos confirmados,
 
 ## Pendiente
 - Respaldo automático de la base GestorCP (CT usa `Traspaso`; aquí falta).
-- Regla «fuera de ronda» (motivo obligatorio) en la Estación.
+- Recibir avisos de descarte de la Estación (como `/api/descartes` en /ct).
 - Informe PDF de la prueba.
+- Publicar el esquema v3 en producción (5080) antes de usar la Estación contra producción.

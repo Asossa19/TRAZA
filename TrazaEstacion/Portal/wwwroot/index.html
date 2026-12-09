@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRAZA Estación</title>
+<link rel="stylesheet" href="estilos.css?v=2">
+</head>
+<body>
+<header class="barra">
+  <div class="marca">
+    <span class="logo">TE</span>
+    <div>
+      <h1>TRAZA Estación</h1>
+      <div class="sub" id="equipoPc">Coopelesca · Generación</div>
+    </div>
+  </div>
+  <nav class="menu" id="menu" aria-label="Secciones">
+    <a href="#/">Inicio</a>
+    <a href="#/banco">Banco Presión <span class="cuenta" id="nTrabajos" hidden></span></a>
+    <a href="#/pruebas">Mis pruebas <span class="cuenta alerta" id="nSinEnviar" hidden></span></a>
+    <a href="#/tags">Tags</a>
+    <a href="#/equipos">Equipos <span class="punto" id="punto754" title="Agente del 754"></span></a>
+  </nav>
+  <div class="yo" id="yo"></div>
+</header>
+<div class="franja-dev" id="franjaDev" hidden>Modo desarrollo: TRAZA de pruebas</div>
+<main id="vista" aria-live="polite"><div class="vacio">Cargando…</div></main>
+<dialog class="modal" id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="app.js?v=2"></script>
+</body>
+</html>
