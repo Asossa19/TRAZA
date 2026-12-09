@@ -561,6 +561,7 @@ table.dt td.ad{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);white
 /* Panel lateral de ficha */
 .drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:150;opacity:0;pointer-events:none;transition:opacity .2s}
 .drawer{position:fixed;top:50%;left:50%;width:min(760px,calc(100% - 32px));max-height:calc(100vh - 48px);background:var(--paper);z-index:160;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.35);transform:translate(-50%,-50%);opacity:0;pointer-events:none;visibility:hidden;display:flex;flex-direction:column;overflow:hidden}
+.drawer.dwide{width:min(1180px,calc(100% - 32px))}
 .drawer.open{opacity:1;pointer-events:auto;visibility:visible;animation:drwIn .14s ease-out}@keyframes drwIn{from{transform:translate(-50%,-48%)}}.drawer-bg.open{opacity:1;pointer-events:auto}
 html:has(.drawer.open){overflow:hidden}
 .drawer .dh{padding:18px 20px 14px;border-bottom:3px solid var(--brand);display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
@@ -1391,20 +1392,27 @@ html.dzm-open{overflow:hidden}
 #p3-rtree li.p3-gb.g0.g9::before{border-radius:2px}
 #p3-rtree li.gc0{--gc:#2F7FD8}#p3-rtree li.gc1{--gc:#D9487A}#p3-rtree li.gc2{--gc:#9B5BD4}#p3-rtree li.gc3{--gc:#1E9E8A}
 .gchip{display:inline-grid;place-items:center;min-width:14px;height:14px;padding:0 4px;border-radius:7px;background:var(--ink-3,#6b7280);color:#fff;font:700 9.5px var(--font)}
-.dc-grp table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
-.dc-grp td,.dc-grp th{padding:4px 6px;border-bottom:1px solid var(--line,#e3e6ea);text-align:left;vertical-align:top}
-.dc-grp th{font-weight:600;color:var(--ink-3)}
+/* tabla del grupo (09-12-2026): todas las características de cada tag, editables; desplazamiento horizontal con la primera columna fija */
+.dc-grp .gwrap{overflow-x:auto;margin:6px 0;border:1px solid var(--line,#e3e6ea);border-radius:8px}
+.dc-grp table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
+.dc-grp td,.dc-grp th{padding:4px 6px;border-bottom:1px solid var(--line,#e3e6ea);text-align:left;vertical-align:top;white-space:nowrap}
+.dc-grp th{font-weight:600;color:var(--ink-3);position:sticky;top:0;background:var(--paper)}
+.dc-grp th:first-child,.dc-grp td.gtag{position:sticky;left:0;z-index:1;background:var(--paper);border-right:1px solid var(--line,#e3e6ea);min-width:170px;max-width:210px;white-space:normal}
 .dc-grp code{font:600 11px var(--mono);overflow-wrap:anywhere}
-.dc-grp .chg{color:var(--s-con-ink,#9a5b00);font-weight:600}
-.dc-grp .same{color:var(--ink-3)}
-.dc-grp td .gend{display:inline-block;width:auto;min-width:0;max-width:130px;padding:1px 5px;margin:0;font:600 11px var(--mono);text-transform:uppercase}
-.dc-grp td .bad,.dc-grp td .muted{display:block;font-weight:400;font-size:11.5px}
+.dc-grp td .gin{display:inline-block;width:auto;min-width:64px;max-width:none;padding:2px 5px;margin:0;font:400 12px var(--font)}
+.dc-grp td .gin.gsuf{font:600 11px var(--mono);text-transform:uppercase;width:230px}
+.dc-grp td select.gin{max-width:260px}
+.dc-grp td[data-gc="suf"] code{white-space:nowrap}
+.dc-grp td.chg .gin{border-color:var(--s-con-ink,#c98a1a);box-shadow:0 0 0 1px var(--s-con-ink,#c98a1a) inset}
+.dc-grp td.gbad .gin{border-color:#d33;box-shadow:0 0 0 1px #d33 inset}
+.dc-grp td.gna{color:var(--ink-3);text-align:center}
+.dc-grp tr.gme td{opacity:.8}
+.dc-grp .gw:empty{display:none}
+.dc-grp td .bad,.dc-grp td .muted{display:block;font-weight:400;font-size:11.5px;white-space:normal}
+.dc-grp .gtools{margin:6px 0 0;font-size:12.5px}
 .dc-grp .gmv{margin:6px 0;line-height:1.9}
-.dc-grp .gmv>.chg{font-size:inherit}
+.dc-grp .gmv>.chg{font-size:inherit;color:var(--s-con-ink,#9a5b00);font-weight:600}
 .dc-grp .gmv .btn{margin:2px 4px 2px 0}
-.dc-grp td[data-gc="t"]{white-space:nowrap}
-.dc-grp td[data-gc="i"]{min-width:150px}
-.dc-grp td[data-gc="i"] code{overflow-wrap:normal;word-break:normal}
 #p3-rtree .p3-t .nw::before{content:"\2192  ";color:var(--ink-3);font-weight:400}
 .p3-pfx{font:600 11px var(--mono);color:var(--ink-3);white-space:nowrap}
 .p3-mv{font-size:11.5px;padding:1px 8px;flex:none}
@@ -4076,16 +4084,16 @@ function openDecision(C, p) {
     const k = dq.tpl + '|' + (dq.path || []).join('/'); if (!M.has(k)) M.set(k, { k, w: p3Where(dq), n: 0, med: false }); const o = M.get(k); o.n++; if (q === GR.med) o.med = true; }); return [...M.values()]; })();
   const grpCnt = f => f.med ? 'la medida' + (f.n > 1 ? ` y ${f.n - 1} señal${f.n > 2 ? 'es' : ''}` : '') : `${f.n} señal${f.n > 1 ? 'es' : ''}`;
   const grpMv = grpFold.length > 1 ? `<div class="gmv"><span class="chg">El grupo está repartido en ${grpFold.length} carpetas</span> y debe ir en un mismo sistema.${!ro && C.mode === 'edit' ? ` Llevar todo el grupo a:<br>${grpFold.map(f => `<button class="btn sm" type="button" data-gmv="${esc(f.k)}">${esc(f.w)} <small class="muted">· hoy ${grpCnt(f)}</small></button>`).join(' ')} <button class="lnk" type="button" data-gmv="">Otra carpeta…</button>` : ''}</div>` : '';
-  const grpHTML = !GR ? '' : GM ? `<div class="dsec dc-grp"><h4 class="dec-final-h dsec-h">Señales del grupo <span class="muted">· ${GR.ev.length} · misma carpeta y parte libre + _ALARM / _TRIP / _FAIL</span></h4>
+  const grpHTML = !GR ? '' : GM ? `<div class="dsec dc-grp"><h4 class="dec-final-h dsec-h">Tags del grupo <span class="muted">· medida y ${GR.ev.length} señal${GR.ev.length === 1 ? '' : 'es'} · todas sus características, editables</span></h4>
         ${grpMv}<div id="dc-grpt"></div>
-        <label class="ropt"><input type="checkbox" id="dc-grpok" ${ro ? 'disabled' : ''}> <span id="dc-grpl">Al guardar, aplicar a las señales que cambian</span></label></div>`
+        <label class="ropt"><input type="checkbox" id="dc-grpok" ${ro ? 'disabled' : ''}> <span id="dc-grpl">Sin cambios en la tabla del grupo</span></label></div>`
     /* en una señal (09-12-2026): la misma tabla del grupo, para configurar las demás señales sin ir a la medida;
        la propuesta sale de lo guardado en la medida y esta señal se cambia con su propia ficha */
     : (() => { const e = GR.ev.find(y => y.p === p), mdd = p3Doc(GR.med), mnn = p3NameOf(mdd);
-      return `<div class="dsec dc-grp"><h4 class="dec-final-h dsec-h">Señales del grupo <span class="muted">· ${GR.ev.length} · misma carpeta y parte libre de la medida + _ALARM / _TRIP / _FAIL</span></h4><p style="margin:4px 0">Esta ficha es la ${esc(P3EV_LAB[e ? e.lvl : 'H']).toLowerCase()} de la medida <code data-tip="Nombre actual en Historian">${esc(GR.med.old)}</code>${mnn && mnn !== GR.med.old ? ` <span class="muted">→ propuesto</span> <code>${esc(mnn)}</code>` : ''} <span class="muted">(${esc(p3Where(mdd))})</span>.
+      return `<div class="dsec dc-grp"><h4 class="dec-final-h dsec-h">Tags del grupo <span class="muted">· medida y ${GR.ev.length} señal${GR.ev.length === 1 ? '' : 'es'} · todas sus características, editables</span></h4><p style="margin:4px 0">Esta ficha es la ${esc(P3EV_LAB[e ? e.lvl : 'H']).toLowerCase()} de la medida <code data-tip="Nombre actual en Historian">${esc(GR.med.old)}</code>${mnn && mnn !== GR.med.old ? ` <span class="muted">→ propuesto</span> <code>${esc(mnn)}</code>` : ''} <span class="muted">(${esc(p3Where(mdd))})</span>.
         <button class="lnk" type="button" id="dc-grpmed">Abrir la medida</button></p>
         ${grpMv}<div id="dc-grpt"></div>
-        <label class="ropt"><input type="checkbox" id="dc-grpok" ${ro ? 'disabled' : ''}> <span id="dc-grpl">Al guardar, aplicar a las otras señales que cambian</span></label></div>`; })();
+        <label class="ropt"><input type="checkbox" id="dc-grpok" ${ro ? 'disabled' : ''}> <span id="dc-grpl">Sin cambios en la tabla del grupo</span></label></div>`; })();
   /* Avisos flotantes: los problemas del tag, siempre a la vista; se ponen en verde al resolverse */
   const fdFloat = `<div class="fd-float" role="status" aria-label="Avisos del tag">${FD.length ? FD.map(x => `<button type="button" class="fdc" data-fdc="${x.k}" aria-expanded="false" data-tip="${esc('<b>' + x.title + '</b><br>' + x.help)}"><i aria-hidden="true"></i>${esc(x.title)}</button>`).join('') : '<span class="fdc done"><i aria-hidden="true"></i>Sin observaciones</span>'}</div>`
     /* detalle de cada aviso (con su confirmación, si la tiene): se abre al tocar el aviso */
@@ -4174,38 +4182,99 @@ function openDecision(C, p) {
     openDecision(C, p);
   }));
   const grpTaken = x => (C3.nameIdx.get(x.name) || []).find(q => q !== p && !GR.ev.some(e => e.p === q)) || null;
-  /* terminaciones escritas en la tabla del grupo (p. ej. _ALARM_H): cambian el nombre de cada señal, todas desde la medida */
   const grpEnd = new Map();
-  /* en la medida, la propuesta sigue lo que se escribe en la ficha; en una señal, lo guardado en la medida */
+  /* propuesta de la regla del grupo: en la medida sigue lo que se escribe en la ficha; en una señal, lo guardado en la medida */
   const grpPlan = () => !GR ? null : GM ? (d && d.tpl && d.tpl !== '__del' ? p3GrpPlan(GR, { tpl: d.tpl, path: d.path || [], suf: sufIn ? sufIn.value.trim().toUpperCase() : d.suf, desc: $('#dc-desc', dr).value.trim(), ends: grpEnd }) : null)
     : p3GrpPlan(GR, { ends: grpEnd });
-  /* la señal abierta no se cambia desde la tabla: se cambia con su propia ficha */
-  const grpUse = x => x.e.p !== p && !x.dup && !x.bad && x.dif.length && !grpTaken(x);
+  /* Tabla del grupo (09-12-2026): todas las características de cada tag del grupo (medida y señales), editables, con desplazamiento
+     horizontal. Cada celda arranca con lo guardado: nada cambia si no se escribe o se pulsa «Proponer con la regla del grupo».
+     La fila de esta ficha es de consulta (se edita arriba). */
+  const GED = new Map();     // `${k}|${campo}` → valor escrito en la tabla
+  const gMsgCols = catOn('E') ? [{ k: 'msgp', h: 'Mensaje 0 / Mensaje 1', D: 1, sel: (q, v) => { const [m0, m1] = String(v).split(PSEP); return pairOpts(m0, m1); } }]
+    : [{ k: 'msg0', h: 'Mensaje 0', D: 1, w: 120 }, { k: 'msg1', h: 'Mensaje 1', D: 1, w: 120 }];
+  const GCOL = [
+    { k: 'desc', h: 'Descripción', w: 300 },
+    { k: 'inst', h: 'Instrumento / ubicación', w: 220 },
+    { k: 'acq', h: 'Adquisición', acq: 1, sel: (q, v) => opt(ACQ, v, ACQ_L) },
+    { k: 'idas', h: 'Nodo IDAS', acq: 1, sel: (q, v) => IDAS_OPTS.map(o => `<option value="${esc(o.v)}" ${o.v === v ? 'selected' : ''}>${esc(o.l)}</option>`).join('') },
+    { k: 'topic', h: 'Topic', acq: 1, sel: (q, v) => topicOpts(grpVal(q, 'idas'), v) },
+    { k: 'item', h: 'Ítem', acq: 1, w: 230 },
+    { k: 'unit', h: 'Unidad', A: 1, w: 80, sel: catOn('U') ? (q, v) => unitOpts(v) : null },
+    { k: 'minEU', h: 'Mín. EU', A: 1, num: 1 }, { k: 'maxEU', h: 'Máx. EU', A: 1, num: 1 },
+    { k: 'minRaw', h: 'Mín. crudo', A: 1, num: 1 }, { k: 'maxRaw', h: 'Máx. crudo', A: 1, num: 1 },
+    { k: 'scaling', h: 'Escalado', A: 1, sel: (q, v) => opt(SCAL, v) }, { k: 'rawType', h: 'Tipo crudo', A: 1, sel: (q, v) => opt(RAWT, v) },
+    ...gMsgCols,
+    { k: 'stype', h: 'Almacenamiento', sel: (q, v) => opt(STYPES, v, STYPE_L) },
+    { k: 'srate', h: 'Tasa (ms)', num: 1 }, { k: 'tdb', h: 'Banda muerta de tiempo (ms)', num: 1 },
+    { k: 'vdb', h: 'Banda muerta de valor (%)', A: 1, num: 1 }, { k: 'rdb', h: 'Swinging door (%)', A: 1, num: 1 },
+    { k: 'interp', h: 'Interpolación', A: 1, sel: (q, v) => opt(INTERP, v, INTERP_L) },
+    { k: 'sts', h: 'Marca de tiempo del servidor', sel: (q, v) => opt(['No', 'Yes'], v, { No: 'No', Yes: 'Sí' }) }
+  ];
+  const gFits = (q, f) => (!f.A || q.t.tipo === 'A') && (!f.D || q.t.tipo !== 'A');
+  const gRows = () => { const pl = grpPlan() || []; return [GR.med, ...GR.ev.map(e => e.p)].map(q => { const pv = p3Doc(q), x = pl.find(y => y.e.p === q) || null;
+    const cls = !!pv && !!pv.tpl && pv.tpl !== '__del', tpl = cls ? pv.tpl : x ? x.tpl : null, path = cls ? (pv.path || []) : x ? x.path : [];
+    return { q, x, me: q === p, med: q === GR.med, pv, tpl, path, del: !!pv && pv.tpl === '__del', ed: !ro && C.mode === 'edit' && q !== p && !!tpl && !(pv && pv.tpl === '__del') }; }); };
+  let GROWS = [];
+  /* lo guardado de cada campo (o lo del Historian si el tag no tiene decisión) */
+  const grpBase = (q, k) => { const pv = p3Doc(q), c = p3CfgOf(q);
+    if (k === 'suf') return pv && pv.tpl && pv.tpl !== '__del' ? String(pv.suf || '') : '';
+    if (k === 'desc') return String(pv && pv.desc != null ? pv.desc : cleanDesc(q.t.Description));
+    if (k === 'inst') return String((pv && pv.inst) || '');
+    if (k === 'msgp') return (c.msg0 || '') + PSEP + (c.msg1 || '');
+    return c[k] == null ? '' : String(c[k]); };
+  const grpVal = (q, k) => { const key = q.k + '|' + k; return GED.has(key) ? GED.get(key) : grpBase(q, k); };
+  const gNorm = (k, v) => k === 'suf' ? String(v).trim().toUpperCase().replace(/\s+/g, '_') : String(v).trim();
+  const gName = r => p3Name(r.path, gNorm('suf', grpVal(r.q, 'suf')));
+  /* qué cambia en cada fila y qué está mal */
+  const gCh = r => r.me || !r.ed ? [] : ['suf', ...GCOL.filter(f => gFits(r.q, f) && !(f.acq && noAcq)).map(f => f.k)].filter(k => gNorm(k, grpVal(r.q, k)) !== grpBase(r.q, k));
+  const gBad = r => { const o = {}; if (!r.ed) return o; const s = gNorm('suf', grpVal(r.q, 'suf'));
+    if (!s) o.suf = 'Falta la parte libre'; else if (!/^[A-Z0-9]+(_[A-Z0-9]+)*$/.test(s)) o.suf = 'Solo letras, números y _';
+    else { const nm = gName(r), tw = GROWS.find(z => z !== r && (z.ed ? gName(z) : p3NameOf(z.pv)) === nm), tk = (C3.nameIdx.get(nm) || []).find(q => q !== r.q && !GROWS.some(z => z.q === q));
+      if (tw) o.suf = 'Igual al de ' + tw.q.old; else if (tk) o.suf = 'Ya lo usa ' + tk.old; }
+    GCOL.forEach(f => { if (f.num && gFits(r.q, f)) { const v = gNorm(f.k, grpVal(r.q, f.k)); if (v !== '' && !isFinite(+v)) o[f.k] = 'Número'; } });
+    if (gNorm('desc', grpVal(r.q, 'desc')).length > LIM.desc) o.desc = 'Máximo ' + LIM.desc;
+    return o; };
+  const gUse = r => r.ed && gCh(r).length && !Object.keys(gBad(r)).length;
+  const gCell = (r, f) => {
+    if (!gFits(r.q, f)) return '<td class="gna">—</td>';
+    const v = grpVal(r.q, f.k), off = !r.ed || (f.acq && noAcq) ? 'disabled' : '';
+    const ctl = f.sel ? `<select class="in gin" data-f="${f.k}" ${off}>${f.sel(r.q, v)}</select>`
+      : `<input class="in gin" data-f="${f.k}" value="${esc(v)}" ${off} spellcheck="false"${f.num ? ' inputmode="decimal"' : ''}${f.w ? ` style="width:${f.w}px"` : ''}>`;
+    return `<td data-gc="${f.k}">${ctl}<div class="gw" data-gw="${f.k}"></div></td>`; };
   const grpRender = st => {
     const box = $('#dc-grpt', dr); if (!box) return;
-    const pl = grpPlan();
-    if (!pl) { box.innerHTML = '<p class="muted" style="margin:4px 0">La medida necesita carpeta y parte libre para proponer los nombres de sus señales.</p>'; if (grpOk) { grpOk.checked = false; grpOk.disabled = true; } return; }
-    /* la tabla se arma una vez (para no perder el cursor en las terminaciones) y en cada cambio se actualizan sus celdas */
+    GROWS = gRows();
+    /* la tabla se arma una vez (para no perder el cursor) y en cada cambio se actualizan sus marcas */
     if (!$('table', box)) {
-      /* se fijan las terminaciones con que abrió la ficha: al guardar, la parte libre de la medida cambia y se perderían las escritas a mano */
-      pl.forEach(x => { if (!grpEnd.has(x.e.p.k)) grpEnd.set(x.e.p.k, x.end); });
-      box.innerHTML = `<table><thead><tr><th>Señal <small class="muted">· nombre actual</small></th><th>Nombre propuesto <small class="muted">· la terminación se puede cambiar</small></th><th>Descripción</th><th>Topic</th><th>Ítem</th></tr></thead><tbody>${pl.map(x => `<tr data-gk="${x.e.p.k}"${x.e.p === p ? ' class="gme"' : ''}><td>${esc(P3EV_LAB[x.e.lvl])}${x.e.p === p ? ' <b>· esta ficha</b>' : ''}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(x.e.p.old)}</code></td><td data-gc="n"><code data-gpre></code><input class="in gend" type="text" maxlength="24" spellcheck="false" ${ro || x.e.p === p ? 'disabled' : ''} aria-label="Terminación de ${esc(x.e.p.old)}"><div data-gw></div></td><td data-gc="d"></td><td data-gc="t" class="same"></td><td data-gc="i" class="same"></td></tr>`).join('')}</tbody></table>`;
-      $$('[data-gk]', box).forEach(tr => { const k = +tr.dataset.gk, inp = $('.gend', tr), x0 = pl.find(y => y.e.p.k === k);
-        inp.value = x0.end; inp.addEventListener('input', () => { const v = inp.value.trim().toUpperCase().replace(/\s+/g, '_'); if (v) grpEnd.set(k, v[0] === '_' ? v : '_' + v); else grpEnd.delete(k); validate(); }); });
+      box.innerHTML = `<div class="gtools">${ro || C.mode !== 'edit' ? '' : `<button class="lnk" type="button" id="dc-grule" data-tip="Llena nombre, descripción y mensajes de las señales con la regla del grupo: parte libre de la medida + _ALARM / _TRIP / _FAIL">Proponer con la regla del grupo</button> · <button class="lnk" type="button" id="dc-greset">Deshacer lo escrito en la tabla</button>`}</div>
+        <div class="gwrap"><table class="gtab"><thead><tr><th>Tag <small class="muted">· nombre actual</small></th><th>Nombre propuesto <small class="muted">· parte libre</small></th>${GCOL.map(f => `<th>${esc(f.h)}</th>`).join('')}</tr></thead><tbody>${GROWS.map(r => {
+        const ev = r.med ? null : GR.ev.find(e => e.p === r.q);
+        return `<tr data-gk="${r.q.k}"${r.me ? ' class="gme"' : ''}><td class="gtag">${r.med ? 'Medida' : esc(P3EV_LAB[ev.lvl])}${r.me ? ' <b>· esta ficha</b>' : ''}${r.del ? ' <span class="bad">· se elimina</span>' : ''}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(r.q.old)}</code>${r.me ? '<div class="gw"><span class="muted">Se edita arriba, en esta ficha</span></div>' : !r.tpl && !r.del ? '<div class="gw"><span class="muted">Sin carpeta: clasifíquelo primero</span></div>' : ''}</td>
+          <td data-gc="suf"><code data-gpre>${esc(p3Pre(r.path))}</code><input class="in gin gsuf" data-f="suf" value="${esc(r.me ? (r.pv && r.pv.suf) || '' : grpVal(r.q, 'suf'))}" maxlength="120" spellcheck="false" ${r.ed ? '' : 'disabled'}><div class="gw" data-gw="suf"></div></td>
+          ${GCOL.map(f => gCell(r, f)).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+      const setV = (tr, k, v) => { const el = $(`[data-f="${k}"]`, tr); if (el && document.activeElement !== el) el.value = v; };
+      $$('tr[data-gk]', box).forEach(tr => { const r = GROWS.find(z => z.q.k === +tr.dataset.gk);
+        $$('.gin', tr).forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+          GED.set(r.q.k + '|' + el.dataset.f, el.value);
+          if (el.dataset.f === 'idas') { const ts = $('[data-f="topic"]', tr); if (ts) ts.innerHTML = topicOpts(el.value, grpVal(r.q, 'topic')); GED.set(r.q.k + '|topic', ts ? ts.value : ''); }
+          validate(); })); });
+      const gr = $('#dc-grule', box); if (gr) gr.addEventListener('click', () => { const pl = grpPlan(); if (!pl) return;
+        GROWS.forEach(r => { const x = r.x; if (!x || !r.ed) return; const tr = $(`tr[data-gk="${r.q.k}"]`, box);
+          [['suf', x.suf], ['desc', x.desc]].concat(x.dig ? (catOn('E') ? [['msgp', (x.msg0 || '') + PSEP + (x.msg1 || '')]] : [['msg0', x.msg0 || ''], ['msg1', x.msg1 || '']]) : [])
+            .forEach(([k, v]) => { GED.set(r.q.k + '|' + k, v); const el = $(`[data-f="${k}"]`, tr); if (el) { if (k === 'msgp') { const [m0, m1] = v.split(PSEP); el.innerHTML = pairOpts(m0, m1); } el.value = v; } }); });
+        validate(); });
+      const gz = $('#dc-greset', box); if (gz) gz.addEventListener('click', () => { GED.clear(); $('table', box).remove(); validate(); });
     }
-    pl.forEach(x => { const tr = $(`[data-gk="${x.e.p.k}"]`, box); if (!tr) return; const tk = grpTaken(x), on = (c, v) => { c.className = v ? 'chg' : 'same'; };
-      const cn = $('[data-gc="n"]', tr), pre = x.name.slice(-x.end.length) === x.end ? x.name.slice(0, x.name.length - x.end.length) : x.name;
-      on(cn, x.dif.includes('nombre') || x.dif.includes('carpeta')); $('[data-gpre]', tr).textContent = pre;
-      const inp = $('.gend', tr); if (document.activeElement !== inp && inp.value.toUpperCase() !== x.end) inp.value = x.end;
-      $('[data-gw]', tr).innerHTML = x.e.p === p ? (x.dif.length ? `<span class="muted">Esta señal se cambia arriba, en su propia ficha${x.dif.includes('nombre') ? ` (con la regla sería ${esc(x.name)})` : ''}</span>` : '<span class="good">✓ Ya sigue a su medida</span>') : x.bad ? '<span class="bad">Terminación inválida: _ y letras o números (p. ej. _ALARM_H)</span>' : x.dup ? '<span class="bad">Otra señal del grupo quedaría igual: cambie la terminación</span>' : tk ? `<span class="bad">Ya lo usa ${esc(tk.old)}: no se aplica</span>` : x.end !== x.std ? `<span class="muted">La regla sugiere ${esc(x.std)}</span>` : '';
-      const cd = $('[data-gc="d"]', tr); on(cd, x.dif.includes('descripción')); cd.textContent = x.desc;
-      /* topic e ítem de Historian (solo consulta; pedido 09-12-2026 en lugar de la columna de mensajes) */
-      const cg = p3CfgOf(x.e.p); $('[data-gc="t"]', tr).textContent = cg.topic || '—'; $('[data-gc="i"]', tr).innerHTML = cg.item ? `<code>${esc(cg.item).replace(/\./g, '.<wbr>')}</code>` : '—'; });
-    const n = pl.filter(grpUse).length;
-    /* en la medida la casilla arranca marcada; en una señal, desmarcada (se cambian las demás solo si se pide) */
-    if (grpOk) { const off = ro || !n || (GM && st === 'del'); grpOk.disabled = off; if (off) grpOk.checked = false; else if (!grpTouched) grpOk.checked = GM;
-      const nBad = pl.filter(x => x.e.p !== p && (x.dup || x.bad)).length, ot = GM ? '' : 'otra' + (n === 1 ? ' ' : 's ');
-      $('#dc-grpl', dr).textContent = GM && st === 'del' ? 'La medida se elimina: sus señales no se cambian' : nBad && !n ? `Corrija ${nBad === 1 ? 'la terminación marcada' : 'las terminaciones marcadas'} en rojo` : n ? `Al guardar, aplicar a ${n} ${ot}señal${n === 1 ? '' : 'es'} que cambia${n === 1 ? '' : 'n'} (lo marcado en color)` : GM ? 'Las señales ya siguen a la medida' : 'Las otras señales ya siguen a la medida'; }
+    GROWS.forEach(r => { const tr = $(`tr[data-gk="${r.q.k}"]`, box); if (!tr) return; const ch = new Set(gCh(r)), er = gBad(r);
+      $$('td[data-gc]', tr).forEach(td => { const k = td.dataset.gc; td.classList.toggle('chg', ch.has(k)); td.classList.toggle('gbad', !!er[k]);
+        const w = $(`[data-gw="${k}"]`, td); if (!w) return;
+        w.innerHTML = er[k] ? `<span class="bad">${esc(er[k])}</span>` : k === 'suf' && r.x && r.ed && gNorm('suf', grpVal(r.q, 'suf')) !== r.x.suf ? `<span class="muted">Regla: ${esc(r.x.suf)}</span>` : ''; });
+      const pre = $('[data-gpre]', tr); if (pre) pre.textContent = p3Pre(r.path); });
+    const n = GROWS.filter(gUse).length, nBad = GROWS.filter(r => r.ed && gCh(r).length && Object.keys(gBad(r)).length).length;
+    if (grpOk) { const off = ro || !n || (GM && st === 'del'); grpOk.disabled = off; if (off) grpOk.checked = false; else if (!grpTouched) grpOk.checked = true;
+      $('#dc-grpl', dr).textContent = GM && st === 'del' ? 'La medida se elimina: el resto del grupo no se cambia'
+        : n ? `Al guardar, aplicar lo marcado en color a ${n} tag${n === 1 ? '' : 's'} del grupo${nBad ? ` (${nBad} con errores no se guarda${nBad === 1 ? '' : 'n'})` : ''}`
+        : nBad ? 'Corrija lo marcado en rojo en la tabla' : 'Sin cambios en la tabla del grupo'; }
   };
   const validate = () => {
     const st = stSel(), nm = chosen(), cfg = readCfg(), ok = readOk(), desc = $('#dc-desc', dr).value.trim(), inst = $('#dc-inst', dr).value.trim(), note = $('#dc-note', dr).value.trim();
@@ -4272,23 +4341,27 @@ function openDecision(C, p) {
     const err = await saveDecision(C, p, body);
     if (err) { $('#dc-smsg', dr).innerHTML = `<span class="bad">${esc(err)}</span>`; validate(); return; }
     decSet(C, p, body); rebuildNames(C); C.drawCounts(); C.draw();
-    /* Señales del grupo: misma carpeta, parte libre + _ALARM / _TRIP / _FAIL, descripción + evento y mensajes (09-12-2026) */
+    /* Tabla del grupo (09-12-2026): se guarda lo marcado en color de cada tag (los demás campos quedan como estaban) */
     let gDone = 0, gErr = null;
-    if (GR && (GM ? d && d.tpl && st !== 'del' : true) && grpOk && grpOk.checked) {
-      const pl = ((GM ? p3GrpPlan(GR, { tpl: d.tpl, path: d.path || [], suf: fv.suf, desc: fv.desc, ends: grpEnd }) : p3GrpPlan(GR, { ends: grpEnd })) || []).filter(grpUse);
+    if (GR && !(GM && st === 'del') && grpOk && grpOk.checked) {
+      GROWS = gRows(); const rows = GROWS.filter(gUse);
       const nmM = (GM ? p3NameOf(body) : p3NameOf(p3Doc(GR.med))) || GR.med.old, note = $('#dc-note', dr).value.trim();
-      $('#dc-smsg', dr).innerHTML = `<span class="muted">Guardando las ${pl.length} señales del grupo…</span>`;
-      gErr = await dzPool(pl, async x => {
-        const q = x.e.p, prev = p3Doc(q), st0 = (prev && prev.state) || 'pend', cf0 = prev && prev.cfg ? prev.cfg : cfgNow(q.t);
-        const fv2 = { name: x.name, suf: x.suf, tpl: x.tpl, path: x.path, desc: x.desc, inst: (prev && prev.inst) || fv.inst || '', dept: (prev && prev.dept) || '',
-          state: st0 === 'apr' || (p3Draft() && !['rev', 'del', 'pend'].includes(st0)) ? 'rev' : st0, cfg: x.dig ? Object.assign({}, cf0, { msg0: x.msg0, msg1: x.msg1 }) : cf0, ok: (prev && prev.ok) || {} };
-        const b2 = buildBody(C3, q, prev, fv2, 'Aplicado desde el grupo de ' + nmM + (note ? ' · ' + note : ''));
-        if (x.dif.includes('carpeta')) b2.hist[b2.hist.length - 1].ch.carpeta = [p3Where(prev), p3Where({ tpl: x.tpl, path: x.path })];
+      $('#dc-smsg', dr).innerHTML = `<span class="muted">Guardando ${rows.length} tag${rows.length === 1 ? '' : 's'} del grupo…</span>`;
+      gErr = await dzPool(rows, async r => {
+        const q = r.q, prev = p3Doc(q), st0 = (prev && prev.state) || 'pend', cf0 = prev && prev.cfg ? prev.cfg : cfgNow(q.t), ch = new Set(gCh(r));
+        const cfg = Object.assign({}, cf0);
+        GCOL.forEach(f => { if (!ch.has(f.k) || f.k === 'desc' || f.k === 'inst') return; const v = gNorm(f.k, grpVal(q, f.k));
+          if (f.k === 'msgp') { const [m0, m1] = v.split(PSEP); cfg.msg0 = m0 || ''; cfg.msg1 = m1 || ''; } else cfg[f.k] = v; });
+        const suf = gNorm('suf', grpVal(q, 'suf'));
+        const fv2 = { name: p3Name(r.path, suf), suf, tpl: r.tpl, path: r.path, desc: gNorm('desc', grpVal(q, 'desc')), inst: gNorm('inst', grpVal(q, 'inst')), dept: (prev && prev.dept) || '',
+          state: st0 === 'apr' || (p3Draft() && !['rev', 'del', 'pend'].includes(st0)) ? 'rev' : st0, cfg, ok: (prev && prev.ok) || {} };
+        const b2 = buildBody(C3, q, prev, fv2, 'Cambiado desde la tabla del grupo de ' + nmM + (note ? ' · ' + note : ''));
+        if (!prev || prev.tpl !== r.tpl) b2.hist[b2.hist.length - 1].ch.carpeta = [p3Where(prev), p3Where({ tpl: r.tpl, path: r.path })];
         const e = await saveDecision(C3, q, b2); if (!e) { decSet(C3, q, b2); gDone++; } return e;
       }, 4);
       rebuildNames(C); C.drawCounts(); C.draw();
     }
-    const gMsg = gDone || gErr ? ` · grupo: ${gDone} señal${gDone === 1 ? '' : 'es'} actualizada${gDone === 1 ? '' : 's'}${gErr ? ' · ' + gErr : ''}` : '';
+    const gMsg = gDone || gErr ? ` · grupo: ${gDone} tag${gDone === 1 ? '' : 's'} actualizado${gDone === 1 ? '' : 's'}${gErr ? ' · ' + gErr : ''}` : '';
     if (gErr) { openDecision(C, p); $('#dc-smsg', dr).innerHTML = `<span class="bad">✓ ${GM ? 'Medida guardada' : 'Guardado'}${esc(gMsg)}</span>`; return; }
     /* «Guardar y siguiente»: en la propuesta sigue la carpeta del árbol, en el orden que se veía al abrir la ficha (pedido 07-12-2026);
        si se aplicó al grupo, salta sus señales */
@@ -4301,6 +4374,7 @@ function openDecision(C, p) {
   $$('[data-nav]', dr).forEach(b => b.addEventListener('click', () => { const nx = nav[pos + +b.dataset.nav]; if (nx) openDecision(C, nx); }));
   $('.x', dr).addEventListener('click', () => { C.openK = null; closeTag(); });
   validate(); refreshDrawerHist(C);
+  dr.classList.toggle('dwide', !!GR);   /* la ficha de un tag con grupo es más ancha, por la tabla del grupo */
   dr.classList.add('open'); bg.classList.add('open'); dr.scrollTop = 0; $('.db', dr).scrollTop = 0;
 }
 async function refreshDrawerHist(C) {
