@@ -4071,11 +4071,13 @@ function openDecision(C, p) {
   const grpHTML = !GR ? '' : GM ? `<div class="dsec dc-grp"><h4 class="dec-final-h dsec-h">Señales del grupo <span class="muted">· ${GR.ev.length} · misma carpeta y parte libre + _ALARM / _TRIP / _FAIL</span></h4>
         ${grpMv}<div id="dc-grpt"></div>
         <label class="ropt"><input type="checkbox" id="dc-grpok" ${ro ? 'disabled' : ''}> <span id="dc-grpl">Al guardar, aplicar a las señales que cambian</span></label></div>`
-    : (() => { const x = p3GrpOff(p), e = GR.ev.find(y => y.p === p), mdd = p3Doc(GR.med), mnn = p3NameOf(mdd);
-      return `<div class="dsec dc-grp"><h4 class="dec-final-h dsec-h">Grupo de señales</h4><p style="margin:4px 0">${esc(P3EV_LAB[e ? e.lvl : 'H'])} de la medida <code data-tip="Nombre actual en Historian">${esc(GR.med.old)}</code>${mnn && mnn !== GR.med.old ? ` <span class="muted">→ propuesto</span> <code>${esc(mnn)}</code>` : ''} <span class="muted">(${esc(p3Where(mdd))})</span>.
+    /* en una señal (09-12-2026): la misma tabla del grupo, para configurar las demás señales sin ir a la medida;
+       la propuesta sale de lo guardado en la medida y esta señal se cambia con su propia ficha */
+    : (() => { const e = GR.ev.find(y => y.p === p), mdd = p3Doc(GR.med), mnn = p3NameOf(mdd);
+      return `<div class="dsec dc-grp"><h4 class="dec-final-h dsec-h">Señales del grupo <span class="muted">· ${GR.ev.length} · misma carpeta y parte libre de la medida + _ALARM / _TRIP / _FAIL</span></h4><p style="margin:4px 0">Esta ficha es la ${esc(P3EV_LAB[e ? e.lvl : 'H']).toLowerCase()} de la medida <code data-tip="Nombre actual en Historian">${esc(GR.med.old)}</code>${mnn && mnn !== GR.med.old ? ` <span class="muted">→ propuesto</span> <code>${esc(mnn)}</code>` : ''} <span class="muted">(${esc(p3Where(mdd))})</span>.
         <button class="lnk" type="button" id="dc-grpmed">Abrir la medida</button></p>
-        ${grpMv || (x ? `<p style="margin:4px 0"><span class="chg">No sigue a su medida</span> (distinto: ${esc(x.dif.join(', '))}); debería llamarse <code>${esc(x.name)}</code>.</p>` : '<p style="margin:4px 0"><span class="good">✓ Sigue a su medida.</span></p>')}
-        <p class="muted" style="margin:2px 0 0;font-size:12px">El nombre, la descripción y los mensajes de las señales se cambian desde la ficha de la medida, todos juntos.</p></div>`; })();
+        ${grpMv}<div id="dc-grpt"></div>
+        <label class="ropt"><input type="checkbox" id="dc-grpok" ${ro ? 'disabled' : ''}> <span id="dc-grpl">Al guardar, aplicar a las otras señales que cambian</span></label></div>`; })();
   /* Avisos flotantes: los problemas del tag, siempre a la vista; se ponen en verde al resolverse */
   const fdFloat = `<div class="fd-float" role="status" aria-label="Avisos del tag">${FD.length ? FD.map(x => `<button type="button" class="fdc" data-fdc="${x.k}" aria-expanded="false" data-tip="${esc('<b>' + x.title + '</b><br>' + x.help)}"><i aria-hidden="true"></i>${esc(x.title)}</button>`).join('') : '<span class="fdc done"><i aria-hidden="true"></i>Sin observaciones</span>'}</div>`
     /* detalle de cada aviso (con su confirmación, si la tiene): se abre al tocar el aviso */
@@ -4152,9 +4154,10 @@ function openDecision(C, p) {
   const NUM = ['minEU', 'maxEU', 'minRaw', 'maxRaw', 'srate', 'tdb', 'vdb', 'rdb'];
   /* Señales del grupo: propuesta con lo escrito en la ficha (parte libre y descripción de la medida) */
   let grpTouched = false;
-  const grpOk = $('#dc-grpok', dr); if (grpOk) grpOk.addEventListener('change', () => { grpTouched = true; });
+  /* 'input' llega antes que la validación de la ficha (que si no la volvería a su valor inicial) */
+  const grpOk = $('#dc-grpok', dr); if (grpOk) ['input', 'change'].forEach(ev => grpOk.addEventListener(ev, () => { grpTouched = true; }));
   const gmb = $('#dc-grpmed', dr); if (gmb) gmb.addEventListener('click', () => openDecision(C, GR.med));
-  /* llevar el grupo completo a una de sus carpetas (o elegir otra): medida y señales se mueven juntas y las señales toman el nombre de la medida */
+  /* llevar el grupo completo a una de sus carpetas (o elegir otra): medida y señales se mueven juntas; los nombres no cambian */
   $$('[data-gmv]', dr).forEach(b => b.addEventListener('click', async () => {
     const k = b.dataset.gmv, x = $('.x', dr);
     if (!k) { if (x) x.click(); p3MoveModal([p]); return; }
@@ -4165,8 +4168,11 @@ function openDecision(C, p) {
   const grpTaken = x => (C3.nameIdx.get(x.name) || []).find(q => q !== p && !GR.ev.some(e => e.p === q)) || null;
   /* terminaciones escritas en la tabla del grupo (p. ej. _ALARM_H): cambian el nombre de cada señal, todas desde la medida */
   const grpEnd = new Map();
-  const grpPlan = () => GM && d && d.tpl && d.tpl !== '__del' ? p3GrpPlan(GR, { tpl: d.tpl, path: d.path || [], suf: sufIn ? sufIn.value.trim().toUpperCase() : d.suf, desc: $('#dc-desc', dr).value.trim(), ends: grpEnd }) : null;
-  const grpUse = x => !x.dup && !x.bad && x.dif.length && !grpTaken(x);
+  /* en la medida, la propuesta sigue lo que se escribe en la ficha; en una señal, lo guardado en la medida */
+  const grpPlan = () => !GR ? null : GM ? (d && d.tpl && d.tpl !== '__del' ? p3GrpPlan(GR, { tpl: d.tpl, path: d.path || [], suf: sufIn ? sufIn.value.trim().toUpperCase() : d.suf, desc: $('#dc-desc', dr).value.trim(), ends: grpEnd }) : null)
+    : p3GrpPlan(GR, { ends: grpEnd });
+  /* la señal abierta no se cambia desde la tabla: se cambia con su propia ficha */
+  const grpUse = x => x.e.p !== p && !x.dup && !x.bad && x.dif.length && !grpTaken(x);
   const grpRender = st => {
     const box = $('#dc-grpt', dr); if (!box) return;
     const pl = grpPlan();
@@ -4175,7 +4181,7 @@ function openDecision(C, p) {
     if (!$('table', box)) {
       /* se fijan las terminaciones con que abrió la ficha: al guardar, la parte libre de la medida cambia y se perderían las escritas a mano */
       pl.forEach(x => { if (!grpEnd.has(x.e.p.k)) grpEnd.set(x.e.p.k, x.end); });
-      box.innerHTML = `<table><thead><tr><th>Señal <small class="muted">· nombre actual</small></th><th>Nombre propuesto <small class="muted">· la terminación se puede cambiar</small></th><th>Descripción</th><th>Mensajes</th></tr></thead><tbody>${pl.map(x => `<tr data-gk="${x.e.p.k}"><td>${esc(P3EV_LAB[x.e.lvl])}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(x.e.p.old)}</code></td><td data-gc="n"><code data-gpre></code><input class="in gend" type="text" maxlength="24" spellcheck="false" ${ro ? 'disabled' : ''} aria-label="Terminación de ${esc(x.e.p.old)}"><div data-gw></div></td><td data-gc="d"></td><td data-gc="m"></td></tr>`).join('')}</tbody></table>`;
+      box.innerHTML = `<table><thead><tr><th>Señal <small class="muted">· nombre actual</small></th><th>Nombre propuesto <small class="muted">· la terminación se puede cambiar</small></th><th>Descripción</th><th>Mensajes</th></tr></thead><tbody>${pl.map(x => `<tr data-gk="${x.e.p.k}"${x.e.p === p ? ' class="gme"' : ''}><td>${esc(P3EV_LAB[x.e.lvl])}${x.e.p === p ? ' <b>· esta ficha</b>' : ''}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(x.e.p.old)}</code></td><td data-gc="n"><code data-gpre></code><input class="in gend" type="text" maxlength="24" spellcheck="false" ${ro || x.e.p === p ? 'disabled' : ''} aria-label="Terminación de ${esc(x.e.p.old)}"><div data-gw></div></td><td data-gc="d"></td><td data-gc="m"></td></tr>`).join('')}</tbody></table>`;
       $$('[data-gk]', box).forEach(tr => { const k = +tr.dataset.gk, inp = $('.gend', tr), x0 = pl.find(y => y.e.p.k === k);
         inp.value = x0.end; inp.addEventListener('input', () => { const v = inp.value.trim().toUpperCase().replace(/\s+/g, '_'); if (v) grpEnd.set(k, v[0] === '_' ? v : '_' + v); else grpEnd.delete(k); validate(); }); });
     }
@@ -4183,13 +4189,14 @@ function openDecision(C, p) {
       const cn = $('[data-gc="n"]', tr), pre = x.name.slice(-x.end.length) === x.end ? x.name.slice(0, x.name.length - x.end.length) : x.name;
       on(cn, x.dif.includes('nombre') || x.dif.includes('carpeta')); $('[data-gpre]', tr).textContent = pre;
       const inp = $('.gend', tr); if (document.activeElement !== inp && inp.value.toUpperCase() !== x.end) inp.value = x.end;
-      $('[data-gw]', tr).innerHTML = x.bad ? '<span class="bad">Terminación inválida: _ y letras o números (p. ej. _ALARM_H)</span>' : x.dup ? '<span class="bad">Otra señal del grupo quedaría igual: cambie la terminación</span>' : tk ? `<span class="bad">Ya lo usa ${esc(tk.old)}: no se aplica</span>` : x.end !== x.std ? `<span class="muted">La regla sugiere ${esc(x.std)}</span>` : '';
+      $('[data-gw]', tr).innerHTML = x.e.p === p ? (x.dif.length ? `<span class="muted">Esta señal se cambia arriba, en su propia ficha${x.dif.includes('nombre') ? ` (con la regla sería ${esc(x.name)})` : ''}</span>` : '<span class="good">✓ Ya sigue a su medida</span>') : x.bad ? '<span class="bad">Terminación inválida: _ y letras o números (p. ej. _ALARM_H)</span>' : x.dup ? '<span class="bad">Otra señal del grupo quedaría igual: cambie la terminación</span>' : tk ? `<span class="bad">Ya lo usa ${esc(tk.old)}: no se aplica</span>` : x.end !== x.std ? `<span class="muted">La regla sugiere ${esc(x.std)}</span>` : '';
       const cd = $('[data-gc="d"]', tr); on(cd, x.dif.includes('descripción')); cd.textContent = x.desc;
       const cm = $('[data-gc="m"]', tr); on(cm, x.dif.includes('mensajes')); cm.textContent = x.dig ? (x.msg0 || '—') + ' / ' + (x.msg1 || '—') : '—'; });
     const n = pl.filter(grpUse).length;
-    if (grpOk) { const off = ro || !n || st === 'del'; grpOk.disabled = off; if (off) grpOk.checked = false; else if (!grpTouched) grpOk.checked = true;
-      const nBad = pl.filter(x => x.dup || x.bad).length;
-      $('#dc-grpl', dr).textContent = st === 'del' ? 'La medida se elimina: sus señales no se cambian' : nBad && !n ? `Corrija ${nBad === 1 ? 'la terminación marcada' : 'las terminaciones marcadas'} en rojo` : n ? `Al guardar, aplicar a ${n} señal${n === 1 ? '' : 'es'} que cambia${n === 1 ? '' : 'n'} (lo marcado en color)` : 'Las señales ya siguen a la medida'; }
+    /* en la medida la casilla arranca marcada; en una señal, desmarcada (se cambian las demás solo si se pide) */
+    if (grpOk) { const off = ro || !n || (GM && st === 'del'); grpOk.disabled = off; if (off) grpOk.checked = false; else if (!grpTouched) grpOk.checked = GM;
+      const nBad = pl.filter(x => x.e.p !== p && (x.dup || x.bad)).length, ot = GM ? '' : 'otra' + (n === 1 ? ' ' : 's ');
+      $('#dc-grpl', dr).textContent = GM && st === 'del' ? 'La medida se elimina: sus señales no se cambian' : nBad && !n ? `Corrija ${nBad === 1 ? 'la terminación marcada' : 'las terminaciones marcadas'} en rojo` : n ? `Al guardar, aplicar a ${n} ${ot}señal${n === 1 ? '' : 'es'} que cambia${n === 1 ? '' : 'n'} (lo marcado en color)` : GM ? 'Las señales ya siguen a la medida' : 'Las otras señales ya siguen a la medida'; }
   };
   const validate = () => {
     const st = stSel(), nm = chosen(), cfg = readCfg(), ok = readOk(), desc = $('#dc-desc', dr).value.trim(), inst = $('#dc-inst', dr).value.trim(), note = $('#dc-note', dr).value.trim();
@@ -4258,9 +4265,9 @@ function openDecision(C, p) {
     decSet(C, p, body); rebuildNames(C); C.drawCounts(); C.draw();
     /* Señales del grupo: misma carpeta, parte libre + _ALARM / _TRIP / _FAIL, descripción + evento y mensajes (09-12-2026) */
     let gDone = 0, gErr = null;
-    if (GM && d && d.tpl && grpOk && grpOk.checked && st !== 'del') {
-      const pl = (p3GrpPlan(GR, { tpl: d.tpl, path: d.path || [], suf: fv.suf, desc: fv.desc, ends: grpEnd }) || []).filter(grpUse);
-      const nmM = p3NameOf(body) || p.old, note = $('#dc-note', dr).value.trim();
+    if (GR && (GM ? d && d.tpl && st !== 'del' : true) && grpOk && grpOk.checked) {
+      const pl = ((GM ? p3GrpPlan(GR, { tpl: d.tpl, path: d.path || [], suf: fv.suf, desc: fv.desc, ends: grpEnd }) : p3GrpPlan(GR, { ends: grpEnd })) || []).filter(grpUse);
+      const nmM = (GM ? p3NameOf(body) : p3NameOf(p3Doc(GR.med))) || GR.med.old, note = $('#dc-note', dr).value.trim();
       $('#dc-smsg', dr).innerHTML = `<span class="muted">Guardando las ${pl.length} señales del grupo…</span>`;
       gErr = await dzPool(pl, async x => {
         const q = x.e.p, prev = p3Doc(q), st0 = (prev && prev.state) || 'pend', cf0 = prev && prev.cfg ? prev.cfg : cfgNow(q.t);
@@ -4273,7 +4280,7 @@ function openDecision(C, p) {
       rebuildNames(C); C.drawCounts(); C.draw();
     }
     const gMsg = gDone || gErr ? ` · grupo: ${gDone} señal${gDone === 1 ? '' : 'es'} actualizada${gDone === 1 ? '' : 's'}${gErr ? ' · ' + gErr : ''}` : '';
-    if (gErr) { openDecision(C, p); $('#dc-smsg', dr).innerHTML = `<span class="bad">✓ Medida guardada${esc(gMsg)}</span>`; return; }
+    if (gErr) { openDecision(C, p); $('#dc-smsg', dr).innerHTML = `<span class="bad">✓ ${GM ? 'Medida guardada' : 'Guardado'}${esc(gMsg)}</span>`; return; }
     /* «Guardar y siguiente»: en la propuesta sigue la carpeta del árbol, en el orden que se veía al abrir la ficha (pedido 07-12-2026);
        si se aplicó al grupo, salta sus señales */
     if (next && navL) { const nx = nav.slice(pos + 1).find(x => !(gDone && GR.ev.some(e => e.p === x))); if (nx && nx !== p) { openDecision(C, nx); return; } }
@@ -5079,7 +5086,7 @@ function p3GrpOff(p) {
 function p3GrpTip(g, x) {
   const md = p3Doc(g.med), mn = p3NameOf(md) || g.med.old, sd = p3Doc(x.e.p);
   if (x.dif.includes('carpeta')) return `<b>Su medida está en otra carpeta</b><br>Medida: ${g.med.old}${mn !== g.med.old ? ' → ' + mn : ''} (${p3Where(md)})<br>Esta señal: ${p3Where(sd)}<br>El grupo va siempre en un mismo sistema: en la ficha de la señal o de la medida elija a qué carpeta llevarlo (se mueve completo).`;
-  return `<b>No sigue a su medida</b> (${mn})<br>Distinto: ${x.dif.join(', ')}<br>Debería llamarse ${x.name}<br>Abra la ficha de la medida y guarde con «Aplicar al grupo».`;
+  return `<b>No sigue a su medida</b> (${mn})<br>Distinto: ${x.dif.join(', ')}<br>Debería llamarse ${x.name}<br>Abra la ficha de la medida o de otra señal del grupo y guarde con «aplicar».`;
 }
 /* Orden del árbol en una carpeta: por nombre propuesto; las señales van debajo de su medida si está en la misma carpeta */
 function p3TreeOrder(ps) {
@@ -5156,7 +5163,8 @@ function p3TagRow(p, side) {
   /* grupo de señales: la medida dice cuántas tiene; la señal que no sigue a su medida lleva aviso */
   const G = dl ? null : p3Groups().get(p.k), gx = G && G.med !== p ? p3GrpOff(p) : null;
   const gw = !G ? '' : G.med === p ? `<span class="gchip" data-tip="${esc('<b>Medida con ' + G.ev.length + ' señal' + (G.ev.length === 1 ? '' : 'es') + '</b><br>' + G.ev.map(e => P3EV_LAB[e.lvl] + ': ' + e.p.old).join('<br>') + '<br>En su ficha se proponen y se aplican juntas.')}">⊞ ${G.ev.length}</span> `
-    : gx ? `<span class="rwarn" data-tip="${esc(p3GrpTip(G, gx))}">⚠ grupo</span> ` : '';
+    : gx ? `<span class="rwarn" data-tip="${esc(p3GrpTip(G, gx))}">⚠ grupo</span> `
+    : `<span class="gchip" data-tip="${esc('<b>Señal del grupo de ' + G.med.old + '</b><br>En su ficha se configuran las demás señales del grupo.')}">⊞</span> `;
   return `<div class="p3-t${d ? ' done' : ''}${dl ? ' dl' : ''}${DZB.sel.has(p.k) ? ' sel' : ''}${DZB.q.trim() ? ' hit' : ''}" data-rk="${p.k}" ${can ? 'draggable="true"' : ''}>
     ${can ? `<input type="checkbox" data-ck="${p.k}" ${DZB.sel.has(p.k) ? 'checked' : ''} aria-label="Seleccionar ${esc(p.old)}">` : '<span></span>'}
     <span><code class="o">${esc(p.old)}</code>${d && !dl ? `<span class="nw" data-tip="Nombre propuesto">${esc(p3NameOf(d))}</span>` : ''}</span>
@@ -5198,7 +5206,7 @@ function p3MoveModal(ps) {
     m.innerHTML = `<div class="dzm" role="dialog" aria-modal="true" aria-labelledby="p3mv-t"><button class="dzm-x" type="button" data-mclose aria-label="Cerrar">✕</button>
       <h3 id="p3mv-t">Mover ${ps.length === 1 ? 'el tag' : fmt(ps.length) + ' tags'}</h3>
       <div class="p3del-list">${ps.slice(0, 8).map(p => `<code>${esc(p.old)}</code>`).join('')}${ps.length > 8 ? `<span class="muted">y ${fmt(ps.length - 8)} más</span>` : ''}</div>
-      ${nGx ? `<p class="muted" style="margin:4px 0;font-size:12.5px">Incluye ${fmt(nGx)} tag${nGx > 1 ? 's' : ''} de su grupo de señales: medida y señales van siempre en el mismo sistema, y las señales toman el nombre de la medida.</p>` : ''}
+      ${nGx ? `<p class="muted" style="margin:4px 0;font-size:12.5px">Incluye ${fmt(nGx)} tag${nGx > 1 ? 's' : ''} de su grupo de señales: medida y señales van siempre en el mismo sistema. Solo cambian de carpeta: cada señal conserva su parte libre.</p>` : ''}
       <div class="mvgrid">${sel}</div>
       <p class="muted" style="margin:8px 0 4px;font-size:12.5px">${ok ? `Carpeta destino: <b>${esc(path.join(' › '))}</b> · el nombre empieza con <code>${esc(p3Pre(path))}</code>` : 'Elija todos los códigos.'}${p3Draft() ? ' · Queda en su borrador; un admin lo aprueba.' : ''}</p>
       <div class="vmsg">${same ? '<span class="muted">Ya están en esa carpeta.</span>' : ''}</div>
@@ -5358,9 +5366,9 @@ function p3Right() {
   /* ya no se asignan unidades responsables (09-12-2026): las carpetas no muestran el reparto AUT/EM/EL */
   const p3Mix = () => '';
   /* por nombre propuesto; las alarmas, disparos y fallas de una medida van debajo de ella (grupos de señales, 09-12-2026) */
-  const tagsOf = ps => { const o = p3TreeOrder(ps); let h = '', i = 0;
-    while (i < o.length) { const top = o[i++]; let sub = ''; while (i < o.length && o[i].sub) sub += `<li>${p3TagRow(o[i++].p, 'R')}</li>`;
-      h += `<li${sub ? ' class="p3-gli"' : ''}>${p3TagRow(top.p, 'R')}${sub ? `<ul class="p3-gch">${sub}</ul>` : ''}</li>`; }
+  /* todos al mismo nivel (09-12-2026): las señales van juntas, a continuación de su medida, pero sin sangría */
+  const tagsOf = ps => { let h = '';
+    p3TreeOrder(ps).forEach(x => { h += `<li>${p3TagRow(x.p, 'R')}</li>`; });
     return h || '<li class="muted dz-leaf">Arrastre tags aquí</li>'; };
   /* con búsqueda activa, se abren solas las carpetas que contienen coincidencias */
   const op = k => DZB.ropen.has(k) || (!!rq && (k === '__del|' ? del.length > 0 : k === '__orf|' ? orf.length > 0 : k === '__sin|' ? sin.length > 0 : (under[k.slice(k.indexOf('|') + 1)] || 0) > 0));
@@ -5429,25 +5437,22 @@ async function p3Assign(ps, key, keyOf, note) {
   const parse = k => { const [tp, pp] = k.split('|'), un = tp === '__none', tpl = un ? null : tp; return { un, tpl, path: un || !pp ? [] : pp.split('/'), del: tpl === '__del' }; };
   const K0 = keyOf ? null : parse(key);
   /* grupos de señales (09-12-2026): medida y señales van siempre en el mismo sistema. Al mover cualquiera se mueve el grupo completo
-     y las señales toman el nombre de la medida (parte libre + su terminación); descripción y mensajes siguen en la ficha de la medida */
+     solo de carpeta: mover no renombra (09-12-2026, se habían perdido nombres puestos a mano). Para que las señales sigan
+     a la medida se usa la tabla del grupo en la ficha, con «aplicar». */
   const GX = !!K0 && !K0.del && !K0.un, ps0 = new Set(ps);
   if (GX) ps = p3WithGroup(ps);
   const KP = new Map(ps.map(p => [p.k, K0 || parse(keyOf(p))]));
   /* la parte libre escrita a mano se respeta; la sugerida automáticamente se recalcula con la carpeta nueva */
   const sufOf = p => { const prev = p3Doc(p), { path } = KP.get(p.k); return prev && prev.suf != null && prev.tpl && prev.tpl !== '__del' && prev.suf !== p3Suggest(p, prev.path || []) ? prev.suf : p3Suggest(p, path); };
-  const SF = new Map();
-  if (GX) { const G = p3Groups(), seen = new Set();
-    ps.forEach(p => { const g = G.get(p.k); if (!g || seen.has(g) || !KP.has(g.med.k) || !p3CenOk(g.med, K0.tpl, K0.path)) return; seen.add(g);
-      (p3GrpPlan(g, { tpl: K0.tpl, path: K0.path, suf: sufOf(g.med) }) || []).forEach(x => { if (!x.dup && !x.bad && KP.has(x.e.p.k)) SF.set(x.e.p.k, x.suf); }); }); }
   const nc = ps.filter(p => { const { tpl, path } = KP.get(p.k); return !p3CenOk(p, tpl, path); });
-  const items = ps.filter(p => { const d = p3Doc(p), { un, tpl, path } = KP.get(p.k); if (!p3CenOk(p, tpl, path)) return false; return un ? !!(d && d.tpl) : !d || d.tpl !== tpl || (d.path || []).join('/') !== path.join('/') || (SF.has(p.k) && d.suf !== SF.get(p.k)); });
+  const items = ps.filter(p => { const d = p3Doc(p), { un, tpl, path } = KP.get(p.k); if (!p3CenOk(p, tpl, path)) return false; return un ? !!(d && d.tpl) : !d || d.tpl !== tpl || (d.path || []).join('/') !== path.join('/'); });
   const ncMsg = nc.length ? `${fmt(nc.length)} tag${nc.length > 1 ? 's' : ''} no se movi${nc.length > 1 ? 'eron' : 'ó'}: no se permite pasar un tag a otra central.` : '';
   if (!items.length) { DZB.busy = ncMsg; p3Render(); return; }
   if (!items.length) return;
   let done = 0; DZB.busy = `Clasificando 0 de ${fmt(items.length)}…`; p3Render();
   const err = await dzPool(items, async p => {
     const { un, tpl, path, del } = KP.get(p.k), prev = p3Doc(p), now = dzNow();
-    const suf = SF.get(p.k) || sufOf(p);
+    const suf = sufOf(p);
     const name = del || un ? '' : p3Name(path, suf);
     const state = del ? 'del' : un ? 'pend' : prev && prev.state === 'apr' && prev.name !== name ? 'rev' : prev && prev.state && prev.state !== 'del' ? prev.state : 'pend';
     const base = prev || { desc: cleanDesc(p.t.Description), inst: '', dept: '', cfg: cfgNow(p.t), ok: {} };
