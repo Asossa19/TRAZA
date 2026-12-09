@@ -1383,8 +1383,13 @@ html.dzm-open{overflow:hidden}
 #p3-rtree .p3-t .nw{font:600 11px var(--mono);margin-top:1px}
 #p3-rtree .p3-rep{margin:2px 4px 8px;padding:7px 10px;border:1px solid var(--bad,#c0392b);border-radius:8px;font-size:12px;line-height:1.5}
 #p3-rtree .p3-rep .lnk{font:600 11px var(--mono)}
-/* grupos de señales: alarmas, disparos y fallas debajo de su medida */
-#p3-rtree .p3-gch{margin:0 0 2px 18px;padding-left:8px;border-left:2px solid var(--line,#d0d4da)}
+/* grupos de señales (09-12-2026): barra de color a la izquierda que une la medida con sus señales; el color alterna entre grupos vecinos (sin amarillo: ese borde es el de las coincidencias de búsqueda) */
+#p3-rtree li.p3-gb{position:relative}
+#p3-rtree li.p3-gb::before{content:'';position:absolute;left:-7px;top:0;bottom:0;width:4px;background:var(--gc)}
+#p3-rtree li.p3-gb.g0::before{top:5px;border-radius:2px 2px 0 0}
+#p3-rtree li.p3-gb.g9::before{bottom:5px;border-radius:0 0 2px 2px}
+#p3-rtree li.p3-gb.g0.g9::before{border-radius:2px}
+#p3-rtree li.gc0{--gc:#2F7FD8}#p3-rtree li.gc1{--gc:#D9487A}#p3-rtree li.gc2{--gc:#9B5BD4}#p3-rtree li.gc3{--gc:#1E9E8A}
 .gchip{display:inline-grid;place-items:center;min-width:14px;height:14px;padding:0 4px;border-radius:7px;background:var(--ink-3,#6b7280);color:#fff;font:700 9.5px var(--font)}
 .dc-grp table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
 .dc-grp td,.dc-grp th{padding:4px 6px;border-bottom:1px solid var(--line,#e3e6ea);text-align:left;vertical-align:top}
@@ -5368,7 +5373,12 @@ function p3Right() {
   /* por nombre propuesto; las alarmas, disparos y fallas de una medida van debajo de ella (grupos de señales, 09-12-2026) */
   /* todos al mismo nivel (09-12-2026): las señales van juntas, a continuación de su medida, pero sin sangría */
   const tagsOf = ps => { let h = '';
-    p3TreeOrder(ps).forEach(x => { h += `<li>${p3TagRow(x.p, 'R')}</li>`; });
+    /* los tags seguidos de un mismo grupo llevan una barra de color a la izquierda (g0 = primero, g9 = último) */
+    const o = p3TreeOrder(ps), G = p3Groups(), gOf = i => (o[i] && G.get(o[i].p.k)) || null; let gc = -1;
+    o.forEach((x, i) => { const g = gOf(i), solo = !g || (gOf(i - 1) !== g && gOf(i + 1) !== g);
+      if (g && !solo && gOf(i - 1) !== g) gc = (gc + 1) % 4;
+      const cl = solo ? '' : ` class="p3-gb gc${gc}${gOf(i - 1) !== g ? ' g0' : ''}${gOf(i + 1) !== g ? ' g9' : ''}"`;
+      h += `<li${cl}>${p3TagRow(x.p, 'R')}</li>`; });
     return h || '<li class="muted dz-leaf">Arrastre tags aquí</li>'; };
   /* con búsqueda activa, se abren solas las carpetas que contienen coincidencias */
   const op = k => DZB.ropen.has(k) || (!!rq && (k === '__del|' ? del.length > 0 : k === '__orf|' ? orf.length > 0 : k === '__sin|' ? sin.length > 0 : (under[k.slice(k.indexOf('|') + 1)] || 0) > 0));
