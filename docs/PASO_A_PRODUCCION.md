@@ -699,3 +699,14 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 3 | `migraciones\2026-12-07_sistemas_taller.ps1 -Url http://localhost:5080 -Produccion -Aplicar` (por la API: bitácora `gestion.cambios` y tiempo real). COJ → CEG 237, CGG 208, CET 158, CGT 77; OHR→HPU 298, OHL→LPU 338, PRO→PROT 414, SUB→ST 155, MED→MET 543, OPE→CONT 243, SAX→SSP 93 y PLG 30; TRAFO 178 (SUB 133, OBH 20, GEN 12, SAX 7, PRO 6). 2.972 tags movidos, 19 códigos de sistema, 8 borrados, 1 solicitud de cambio al día. Los 6 `CUBU_U*_CCG_*` (bajas; CCG = CGG) con clasificación manual CGG en el catálogo. Informe y respaldo JSON previo en `publicar\datos\migraciones\` |
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `9e8b261` y arrancar con la tarea; restaurar el `.bak` de arriba (o volver a escribir los documentos del respaldo JSON por la API).
+## Publicación · Gestor CP v3 (pruebas fuera de ronda) · 09-12-2026, 11:41–11:43 (pedido del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | `portal` llevada por avance rápido a `sistemas-taller` (`e5edd19`; la página del Taller ya estaba copiada en producción) y unida con `presion` (`ba540db` portal de la Estación 5082 y Gestor CP v3) → `b397c1e`. Probado antes en el 5070 sobre `GestorCP_prueba`: transmisor con ronda, presostato fuera de ronda con motivo y los 4 rechazos de la regla |
+| 1 | Respaldo nativo con `CHECKSUM` y `RESTORE VERIFYONLY`: `MSSQL\Backup\GestorCP_antes_v3_publicacion_20261209_1141.bak` (GestorCP v2, 0 pruebas) |
+| 2 | `detener.ps1 -Que traza` (PID 1944), `publicar.ps1` y `Start-ScheduledTask '\TRAZA\TRAZA · Portal 5080'` → **TRAZA PID 26820**. Fuera de servicio 19 s. Esquema `GestorCP` **v3** (`pruebas.fuera_ronda`, `pruebas.motivo_fuera_ronda`) |
+| 3 | Verificación: `/`, `/cp/`, `/cp/api/yo`, `/cp/api/rondas`, `/api/v1/rondas`, `/ct/api/rondas` responden 200; la página del Taller publicada es la misma de `e5edd19` |
+
+**Desde ahora** `POST /cp/api/pruebas` exige motivo en las pruebas fuera de ronda y rechaza una prueba real cuyo tag no cae en ninguna ronda ese día. El portal de la Estación (`TrazaEstacion\Portal`, 5082) todavía no corre en producción.
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `e5edd19` y arrancar con la tarea. Las columnas nuevas tienen valor por defecto y no estorban al código anterior; si hiciera falta, restaurar el `.bak` de arriba.
