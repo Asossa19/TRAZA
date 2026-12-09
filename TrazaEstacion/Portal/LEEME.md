@@ -88,9 +88,28 @@ Las pruebas recibidas o descartadas se borran a los 12 meses (`Traza:ConservarDi
 | `Datos` | Carpeta de datos. |
 | `Etiqueta:Impresora`, `Etiqueta:MaxCopias` | Brady M511 (mismo código que la Estación: `GestorCT\Estacion\Etiquetas.cs`). |
 
+## En producción (arranque automático)
+Los scripts están en `Traza\produccion\`: igual que TRAZA y la Estación de temperatura, cada pieza arranca oculta al iniciar sesión.
+- `arrancar_estacion_presion.ps1 -Que portal|agente [-Datos <carpeta>]`:
+  - compila la rama de esa carpeta y arranca el `.exe` sin ventana;
+  - si el puerto ya está ocupado, no hace nada;
+  - deja `registro\arranques.log` con la hora, el PID y el código de salida, más `consola.log` y `compilacion.log`.
+- Datos fuera del repositorio:
+  - portal: `C:\Users\asossa\Documents\Proyectos\TrazaEstacion\datos`;
+  - agente: `...\TrazaEstacion\agente754` (respaldos de la memoria del 754).
+- `instalar_arranque_presion.ps1 [-Quitar]` registra o quita estas tareas, sin tocar las de 5080 y 5081:
+  - `\TRAZA\TRAZA · Estación presión 5082`, con 2 min de espera;
+  - `\TRAZA\TRAZA · Agente 754 5091`, con 3 min de espera.
+- `detener.ps1 -Que presion` detiene el portal y el agente. Los identifica por el puerto y el nombre del ejecutable. Nunca usarlo durante una prueba.
+- Probado el 09-12-2026 con datos de prueba y sin registrar las tareas:
+  - arrancan las dos piezas;
+  - el portal habla con TRAZA 5080 con la cuenta de Windows;
+  - `detener.ps1 -Que presion` las detiene sin tocar 5080 ni 5081.
+- Antes de instalarlo, se debe publicar Gestor CP v4 en 5080 (avisos de descarte). Mientras tanto, si TRAZA responde 404, el aviso se reintenta.
+
 ## Pendiente
 - Fase 0: lector de resultados de transmisor del 754 (`MEM3instrCalResult*`) para llenar los puntos solos.
 - Aviso de descarte a Gestor CP: hecho el 09-12-2026 (ver abajo).
-- Informe PDF de la prueba (fase 4).
-- Tareas programadas `\TRAZA\TRAZA · Estación 5082` y `\TRAZA\TRAZA · Agente 754`.
+- Informe PDF de la prueba (fase 4): hecho y en producción el 09-12-2026.
+- Tareas programadas: los scripts están listos (ver «En producción»); falta registrarlas con `instalar_arranque_presion.ps1`.
 - Fase 5: banco Temperatura (agente del pozo) y el portal toma 5081.

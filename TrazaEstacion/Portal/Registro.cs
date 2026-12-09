@@ -194,7 +194,7 @@ namespace TrazaEstacion.Portal
                 lock (lk)
                 {
                     if (st == 200) { e.DescarteAvisado = true; e.ErrorAviso = null; log.LogInformation("Descarte {id} avisado a TRAZA", id); }
-                    else if (st is >= 400 and < 500)
+                    else if (st is >= 400 and < 500 and not 404)   // 404: ese TRAZA todavía no tiene /cp/api/descartes (versión anterior): se reintenta
                     {
                         string msg; try { msg = JsonDocument.Parse(txt).RootElement.GetProperty("error").GetString() ?? txt; } catch { msg = txt; }
                         e.DescarteAvisado = true; e.ErrorAviso = $"TRAZA no aceptó el aviso (HTTP {st}): {msg}";
