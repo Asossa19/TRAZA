@@ -1402,6 +1402,9 @@ html.dzm-open{overflow:hidden}
 .dc-grp .gmv{margin:6px 0;line-height:1.9}
 .dc-grp .gmv>.chg{font-size:inherit}
 .dc-grp .gmv .btn{margin:2px 4px 2px 0}
+.dc-grp td[data-gc="t"]{white-space:nowrap}
+.dc-grp td[data-gc="i"]{min-width:150px}
+.dc-grp td[data-gc="i"] code{overflow-wrap:normal;word-break:normal}
 #p3-rtree .p3-t .nw::before{content:"\2192  ";color:var(--ink-3);font-weight:400}
 .p3-pfx{font:600 11px var(--mono);color:var(--ink-3);white-space:nowrap}
 .p3-mv{font-size:11.5px;padding:1px 8px;flex:none}
@@ -4186,7 +4189,7 @@ function openDecision(C, p) {
     if (!$('table', box)) {
       /* se fijan las terminaciones con que abrió la ficha: al guardar, la parte libre de la medida cambia y se perderían las escritas a mano */
       pl.forEach(x => { if (!grpEnd.has(x.e.p.k)) grpEnd.set(x.e.p.k, x.end); });
-      box.innerHTML = `<table><thead><tr><th>Señal <small class="muted">· nombre actual</small></th><th>Nombre propuesto <small class="muted">· la terminación se puede cambiar</small></th><th>Descripción</th><th>Mensajes</th></tr></thead><tbody>${pl.map(x => `<tr data-gk="${x.e.p.k}"${x.e.p === p ? ' class="gme"' : ''}><td>${esc(P3EV_LAB[x.e.lvl])}${x.e.p === p ? ' <b>· esta ficha</b>' : ''}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(x.e.p.old)}</code></td><td data-gc="n"><code data-gpre></code><input class="in gend" type="text" maxlength="24" spellcheck="false" ${ro || x.e.p === p ? 'disabled' : ''} aria-label="Terminación de ${esc(x.e.p.old)}"><div data-gw></div></td><td data-gc="d"></td><td data-gc="m"></td></tr>`).join('')}</tbody></table>`;
+      box.innerHTML = `<table><thead><tr><th>Señal <small class="muted">· nombre actual</small></th><th>Nombre propuesto <small class="muted">· la terminación se puede cambiar</small></th><th>Descripción</th><th>Topic</th><th>Ítem</th></tr></thead><tbody>${pl.map(x => `<tr data-gk="${x.e.p.k}"${x.e.p === p ? ' class="gme"' : ''}><td>${esc(P3EV_LAB[x.e.lvl])}${x.e.p === p ? ' <b>· esta ficha</b>' : ''}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(x.e.p.old)}</code></td><td data-gc="n"><code data-gpre></code><input class="in gend" type="text" maxlength="24" spellcheck="false" ${ro || x.e.p === p ? 'disabled' : ''} aria-label="Terminación de ${esc(x.e.p.old)}"><div data-gw></div></td><td data-gc="d"></td><td data-gc="t" class="same"></td><td data-gc="i" class="same"></td></tr>`).join('')}</tbody></table>`;
       $$('[data-gk]', box).forEach(tr => { const k = +tr.dataset.gk, inp = $('.gend', tr), x0 = pl.find(y => y.e.p.k === k);
         inp.value = x0.end; inp.addEventListener('input', () => { const v = inp.value.trim().toUpperCase().replace(/\s+/g, '_'); if (v) grpEnd.set(k, v[0] === '_' ? v : '_' + v); else grpEnd.delete(k); validate(); }); });
     }
@@ -4196,7 +4199,8 @@ function openDecision(C, p) {
       const inp = $('.gend', tr); if (document.activeElement !== inp && inp.value.toUpperCase() !== x.end) inp.value = x.end;
       $('[data-gw]', tr).innerHTML = x.e.p === p ? (x.dif.length ? `<span class="muted">Esta señal se cambia arriba, en su propia ficha${x.dif.includes('nombre') ? ` (con la regla sería ${esc(x.name)})` : ''}</span>` : '<span class="good">✓ Ya sigue a su medida</span>') : x.bad ? '<span class="bad">Terminación inválida: _ y letras o números (p. ej. _ALARM_H)</span>' : x.dup ? '<span class="bad">Otra señal del grupo quedaría igual: cambie la terminación</span>' : tk ? `<span class="bad">Ya lo usa ${esc(tk.old)}: no se aplica</span>` : x.end !== x.std ? `<span class="muted">La regla sugiere ${esc(x.std)}</span>` : '';
       const cd = $('[data-gc="d"]', tr); on(cd, x.dif.includes('descripción')); cd.textContent = x.desc;
-      const cm = $('[data-gc="m"]', tr); on(cm, x.dif.includes('mensajes')); cm.textContent = x.dig ? (x.msg0 || '—') + ' / ' + (x.msg1 || '—') : '—'; });
+      /* topic e ítem de Historian (solo consulta; pedido 09-12-2026 en lugar de la columna de mensajes) */
+      const cg = p3CfgOf(x.e.p); $('[data-gc="t"]', tr).textContent = cg.topic || '—'; $('[data-gc="i"]', tr).innerHTML = cg.item ? `<code>${esc(cg.item).replace(/\./g, '.<wbr>')}</code>` : '—'; });
     const n = pl.filter(grpUse).length;
     /* en la medida la casilla arranca marcada; en una señal, desmarcada (se cambian las demás solo si se pide) */
     if (grpOk) { const off = ro || !n || (GM && st === 'del'); grpOk.disabled = off; if (off) grpOk.checked = false; else if (!grpTouched) grpOk.checked = GM;
