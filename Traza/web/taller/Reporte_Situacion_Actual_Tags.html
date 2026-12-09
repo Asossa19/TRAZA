@@ -1381,6 +1381,8 @@ html.dzm-open{overflow:hidden}
 /* Carpetas de la propuesta: arriba el nombre actual (grande), abajo el propuesto (07-12-2026) */
 #p3-rtree .p3-t .o{display:block;font:700 11.8px var(--mono);color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
 #p3-rtree .p3-t .nw{font:600 11px var(--mono);margin-top:1px}
+#p3-rtree .p3-rep{margin:2px 4px 8px;padding:7px 10px;border:1px solid var(--bad,#c0392b);border-radius:8px;font-size:12px;line-height:1.5}
+#p3-rtree .p3-rep .lnk{font:600 11px var(--mono)}
 #p3-rtree .p3-t .nw::before{content:"\2192  ";color:var(--ink-3);font-weight:400}
 .p3-pfx{font:600 11px var(--mono);color:var(--ink-3);white-space:nowrap}
 .p3-mv{font-size:11.5px;padding:1px 8px;flex:none}
@@ -3361,6 +3363,8 @@ function nameIssues(C, p, nm) {
   if (!/^[A-Z0-9_]+$/.test(nm)) out.push('Solo mayúsculas A–Z, números 0–9 y guion bajo.');
   if (/^_|_$|__/.test(nm)) out.push('Sin guion bajo al inicio, al final ni doble.');
   const others = (C.nameIdx.get(nm) || []).filter(x => x !== p); if (others.length) out.push(`Ya lo usa otro tag: ${others[0].old}${others.length > 1 ? ` (y ${others.length - 1} más)` : ''}.`);
+  /* Propuesta 3: palabras repetidas (REF_REF, o el código de la carpeta otra vez en la parte libre) */
+  if (C.pre === 'r') { const d = p3Doc(p); if (d && d.tpl && d.tpl !== '__del') { const r = p3Rep(nm, d.path); if (r.length) out.push(`Repite ${r.join(', ')}: quite ${r.length === 1 ? 'esa palabra' : 'esas palabras'} de la parte libre (la carpeta ya la pone).`); } }
   /* Propuesta 3: tampoco puede ser el nombre actual de otro tag que conserva su nombre */
   if (C.pre === 'r' && BYNAME[nm] && nm !== p.old) { const op = C.byOld[nm], f2 = op ? finalOf(op) : null; if (!f2 || !f2.d || !f2.d.tpl || f2.name === nm) out.push(`Es el nombre actual de otro tag (${nm}) que no se está renombrando.`); }
   return out;
@@ -4182,7 +4186,9 @@ function openDecision(C, p) {
     const err = await saveDecision(C, p, body);
     if (err) { $('#dc-smsg', dr).innerHTML = `<span class="bad">${esc(err)}</span>`; validate(); return; }
     decSet(C, p, body); rebuildNames(C); C.drawCounts(); C.draw();
-    if (next) { const nv = C.filtered(); const i2 = nv.indexOf(p); const nx = nv[i2 + 1] || nv.find(x => finalOf(x).st === 'pend'); if (nx && nx !== p) { openDecision(C, nx); return; } }
+    /* «Guardar y siguiente»: en la propuesta sigue la carpeta del árbol, en el orden que se veía al abrir la ficha (pedido 07-12-2026) */
+    if (next && navL) { const nx = nav[pos + 1]; if (nx && nx !== p) { openDecision(C, nx); return; } }
+    else if (next) { const nv = C.filtered(); const i2 = nv.indexOf(p); const nx = nv[i2 + 1] || nv.find(x => finalOf(x).st === 'pend'); if (nx && nx !== p) { openDecision(C, nx); return; } }
     openDecision(C, p); $('#dc-smsg', dr).innerHTML = C.pre === 'r' && p3Draft() ? '<span class="good">✓ Guardado en su borrador · falta enviarlo (botón "Enviar cambios" en 7.2)</span>' : '<span class="good">✓ Guardado</span>';
   };
   $('#dc-save', dr).addEventListener('click', () => save(false));
@@ -4869,6 +4875,17 @@ const p3Name = (path, suf) => suf ? p3Pre(path) + suf : p3Pre(path).replace(/_$/
 const p3Rule = d => d && d.tpl && d.tpl !== '__del' && d.tpl === dzTid() && d.name && d.suf != null ? p3Name(d.path || [], d.suf) : null;
 const p3NameOf = d => { if (!d) return ''; const r = p3Rule(d); return r != null && d.state !== 'apr' ? r : d.name || ''; };
 const p3Off = d => !!d && d.state === 'apr' && (r => r != null && r !== d.name)(p3Rule(d));
+/* Palabras repetidas en el nombre propuesto (pedido 07-12-2026): una palabra seguida de sí misma (REF_REF, TEMP_TEMP)
+   o un código de la carpeta que vuelve a aparecer en la parte libre (CHDJ_U1_SSP_U1_…, CHDJ_U1_REF_TEMP_REF). Los números no cuentan. */
+function p3Rep(nm, path) {
+  if (!nm) return [];
+  const pre = p3Pre(path || []), pt = pre.split('_').filter(Boolean), all = nm.split('_').filter(Boolean);
+  const suf = nm.startsWith(pre) ? nm.slice(pre.length).split('_').filter(Boolean) : all, r = new Set();
+  all.forEach((x, i) => { if (i && x === all[i - 1] && !/^\d+$/.test(x)) r.add(x); });
+  suf.forEach(x => { if (pt.includes(x) && !/^\d+$/.test(x)) r.add(x); });
+  return [...r];
+}
+const p3RepOf = d => d && d.tpl && d.tpl !== '__del' ? p3Rep(p3NameOf(d), d.path) : [];
 const p3Doc = p => { const id = docId(p.old); return (p3Draft() && DRAFT.get(id)) || DEC.r.get(id) || null; };
 const p3In = p => { const d = p3Doc(p); return d && d.tpl ? d : null; };
 function p3Where(d) {
@@ -4930,11 +4947,13 @@ function p3TagRow(p, side) {
     <span></span><span><code class="o">${esc(p.old)}</code></span>
     <span class="ty">${p.t.q ? `<span class="qwarn" data-tip="${esc('Con observaciones de calidad: ' + QBITS.filter(b => p.t.q & b).map(b => QL[b]).join(', '))}">!</span> ` : ''}${A ? 'A' : 'D'}${unit}</span>
     <span class="ds">${esc(cleanDesc(p.t.Description).slice(0, 90)) || '<i>sin descripción</i>'}</span></div>`;
-  const d = p3In(p), dl = !!d && d.tpl === '__del';
+  const d = p3In(p), dl = !!d && d.tpl === '__del', rp = dl ? [] : p3RepOf(d).slice();
+  if (d && !dl && C3.nameIdx) { const o = (C3.nameIdx.get(p3NameOf(d)) || []).filter(x => x !== p); if (o.length) rp.unshift('mismo nombre que ' + o[0].old); }
+  const rpw = rp.length ? `<span class="rwarn" data-tip="${esc('<b>Nombre propuesto con repetición</b><br>' + rp.map(x => /^mismo/.test(x) ? x[0].toUpperCase() + x.slice(1) : x + ' aparece dos veces').join('<br>') + '<br>Corrija la parte libre en la ficha.')}">⚠ repetido</span> ` : '';
   return `<div class="p3-t${d ? ' done' : ''}${dl ? ' dl' : ''}${DZB.sel.has(p.k) ? ' sel' : ''}${DZB.q.trim() ? ' hit' : ''}" data-rk="${p.k}" ${can ? 'draggable="true"' : ''}>
     ${can ? `<input type="checkbox" data-ck="${p.k}" ${DZB.sel.has(p.k) ? 'checked' : ''} aria-label="Seleccionar ${esc(p.old)}">` : '<span></span>'}
     <span><code class="o">${esc(p.old)}</code>${d && !dl ? `<span class="nw" data-tip="Nombre propuesto">${esc(p3NameOf(d))}</span>` : ''}</span>
-    <span class="ty">${DZB.unit ? '' : `<span class="uchip d-${p3DeptOf(p)}" data-tip="${esc('Unidad responsable: ' + DEPT[p3DeptOf(p)])}">${p3DeptOf(p)}</span> `}${p3StChip(p, d, L)}${d && !p3Draft() && p3Off(d) ? `<span class="rwarn" data-tip="${esc('<b>Aprobado con la regla anterior</b><br>Se aprobó como ' + d.name + '. Con la regla actual de 7.1 sería ' + p3Rule(d) + '. Abra la ficha para decidir.')}">≠</span> ` : ''}${A ? 'A' : 'D'}${unit}</span>
+    <span class="ty">${DZB.unit ? '' : `<span class="uchip d-${p3DeptOf(p)}" data-tip="${esc('Unidad responsable: ' + DEPT[p3DeptOf(p)])}">${p3DeptOf(p)}</span> `}${p3StChip(p, d, L)}${rpw}${d && !p3Draft() && p3Off(d) ? `<span class="rwarn" data-tip="${esc('<b>Aprobado con la regla anterior</b><br>Se aprobó como ' + d.name + '. Con la regla actual de 7.1 sería ' + p3Rule(d) + '. Abra la ficha para decidir.')}">≠</span> ` : ''}${A ? 'A' : 'D'}${unit}</span>
     <span class="ds">${esc(cleanDesc(p.t.Description).slice(0, 90)) || '<i>sin descripción</i>'}</span>${can ? `<span class="p3-acts"><button class="p3-act" type="button" data-mvone="${p.k}" aria-label="Mover ${esc(p.old)}" data-tip="${dl ? 'Sacar de Eliminar: elegir unidad y sistema' : 'Cambiar de unidad o sistema'}">${MOVE_SVG}</button>${dl ? '' : `<button class="p3-act p3-trash" type="button" data-trash="${p.k}" aria-label="Eliminar ${esc(p.old)}" data-tip="Eliminar este tag (pide el motivo)">${TRASH_SVG}</button>`}</span>` : ''}</div>`;
 }
 const MOVE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>';
@@ -5196,7 +5215,12 @@ function p3Right() {
     return vs.map(v => { const p2 = path.concat(v.code), k = p2.join('/'), key = DZB.tpl + '|' + k, leaf = lvl === F.length - 1, n = under[k] || 0;
       return `<li><div class="p3-n${leaf ? ' drop' : ''}" ${leaf ? `data-drop="${esc(key)}"` : `data-hov="${esc(key)}"`} data-ro="${esc(key)}" aria-expanded="${op(key)}"><span class="tg">${op(key) ? '▾' : '▸'}</span>${rck(key)}<span class="dzc" style="--sc:${dzColor(F[lvl])}">${esc(v.code)}</span><span class="lb">${esc(v.desc)}</span>${p3Mix(key)}${leaf ? `<span class="p3-pfx">${esc(p3Pre(p2))}</span>` : ''}<span class="cnt">${n ? fmt(n) : ''}</span>${leaf ? mv(key) : ''}</div>${op(key) ? `<ul>${leaf ? tagsOf(here.get(k) || []) : node(lvl + 1, p2)}</ul>` : ''}</li>`; }).join(''); };
   const nq = A.length + sin.length;
-  const qinfo = rq ? `<p class="muted p3-qinfo">${fmt(nq)} coincidencia${nq === 1 ? '' : 's'} en la propuesta${nq && can ? ` · <button class="lnk" type="button" data-rselall>seleccionar ${fmt(nq)}</button>` : ''}${nq ? '' : ' · pruebe con otro texto o revise los filtros'}</p>` : '';
+  /* Nombres propuestos repetidos (mismo nombre que otro tag, o una palabra dos veces): aviso arriba con enlace a cada ficha */
+  if (!C3.nameIdx) rebuildNames(C3);
+  const rpL = A.filter(([p, d]) => d.tpl !== '__del' && (p3RepOf(d).length || (C3.nameIdx.get(p3NameOf(d)) || []).some(x => x !== p))).map(x => x[0])
+    .sort((a, b) => p3NameOf(p3Doc(a)).localeCompare(p3NameOf(p3Doc(b))));
+  const rpInfo = rpL.length ? `<div class="p3-rep"><b>⚠ ${fmt(rpL.length)} nombre${rpL.length === 1 ? '' : 's'} propuesto${rpL.length === 1 ? '' : 's'} con repetición</b> <span class="muted">(mismo nombre que otro tag, o una palabra dos veces; clic para abrir la ficha)</span><div>${rpL.slice(0, 30).map(p => `<button class="lnk" type="button" data-rk="${p.k}">${esc(p3NameOf(p3Doc(p)))}</button>`).join(' · ')}${rpL.length > 30 ? ` <span class="muted">y ${fmt(rpL.length - 30)} más</span>` : ''}</div></div>` : '';
+  const qinfo = rpInfo + (rq ? `<p class="muted p3-qinfo">${fmt(nq)} coincidencia${nq === 1 ? '' : 's'} en la propuesta${nq && can ? ` · <button class="lnk" type="button" data-rselall>seleccionar ${fmt(nq)}</button>` : ''}${nq ? '' : ' · pruebe con otro texto o revise los filtros'}</p>` : '');
   $('#p3-rtree').innerHTML = `${qinfo}<div class="dz-tinfo" style="margin:2px 4px 6px">${dzChips(F)}</div><ul class="p3-tree">${html}${F.length ? node(0, []) : ''}${rq && !del.length ? '' : delLi}</ul>`;
   $('#p3-rtree').querySelectorAll('[data-ind]').forEach(x => { x.indeterminate = true; });
   p3ScrollHit('#p3-rtree', rq, 'lastRQ');

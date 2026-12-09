@@ -157,20 +157,55 @@ function ReglasUnidadAceite($toks) {
     return , $o.ToArray()
 }
 function SinTildes([string]$s) { return [regex]::Replace($s.Normalize($fdNFD), '[̀-ͯ]', '').Normalize([Text.NormalizationForm]::FormC) }
+# Limpieza de descripciones (07-12-2026): sin tildes ni Ñ, sin dobles espacios, TEMP → TEMPERATURA, INTERCAMB → INTERCAMBIADOR,
+# ALARM → ALARMA, TRIP → DISPARO; si el nombre lleva IN / OUT, ENTRADA → IN y SALIDA → OUT
+function Limpiar([string]$s, $nk) {
+    $s = SinTildes $s
+    $s = [regex]::Replace($s, '\bTEMP\b', 'TEMPERATURA'); $s = [regex]::Replace($s, '\bINTERCAMB\b', 'INTERCAMBIADOR')
+    $s = [regex]::Replace($s, '\bALARM\b', 'ALARMA'); $s = [regex]::Replace($s, '\bTRIP\b', 'DISPARO'); $s = [regex]::Replace($s, '\bHIERO\b', 'HIERRO')
+    $s = [regex]::Replace($s, '\bTERMMETRO\b', 'TERMOMETRO'); $s = [regex]::Replace($s, '\bREL BUCHHOLZ\b', 'RELE BUCHHOLZ'); $s = [regex]::Replace($s, '\bINTERCAM\b', 'INTERCAMBIADOR')
+    if ($nk -contains 'IN' -or $nk -contains 'OUT') { $s = [regex]::Replace($s, '\bENTRADA\b', 'IN'); $s = [regex]::Replace($s, '\bSALIDA\b', 'OUT') }
+    return ([regex]::Replace($s, '\s{2,}', ' ')).Trim()
+}
 function Cero($v) { $s = [string]$v; return (-not $s) -or ($s -match '^0+(\.0*)?$') }
 $normal0 = @('OFF/ON', 'DESACTIVADO/ACTIVADO', 'DESACTIVADA/ACTIVADA', 'NORMAL/ACTIVADA', 'NORMAL/ACTIVADO', 'NORMAL/ALARMA', 'NORMAL/FALLA', '/')
 $activo0 = @('ON/OFF', 'ACTIVADO/DESACTIVADO', 'ACTIVADA/DESACTIVADA', 'ACTIVADA/NORMAL', 'ACTIVADO/NORMAL', 'FALLA/NORMAL', 'ALARMA/NORMAL')
 
 # ---- Cálculo ----
-$nota = 'Reglas de nombres de CHDJ del 07-12-2026 (revisiones de U1 CEG, CGG y HPU)'
+$nota = 'Reglas de nombres de CHDJ del 07-12-2026 (revisiones de U1 CEG, CGG, HPU, LPU y REF)'
 $ahora = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'")
 $plan = @{}   # id -> objeto con la propuesta
-# 0) U1 HPU revisado a mano (rev/apr), por item: U2 HPU copia lo mismo
+# 0) U1 HPU / LPU / REF revisado a mano (rev/apr), por item: U2 copia lo mismo (también la carpeta: HPU, LPU o REF)
+$gemSis = @('HPU', 'LPU', 'REF')
 $gemelo = @{}
 foreach ($d in $docs[$col]) {
-    $x = $d['data']; if ((@(Lista $x['path']) -join '/') -ne "$Central/U1/HPU" -or [string]$x['state'] -notin 'rev', 'apr' -or -not $x['cfg']) { continue }
-    $it = [string]$x['cfg']['item']; if ($it) { $gemelo[$it] = $x }
+    $x = $d['data']; $pp = @(Lista $x['path'])
+    if ($pp.Count -lt 3 -or [string]$pp[0] -ne $Central -or [string]$pp[1] -ne 'U1' -or [string]$pp[2] -notin $gemSis -or [string]$x['state'] -notin 'rev', 'apr' -or -not $x['cfg'] -or $x['tpl'] -eq '__del') { continue }
+    $it = [string]$x['cfg']['item']; if ($it) { $gemelo[$it] = @(Lista $gemelo[$it]) + , $x }
 }
+# Gemelo de un tag de U2: el de U1 con el mismo item; si dos tags de U1 leen el mismo item (p. ej. FlussostatoCuscinettiOk),
+# el que tiene el mismo tag original con U1 en vez de U2
+function Gemelo($x) {
+    $l = @(Lista $gemelo[[string]$x['cfg']['item']]); if ($l.Count -le 1) { return $(if ($l.Count) { $l[0] } else { $null }) }
+    $t1 = ([string]$x['tag']) -replace '^(\w+?)_U2_', '$1_U1_'
+    return ($l | Where-Object { [string]$_['tag'] -eq $t1 } | Select-Object -First 1)
+}
+# Topics que se eliminan completos (pedido 07-12-2026): DECS200 y SR489 de cada unidad, y el diodo que se había pasado a Kepware con la dirección del DECS200
+$topicsFuera = '^CHDJ_U\d+_(old|DECS200|SR489)$'
+$tagsFuera = @{
+    'CHDJ_U1_AVR_DIODO_EN_CORTOCIRCUITO' = 'dirección del DECS200 (Kepware ya tiene su propio tag)'
+    # mismo flujostato (FlussostatoCuscinettiOk) que REF_CAUDAL_AGUA_LPU_OK (decisión 07-12-2026)
+    'CHDJ_U1_REF_FLUJO_AGUA_SOHL_OK' = 'lee el mismo flujostato que REF_CAUDAL_AGUA_LPU_OK'
+    'CHDJ_U2_REF_FLUJO_AGUA_SOHL_OK' = 'lee el mismo flujostato que REF_CAUDAL_AGUA_LPU_OK'
+}
+# Aire del generador (decisión 07-12-2026): GEN_TEMP_AIRE_IN/OUT leían la falla de señal (igual que su _FAIL); pasan a leer
+# la medida (configuración completa del tag de OTR, que se elimina)
+$aire = @{
+    'CHDJ_U1_GEN_TEMP_AIRE_IN' = 'CHDJ_U1_TEMP_AIRE_FRIO_(TE_08)'; 'CHDJ_U1_GEN_TEMP_AIRE_OUT' = 'CHDJ_U1_TEMP_AIRE_CALIENTE_(TE_07)'
+    'CHDJ_U2_GEN_TEMP_AIRE_IN' = 'CHDJ_U2_TEMP_AIRE_FRIO_(TE_08)'; 'CHDJ_U2_GEN_TEMP_AIRE_OUT' = 'CHDJ_U2_TEMP_AIRE_CALIENTE_(TE_07)'
+}
+$porTag = @{}; foreach ($d in $docs[$col]) { $porTag[[string]$d['data']['tag']] = $d['data'] }
+$aireDe = @{}; foreach ($k in $aire.Keys) { if ($porTag[$aire[$k]] -and $porTag[$k]) { $aireDe[$k] = $porTag[$aire[$k]]; $tagsFuera[$aire[$k]] = "la medida pasa a $k" } }
 # 1) carpeta (movidos y eliminados) y parte libre base
 foreach ($d in $docs[$col]) {
     $x = $d['data']; $tpl = [string]$x['tpl']
@@ -188,16 +223,18 @@ foreach ($d in $docs[$col]) {
     }
     # Topic viejo de la unidad (CHDJ_U1_old / CHDJ_U2_old): se eliminan todos (pedido 07-12-2026)
     $topic = if ($x['cfg']) { [string]$x['cfg']['topic'] } else { '' }
-    if ($nTpl -ne '__del' -and $topic -match '^CHDJ_U\d+_old$') { $nTpl = '__del'; $nPath = @(); $motivo = "topic viejo ($topic)" }
+    if ($nTpl -ne '__del' -and $topic -match $topicsFuera) { $nTpl = '__del'; $nPath = @(); $motivo = $(if ($topic -match '_old$') { "topic viejo ($topic)" } else { "topic ${topic}: se elimina completo" }) }
+    if ($nTpl -ne '__del' -and $tagsFuera.ContainsKey($tag)) { $nTpl = '__del'; $nPath = @(); $motivo = $tagsFuera[$tag] }
     if ($nTpl -ne '__del' -and $tk.Count -and $umbral -contains $tk[-1] -and (EsTemp $tk) -and $tk[-1] -in 'L', 'LL') {
         $nTpl = '__del'; $nPath = @(); $motivo = 'umbral bajo de temperatura (L/LL), no se usa'
     }
     $base = $suf
     if ($nTpl -ne '__del' -and ($nPath -join '/') -ne ($path -join '/') -and $suf -eq (Sugerir $tag $cen $path)) { $base = Sugerir $tag $cen $nPath }
     $gem = $null
-    if ($nTpl -ne '__del' -and ($nPath -join '/') -eq "$Central/U2/HPU" -and $x['cfg']) {
-        $gem = $gemelo[[string]$x['cfg']['item']]
-        if ($gem) { $base = [string]$gem['suf'] } else { $dud += 'U2 HPU sin gemelo revisado en U1 (mismo item)' }
+    if ($nTpl -ne '__del' -and $nPath.Count -ge 3 -and [string]$nPath[1] -eq 'U2' -and [string]$nPath[2] -in $gemSis -and $x['cfg']) {
+        $gem = Gemelo $x
+        if ($gem) { $base = [string]$gem['suf']; $nPath = @($nPath[0], 'U2', [string]@(Lista $gem['path'])[2]) }
+        elseif ([string]$nPath[2] -eq 'HPU') { $dud += 'U2 HPU sin gemelo revisado en U1 (mismo item)' }
     }
     $plan[[string]$d['id']] = [pscustomobject]@{ d = $d; x = $x; tag = $tag; cen = $cen; tpl = $tpl; path = $path; suf = $suf; sis = $sis; coj = $coj; nTpl = $nTpl; nPath = $nPath; base = $base; motivo = $motivo; dud = $dud; nSuf = $base; gem = $gem }
 }
@@ -228,6 +265,8 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
             $reglas += "umbral $u → $($map[$u] -join '_')"
         }
         $nSuf = $nk -join '_'
+        # intercambiador de aceite de LPU (TE3 = IN, TE4 = OUT): los 8 tags de cada unidad llevan INTERCAMB (opción A, 09-12-2026)
+        if ([string]$p.nPath[2] -eq 'LPU' -and $nSuf -match '^TEMP_ACEITE_(IN|OUT)(_|$)') { $nSuf = "INTERCAMB_$nSuf" }
     } else { $nSuf = $p.suf }
     $p.nSuf = $nSuf
     $nNombre = if ($del) { '' } else { Nombre $p.tpl $p.nPath $nSuf }
@@ -239,11 +278,13 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
     $nk2 = Tokens $nSuf
     # mensajes
     $nCfg = Copia $cfg
-    $tipoD = $cfg.ContainsKey('msg0') -or $cfg.ContainsKey('msg1')
-    if (-not $del -and $p.gem) {   # U2 HPU: lo mismo que el gemelo revisado en U1
+    $fuente = $aireDe[$p.tag]
+    if (-not $del -and $fuente) { $nCfg = Copia $fuente['cfg']; if ([string]$cfg['item'] -ne [string]$nCfg['item']) { $reglas += "dirección → $([string]$nCfg['item'])" } }
+    $tipoD = $nCfg.ContainsKey('msg0') -or $nCfg.ContainsKey('msg1')
+    if (-not $del -and $p.gem) {   # U2: lo mismo que el gemelo revisado en U1
         $gc = $p.gem['cfg']
         foreach ($k in @('msg0', 'msg1', 'unit', 'minEU', 'maxEU', 'minRaw', 'maxRaw', 'tdb', 'vdb')) { if ($gc.ContainsKey($k)) { $nCfg[$k] = $gc[$k] } }
-        $reglas += 'copia de U1 HPU'
+        $reglas += "copia de U1 $([string]$p.nPath[2])"
     }
     if (-not $del -and $tipoD) {
         $m = "$([string]$nCfg['msg0'])/$([string]$nCfg['msg1'])".ToUpperInvariant()
@@ -271,7 +312,8 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
             elseif ($m2 -eq 'ON/OFF') { $dud += '_ON con ON/OFF: no se toca' }
         }
         # falla de presión de bomba (HPU/LPU): NORMAL/FALLA aunque hoy esté invertido (Live 07-12: 0 con presión normal)
-        if ($aceite -and ($nk2 -join '_') -match '(^|_)BOMBA\d+_PRESION_FAIL$' -and $m2 -ne 'NORMAL/FALLA' -and "$([string]$nCfg['msg0'])/$([string]$nCfg['msg1'])" -ne 'NORMAL/FALLA') {
+        # (solo HPU: en LPU el usuario dejó a mano FALLA/NORMAL en la bomba 2 de U1 el 07-12; no se pisa)
+        if ([string]$p.nPath[2] -eq 'HPU' -and ($nk2 -join '_') -match '(^|_)BOMBA\d+_PRESION_FAIL$' -and $m2 -ne 'NORMAL/FALLA' -and "$([string]$nCfg['msg0'])/$([string]$nCfg['msg1'])" -ne 'NORMAL/FALLA') {
             $nCfg['msg0'] = 'NORMAL'; $nCfg['msg1'] = 'FALLA'
             $reglas = @($reglas | Where-Object { $_ -notlike 'mensajes*' }) + 'mensajes NORMAL/FALLA'
             $dud = @($dud | Where-Object { $_ -notlike 'mensajes FALLA/NORMAL*' })
@@ -287,8 +329,10 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
         $vb = @{ 'bar' = '0.5'; "$([char]0xB0)C" = '0.1' }[[string]$nCfg['unit']]
         if ($vb) { $nCfg['tdb'] = '1000'; $nCfg['vdb'] = $vb; $reglas += "banda muerta 1000 ms / $vb $([string]$nCfg['unit'])" }
     }
-    # rango de la temperatura de aceite del tanque de LPU, igual que en HPU (0–100 °C)
-    if (-not $del -and -not $tipoD -and [string]$p.nPath[2] -eq 'LPU' -and ($nk2 -join '_') -eq 'TEMP_ACEITE' -and [string]$nCfg['maxEU'] -ne '100') {
+    # temperaturas de agua y aceite: 0–100 °C (EU y crudo). Se dejan como están bobinado/devanado, estator, núcleo, hierro, entrehierro y el transformador.
+    if (-not $del -and -not $tipoD -and [string]$nCfg['unit'] -eq "$([char]0xB0)C" -and ($nk2 -contains 'AGUA' -or $nk2 -contains 'ACEITE') -and [string]$p.nPath[2] -ne 'TRAFO' -and
+        (($nk2 -join '_') + ' ' + [string]$x['desc']) -notmatch 'BOBINADO|DEVANADO|ESTATOR|NUCLEO|HIERRO|HIERO|ENTREHIERRO' -and
+        "$([string]$nCfg['minEU'])|$([string]$nCfg['maxEU'])|$([string]$nCfg['minRaw'])|$([string]$nCfg['maxRaw'])" -ne '0|100|0|100') {
         $nCfg['minEU'] = '0'; $nCfg['maxEU'] = '100'; $nCfg['minRaw'] = '0'; $nCfg['maxRaw'] = '100'; $reglas += 'rango °C 0–100'
     }
     # vibración
@@ -301,7 +345,7 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
     }
     # marca de tiempo del servidor
     if (-not $del -and $cfg.Count -and [string]$cfg['sts'] -ne 'Yes') { $nCfg['sts'] = 'Yes' }
-    foreach ($k in @('msg0', 'msg1', 'unit', 'minEU', 'maxEU', 'minRaw', 'maxRaw', 'tdb', 'vdb', 'sts')) {
+    foreach ($k in @('item', 'msg0', 'msg1', 'unit', 'minEU', 'maxEU', 'minRaw', 'maxRaw', 'tdb', 'vdb', 'rdb', 'srate', 'rawType', 'interp', 'scaling', 'sts')) {
         $a = [string]$cfg[$k]; $b = [string]$nCfg[$k]
         if ($a -ne $b -and -not ($null -eq $cfg[$k] -and $null -eq $nCfg[$k])) { $ch["cfg.$k"] = @($a, $b) }
     }
@@ -336,10 +380,49 @@ foreach ($p in ($plan.Values | Sort-Object tag)) {
         if ($cod -eq 'HPU' -and $j -match '^BOMBA(\d+)_ON$') { $nDesc = "HPU BOMBA HIDRAULICA $($Matches[1]) ON" }
         elseif ($cod -eq 'HPU' -and $j -match '^BOMBA(\d+)_PRESION_FAIL$') { $nDesc = "HPU BOMBA HIDRAULICA $($Matches[1]) FALLA PRESION" }
     }
-    # sin tildes ni Ñ (todo CHDJ)
-    if (-not $del -and $nDesc) { $nDesc = SinTildes $nDesc }
+    # limpieza (todo CHDJ, 07-12-2026): sin tildes ni Ñ, sin dobles espacios, palabras completas en español
+    if (-not $del -and $nDesc) { $nDesc = Limpiar $nDesc $nk2 }
+    $p | Add-Member -Force -NotePropertyMembers @{ r_del = $del; r_nombre = $nombre; r_nNombre = $nNombre; r_cfg = $cfg; r_nCfg = $nCfg; r_ch = $ch; r_desc = $desc; r_nDesc = $nDesc; r_reglas = $reglas; r_dud = $dud; r_nk = $nk2 }
+}
+# 4) grupos de un mismo sensor del PLC (principal + ALARMA / DISPARO / FALLA): la descripción de cada señal es la de la principal
+#    más el evento al final (pedido 07-12-2026). Si la principal no nombra el sensor (TE1, ZTP1…), se le agrega.
+$grupos = @{}
+foreach ($p in $plan.Values) {
+    if ($p.r_del -or -not $p.r_nCfg) { continue }
+    $it = [string]$p.r_nCfg['item']
+    if ($it -notmatch '^db_analogiche(?:_HMI)?\.([^.]+)(?:\.(.+))?$') { continue }
+    $k = [string]$p.r_nCfg['topic'] + '|' + $Matches[1]
+    if (-not $grupos.ContainsKey($k)) { $grupos[$k] = @{ sensor = $Matches[1]; prin = $null; hijos = @() } }
+    if ($Matches[2]) { $grupos[$k].hijos += , @($p, $Matches[2]) } elseif ($it -match '^db_analogiche\.') { $grupos[$k].prin = $p }
+}
+#    Base del grupo: la principal si está revisada (o copiada de U1); si no, una señal hija revisada (sin el evento);
+#    si no, la que más se repite entre las hijas; y si no, la principal. Las principales sin revisar (muchas en OTR, p. ej.
+#    «TEMPERATURA METAL LAA2») no les quitan a las alarmas la descripción completa que ya se revisó en CEG, CGG, etc.
+$evRx = '\s+(ALARMA ALTA|ALARMA BAJA|ALARMA|DISPARO ALTO|DISPARO BAJO|DISPARO|FALLA SENAL)$'
+$evOrden = @{ H = 0; HH = 1; L = 3; LL = 4 }
+function Revisado($q) { ([string]$q.x['state'] -in 'rev', 'apr') -or $null -ne $q.gem }
+foreach ($g in $grupos.Values) {
+    if (-not $g.hijos.Count) { continue }
+    $s = $g.sensor; $pd = $null
+    $hs = @($g.hijos | Sort-Object { $o = $evOrden[[string]$_[1]]; if ($null -eq $o) { 2 } else { $o } })
+    if ($g.prin -and (Revisado $g.prin) -and [string]$g.prin.r_nDesc) { $pd = [string]$g.prin.r_nDesc }
+    if (-not $pd) { $q = $hs | Where-Object { (Revisado $_[0]) -and [string]$_[0].r_nDesc } | Select-Object -First 1; if ($q) { $pd = [regex]::Replace([string]$q[0].r_nDesc, $evRx, '') } }
+    if (-not $pd) { $c = @($hs | ForEach-Object { [regex]::Replace([string]$_[0].r_nDesc, $evRx, '') } | Where-Object { $_ } | Group-Object | Sort-Object Count -Descending); if ($c.Count) { $pd = $c[0].Name } }
+    if (-not $pd -and $g.prin) { $pd = [string]$g.prin.r_nDesc }
+    if (-not $pd) { continue }
+    if ($pd -notmatch ('(^|\s)' + [regex]::Escape($s) + '(\s|$)')) { $pd = "$pd $($s.ToUpperInvariant())" }
+    if ($g.prin) { $g.prin.r_nDesc = $pd }
+    $bajos = @($g.hijos | Where-Object { $_[1] -in 'L', 'LL' }).Count -gt 0
+    foreach ($h in $g.hijos) {
+        $ev = switch -regex ($h[1]) { '^H$' { if ($bajos) { 'ALARMA ALTA' } else { 'ALARMA' } } '^HH$' { if ($bajos) { 'DISPARO ALTO' } else { 'DISPARO' } } '^L$' { 'ALARMA BAJA' } '^LL$' { 'DISPARO BAJO' } '^Cattiva' { 'FALLA SENAL' } default { $null } }
+        if ($ev) { $h[0].r_nDesc = "$pd $ev" } else { $h[0].r_dud = @($h[0].r_dud) + "señal $($h[1]) del sensor ${s}: descripción sin regla" }
+    }
+}
+# 5) bitácora y documento
+foreach ($p in ($plan.Values | Sort-Object tag)) {
+    $x = $p.x; $del = $p.r_del; $nombre = $p.r_nombre; $nNombre = $p.r_nNombre; $cfg = $p.r_cfg; $nCfg = $p.r_nCfg; $ch = $p.r_ch
+    $desc = $p.r_desc; $nDesc = $p.r_nDesc; $reglas = @($p.r_reglas); $dud = @($p.r_dud)
     if ($nDesc -ne $desc) { $reglas += 'descripción' }
-    # bitácora y documento
     $st = if ($x['state']) { [string]$x['state'] } else { 'pend' }
     $nst = if ($del) { 'del' } elseif ($st -eq 'apr' -and $nNombre -ne $nombre) { 'rev' } else { $st }
     $ch2 = [ordered]@{}
