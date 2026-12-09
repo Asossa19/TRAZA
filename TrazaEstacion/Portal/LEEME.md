@@ -1,0 +1,86 @@
+# TRAZA Estación · portal (fase 3)
+
+Página local del técnico en **http://localhost:5082** (solo esta PC). Es la fase 3 del plan de verificación de presión (2026-12-04): «TRAZA Estación» = portal + agentes.
+
+- **Común:** rondas, tags, ficha con fotos, bandeja de envío con huella SHA-256 (*Mis pruebas*), etiquetas Brady M511 y *Equipos*.
+- **Banco Presión:** el Fluke 754, a través de su agente (`..\Agente754`, http://127.0.0.1:5091, proceso x86 aparte).
+- **Temperatura:** sigue en la Estación de 5081 (`GestorCT\Estacion`). Pasa a este portal en la fase 5, sin prueba del pozo en curso.
+- Habla con TRAZA (módulo `/cp`) con la **cuenta de Windows** de quien usa la PC. No usa contraseñas ni base de datos propia: guarda archivos en `datos\`.
+
+## Iniciar
+```powershell
+powershell -File TrazaEstacion\Portal\iniciar.ps1               # contra TRAZA de producción (Traza:Url = http://localhost:5080)
+powershell -File TrazaEstacion\Portal\iniciar.ps1 -Desarrollo   # contra TRAZA de desarrollo (5070, X-Usuario-Dev)
+powershell -File TrazaEstacion\Agente754\iniciar.ps1            # agente del 754 (aparte; el portal funciona sin él)
+```
+
+## Páginas
+| Página | Para qué |
+|---|---|
+| **Inicio** | Mis rondas en curso (con el avance de presión), las próximas y las de otros técnicos. Avisos de pruebas sin enviar, pendientes o rechazadas. |
+| **Ronda** | Tags de presión de la ronda, por unidad y con buscador, con su estado en ella (pendiente, enviada, aprobada, rechazada). «Preparar» abre la ficha. |
+| **Tags** | Cualquier tag de presión. Si no está en una de sus rondas en curso, la prueba queda **fuera de ronda** y pide el motivo. |
+| **Preparar** | Configuración que da Gestor CP (rango de placa, tolerancia, puntos, fases), ronda o fuera de ronda, **ficha** (observaciones y de 1 a 3 fotos, reducidas a 1600 px), patrones y modo práctica. Crea el **trabajo**. |
+| **Banco Presión** | Trabajos preparados (se marcan y se **cargan al 754**), los que están en el 754, la **lectura de resultados** del 754 y los terminados. |
+| **Trabajo** | Registrar el resultado: fase (as-found / as-left si el sensor es ajustable), resultado del 754 o captura manual, tabla de puntos con el cálculo en vivo, o disparo y reposición del presostato. |
+| **Mis pruebas** | Lo guardado en esta PC, con filtros por estado. |
+| **Prueba** | Revisión, observaciones, **Enviar a TRAZA**, reintentar, **Descartar** (con motivo) y **etiqueta**. |
+| **Equipos** | Agente del 754 (estado, identificar, respaldos), patrones de Gestor CP, impresora de etiquetas y conexión con TRAZA. |
+
+## Flujo del banco Presión
+1. **Preparar** el tag: ficha y ronda. Se valida en TRAZA:
+   - el tag está listo (sensor con rango o punto de disparo);
+   - la ronda está en curso, incluye el tag y el técnico está asignado (o no tiene técnicos);
+   - los patrones elegidos están vigentes.
+   - No puede haber dos trabajos abiertos para el mismo tag.
+2. **Cargar al 754** (hasta 20 tareas por vez). El agente respalda la memoria y baja las tareas `G1-<tag>`.
+   - Si el tag no cabe en 32 caracteres, la tarea se llama `G1-<TG-…>`.
+   - Si el 754 tiene resultados, el agente se niega. El portal muestra cuáles ya quedaron en una prueba de esta PC y cuáles no.
+   - Para seguir, el técnico confirma que se borren (quedan respaldados en `Agente754\datos\respaldos`).
+3. **Probar en el 754.** El 754 alimenta el lazo de 24 V.
+4. **Leer resultados del 754.** El portal guarda la lectura (`datos\presion\ultima_lectura_754.json`) y asocia cada resultado a su trabajo por el nombre de la tarea o el tag.
+   - **Presostato:** disparo y reposición se leen solos (`swtTrip1`, `swtReset1`).
+   - **Transmisor:** por ahora los puntos se escriben a mano, mirando el resultado en el 754. El lector automático llega con la fase 0 (prueba física de PT-AD).
+   - El resultado crudo del 754 viaja completo en `resultado_754`.
+5. **Registrar** la prueba. Se guarda en esta PC (JSON + Excel) como «sin enviar». Un resultado del 754 se registra una sola vez.
+6. **Revisar y enviar** a `/cp/api/pruebas`.
+   - Las observaciones van en `notas` y la huella se recalcula.
+   - Queda «Enviada» solo si el acuse trae la misma huella y el mismo número de puntos.
+   - Si no hay conexión, queda pendiente y se reintenta cada 2 min.
+7. **Terminar** el trabajo, o **anularlo** con motivo.
+
+**Práctica (simulada):** no se escribe en el 754. Si el agente responde, arma las tareas solo en la PC para validar los datos. «Llenar con valores simulados» genera lecturas. TRAZA la recibe como *simulada*, y las simuladas no se aprueban salvo `PermitirAprobarSimuladas`.
+
+## Fuera de ronda
+- En el portal: una prueba real necesita una ronda en curso asignada al técnico o, si no, **fuera de ronda con motivo**.
+- En Gestor CP (esquema v3, 07-12-2026) la regla también se valida al recibir:
+  - `fuera_ronda` exige motivo y no admite `ronda_id`;
+  - una ronda explícita debe ser de la central e incluir el tag;
+  - sin ronda, si el tag no cae en ninguna ronda ese día, la prueba real se rechaza.
+
+## Carpetas (`datos\`)
+| Ruta | Contenido |
+|---|---|
+| `registro.json` | Índice de *Mis pruebas* (todos los bancos). |
+| `presion\<central>\<ronda>\` · `presion\<central>\Fuera de ronda\` · `presion\Pruebas simuladas\` | JSON exacto enviado + Excel de cada prueba. |
+| `presion\trabajos.json` · `presion\trabajos\<id>\foto_N.jpg` | Trabajos y fotos de la ficha. |
+| `presion\ultima_lectura_754.json` | Última lectura de la memoria del 754. |
+
+Las pruebas recibidas o descartadas se borran a los 12 meses (`Traza:ConservarDias`). Las sin enviar y las pendientes nunca se borran.
+
+## Configuración (`appsettings.json`)
+| Clave | Para qué |
+|---|---|
+| `Traza:Url` | TRAZA (producción `http://localhost:5080`). |
+| `Traza:UsuarioDesarrollo` | Solo contra TRAZA en modo Desarrollo (5070). |
+| `Traza:ReintentoMin`, `Traza:ConservarDias` | Reintentos (2 min) y conservación (365 días). |
+| `Agente754:Url`, `Agente754:TimeoutS` | Agente del 754 y su tiempo máximo (600 s: bajar tareas tarda). |
+| `Datos` | Carpeta de datos. |
+| `Etiqueta:Impresora`, `Etiqueta:MaxCopias` | Brady M511 (mismo código que la Estación: `GestorCT\Estacion\Etiquetas.cs`). |
+
+## Pendiente
+- Fase 0: lector de resultados de transmisor del 754 (`MEM3instrCalResult*`) para llenar los puntos solos.
+- Aviso de descarte a Gestor CP (en /ct existe `/api/descartes`; en /cp todavía no).
+- Informe PDF de la prueba (fase 4).
+- Tareas programadas `\TRAZA\TRAZA · Estación 5082` y `\TRAZA\TRAZA · Agente 754`.
+- Fase 5: banco Temperatura (agente del pozo) y el portal toma 5081.

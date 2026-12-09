@@ -365,7 +365,7 @@ async function prueba(v, [id]) {
       <dt>Fase</dt><dd>${esc(FASE[p.fase] || p.fase)}</dd><dt>Inicio</dt><dd>${fFecha(p.inicio)}</dd><dt>Fin</dt><dd>${fFecha(p.fin)}</dd>
       <dt>Tag</dt><dd>${p.tid ? `<a href="#/tag/${encodeURIComponent(p.tid)}">${esc(p.tag_nombre)}</a> · ${esc(p.central)}` : '—'}</dd>
       <dt>Sensor</dt><dd><a href="#/sensor/${p.sensor_id}">${esc(sensorTxt(s.marca, s.modelo, s.serie))}</a>${s.tipo === 'transmisor' ? ' · ' + rangoTxt(s.rango_min, s.rango_max) : ''}</dd>
-      <dt>Ronda</dt><dd>${p.ronda_id ? `<a href="#/ronda/${p.ronda_id}">${esc(p.ronda_nombre || '#' + p.ronda_id)}</a>${p.ronda_auto ? ' <span class="sub">(por fecha)</span>' : ''}` : '—'}</dd>
+      <dt>Ronda</dt><dd>${p.ronda_id ? `<a href="#/ronda/${p.ronda_id}">${esc(p.ronda_nombre || '#' + p.ronda_id)}</a>${p.ronda_auto ? ' <span class="sub">(por fecha)</span>' : ''}` : p.fuera_ronda ? `<b>Fuera de ronda</b>: ${esc(p.motivo_fuera_ronda || '')}` : '—'}</dd>
       <dt>Técnico</dt><dd>${esc(p.tecnico_nombre || p.tecnico)} · ${esc(p.estacion || '')}</dd>
       <dt>Patrones</dt><dd>${(d.patrones || []).map(x => `${esc(TIPO_PAT[x.tipo] || x.tipo)} ${esc(x.serie)} (vence ${fDia(x.vence)})`).join('<br>') || '—'}</dd>
       <dt>Huella SHA-256</dt><dd class="mono" style="word-break:break-all">${esc(p.hash)}</dd>

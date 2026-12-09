@@ -194,7 +194,19 @@ public static class BaseCP
             }) Exec(c, t, sql);
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 3) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (3, ...) }
+        if (actual < 3)
+        {
+            // Regla «fuera de ronda» (fase 3, 07-12-2026): una prueba de un tag que no está en una ronda de ese día se acepta solo con motivo.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE dbo.pruebas ADD fuera_ronda bigint NOT NULL CONSTRAINT DF_pruebas_fuera_ronda DEFAULT 0",
+                "ALTER TABLE dbo.pruebas ADD motivo_fuera_ronda nvarchar(1000) NULL",
+                "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (3, N'Pruebas fuera de ronda (con motivo)')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 4) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (4, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }

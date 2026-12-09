@@ -1,0 +1,170 @@
+// TRAZA Estación · portal (fase 3 del plan de verificación de presión, 2026-12-07)
+// - Página local (solo esta PC) para el técnico. Habla con TRAZA con la cuenta de Windows y con los agentes de los instrumentos.
+// - Común: rondas, tags, ficha con fotos, bandeja de envío con huella SHA-256 («Mis pruebas»), etiquetas y equipos.
+// - Banco Presión: Fluke 754 a través de su agente (proceso x86 aparte). El banco Temperatura sigue en la Estación de 5081.
+using System.Globalization;
+using System.Text.Json;
+using TrazaEstacion.Portal;
+
+var builder = WebApplication.CreateBuilder(args);
+var cfgTraza = builder.Configuration.GetSection("Traza").Get<ConfigTraza>() ?? new ConfigTraza();
+var cfgAgente = builder.Configuration.GetSection("Agente754").Get<ConfigAgente>() ?? new ConfigAgente();
+var cfgEtiqueta = builder.Configuration.GetSection("Etiqueta").Get<ConfigEtiqueta>() ?? new ConfigEtiqueta();
+var datos = builder.Configuration["Datos"] ?? "datos";
+datos = Path.GetFullPath(Path.IsPathRooted(datos) ? datos : Path.Combine(builder.Environment.ContentRootPath, datos));
+Directory.CreateDirectory(datos);
+
+builder.Services.AddSingleton(cfgTraza);
+builder.Services.AddSingleton(cfgAgente);
+builder.Services.AddHttpClient("traza", c => { c.BaseAddress = new Uri(cfgTraza.Url.TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfgTraza.TimeoutS); })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseDefaultCredentials = true });
+builder.Services.AddHttpClient("agente754", c => { c.BaseAddress = new Uri(cfgAgente.Url.TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfgAgente.TimeoutS); });
+builder.Services.AddSingleton<ClienteTraza>();
+builder.Services.AddSingleton<ClienteAgente>();
+builder.Services.AddSingleton(sp => new Registro(datos, sp.GetRequiredService<ClienteTraza>(), cfgTraza, sp.GetRequiredService<ILogger<Registro>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Registro>());
+builder.Services.AddSingleton<BancoPresion>();
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString;
+});
+
+var app = builder.Build();
+var traza = app.Services.GetRequiredService<ClienteTraza>();
+var agente = app.Services.GetRequiredService<ClienteAgente>();
+var registro = app.Services.GetRequiredService<Registro>();
+var banco = app.Services.GetRequiredService<BancoPresion>();
+registro.UsarExcel(ExcelPresion.Escribir);
+var etiquetadora = new Etiquetadora(cfgEtiqueta, app.Services.GetRequiredService<ILogger<Etiquetadora>>());
+
+// Solo esta PC: el portal maneja instrumentos y firma envíos con la cuenta de quien está sentado frente a ella.
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Connection.RemoteIpAddress is { } ip && !System.Net.IPAddress.IsLoopback(ip)) { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("TRAZA Estación atiende solo a esta PC."); return; }
+    await next();
+});
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+
+IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
+async Task<IResult> Atender(Func<Task<object?>> f)
+{
+    try { return Results.Ok(await f()); }
+    catch (ErrorRemoto e) { return e.Cuerpo is JsonElement j && j.ValueKind == JsonValueKind.Object ? Results.Json(j, statusCode: e.Status) : Error(e.Message, e.Status); }
+    catch (KeyNotFoundException e) { return Error(e.Message, 404); }
+    catch (ArgumentException e) { return Error(e.Message); }
+    catch (InvalidOperationException e) { return Error(e.Message, 409); }
+}
+
+/* ================= Información y puente a TRAZA ================= */
+app.MapGet("/api/info", () => Results.Ok(new
+{
+    equipo = Environment.MachineName, version = ClienteTraza.Version, traza = cfgTraza.Url, desarrollo = traza.Desarrollo, agente754 = cfgAgente.Url, datos,
+    bancos = new[] { new { id = "presion", nombre = "Presión", instrumento = "Fluke 754" } },
+}));
+// La página habla solo con esta PC; desde aquí se llama a Gestor CP con la cuenta de Windows. Solo estas rutas; las pruebas se envían desde «Mis pruebas».
+string[] lecturaCp = ["yo", "tablero", "rondas", "tags", "sensores", "plantillas", "patrones", "centrales", "pruebas", "sincronizacion"];
+string[] escrituraCp = ["sensores", "instalaciones"];
+async Task PuenteCp(HttpContext ctx, string ruta)
+{
+    var lista = ctx.Request.Method == "GET" ? lecturaCp : escrituraCp;
+    if (!lista.Any(r => ruta == r || ruta.StartsWith(r + "/"))) { ctx.Response.StatusCode = 404; await ctx.Response.WriteAsJsonAsync(new { error = "Ruta no permitida." }); return; }
+    byte[]? cuerpo = null;
+    if (ctx.Request.Method != "GET") { using var ms = new MemoryStream(); await ctx.Request.Body.CopyToAsync(ms); cuerpo = ms.ToArray(); }
+    var (status, tipo, bytes) = await traza.Reenviar(ctx.Request.Method, "cp/api/" + ruta + ctx.Request.QueryString, cuerpo);
+    ctx.Response.StatusCode = status; ctx.Response.ContentType = tipo;
+    await ctx.Response.Body.WriteAsync(bytes);
+}
+app.MapGet("/api/cp/{**ruta}", (HttpContext ctx, string ruta) => PuenteCp(ctx, ruta));
+app.MapPost("/api/cp/{**ruta}", (HttpContext ctx, string ruta) => PuenteCp(ctx, ruta));
+app.MapPut("/api/cp/{**ruta}", (HttpContext ctx, string ruta) => PuenteCp(ctx, ruta));
+
+/* ================= Agente del 754 (Equipos) ================= */
+app.MapGet("/api/754/estado", async () => { var (st, j) = await agente.Llamar("GET", "api/estado"); return Results.Json(new { conectado = st == 200, url = cfgAgente.Url, estado = st == 200 ? j : (JsonElement?)null, error = st == 200 ? null : ClienteTraza.MensajeDe(j, $"HTTP {st}") }); });
+app.MapPost("/api/754/identificar", () => Atender(async () => await agente.Pedir("POST", "api/identificar")));
+app.MapGet("/api/754/respaldos", () => Atender(async () => await agente.Pedir("GET", "api/respaldos")));
+
+/* ================= Banco Presión ================= */
+app.MapGet("/api/presion/trabajos", (bool? todos) => Results.Ok(banco.Lista(todos == true)));
+app.MapGet("/api/presion/trabajos/{id}", (string id) => banco.Buscar(id) is { } t ? Results.Ok(t) : Error("No existe ese trabajo.", 404));
+app.MapGet("/api/presion/trabajos/{id}/fotos/{n:int}", (string id, int n) => banco.Foto(id, n) is string f
+    ? Results.File(f, Path.GetExtension(f) switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" }) : Error("No existe esa foto.", 404));
+app.MapPost("/api/presion/trabajos", (TrabajoDto d) => Atender(async () => await banco.Preparar(d)));
+app.MapPost("/api/presion/trabajos/{id}/anular", (string id, AnularDto d) => Atender(() => Task.FromResult<object?>(banco.Anular(id, d.Motivo))));
+app.MapPost("/api/presion/trabajos/{id}/cerrar", (string id) => Atender(() => Task.FromResult<object?>(banco.Cerrar(id))));
+app.MapPost("/api/presion/trabajos/{id}/prueba", (string id, PruebaDto d) => Atender(() => Task.FromResult<object?>(banco.RegistrarPrueba(id, d, ClienteTraza.Version))));
+// Cargar al 754. Si el 754 tiene resultados, el agente se niega (409): se devuelve cuáles ya quedaron en una prueba de esta PC
+// para que el técnico decida con conocimiento (y entonces se repite con aceptarBorrarResultados).
+app.MapPost("/api/presion/cargar", async (CargarDto d) =>
+{
+    try { return Results.Ok(await banco.Cargar(d)); }
+    catch (ErrorRemoto e) when (e.Status == 409 && e.Message.Contains("resultado"))
+    {
+        object? resultados = banco.UltimaLectura is JsonElement m ? banco.EstadoResultados(m) : null;
+        return Results.Json(new { error = e.Message, hay_resultados = true, resultados }, statusCode: 409);
+    }
+    catch (ErrorRemoto e) { return e.Cuerpo is JsonElement j && j.ValueKind == JsonValueKind.Object ? Results.Json(j, statusCode: e.Status) : Error(e.Message, e.Status); }
+    catch (KeyNotFoundException e) { return Error(e.Message, 404); }
+    catch (ArgumentException e) { return Error(e.Message); }
+    catch (InvalidOperationException e) { return Error(e.Message, 409); }
+});
+app.MapPost("/api/presion/leer", () => Atender(async () => await banco.Leer()));
+app.MapGet("/api/presion/lectura", () => Results.Ok(banco.UltimaLectura is JsonElement m ? banco.Resumen(m) : null));
+app.MapGet("/api/presion/lectura/{i:int}", (int i) =>
+    banco.UltimaLectura is JsonElement m && m.TryGetProperty("resultados", out var rs) && i >= 0 && i < rs.GetArrayLength() ? Results.Json(rs[i]) : Error("No existe ese resultado en la última lectura.", 404));
+
+/* ================= Mis pruebas (bandeja de envío común) ================= */
+app.MapGet("/api/registro", () => Results.Ok(registro.Lista()));
+app.MapGet("/api/registro/{id}", (string id) =>
+{
+    var e = registro.Buscar(id); if (e == null) return Error("No existe esa prueba en esta PC.", 404);
+    var ruta = registro.Ruta(id, ".json");
+    // Sin las fotos (pesan): la página las pide al trabajo.
+    var j = ruta == null ? null : System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(ruta));
+    if (j?["ficha"]?["fotos"] is System.Text.Json.Nodes.JsonArray fs) foreach (var f in fs) f!.AsObject().Remove("datos");
+    if (j is System.Text.Json.Nodes.JsonObject o) o.Remove("resultado_754");
+    return Results.Ok(new { entrada = e, prueba = j });
+});
+app.MapPost("/api/registro/{id}/enviar", (string id, ObservacionesDto? d) => Atender(async () => await registro.EnviarConObservaciones(id, d?.Observaciones)));
+app.MapPost("/api/registro/{id}/reintentar", (string id) => Atender(async () => await registro.Enviar(id, manual: true)));
+app.MapPost("/api/registro/{id}/descartar", (string id, ObservacionesDto? d) => Atender(() => Task.FromResult<object?>(registro.Descartar(id, d?.Motivo))));
+app.MapGet("/api/registro/{id}/json", (string id) => registro.Ruta(id, ".json") is string r ? Results.File(r, "application/json", Path.GetFileName(r)) : Error("No existe el archivo.", 404));
+app.MapGet("/api/registro/{id}/excel", (string id) => registro.Ruta(id, ".xlsx") is string r ? Results.File(r, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Path.GetFileName(r)) : Error("No existe el Excel.", 404));
+
+/* ================= Etiquetas (Brady M511; mismo código que la Estación de temperatura) ================= */
+app.MapGet("/api/etiqueta/estado", () => Results.Ok(etiquetadora.Estado()));
+app.MapGet("/api/registro/{id}/etiqueta", (string id) =>
+{
+    var e = registro.Buscar(id); if (e == null) return Error("No existe esa prueba en esta PC.", 404);
+    if (e.Estado == "descartada") return Error("La prueba fue descartada: no lleva etiqueta.");
+    var d = Etiquetadora.Armar(e);
+    return Results.Ok(new { d.Linea1, d.Linea2, d.Linea3, d.Marco, fechaPrueba = (e.Fin ?? e.Inicio).ToString("dd/MM/yyyy"), hoy = DateTime.Now.ToString("dd/MM/yyyy"), tag = e.Tag, tid = e.Tid, simulada = e.Simulada });
+});
+app.MapGet("/api/etiqueta/vista.png", (HttpContext ctx, string? l1, string? l2, string? l3, bool? marco) =>
+{
+    try
+    {
+        var (png, min, legible) = etiquetadora.Png(DatosEtiqueta.Libre(l1, l2, l3, marco ?? true));
+        ctx.Response.Headers.CacheControl = "no-store";
+        ctx.Response.Headers["X-Letra-Minima"] = min.ToString("0.##", CultureInfo.InvariantCulture);
+        ctx.Response.Headers["X-Letra-Legible"] = legible ? "1" : "0";
+        return Results.File(png, "image/png");
+    }
+    catch (Exception ex) { return Error(ex.Message); }
+});
+app.MapPost("/api/etiqueta/imprimir", async (ImprimirEtiquetaDto? d) =>
+{
+    try
+    {
+        var datosE = DatosEtiqueta.Libre(d?.Linea1, d?.Linea2, d?.Linea3, d?.Marco ?? true);
+        await etiquetadora.Imprimir(datosE, d?.Copias ?? 1);
+        return Results.Ok(new { impresa = true, impresora = etiquetadora.Impresora, etiqueta = datosE });
+    }
+    catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
+});
+
+app.Logger.LogInformation("TRAZA Estación {v}: TRAZA en {t}{d}; agente del 754 en {a}; datos en {datos}", ClienteTraza.Version, cfgTraza.Url, traza.Desarrollo ? " (desarrollo)" : "", cfgAgente.Url, datos);
+app.Run();
+
+public sealed record ObservacionesDto(string? Observaciones, string? Motivo = null);
