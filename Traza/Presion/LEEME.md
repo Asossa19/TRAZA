@@ -90,7 +90,26 @@ Los informes salen de `wwwroot/informe_cp.js` (`GestorCPInforme.prueba` y `.rond
   - `no_cumplen_recientes` (las pruebas reales de los últimos 90 días).
 - **Estación.** En una prueba ya recibida aparece «📄 Informe (PDF)», que pasa por el puente `/api/cp/pruebas/{id}/informe.pdf`.
 
+## Respaldo y descartes (09-12-2026, esquema v4)
+- **Respaldo automático.**
+  - Cada 24 h se escribe `gestorcp_AAAAMMDD_HHMM.json.gz` en `GestorCP:Respaldos`. Se revisa cada 30 min y se conservan `RespaldosConservar` archivos (30).
+  - Usa el mismo formato y la misma verificación por tabla que el Gestor CT (`GestorCT.Traspaso` con `BaseCP.Esquema`). Lee todas las tablas del mismo momento: la base tiene `ALLOW_SNAPSHOT_ISOLATION`.
+  - En el tablero, el administrador ve el último respaldo y su carpeta.
+  - En desarrollo se guarda en `datos\cp\respaldos`; en producción, en `C:\Users\asossa\Documents\Proyectos\GestorCP\datos\respaldos`.
+- **Comandos.**
+  - `Traza.exe cp-exportar <archivo.json.gz>` hace un respaldo en el momento.
+  - `Traza.exe cp-importar-respaldo <archivo> [--reemplazar]` lo carga y compara tabla por tabla la cantidad de filas y la huella. Una base recién creada solo trae las plantillas de fábrica; esas se reemplazan sin pedir `--reemplazar`.
+  - Se probó con el respaldo de `GestorCP_prueba` restaurado en una base nueva: las 16 tablas coincidieron.
+- **Descartes (tabla `descartes`).** La Estación avisa cada prueba hecha y no enviada.
+
+| Método | Ruta | Para qué |
+|---|---|---|
+| POST | `/cp/api/descartes` | Para técnicos. Recibe `id` (GUID), `tid`, `sensor_id`, `inicio`, `fin`, `descartada`, `tipo`, `fase`, `resultado`, `simulada`, `n_puntos`, `error_max_pct`, `ronda_id`, `motivo` y `origen` (`tecnico`, `detenida` o `interrumpida`). El mismo id se acepta una sola vez: un repetido devuelve `nuevo:false`. Si la prueba ya se envió, responde 409. |
+| GET | `/cp/api/descartes?tid=&sensor_id=&central=&hasta=&dias=` | Lista de descartes. `hasta` con `dias` da los N días anteriores a una fecha. |
+
+  - En el tag se ven las «Pruebas descartadas en la Estación».
+  - Al revisar una prueba se ven los descartes del mismo tag en los 30 días anteriores.
+  - El tablero cuenta los descartes reales de los últimos 30 días.
+
 ## Pendiente
-- Respaldo automático de la base GestorCP (CT usa `Traspaso`; aquí falta).
-- Recibir avisos de descarte de la Estación (como `/api/descartes` en /ct).
-- Publicar la fase 4 (informes y tablero) en 5080: no cambia el esquema de la base; el portal de la Estación también se tiene que publicar para tener el botón del informe.
+- Publicar el respaldo y los descartes en 5080. El esquema pasa a v4 (tabla `descartes`), así que antes hay que hacer un respaldo nativo. El portal de la Estación (5082) todavía no corre en producción.

@@ -68,6 +68,19 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
         return j;
     }
 
+    /* Aviso de una prueba descartada (no enviada) al módulo de su banco. status 0 = sin conexión. */
+    public async Task<(int status, string texto)> PublicarDescarte(string banco, byte[] json)
+    {
+        var ruta = banco switch { "presion" => "cp/api/descartes", _ => throw new ArgumentException($"Banco desconocido: {banco}") };
+        try
+        {
+            using var contenido = new ByteArrayContent(json); contenido.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            using var r = await C().PostAsync(ruta, contenido);
+            return ((int)r.StatusCode, await r.Content.ReadAsStringAsync());
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return (0, SinConexion(e)); }
+    }
+
     /* Envío de una prueba al módulo de su banco. status 0 = sin conexión. */
     public async Task<(int status, string texto)> PublicarPrueba(string banco, byte[] json)
     {

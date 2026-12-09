@@ -73,6 +73,11 @@ powershell -File TrazaEstacion\Agente754\iniciar.ps1            # agente del 754
 
 Las pruebas recibidas o descartadas se borran a los 12 meses (`Traza:ConservarDias`). Las sin enviar y las pendientes nunca se borran.
 
+**Aviso de descarte.** Al descartar una prueba, la Estación avisa a TRAZA (`POST /cp/api/descartes`): manda el tag, el sensor, la fase, el resultado local, el motivo y la huella. No espera la respuesta para seguir.
+- Si no hay conexión, el aviso se reintenta en el ciclo de envíos.
+- Si TRAZA rechaza el aviso (4xx), no se reintenta, y el motivo queda en la prueba.
+- La página de la prueba dice si TRAZA ya tiene el aviso.
+
 ## Configuración (`appsettings.json`)
 | Clave | Para qué |
 |---|---|
@@ -85,7 +90,7 @@ Las pruebas recibidas o descartadas se borran a los 12 meses (`Traza:ConservarDi
 
 ## Pendiente
 - Fase 0: lector de resultados de transmisor del 754 (`MEM3instrCalResult*`) para llenar los puntos solos.
-- Aviso de descarte a Gestor CP (en /ct existe `/api/descartes`; en /cp todavía no).
+- Aviso de descarte a Gestor CP: hecho el 09-12-2026 (ver abajo).
 - Informe PDF de la prueba (fase 4).
 - Tareas programadas `\TRAZA\TRAZA · Estación 5082` y `\TRAZA\TRAZA · Agente 754`.
 - Fase 5: banco Temperatura (agente del pozo) y el portal toma 5081.

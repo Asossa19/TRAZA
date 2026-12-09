@@ -297,6 +297,7 @@ namespace GestorCT
     }
 
     /* ======================= Volcado: todas las tablas en memoria ======================= */
+    public sealed record EsquemaVolcado(string Formato, string Sistema, string Prefijo, string[] Tablas, string[] ConIdentidad);
     public sealed class TablaVolcado(string nombre, string[] columnas)
     {
         public string Nombre { get; } = nombre;
@@ -317,6 +318,8 @@ namespace GestorCT
     {
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         const string Formato = "gestorct-volcado";
+        /* Esquema del volcado: Gestor CT (por defecto) o Gestor CP. Así el respaldo portátil y su verificación sirven para las dos bases. */
+        public static readonly EsquemaVolcado CT = new(Formato, "Gestor CT", "gestorct", BaseSqlServer.Tablas, BaseSqlServer.ConIdentidad);
 
         /* ---- Lectura ---- */
         // El archivo SQLite se abre en SOLO LECTURA: no se modifica (tampoco su WAL).
@@ -335,12 +338,13 @@ namespace GestorCT
             return v;
         }
         // Lectura en instantánea (todas las tablas del mismo momento). Con "columnasDe" se leen solo esas columnas (para comparar).
-        public static Volcado LeerSqlServer(string cs, Volcado? columnasDe = null)
+        public static Volcado LeerSqlServer(string cs, Volcado? columnasDe = null, EsquemaVolcado? e = null)
         {
+            e ??= CT;
             using var c = new SqlConnection(cs); c.Open();
             using var t = c.BeginTransaction(IsolationLevel.Snapshot);
             var v = new Volcado { Motor = "SqlServer", Origen = BaseSqlServer.Describir(cs), Generado = Db.Ahora() };
-            foreach (var tabla in BaseSqlServer.Tablas)
+            foreach (var tabla in e.Tablas)
             {
                 var tipos = BaseSqlServer.Tipos(c, t, tabla);
                 var cols = columnasDe?.Tabla(tabla)?.Columnas ?? tipos.Keys.ToArray();
@@ -367,16 +371,17 @@ namespace GestorCT
         }
 
         /* ---- Carga en SQL Server: conserva los id (KeepIdentity) y revisa llaves foráneas y CHECK (CheckConstraints) ---- */
-        public static List<string> Cargar(string cs, Volcado v, bool reemplazar)
+        public static List<string> Cargar(string cs, Volcado v, bool reemplazar, EsquemaVolcado? e = null)
         {
+            e ??= CT;
             var avisos = new List<string>();
             using var c = new SqlConnection(cs); c.Open();
             using var t = c.BeginTransaction();
             long hay = 0;
-            foreach (var tabla in BaseSqlServer.Tablas) { using var k = new SqlCommand($"SELECT COUNT_BIG(*) FROM dbo.[{tabla}]", c, t); hay += (long)k.ExecuteScalar()!; }
+            foreach (var tabla in e.Tablas) { using var k = new SqlCommand($"SELECT COUNT_BIG(*) FROM dbo.[{tabla}]", c, t); hay += (long)k.ExecuteScalar()!; }
             if (hay > 0 && !reemplazar) throw new InvalidOperationException($"La base de SQL Server ya tiene datos ({hay:N0} filas). Use --reemplazar para borrarlos y cargar de nuevo.");
-            if (hay > 0) foreach (var tabla in BaseSqlServer.Tablas.Reverse()) { using var k = new SqlCommand($"DELETE FROM dbo.[{tabla}]", c, t) { CommandTimeout = 600 }; k.ExecuteNonQuery(); }
-            foreach (var tabla in BaseSqlServer.Tablas)
+            if (hay > 0) foreach (var tabla in e.Tablas.Reverse()) { using var k = new SqlCommand($"DELETE FROM dbo.[{tabla}]", c, t) { CommandTimeout = 600 }; k.ExecuteNonQuery(); }
+            foreach (var tabla in e.Tablas)
             {
                 var tv = v.Tabla(tabla);
                 if (tv == null || tv.Filas.Count == 0) continue;
@@ -420,10 +425,11 @@ namespace GestorCT
         }
 
         /* ---- Verificación: por tabla, cantidad de filas y huella SHA-256 del contenido (independiente del orden de las filas) ---- */
-        public static Dictionary<string, (long filas, string huella)> Huellas(Volcado v, Func<string, Dictionary<string, Type>> tipos)
+        public static Dictionary<string, (long filas, string huella)> Huellas(Volcado v, Func<string, Dictionary<string, Type>> tipos, EsquemaVolcado? e = null)
         {
+            e ??= CT;
             var r = new Dictionary<string, (long, string)>();
-            foreach (var tabla in BaseSqlServer.Tablas)
+            foreach (var tabla in e.Tablas)
             {
                 var tv = v.Tabla(tabla);
                 if (tv == null) { r[tabla] = (0, "-"); continue; }
@@ -450,23 +456,24 @@ namespace GestorCT
             return r;
         }
         /* Compara un volcado de origen con lo que quedó en SQL Server. Escribe la tabla de resultados; devuelve true si todo coincide. */
-        public static bool Verificar(Volcado origen, string cs, TextWriter o)
+        public static bool Verificar(Volcado origen, string cs, TextWriter o, EsquemaVolcado? e = null)
         {
-            var destino = LeerSqlServer(cs, origen);
+            e ??= CT;
+            var destino = LeerSqlServer(cs, origen, e);
             using var c = new SqlConnection(cs); c.Open();
             var cache = new Dictionary<string, Dictionary<string, Type>>();
             Dictionary<string, Type> Tp(string tabla) => cache.TryGetValue(tabla, out var x) ? x : cache[tabla] = BaseSqlServer.Tipos(c, null, tabla);
-            var a = Huellas(origen, Tp); var b = Huellas(destino, Tp);
+            var a = Huellas(origen, Tp, e); var b = Huellas(destino, Tp, e);
             var ok = true;
             o.WriteLine($"  {"Tabla",-20} {"Origen",9} {"Destino",9}  Contenido");
-            foreach (var tabla in BaseSqlServer.Tablas)
+            foreach (var tabla in e.Tablas)
             {
                 var igual = a[tabla].filas == b[tabla].filas && a[tabla].huella == b[tabla].huella;
                 ok &= igual;
                 o.WriteLine($"  {tabla,-20} {a[tabla].filas,9:N0} {b[tabla].filas,9:N0}  {(igual ? "igual (" + b[tabla].huella + ")" : "DISTINTO: origen " + a[tabla].huella + " · destino " + b[tabla].huella)}");
             }
             // Los contadores de identidad deben quedar por encima del id más alto: así un registro nuevo nunca choca con uno importado.
-            foreach (var tabla in BaseSqlServer.ConIdentidad)
+            foreach (var tabla in e.ConIdentidad)
             {
                 using var k = new SqlCommand($"SELECT CAST(ISNULL(IDENT_CURRENT('dbo.{tabla}'),0) AS bigint), ISNULL(MAX(id),0) FROM dbo.[{tabla}]", c);
                 using var rd = k.ExecuteReader(); rd.Read();
@@ -478,8 +485,9 @@ namespace GestorCT
         }
 
         /* ---- Respaldo portátil (.json.gz): se restaura con "importar-respaldo" en cualquier SQL Server 2017 o posterior ---- */
-        public static void Escribir(Volcado v, string archivo)
+        public static void Escribir(Volcado v, string archivo, EsquemaVolcado? e = null)
         {
+            e ??= CT;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(archivo))!);
             var tmp = archivo + ".tmp";
             using (var fs = File.Create(tmp))
@@ -487,7 +495,7 @@ namespace GestorCT
             using (var w = new Utf8JsonWriter(z))
             {
                 w.WriteStartObject();
-                w.WriteString("formato", Formato); w.WriteNumber("version", 1);
+                w.WriteString("formato", e.Formato); w.WriteNumber("version", 1);
                 w.WriteString("motor", v.Motor); w.WriteString("origen", v.Origen); w.WriteString("generado", v.Generado);
                 w.WriteStartArray("tablas");
                 foreach (var tv in v.Tablas)
@@ -517,18 +525,19 @@ namespace GestorCT
             }
             File.Move(tmp, archivo, true);
         }
-        public static Volcado LeerArchivo(string archivo)
+        public static Volcado LeerArchivo(string archivo, EsquemaVolcado? e = null)
         {
+            e ??= CT;
             using var fs = File.OpenRead(archivo);
             using Stream z = archivo.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? new GZipStream(fs, CompressionMode.Decompress) : fs;
             using var doc = JsonDocument.Parse(z);
             var r = doc.RootElement;
-            if (!r.TryGetProperty("formato", out var fm) || fm.GetString() != Formato) throw new InvalidDataException("El archivo no es un respaldo del Gestor CT.");
+            if (!r.TryGetProperty("formato", out var fm) || fm.GetString() != e.Formato) throw new InvalidDataException($"El archivo no es un respaldo del {e.Sistema}.");
             var v = new Volcado { Motor = r.GetProperty("motor").GetString() ?? "", Origen = archivo, Generado = r.GetProperty("generado").GetString() ?? "" };
             foreach (var te in r.GetProperty("tablas").EnumerateArray())
             {
                 var nombre = te.GetProperty("nombre").GetString()!;
-                if (!BaseSqlServer.Tablas.Contains(nombre)) throw new InvalidDataException("Tabla desconocida en el respaldo: " + nombre);
+                if (!e.Tablas.Contains(nombre)) throw new InvalidDataException("Tabla desconocida en el respaldo: " + nombre);
                 var tv = new TablaVolcado(nombre, te.GetProperty("columnas").EnumerateArray().Select(x => x.GetString()!).ToArray());
                 foreach (var fe in te.GetProperty("filas").EnumerateArray())
                     tv.Filas.Add(fe.EnumerateArray().Select(x => x.ValueKind switch
@@ -542,11 +551,12 @@ namespace GestorCT
             }
             return v;
         }
-        public static string? Respaldar(string cs, string dir)
+        public static string? Respaldar(string cs, string dir, EsquemaVolcado? e = null)
         {
-            var f = Path.Combine(dir, $"gestorct_{DateTime.Now:yyyyMMdd_HHmm}.json.gz");
+            e ??= CT;
+            var f = Path.Combine(dir, $"{e.Prefijo}_{DateTime.Now:yyyyMMdd_HHmm}.json.gz");
             if (File.Exists(f)) return null;
-            Escribir(LeerSqlServer(cs), f); return f;
+            Escribir(LeerSqlServer(cs, null, e), f, e); return f;
         }
     }
 }
