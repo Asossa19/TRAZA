@@ -1672,8 +1672,7 @@ html.dzm-open{overflow:hidden}
         <div class="p3-xbar no-print adm-only"><div class="tpick" id="r-xpick"><button class="btn" type="button" id="r-xbtn">⤓ Exportar ▾</button><div class="tp-pop xmenu wide" id="r-xmenu"></div></div></div>
         <div class="p3-board lclosed" id="p3-board">
           <div class="p3-filters no-print">
-            <select class="in" id="p3-unit" aria-label="Filtrar por departamento responsable"><option value="">Todos los departamentos</option><option value="AUT">Automatización</option><option value="EL">Eléctricos</option><option value="EM">Electromecánicos</option></select>
-            <select class="in" id="p3-cen" aria-label="Filtrar por central"><option value="">Todas las centrales</option></select>
+                        <select class="in" id="p3-cen" aria-label="Filtrar por central"><option value="">Todas las centrales</option></select>
             <input type="search" id="p3-q" placeholder="Buscar por nombre actual, nombre nuevo o descripción…" aria-label="Buscar tags">
             <label><input type="checkbox" id="p3-hide"> <span id="p3-hide-l">Ocultar aprobados</span></label>
             <button class="lnk" type="button" id="p3-fclear" hidden>Limpiar filtros</button>
@@ -1690,7 +1689,7 @@ html.dzm-open{overflow:hidden}
             </div>
           </div>
           <div class="p3-col p3-rcol">
-            <div class="p3-head"><div class="p3-hrow"><h4>Propuesta</h4><button class="p3-ib" type="button" id="p3-asgsys" aria-label="Asignar un sistema completo a una unidad responsable" data-tip="Asignar un sistema completo a una unidad responsable">⇄</button></div><div class="p3-tools" id="p3-rsel"></div></div>
+            <div class="p3-head"><div class="p3-hrow"><h4>Propuesta</h4></div><div class="p3-tools" id="p3-rsel"></div></div>
             <div class="p3-body" id="p3-rtree"></div>
           </div>
         </div>
@@ -3549,7 +3548,6 @@ function draftInit() {
   const c = drCol();
   if (c) c.onSnapshot(sn => { sn.docChanges().forEach(ch => { const k = ch.doc.id; if (!k.startsWith('p3d_')) return; const id = k.slice(4); if (ch.type === 'removed') DRAFT.delete(id); else DRAFT.set(id, ch.doc.data()); }); rstDrafts(); p3Refresh(); }, () => {});
   else { Object.entries(drLocal()).forEach(([k, v]) => DRAFT.set(k, v)); rstDrafts(); p3Refresh(); }
-  DBX.db.collection('p3_asg').onSnapshot(sn => { sn.docChanges().forEach(ch => { if (ch.type === 'removed') ASG.delete(ch.doc.id); else ASG.set(ch.doc.id, ch.doc.data()); }); p3Refresh(); }, () => {});
   DBX.db.collection('p3_cr').onSnapshot(sn => { sn.docChanges().forEach(ch => { if (ch.type === 'removed') CRS.delete(ch.doc.id); else CRS.set(ch.doc.id, Object.assign({}, ch.doc.data(), { _id: ch.doc.id })); }); crRender(); p3Refresh(); }, () => {});
   $('#p3-draft').addEventListener('click', drClick);
   $('#cr-panel').addEventListener('click', crClick);
@@ -4087,7 +4085,7 @@ function openDecision(C, p) {
   <div class="db dec-grid${decInfoOpen() ? '' : ' icol'}">
     <form class="dec-form" autocomplete="off" onsubmit="return false">
       ${ro ?`<div class="call nota"><div class="ic">i</div><div><p>${C.mode === 'local' ? 'Modo consulta: este archivo se abrió fuera de claude.ai. Para registrar decisiones use la página publicada.' : 'Su acceso es de solo lectura. Pida al propietario acceso de colaborador para registrar decisiones.'}</p></div></div>` : ''}
-      <div class="dec-state">Estado actual: ${stChip(f.st)} ${d && d.dept ? `<span class="muted">· ${DEPT[d.dept]} · ${fmtDate(d.at)}</span>` : `<span class="muted">· responsable sugerido: ${DEPT[respDept(p)]}</span>`}</div>
+      <div class="dec-state">Estado actual: ${stChip(f.st)} ${d && d.at ? `<span class="muted">· ${fmtDate(d.at)}</span>` : ''}</div>
       ${P3 ? `<div class="dsec"><h4 class="dec-final-h dsec-h">1 · Nombre del tag</h4>
         <div class="dc-cur"><small>Carpeta</small>${p3WhereHTML(d)} <button class="lnk" type="button" id="dc-move">Cambiar unidad o sistema…</button></div>
         ${P3D ? '<p class="muted" style="margin:8px 0 0">Está en la carpeta Eliminar: no lleva nombre nuevo.</p>' : `<label class="p3nm" data-tip="${esc('El prefijo sale de la carpeta y no se edita. Complete la parte libre con cualidades técnicas: A–Z, 0–9 y _.')}"><span class="pfx">${esc(pfx)}</span><input class="in mono" id="dc-suf" maxlength="256" value="${esc(d && d.suf ? d.suf : '')}" placeholder="CUALIDADES" spellcheck="false" aria-label="Parte libre del nombre"></label>`}
@@ -4120,7 +4118,6 @@ function openDecision(C, p) {
         <label>Instrumento / ubicación en campo <small>no está en el Historian: lo completa el ingeniero</small><input class="in" id="dc-inst" maxlength="${LIM.inst}" value="${esc(d ? d.inst || '' : '')}" placeholder="p. ej. RTD PT100 en cojinete guía, lado acople; lazo TE-301"></label>
       </div>
       <div class="dec-final"><h4 class="dec-final-h">4 · Decisión</h4>
-        <label>${P3 ? 'Unidad responsable <small>(se cambia al instante)</small>' : 'Departamento que decide'}<select class="in" id="dc-dept">${Object.entries(DEPT).map(([k, v]) => `<option value="${k}" ${(P3 ? p3DeptOf(p) : d && d.dept ? d.dept : respDept(p)) === k ? 'selected' : ''}>${v}${!P3 && k === respDept(p) ? ' (responsable sugerido)' : P3 && k === p3DeptDef(p) ? ' (sugerida por el sistema)' : ''}</option>`).join('')}</select></label>
         <div class="dc-states">${(P3D ? ['del'] : P3 && p3Draft() ? ['rev', 'del', 'pend'] : ['apr', 'rev', 'con', 'del', 'pend']).map(s => `<label class="stopt ${ST[s].c}"><input type="radio" name="st" value="${s}" ${stDef === s ? 'checked' : ''}><span>${s === 'pend' ? 'Volver a pendiente' : s === 'del' ? 'Eliminar el tag' : ST[s].n}</span></label>`).join('')}</div>
         <label>Comentario <small id="dc-nreq"></small><textarea class="in" id="dc-note" rows="2" maxlength="${LIM.note}" placeholder="Qué se revisó, motivo de la decisión, referencia a plano o lazo…"></textarea></label>
         <div class="chk" id="dc-chk"></div>
@@ -4148,7 +4145,6 @@ function openDecision(C, p) {
   if (mvb) { if (ro || C.mode !== 'edit') mvb.remove(); else mvb.addEventListener('click', () => { const x = $('.x', dr); if (x) x.click(); p3MoveModal([p]); }); }
   const nmInput = $('#dc-name', dr);
   const sufIn = $('#dc-suf', dr);
-  if (P3 && C.mode === 'edit') $('#dc-dept', dr).addEventListener('change', e => { p3Asg([p], e.target.value); const sm = $('#dc-smsg', dr); if (sm) sm.innerHTML = `<span class="good">✓ Asignado a ${esc(DEPT[e.target.value])}</span>`; });
   const chosen = () => { if (P3) return P3D ? '' : p3Name(d.path || [], sufIn.value.trim().toUpperCase()); const r = $('input[name="nm"]:checked', dr); if (!r) return ''; return r.value === 'custom' ? nmInput.value.trim().toUpperCase() : r.dataset.v; };
   const stSel = () => ($('input[name="st"]:checked', dr) || {}).value || (P3D ? 'del' : P3 && p3Draft() ? 'rev' : 'apr');
   const readCfg = () => { const o = {}; $$('[data-c]', dr).forEach(el => o[el.dataset.c] = el.value.trim()); const sf = $('input[name="sfd"]:checked', dr); o.sfd = sf ? sf.value : $('input[name="sfd"]', dr) ? '' : (cf.sfd || (isLoc(t) ? '' : 'n/a')); return o; };
@@ -4253,7 +4249,7 @@ function openDecision(C, p) {
   const save = async next => {
     if (!validate()) return;
     const st = stSel(), nm = st === 'del' ? '' : chosen();
-    const fv = { name: nm, desc: $('#dc-desc', dr).value.trim(), inst: $('#dc-inst', dr).value.trim(), dept: P3 ? ((d && d.dept) || '') : $('#dc-dept', dr).value, state: st, cfg: readCfg(), ok: readOk() };
+    const fv = { name: nm, desc: $('#dc-desc', dr).value.trim(), inst: $('#dc-inst', dr).value.trim(), dept: (d && d.dept) || '', state: st, cfg: readCfg(), ok: readOk() };
     if (P3) { fv.suf = P3D ? (d.suf || '') : sufIn.value.trim().toUpperCase(); if (st === 'del' && !P3D) Object.assign(fv, { tpl: '__del', path: [] }); }
     const body = buildBody(C, p, d, fv, $('#dc-note', dr).value.trim());
     $('#dc-save', dr).disabled = $('#dc-save-next', dr).disabled = true; $('#dc-smsg', dr).innerHTML = '<span class="muted">Guardando…</span>';
@@ -4380,11 +4376,11 @@ function exportDec(C, kind, fmt) {
         pdfCols: [[0, 1.4], [1, 1.8], [2, 1.2], [3, 3.6], [4, 4], [5, 1.1], [6, 0.9]] });
     }
     const r = C.filtered(); if (!r.length) return alertMsg('Todavía no hay tags clasificados.');
-    const head = ['Central', 'Nombre actual', 'Nombre nuevo', 'Carpeta', 'Parte libre', 'Estado', 'Departamento', 'Descripción actual', 'Descripción nueva', 'Tipo', 'Unidad', 'Mín. EU', 'Máx. EU', 'IDAS', 'Topic', 'Ítem', 'Instrumento', 'Problemas detectados'];
+    const head = ['Central', 'Nombre actual', 'Nombre nuevo', 'Carpeta', 'Parte libre', 'Estado', 'Descripción actual', 'Descripción nueva', 'Tipo', 'Unidad', 'Mín. EU', 'Máx. EU', 'IDAS', 'Topic', 'Ítem', 'Instrumento', 'Problemas detectados'];
     const rows = r.map(p => { const f = F(p), d = f.d || {}, c = d.cfg || cfgNow(p.t), del = d.tpl === '__del';
-      return [CN[p.t.central], p.old, del ? '(se elimina)' : p3NameOf(d), del ? 'Eliminar' : p3Where(d), del ? '' : d.suf || '', ST[f.st].n, DEPT[d.dept] || DEPT[respDept(p)] + ' (sugerido)', p.t.Description, d.desc ?? '', p.t.tipo === 'A' ? 'Analógico' : 'Discreto', c.unit ?? '', c.minEU ?? '', c.maxEU ?? '', c.idas, c.topic, c.item, d.inst || '', findingsOf(p).map(x => x.title).join(' | ')]; });
+      return [CN[p.t.central], p.old, del ? '(se elimina)' : p3NameOf(d), del ? 'Eliminar' : p3Where(d), del ? '' : d.suf || '', ST[f.st].n, p.t.Description, d.desc ?? '', p.t.tipo === 'A' ? 'Analógico' : 'Discreto', c.unit ?? '', c.minEU ?? '', c.maxEU ?? '', c.idas, c.topic, c.item, d.inst || '', findingsOf(p).map(x => x.title).join(' | ')]; });
     return XP.table(fmt, { name: pre + 'clasificacion', title: 'Clasificación · Gestor de Tags', sheet: 'Clasificación', subtitle: `${n(rows.length)} tags clasificados de ${n(all.length)} · generado ${new Date().toLocaleString('es-CR')}`, head, rows,
-      pdfCols: [[0, 1.3], [1, 3.4], [2, 3.4], [3, 2], [5, 1.3], [6, 1.5], [8, 3.4], [10, 0.9]] });
+      pdfCols: [[0, 1.3], [1, 3.4], [2, 3.4], [3, 2], [5, 1.3], [7, 3.8], [9, 0.9]] });
   }
   const r = C.filtered();
   const head = ['Central', 'Nombre actual', 'Nombre propuesto', 'Nombre decidido', 'Estado', 'Departamento', 'Confianza', 'Reglas', 'Motivos', 'Grado de cambio', 'Similitud %', 'Descripción actual', 'Descripción decidida', 'Tipo', 'Unidad', 'Mín. EU', 'Máx. EU', 'IDAS', 'Driver', 'Topic', 'Ítem', 'Equipo', 'Instrumento', 'Problemas detectados'];
@@ -4957,7 +4953,7 @@ const PBY = Object.fromEntries(PROWS.map(p => [p.old, p]));
 const P3ROWS = TAGS.filter(t => t.central !== 'SYS').map((t, k) => ({ k, old: t.TagName, neu: '', t, conf: '', reasons: [], rules: [], sis: PBY[t.TagName] ? PBY[t.TagName].sis : undefined }));
 const C3 = { pre: 'r', label: 'Gestor de Tags', rows: P3ROWS, mode: 'init', nameIdx: new Map(), openK: null, byOld: Object.fromEntries(P3ROWS.map(p => [p.old, p])) };
 P3ROWS.forEach(p => { p.C = C3; });
-const DZB = { st: '', cen: (() => { try { return localStorage.getItem(TEMPLATE_ID + ':cen') || ''; } catch (e) { return ''; } })(), lopenPanel: (() => { try { return localStorage.getItem(TEMPLATE_ID + ':lpanel') === '1'; } catch (e) { return false; } })(), unit: (() => { try { return localStorage.getItem(TEMPLATE_ID + ':unit') || ''; } catch (e) { return ''; } })(), tpl: null, lopen: new Set(), ropen: new Set(), sel: new Set(), q: '', hide: false, drag: null, busy: '', raf: 0, pending: false, qres: [] };
+const DZB = { st: '', cen: (() => { try { return localStorage.getItem(TEMPLATE_ID + ':cen') || ''; } catch (e) { return ''; } })(), lopenPanel: (() => { try { return localStorage.getItem(TEMPLATE_ID + ':lpanel') === '1'; } catch (e) { return false; } })(), unit: '' /* sin asignación a unidades desde el 09-12-2026 */, tpl: null, lopen: new Set(), ropen: new Set(), sel: new Set(), q: '', hide: false, drag: null, busy: '', raf: 0, pending: false, qres: [] };
 /* Prefijo del nombre: los códigos de la carpeta, menos los códigos que el admin dejó fuera del nombre (7.1, p. ej. COM o TUR).
    El tag sigue en su carpeta completa (central › unidad › sistema); solo el nombre los omite. */
 const p3Pre = path => { const F = dzSF(), c = path.filter((x, i) => !dzNN(F[i], x)); return c.length ? c.join('_') + '_' : ''; };
@@ -5164,7 +5160,7 @@ function p3TagRow(p, side) {
   return `<div class="p3-t${d ? ' done' : ''}${dl ? ' dl' : ''}${DZB.sel.has(p.k) ? ' sel' : ''}${DZB.q.trim() ? ' hit' : ''}" data-rk="${p.k}" ${can ? 'draggable="true"' : ''}>
     ${can ? `<input type="checkbox" data-ck="${p.k}" ${DZB.sel.has(p.k) ? 'checked' : ''} aria-label="Seleccionar ${esc(p.old)}">` : '<span></span>'}
     <span><code class="o">${esc(p.old)}</code>${d && !dl ? `<span class="nw" data-tip="Nombre propuesto">${esc(p3NameOf(d))}</span>` : ''}</span>
-    <span class="ty">${DZB.unit ? '' : `<span class="uchip d-${p3DeptOf(p)}" data-tip="${esc('Unidad responsable: ' + DEPT[p3DeptOf(p)])}">${p3DeptOf(p)}</span> `}${p3StChip(p, d, L)}${rpw}${gw}${d && !p3Draft() && p3Off(d) ? `<span class="rwarn" data-tip="${esc('<b>Aprobado con la regla anterior</b><br>Se aprobó como ' + d.name + '. Con la regla actual de 7.1 sería ' + p3Rule(d) + '. Abra la ficha para decidir.')}">≠</span> ` : ''}${A ? 'A' : 'D'}${unit}</span>
+    <span class="ty">${p3StChip(p, d, L)}${rpw}${gw}${d && !p3Draft() && p3Off(d) ? `<span class="rwarn" data-tip="${esc('<b>Aprobado con la regla anterior</b><br>Se aprobó como ' + d.name + '. Con la regla actual de 7.1 sería ' + p3Rule(d) + '. Abra la ficha para decidir.')}">≠</span> ` : ''}${A ? 'A' : 'D'}${unit}</span>
     <span class="ds">${esc(cleanDesc(p.t.Description).slice(0, 90)) || '<i>sin descripción</i>'}</span>${can ? `<span class="p3-acts"><button class="p3-act" type="button" data-mvone="${p.k}" aria-label="Mover ${esc(p.old)}" data-tip="${dl ? 'Sacar de Eliminar: elegir unidad y sistema' : 'Cambiar de unidad o sistema'}">${MOVE_SVG}</button>${dl ? '' : `<button class="p3-act p3-trash" type="button" data-trash="${p.k}" aria-label="Eliminar ${esc(p.old)}" data-tip="Eliminar este tag (pide el motivo)">${TRASH_SVG}</button>`}</span>` : ''}</div>`;
 }
 const MOVE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>';
@@ -5277,52 +5273,6 @@ function p3Prog() {
 const p3SelIn = () => [...DZB.sel].map(k => P3ROWS[k]).filter(p3In);
 /* Ya no se devuelven tags a la izquierda: los tags actuales son de consulta y todos se trabajan en la propuesta */
 const p3BackBtn = () => '';
-/* Reasignar tags a otra unidad: se guarda al instante (no pasa por revisión) y queda registrado quién y cuándo */
-const p3AsgSel = () => `<select class="in p3-asg" data-asgsel aria-label="Asignar los seleccionados a otra unidad"><option value="">Asignar a otra unidad…</option>${Object.entries(DEPT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>`;
-async function p3Asg(ps, dept) {
-  if (!DBX.db || !DEPT[dept]) return;
-  const who = ROLE.name || drName() || '', now = dzNow(), items = ps.filter(p => p3DeptOf(p) !== dept);
-  const err = await dzPool(items, async p => { const id = docId(p.old), prev = ASG.get(id), from = p3DeptOf(p);
-    const doc = { tag: p.old, central: p.t.central, dept, from, by: DBX.uid || null, byName: who, at: now, log: ((prev && prev.log) || []).slice(-19).concat([{ from, to: dept, by: DBX.uid || null, byName: who, at: now }]) };
-    try { await DBX.db.collection('p3_asg').doc(id).set(doc); ASG.set(id, doc); return null; } catch (e) { return 'No se pudo asignar (' + ((e && e.code) || 'error') + ').'; } }, 6);
-  items.forEach(p => DZB.sel.delete(p.k));
-  DZB.unote = err || `✓ ${fmt(items.length)} tag${items.length === 1 ? '' : 's'} asignado${items.length === 1 ? '' : 's'} a ${DEPT[dept]}.`;
-  const un = $('#p3-unit-n'); if (un) un.textContent = DZB.unote; setTimeout(() => { DZB.unote = ''; p3Render(); }, 4000);
-  p3Refresh();
-}
-/* Ventana: elegir un sistema (de todas las centrales o de una) y la unidad responsable para todos sus tags */
-function p3AsgSysModal() {
-  let m = $('#asgs-modal');
-  if (!m) { m = document.createElement('div'); m.id = 'asgs-modal'; m.className = 'dzm-back'; document.body.appendChild(m);
-    const close = () => { m.hidden = true; document.documentElement.classList.remove('dzm-open'); };
-    m.addEventListener('click', async e => {
-      if (e.target === m || e.target.closest('[data-asclose]')) { close(); return; }
-      if (e.target.closest('[data-asgo]')) { const L = p3AsgSysList(), dept = $('#as-unit', m).value; if (!L.length || !dept) return; e.target.closest('[data-asgo]').disabled = true; $('.as-msg', m).textContent = 'Asignando…'; await p3Asg(L, dept); close(); }
-    });
-    m.addEventListener('change', () => p3AsgSysPreview());
-    m.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
-  }
-  const sis = [...new Set(P3ROWS.map(p => p.t.sistema || '—'))].sort((a, b) => a.localeCompare(b, 'es'));
-  m.innerHTML = `<div class="dzm" role="dialog" aria-modal="true" aria-labelledby="as-t"><button class="dzm-x" type="button" data-asclose aria-label="Cerrar">✕</button>
-    <h3 id="as-t">Asignar un sistema completo</h3>
-    <p class="muted" style="font-size:13px">Todos los tags del sistema elegido pasan a la unidad responsable que indique. Se guarda al instante y queda registrado quién lo hizo.</p>
-    <div class="dzm-form" style="grid-template-columns:1fr 1fr">
-      <label class="dzm-full">Sistema<select class="in" id="as-sis">${sis.map(x => `<option value="${esc(x)}">${esc(x)} (${fmt(P3ROWS.filter(p => (p.t.sistema || '—') === x).length)})</option>`).join('')}</select></label>
-      <label>Central<select class="in" id="as-cen"><option value="">Todas las centrales</option>${CORDER.filter(c => P3G.has(c)).map(c => `<option value="${esc(c)}">${esc(CN[c] || c)}</option>`).join('')}</select></label>
-      <label>Unidad responsable<select class="in" id="as-unit">${Object.entries(DEPT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-      <div class="dzm-note as-prev"></div></div>
-    <div class="as-msg crmsg muted"></div>
-    <div class="dzm-foot" style="gap:8px"><button class="btn sm" type="button" data-asclose>Cancelar</button><button class="btn sm pri" type="button" data-asgo>Asignar</button></div></div>`;
-  m.hidden = false; document.documentElement.classList.add('dzm-open'); p3AsgSysPreview();
-}
-const p3AsgSysList = () => { const m = $('#asgs-modal'); if (!m) return []; const sis = $('#as-sis', m).value, cen = $('#as-cen', m).value;
-  return P3ROWS.filter(p => (p.t.sistema || '—') === sis && (!cen || p.t.central === cen)); };
-function p3AsgSysPreview() {
-  const m = $('#asgs-modal'); if (!m) return;
-  const L = p3AsgSysList(), dept = $('#as-unit', m).value, now = count(L, p => p3DeptOf(p)), mv = L.filter(p => p3DeptOf(p) !== dept).length;
-  $('.as-prev', m).innerHTML = `<b>${fmt(L.length)}</b> tags · hoy: ${Object.entries(now).map(([k, v]) => `${esc(DEPT[k] || k)} ${fmt(v)}`).join(' · ') || '—'}<br>${mv ? `Cambian de unidad: <b>${fmt(mv)}</b>` : 'Todos ya están en esa unidad.'}`;
-  const go = $('[data-asgo]', m); go.textContent = mv ? `Asignar ${fmt(mv)} tags a ${DEPT[dept]}` : 'Nada que cambiar'; go.disabled = !mv || C3.mode !== 'edit';
-}
 function p3FiltersSync() {
   const cs = $('#p3-cen');
   /* Las centrales del filtro son las que existen hoy en la estructura (p3_valores): si se agrega o se borra una, el filtro cambia al instante */
@@ -5335,7 +5285,7 @@ function p3FiltersSync() {
   const active = !!(DZB.st || DZB.cen || DZB.unit || DZB.q.trim() || DZB.hide), fc = $('#p3-fclear'); if (fc) fc.hidden = !active;
   const n = P3ROWS.filter(p3UnitOk).length, un = $('#p3-unit-n');
   const stL = { apr: 'Aprobado', por: 'Por aprobar', del: 'Eliminar', sin: 'Sin clasificar', mod: 'Modificado', env: 'Enviado', off: 'Aprobados con regla anterior' };
-  if (un && !DZB.unote) un.textContent = DZB.cen || DZB.unit || DZB.st ? `Filtro: ${[DZB.unit ? DEPT[DZB.unit] : '', DZB.cen ? p3CenLabel(DZB.cen) : '', DZB.st ? (stL[DZB.st] || (ST[DZB.st] || {}).n) : ''].filter(Boolean).join(' · ')} — ${fmt(n)} de ${fmt(P3ROWS.length)} tags.` : `${fmt(P3ROWS.length)} tags de todos los departamentos y centrales.`;
+  if (un && !DZB.unote) un.textContent = DZB.cen || DZB.unit || DZB.st ? `Filtro: ${[DZB.unit ? DEPT[DZB.unit] : '', DZB.cen ? p3CenLabel(DZB.cen) : '', DZB.st ? (stL[DZB.st] || (ST[DZB.st] || {}).n) : ''].filter(Boolean).join(' · ')} — ${fmt(n)} de ${fmt(P3ROWS.length)} tags.` : `${fmt(P3ROWS.length)} tags de todas las centrales.`;
   const bd = $('#p3-board'); if (bd) bd.classList.toggle('lclosed', !DZB.lopenPanel);
   const tg = $('#p3-ltoggle'); if (tg) tg.setAttribute('aria-expanded', String(DZB.lopenPanel));
   const lc = $('#p3-lcount'); if (lc) lc.textContent = fmt(n) + ' tags · consulta';
@@ -5387,7 +5337,7 @@ function p3CenOk(p, tpl, path) { if (!tpl || tpl === '__del') return true; const
 const p3Key = k => { const [tp, pp] = k.split('|'); return [tp === '__none' ? null : tp, tp === '__none' || !pp ? [] : pp.split('/')]; };
 function p3Right() {
   DZB.tpl = dzTid();
-  $('#p3-rsel').innerHTML = C3.mode === 'edit' && DZB.sel.size ? `<span><b>${fmt(DZB.sel.size)}</b> seleccionados</span>${p3MoveBtn()}${p3DelBtn()} <button class="lnk" type="button" data-selclear>quitar selección</button>${p3AsgSel()}` : C3.mode === 'edit' ? '<span>Arrastre tags entre carpetas, márquelos para moverlos o eliminarlos en grupo, o use los iconos de cada tag.</span>' : '';
+  $('#p3-rsel').innerHTML = C3.mode === 'edit' && DZB.sel.size ? `<span><b>${fmt(DZB.sel.size)}</b> seleccionados</span>${p3MoveBtn()}${p3DelBtn()} <button class="lnk" type="button" data-selclear>quitar selección</button>` : C3.mode === 'edit' ? '<span>Arrastre tags entre carpetas, márquelos para moverlos o eliminarlos en grupo, o use los iconos de cada tag.</span>' : '';
   const rq = DZB.q.trim().toLowerCase();
   /* "Ocultar aprobados" del filtro */
   const B = P3ROWS.filter(p3UnitOk).filter(p => !rq || p3QOk(p, rq)).filter(p => !(DZB.hide && p3StKey(p) === 'apr'));
@@ -5405,8 +5355,8 @@ function p3Right() {
   const mv = key => can && DZB.sel.size ? `<button class="btn sm p3-mv" type="button" data-mvto="${esc(key)}">Mover ${fmt(DZB.sel.size)} aquí</button>` : '';
   const nmOf = p => (p3NameOf(p3Doc(p)) || p.old);
   /* Cuántos tags de la carpeta tiene cada unidad responsable (con el filtro de una sola unidad no hace falta) */
-  const p3Mix = key => { if (DZB.unit) return ''; const ps = rps.get(key) || []; if (!ps.length) return ''; const n = {}; ps.forEach(p => { const d = p3DeptOf(p); n[d] = (n[d] || 0) + 1; });
-    return `<span class="p3-mix">${Object.keys(DEPT).filter(d => n[d]).map(d => `<span class="uchip d-${d}" data-tip="${esc(DEPT[d] + ': ' + fmt(n[d]) + ' tag' + (n[d] === 1 ? '' : 's'))}">${d} ${fmt(n[d])}</span>`).join('')}</span>`; };
+  /* ya no se asignan unidades responsables (09-12-2026): las carpetas no muestran el reparto AUT/EM/EL */
+  const p3Mix = () => '';
   /* por nombre propuesto; las alarmas, disparos y fallas de una medida van debajo de ella (grupos de señales, 09-12-2026) */
   const tagsOf = ps => { const o = p3TreeOrder(ps); let h = '', i = 0;
     while (i < o.length) { const top = o[i++]; let sub = ''; while (i < o.length && o[i].sub) sub += `<li>${p3TagRow(o[i++].p, 'R')}</li>`;
@@ -5535,11 +5485,8 @@ function p3Init() {
   $('#p3-ltoggle').addEventListener('click', () => setPanel(true));
   $('#p3-lclose').addEventListener('click', () => setPanel(false));
   $('#p3-prog').addEventListener('click', e => { const b = e.target.closest('[data-stf]'); if (!b) return; DZB.st = DZB.st === b.dataset.stf ? '' : b.dataset.stf; DZB.sel.clear(); p3Render(); });
-  $('#p3-fclear').addEventListener('click', () => { DZB.st = ''; DZB.q = ''; DZB.cen = ''; DZB.unit = ''; DZB.hide = false; $('#p3-q').value = ''; $('#p3-unit').value = ''; $('#p3-hide').checked = false; try { localStorage.setItem(TEMPLATE_ID + ':cen', ''); localStorage.setItem(TEMPLATE_ID + ':unit', ''); } catch (x) {} DZB.sel.clear(); p3Render(); });
+  $('#p3-fclear').addEventListener('click', () => { DZB.st = ''; DZB.q = ''; DZB.cen = ''; DZB.hide = false; $('#p3-q').value = ''; $('#p3-hide').checked = false; try { localStorage.setItem(TEMPLATE_ID + ':cen', ''); } catch (x) {} DZB.sel.clear(); p3Render(); });
   $('#p3-hide').addEventListener('change', e => { DZB.hide = e.target.checked; p3Render(); });
-  $('#p3-asgsys').addEventListener('click', p3AsgSysModal);
-  const us = $('#p3-unit'); us.value = DZB.unit; us.addEventListener('change', e => { DZB.unit = e.target.value; try { localStorage.setItem(TEMPLATE_ID + ':unit', DZB.unit); } catch (x) {} DZB.sel.clear(); p3Render(); });
-  board.addEventListener('change', e => { if (e.target.matches('[data-asgsel]') && e.target.value) p3Asg([...DZB.sel].map(k => P3ROWS[k]), e.target.value); });
   board.addEventListener('click', e => {
     if (e.target.closest('[data-p3reauto]')) { const L = (DZB.reL || []).slice(); if (L.length) p3Assign(L, null, p3AutoKey); return; }
     const cf = e.target.closest('[data-ckf],[data-ckr]'); if (cf) { const vis = p => !(DZB.hide && (p3Draft() ? p3Touched(p) : p3In(p))), ps = cf.dataset.ckr ? DZB.rps.get(cf.dataset.ckr) || [] : p3Under(cf.dataset.ckf).filter(vis), all = ps.every(p => DZB.sel.has(p.k)); ps.forEach(p => all ? DZB.sel.delete(p.k) : DZB.sel.add(p.k)); p3Render(); return; }
