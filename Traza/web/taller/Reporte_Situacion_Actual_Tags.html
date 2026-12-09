@@ -1416,6 +1416,7 @@ html.dzm-open{overflow:hidden}
 .dc-grp td.chg .gin{border-color:var(--s-con-ink,#c98a1a);box-shadow:0 0 0 1px var(--s-con-ink,#c98a1a) inset}
 .dc-grp td.gbad .gin{border-color:#d33;box-shadow:0 0 0 1px #d33 inset}
 .dc-grp td.gna{color:var(--ink-3);text-align:center}
+.dc-grp td.gfix{color:var(--ink-2);white-space:nowrap;background:var(--bg-2,#f4f6f8)}
 .dc-grp tr.gme td{opacity:.8}
 .dc-grp .gw:empty{display:none}
 .dc-grp td .bad,.dc-grp td .muted{display:block;font-weight:400;font-size:11.5px;white-space:normal}
@@ -3382,8 +3383,8 @@ function findingsOf(p) {
   if (t.q & 32) add('q32', 'Otro tag lee la misma dirección', 'Confirme que la lectura duplicada es intencional, o elimine este tag si es el sobrante.', () => false, 'Revisado: la lectura duplicada es intencional');
   if (t.q & 64) add('q64', 'Tag de prueba', 'Elimínelo o confirme que no es de prueba.', () => false, 'No es un tag de prueba: se conserva');
   const acqUser = root.dataset.role === 'user';
-  if ((t.q & 128) && !acqUser) add('q128', 'Lee de un topic marcado "old"', 'Cambie el topic o confirme que sigue vigente.', v => v.cfg.topic !== t.TopicName, 'El topic sigue vigente');
-  if (isLoc(t) && !acqUser) add('sf', 'Adquisición sin store-and-forward', 'El tag llega por el IDAS local (HISTORIAN03): si se cae la comunicación, se pierden datos. Indique si así está bien o si debe pasar a un IDAS remoto con store-and-forward.', v => v.cfg.sfd === 'ok' || (v.cfg.sfd === 'move' && v.cfg.idas !== t.idas), null);
+  if ((t.q & 128) && !acqUser) add('q128', 'Lee de un topic marcado "old"', 'El topic no se cambia en el Taller: confirme que sigue vigente o anótelo en el comentario.', v => v.cfg.topic !== t.TopicName, 'El topic sigue vigente');
+  if (isLoc(t) && !acqUser) add('sf', 'Adquisición sin store-and-forward', 'El tag llega por el IDAS local (HISTORIAN03): si se cae la comunicación, se pierden datos. Indique si así está bien o si debe pasar a un IDAS remoto con store-and-forward.', v => v.cfg.sfd === 'ok' || v.cfg.sfd === 'move', null);
   if (A && PRED.delta0.f(t)) add('db0', 'Almacenamiento delta sin banda muerta', 'Guarda cada pequeño cambio. Ajuste la banda muerta o confirme que es correcto así.', v => +v.cfg.vdb > 0 || +v.cfg.tdb > 0 || +v.cfg.rdb > 0 || v.cfg.stype !== 'Delta', 'Sin banda muerta es correcto para esta señal');
   if (!A && PRED.inv.f(t)) add('inv', 'Mensaje 1 = "normal"', 'El estado 1 indica normalidad, al revés de la convención. Corrija los textos o confirme.', v => v.cfg.msg0 !== t.Message0 || v.cfg.msg1 !== t.Message1, 'Los textos actuales son correctos');
   return F;
@@ -4071,13 +4072,16 @@ function openDecision(C, p) {
   const inp = (key, label, extra, small) => `<label>${tl(label, key)}${small ? ` <small>${small}</small>` : ''}<input class="in" data-c="${key}" value="${esc(cf[key] ?? '')}" ${extra || ''}></label>`;
   /* Adquisición (tipo, nodo IDAS, topic, ítem, store-and-forward): la ve y la cambia solo Owner/Admin (decisión 2026-11-12) */
   const noAcq = root.dataset.role === 'user';
-  const acqHTML = () => `<div class="cfg-grp"><h5>Adquisición</h5><div class="dc-cols">
-          <label>Tipo de adquisición<select class="in" data-c="acq">${opt(ACQ, cf.acq, ACQ_L)}</select></label>
-          <label>Nodo IDAS<select class="in" data-c="idas">${IDAS_OPTS.map(o => `<option value="${esc(o.v)}" ${o.v === cf.idas ? 'selected' : ''}>${esc(o.l)}</option>`).join('')}</select></label>
-          <label>Topic<select class="in" data-c="topic" id="dc-topic">${topicOpts(cf.idas, cf.topic)}</select><small class="fhint" id="dc-toph"></small></label><label>Ítem / dirección<input class="in" data-c="item" value="${esc(cf.item ?? '')}" maxlength="${LIM.item}" spellcheck="false"><small class="fhint" id="dc-itemh"></small></label></div>
-          ${isLoc(t) ? `<div class="sfbox"><b>Store-and-forward</b> <span class="muted">Hoy el tag llega por el IDAS local (HISTORIAN03), sin respaldo ante caídas de comunicación.</span>
+  /* Desde el 09-12-2026 tipo de adquisición, nodo IDAS, topic e ítem no se cambian en el Taller: todos los ven, nadie los edita
+     (se guardan como están). Store-and-forward sigue siendo una decisión de Owner/Admin. */
+  const roF = (label, key, show, hintId) => `<label>${label}<input type="hidden" data-c="${key}" value="${esc(cf[key] ?? '')}"><div class="in mvfix" data-tip="Solo de consulta">${show}</div>${hintId ? `<small class="fhint" id="${hintId}"></small>` : ''}</label>`;
+  const acqHTML = () => `<div class="cfg-grp"><h5>Adquisición <small class="muted">· solo de consulta</small></h5><div class="dc-cols">
+          ${roF('Tipo de adquisición', 'acq', esc(ACQ_L[cf.acq] || cf.acq || '—'))}
+          ${roF('Nodo IDAS', 'idas', esc(((IDAS_OPTS.find(o => o.v === cf.idas) || {}).l) || cf.idas || '—'))}
+          ${roF('Topic', 'topic', esc(cf.topic || '—'), 'dc-toph')}${roF('Ítem / dirección', 'item', cf.item ? `<code>${esc(cf.item)}</code>` : '—', 'dc-itemh')}</div>
+          ${isLoc(t) && !noAcq ? `<div class="sfbox"><b>Store-and-forward</b> <span class="muted">Hoy el tag llega por el IDAS local (HISTORIAN03), sin respaldo ante caídas de comunicación.</span>
             <label class="ropt"><input type="radio" name="sfd" value="ok" ${cf.sfd === 'ok' ? 'checked' : ''}> Correcto así: se mantiene en el IDAS local</label>
-            <label class="ropt"><input type="radio" name="sfd" value="move" ${cf.sfd === 'move' ? 'checked' : ''}> Debe pasar a un IDAS remoto con store-and-forward (elija el nodo arriba)</label></div>` : ''}</div>`;
+            <label class="ropt"><input type="radio" name="sfd" value="move" ${cf.sfd === 'move' ? 'checked' : ''}> Debe pasar a un IDAS remoto con store-and-forward</label></div>` : ''}</div>`;
   /* Listas de la sección 3: topic según el nodo IDAS, unidad y estados según los catálogos de 7.1. El valor actual siempre se muestra. */
   const topicOpts = (idas, v) => { const L = [...(TOPICS_BY_IDAS.get(idas) || [])].sort((a, b) => a.localeCompare(b)); return (v && !L.includes(v) ? `<option value="${esc(v)}" selected>${esc(v)} · no tiene tags en este nodo</option>` : '') + L.map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join(''); };
   /* "U+FFFD C" (grado dañado al exportar) se preselecciona como °C si esa unidad está en el catálogo; el valor actual sigue en la lista */
@@ -4131,7 +4135,7 @@ function openDecision(C, p) {
       </div>
       ${grpHTML}
       <div class="dsec"><h4 class="dec-final-h dsec-h">3 · Configuración en Historian <span class="muted">· ${cfgN ? `${cfgN} cambio${cfgN === 1 ? '' : 's'} respecto al Historian` : 'sin cambios respecto al Historian'}</span></h4>
-        ${noAcq ? `<input type="hidden" data-c="acq" value="${esc(cf.acq ?? '')}"><input type="hidden" data-c="idas" value="${esc(cf.idas ?? '')}"><input type="hidden" data-c="topic" value="${esc(cf.topic ?? '')}"><input type="hidden" data-c="item" value="${esc(cf.item ?? '')}">` : acqHTML()}
+        ${acqHTML()}
         ${A ? `<div class="cfg-grp"><h5>${tl('Escalado', 'g_esc')}</h5><div class="dc-cols">
           ${catOn('U') ? `<label>${tl('Unidad', 'unit')}<select class="in" data-c="unit">${unitOpts(cf.unit)}</select><small class="fhint" id="dc-unith"></small></label>` : inp('unit', 'Unidad', `maxlength="${LIM.unit}"`, `máx. ${LIM.unit}`)}${inp('minEU', 'Mín. EU', 'inputmode="decimal"')}${inp('maxEU', 'Máx. EU', 'inputmode="decimal"')}
           ${inp('minRaw', 'Mín. crudo', 'inputmode="decimal"')}${inp('maxRaw', 'Máx. crudo', 'inputmode="decimal"')}
@@ -4238,7 +4242,7 @@ function openDecision(C, p) {
   const gNorm = (k, v) => k === 'suf' ? String(v).trim().toUpperCase().replace(/\s+/g, '_') : String(v).trim();
   const gName = r => p3Name(r.path, gNorm('suf', grpVal(r.q, 'suf')));
   /* qué cambia en cada fila y qué está mal */
-  const gCh = r => r.me || !r.ed ? [] : ['suf', ...GCOL.filter(f => !f.fixed && gFits(r.q, f) && !(f.acq && noAcq)).map(f => f.k)].filter(k => gNorm(k, grpVal(r.q, k)) !== grpBase(r.q, k));
+  const gCh = r => r.me || !r.ed ? [] : ['suf', ...GCOL.filter(f => !f.fixed && !f.acq && gFits(r.q, f)).map(f => f.k)].filter(k => gNorm(k, grpVal(r.q, k)) !== grpBase(r.q, k));
   const gBad = r => { const o = {}; if (!r.ed) return o; const s = gNorm('suf', grpVal(r.q, 'suf'));
     if (!s) o.suf = 'Falta la parte libre'; else if (!/^[A-Z0-9]+(_[A-Z0-9]+)*$/.test(s)) o.suf = 'Solo letras, números y _';
     else { const nm = gName(r), tw = GROWS.find(z => z !== r && (z.ed ? gName(z) : p3NameOf(z.pv)) === nm), tk = (C3.nameIdx.get(nm) || []).find(q => q !== r.q && !GROWS.some(z => z.q === q));
@@ -4250,7 +4254,10 @@ function openDecision(C, p) {
   const gCell = (r, f) => {
     if (!gFits(r.q, f)) return '<td class="gna">—</td>';
     if (f.fixed) return `<td class="gfix" data-tip="Fija para todos los tags">${esc(f.show)}</td>`;
-    const v = grpVal(r.q, f.k), off = !r.ed || (f.acq && noAcq) ? 'disabled' : '';
+    /* adquisición, nodo IDAS, topic e ítem: solo de consulta (09-12-2026) */
+    if (f.acq) { const b = grpBase(r.q, f.k), s = f.k === 'acq' ? (ACQ_L[b] || b) : f.k === 'idas' ? (((IDAS_OPTS.find(o => o.v === b) || {}).l) || b) : b;
+      return `<td class="gfix" data-tip="Solo de consulta">${s ? (f.k === 'item' ? `<code>${esc(s)}</code>` : esc(s)) : '—'}</td>`; }
+    const v = grpVal(r.q, f.k), off = !r.ed ? 'disabled' : '';
     const ctl = f.sel ? `<select class="in gin" data-f="${f.k}" ${off}>${f.sel(r.q, v)}</select>`
       : `<input class="in gin" data-f="${f.k}" value="${esc(v)}" ${off} spellcheck="false"${f.num ? ' inputmode="decimal"' : ''}${f.w ? ` style="width:${f.w}px"` : ''}>`;
     return `<td data-gc="${f.k}">${ctl}<div class="gw" data-gw="${f.k}"></div></td>`; };
@@ -4324,11 +4331,9 @@ function openDecision(C, p) {
       hint('dc-toph', !(L && L.has(cfg.topic)) ? '<span class="bad">⚠ Este topic no tiene tags hoy en el nodo elegido: confirme que exista en ese IOServer.</span>' : cfg.topic !== t.TopicName ? `<span class="muted">Antes: ${esc(t.TopicName)}</span>` : ''); }
     if (BAD.test(cfg.item)) req.push('Ítem sin caracteres dañados');
     hint('dc-itemh', cfg.item !== (t.ItemName || '') ? `<span class="bad">⚠ Cambió la dirección en el PLC (antes: ${esc(t.ItemName || '—')}). Verifíquela antes de aprobar.</span>` : '');
-    if (!inst) req.push('Instrumento / ubicación en campo');
-    if (!note) req.push('Comentario');
     fres.filter(r => !r.done).forEach(r => req.push('Resolver: ' + r.x.title));
     const needNote = st === 'del' || st === 'con' || (d && d.state === 'apr' && st !== 'apr');
-    $('#dc-nreq', dr).textContent = st === 'apr' || needNote ? 'obligatorio' : 'opcional';
+    $('#dc-nreq', dr).textContent = needNote ? 'obligatorio' : 'opcional';   /* instrumento y comentario no se exigen para aprobar (09-12-2026) */
     let can = true, msg = '';
     if (st === 'apr') { can = !req.length; $('#dc-chk', dr).innerHTML = req.length ? `<b>Para aprobar falta:</b><ul>${req.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : '<span class="good">✓ Todo listo para aprobar</span>'; }
     else { $('#dc-chk', dr).innerHTML = ''; if (needNote && note.length < 5) { can = false; msg = 'Escriba el motivo en el comentario.'; } if (st !== 'del' && dl > LIM.desc) can = false; }
