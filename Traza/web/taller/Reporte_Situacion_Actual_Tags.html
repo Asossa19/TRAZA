@@ -1418,7 +1418,11 @@ html.dzm-open{overflow:hidden}
 .dc-grp td.gna{color:var(--ink-3);text-align:center}
 .dc-grp td.gfix{color:var(--ink);background:var(--stripe);font-size:12px;padding-top:7px}
 .dc-grp td.gfix code{background:none;padding:0;color:inherit;font:500 11.5px var(--mono)}
-.dc-grp tr.gme td:not(.gtag){opacity:.8}
+/* fila de la ficha abierta: fondo y barra con el color de la marca, para ubicarla de un vistazo */
+.dc-grp tr.gme td{background:color-mix(in srgb,var(--brand) 20%,var(--paper));border-top:1px solid var(--brand);border-bottom:1px solid var(--brand)}
+.dc-grp tr.gme td.gtag{box-shadow:inset 4px 0 0 var(--brand)}
+.dc-grp tr.gme td.gfix{background:color-mix(in srgb,var(--brand) 26%,var(--paper))}
+.dc-grp .gopen{display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:var(--brand);color:#fff;font:700 10.5px var(--font);letter-spacing:.02em;vertical-align:1px}
 .dc-grp .gw:empty{display:none}
 .dc-grp td .bad,.dc-grp td .muted{display:block;font-weight:400;font-size:11.5px;white-space:normal}
 .dc-grp .gtools{margin:6px 0 0;font-size:12.5px}
@@ -4270,7 +4274,7 @@ function openDecision(C, p) {
       box.innerHTML = `<div class="gtools">${ro || C.mode !== 'edit' ? '' : `<button class="lnk" type="button" id="dc-grule" data-tip="Llena nombre, descripción y mensajes de las señales con la regla del grupo: parte libre de la medida + _ALARM / _TRIP / _FAIL">Proponer con la regla del grupo</button> · <button class="lnk" type="button" id="dc-greset">Deshacer lo escrito en la tabla</button>`}</div>
         <div class="gwrap"><table class="gtab"><thead><tr><th>Tag <small class="muted">· nombre actual</small></th><th>Nombre propuesto <small class="muted">· parte libre</small></th>${GCOL.map(f => `<th>${esc(f.h)}</th>`).join('')}</tr></thead><tbody>${GROWS.map(r => {
         const ev = r.med ? null : GR.ev.find(e => e.p === r.q);
-        return `<tr data-gk="${r.q.k}"${r.me ? ' class="gme"' : ''}><td class="gtag">${r.med ? 'Medida' : esc(P3EV_LAB[ev.lvl])}${r.me ? ' <b>· esta ficha</b>' : ''}${r.del ? ' <span class="bad">· se elimina</span>' : ''}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(r.q.old)}</code>${r.me ? '<div class="gw"><span class="muted">Se edita arriba, en esta ficha</span></div>' : !r.tpl && !r.del ? '<div class="gw"><span class="muted">Sin carpeta: clasifíquelo primero</span></div>' : ''}</td>
+        return `<tr data-gk="${r.q.k}"${r.me ? ' class="gme"' : ''}><td class="gtag">${r.med ? 'Medida' : esc(P3EV_LAB[ev.lvl])}${r.me ? ' <span class="gopen">◉ Abierta</span>' : ''}${r.del ? ' <span class="bad">· se elimina</span>' : ''}<br><code class="muted" data-tip="Nombre actual en Historian">${esc(r.q.old)}</code>${r.me ? '<div class="gw"><span class="muted">Se edita arriba, en esta ficha</span></div>' : !r.tpl && !r.del ? '<div class="gw"><span class="muted">Sin carpeta: clasifíquelo primero</span></div>' : ''}</td>
           <td data-gc="suf"><code data-gpre>${esc(p3Pre(r.path))}</code><input class="in gin gsuf" data-f="suf" value="${esc(r.me ? (r.pv && r.pv.suf) || '' : grpVal(r.q, 'suf'))}" maxlength="120" spellcheck="false" ${r.ed ? '' : 'disabled'}><div class="gw" data-gw="suf"></div></td>
           ${GCOL.map(f => gCell(r, f)).join('')}</tr>`; }).join('')}</tbody></table></div>`;
       const setV = (tr, k, v) => { const el = $(`[data-f="${k}"]`, tr); if (el && document.activeElement !== el) el.value = v; };
