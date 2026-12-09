@@ -564,7 +564,7 @@ table.dt td.ad{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);white
 .drawer.dwide{width:min(1180px,calc(100% - 32px))}
 .drawer.open{opacity:1;pointer-events:auto;visibility:visible;animation:drwIn .14s ease-out}@keyframes drwIn{from{transform:translate(-50%,-48%)}}.drawer-bg.open{opacity:1;pointer-events:auto}
 html:has(.drawer.open){overflow:hidden}
-.drawer .dh{padding:18px 20px 14px;border-bottom:3px solid var(--brand);display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.drawer .dh{padding:18px 20px 14px;border-bottom:3px solid var(--dst,var(--brand));display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
 .drawer .dh h3{margin:0;font-family:var(--mono);font-size:16px;word-break:break-all}
 .drawer .dh h3::before{display:none}
 .drawer .dh p{margin:4px 0 0;color:var(--ink-2);font-size:13.5px}
@@ -1325,6 +1325,16 @@ html.dzm-open{overflow:hidden}
 .p3-head{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .p3-head h4{margin:0;font-size:14px;color:var(--heading)}
 .p3-head .chipset{margin:0}
+/* pestañas por central de la propuesta (09-12-2026) */
+.p3-ctabs{display:flex;flex-wrap:wrap;gap:4px;margin:-2px 0 2px;border-bottom:2px solid var(--line)}
+.p3-ctab{display:inline-flex;align-items:baseline;gap:6px;padding:6px 10px 5px;margin-bottom:-2px;border:1px solid transparent;border-bottom:2px solid transparent;border-radius:8px 8px 0 0;background:none;color:var(--ink-2);font:500 12.5px var(--font);cursor:pointer}
+.p3-ctab b{font:700 12px var(--mono);color:var(--brand-text)}
+.p3-ctab .nm{white-space:nowrap}
+.p3-ctab .n{font:600 11px var(--mono);color:var(--ink-3)}
+.p3-ctab:hover{background:color-mix(in srgb,var(--brand) 8%,transparent)}
+.p3-ctab.on{border-color:var(--line);border-bottom:2px solid var(--brand);background:color-mix(in srgb,var(--brand) 14%,var(--paper));color:var(--ink)}
+.p3-ctab.none{opacity:.45}
+@media (max-width:1100px){.p3-ctab .nm{display:none}}
 .p3-tools{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px;color:var(--ink-3)}
 .p3-tools input[type=search]{flex:1;min-width:180px;font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--canvas);color:var(--ink)}
 .p3-tools label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
@@ -1705,7 +1715,7 @@ html.dzm-open{overflow:hidden}
             </div>
           </div>
           <div class="p3-col p3-rcol">
-            <div class="p3-head"><div class="p3-hrow"><h4>Propuesta</h4></div><div class="p3-tools" id="p3-rsel"></div></div>
+            <div class="p3-head"><div class="p3-ctabs" id="p3-ctabs" role="tablist" aria-label="Central"></div><div class="p3-hrow"><h4>Propuesta</h4></div><div class="p3-tools" id="p3-rsel"></div></div>
             <div class="p3-body" id="p3-rtree"></div>
           </div>
         </div>
@@ -4132,7 +4142,7 @@ function openDecision(C, p) {
           <label>${tl('Tipo', 'stype')}<select class="in" data-c="stype">${opt(STYPES, cf.stype, STYPE_L)}</select></label>
           ${inp('srate', 'Tasa (ms)', 'inputmode="numeric"', 'cíclico')}${inp('tdb', 'Banda muerta de tiempo (ms)', 'inputmode="numeric"')}
           ${A ? `${inp('vdb', 'Banda muerta de valor (%)', 'inputmode="decimal"')}${inp('rdb', 'Swinging door (%)', 'inputmode="decimal"')}<label>${tl('Interpolación', 'interp')}<select class="in" data-c="interp">${opt(INTERP, cf.interp, INTERP_L)}</select></label>` : ''}
-          <label>${tl('Marca de tiempo del servidor', 'sts')}<select class="in" data-c="sts">${opt(['No', 'Yes'], cf.sts, { No: 'No', Yes: 'Sí' })}</select></label></div></div>
+          <label>${tl('Marca de tiempo del servidor', 'sts')} <small>fija para todos los tags</small><input type="hidden" data-c="sts" value="Yes"><div class="in mvfix">Sí${(t.ServerTimeStamp || 'No') !== 'Yes' ? ' <span class="muted">· hoy en Historian: No</span>' : ''}</div></label></div></div>
         <label>Instrumento / ubicación en campo <small>no está en el Historian: lo completa el ingeniero</small><input class="in" id="dc-inst" maxlength="${LIM.inst}" value="${esc(d ? d.inst || '' : '')}" placeholder="p. ej. RTD PT100 en cojinete guía, lado acople; lazo TE-301"></label>
       </div>
       <div class="dec-final"><h4 class="dec-final-h">4 · Decisión</h4>
@@ -4194,11 +4204,12 @@ function openDecision(C, p) {
     : [{ k: 'msg0', h: 'Mensaje 0', D: 1, w: 120 }, { k: 'msg1', h: 'Mensaje 1', D: 1, w: 120 }];
   const GCOL = [
     { k: 'desc', h: 'Descripción', w: 300 },
+    /* topic e ítem junto a la descripción (pedido 09-12-2026) */
+    { k: 'topic', h: 'Topic', acq: 1, sel: (q, v) => topicOpts(grpVal(q, 'idas'), v) },
+    { k: 'item', h: 'Ítem', acq: 1, w: 230 },
     { k: 'inst', h: 'Instrumento / ubicación', w: 220 },
     { k: 'acq', h: 'Adquisición', acq: 1, sel: (q, v) => opt(ACQ, v, ACQ_L) },
     { k: 'idas', h: 'Nodo IDAS', acq: 1, sel: (q, v) => IDAS_OPTS.map(o => `<option value="${esc(o.v)}" ${o.v === v ? 'selected' : ''}>${esc(o.l)}</option>`).join('') },
-    { k: 'topic', h: 'Topic', acq: 1, sel: (q, v) => topicOpts(grpVal(q, 'idas'), v) },
-    { k: 'item', h: 'Ítem', acq: 1, w: 230 },
     { k: 'unit', h: 'Unidad', A: 1, w: 80, sel: catOn('U') ? (q, v) => unitOpts(v) : null },
     { k: 'minEU', h: 'Mín. EU', A: 1, num: 1 }, { k: 'maxEU', h: 'Máx. EU', A: 1, num: 1 },
     { k: 'minRaw', h: 'Mín. crudo', A: 1, num: 1 }, { k: 'maxRaw', h: 'Máx. crudo', A: 1, num: 1 },
@@ -4208,7 +4219,8 @@ function openDecision(C, p) {
     { k: 'srate', h: 'Tasa (ms)', num: 1 }, { k: 'tdb', h: 'Banda muerta de tiempo (ms)', num: 1 },
     { k: 'vdb', h: 'Banda muerta de valor (%)', A: 1, num: 1 }, { k: 'rdb', h: 'Swinging door (%)', A: 1, num: 1 },
     { k: 'interp', h: 'Interpolación', A: 1, sel: (q, v) => opt(INTERP, v, INTERP_L) },
-    { k: 'sts', h: 'Marca de tiempo del servidor', sel: (q, v) => opt(['No', 'Yes'], v, { No: 'No', Yes: 'Sí' }) }
+    /* fija en Sí para todos los tags (decisión 09-12-2026): se muestra, no se edita, y se guarda Sí */
+    { k: 'sts', h: 'Marca de tiempo del servidor', fixed: 'Yes', show: 'Sí' }
   ];
   const gFits = (q, f) => (!f.A || q.t.tipo === 'A') && (!f.D || q.t.tipo !== 'A');
   const gRows = () => { const pl = grpPlan() || []; return [GR.med, ...GR.ev.map(e => e.p)].map(q => { const pv = p3Doc(q), x = pl.find(y => y.e.p === q) || null;
@@ -4226,7 +4238,7 @@ function openDecision(C, p) {
   const gNorm = (k, v) => k === 'suf' ? String(v).trim().toUpperCase().replace(/\s+/g, '_') : String(v).trim();
   const gName = r => p3Name(r.path, gNorm('suf', grpVal(r.q, 'suf')));
   /* qué cambia en cada fila y qué está mal */
-  const gCh = r => r.me || !r.ed ? [] : ['suf', ...GCOL.filter(f => gFits(r.q, f) && !(f.acq && noAcq)).map(f => f.k)].filter(k => gNorm(k, grpVal(r.q, k)) !== grpBase(r.q, k));
+  const gCh = r => r.me || !r.ed ? [] : ['suf', ...GCOL.filter(f => !f.fixed && gFits(r.q, f) && !(f.acq && noAcq)).map(f => f.k)].filter(k => gNorm(k, grpVal(r.q, k)) !== grpBase(r.q, k));
   const gBad = r => { const o = {}; if (!r.ed) return o; const s = gNorm('suf', grpVal(r.q, 'suf'));
     if (!s) o.suf = 'Falta la parte libre'; else if (!/^[A-Z0-9]+(_[A-Z0-9]+)*$/.test(s)) o.suf = 'Solo letras, números y _';
     else { const nm = gName(r), tw = GROWS.find(z => z !== r && (z.ed ? gName(z) : p3NameOf(z.pv)) === nm), tk = (C3.nameIdx.get(nm) || []).find(q => q !== r.q && !GROWS.some(z => z.q === q));
@@ -4237,6 +4249,7 @@ function openDecision(C, p) {
   const gUse = r => r.ed && gCh(r).length && !Object.keys(gBad(r)).length;
   const gCell = (r, f) => {
     if (!gFits(r.q, f)) return '<td class="gna">—</td>';
+    if (f.fixed) return `<td class="gfix" data-tip="Fija para todos los tags">${esc(f.show)}</td>`;
     const v = grpVal(r.q, f.k), off = !r.ed || (f.acq && noAcq) ? 'disabled' : '';
     const ctl = f.sel ? `<select class="in gin" data-f="${f.k}" ${off}>${f.sel(r.q, v)}</select>`
       : `<input class="in gin" data-f="${f.k}" value="${esc(v)}" ${off} spellcheck="false"${f.num ? ' inputmode="decimal"' : ''}${f.w ? ` style="width:${f.w}px"` : ''}>`;
@@ -4349,7 +4362,7 @@ function openDecision(C, p) {
       $('#dc-smsg', dr).innerHTML = `<span class="muted">Guardando ${rows.length} tag${rows.length === 1 ? '' : 's'} del grupo…</span>`;
       gErr = await dzPool(rows, async r => {
         const q = r.q, prev = p3Doc(q), st0 = (prev && prev.state) || 'pend', cf0 = prev && prev.cfg ? prev.cfg : cfgNow(q.t), ch = new Set(gCh(r));
-        const cfg = Object.assign({}, cf0);
+        const cfg = Object.assign({}, cf0, { sts: 'Yes' });   /* marca de tiempo del servidor: siempre Sí */
         GCOL.forEach(f => { if (!ch.has(f.k) || f.k === 'desc' || f.k === 'inst') return; const v = gNorm(f.k, grpVal(q, f.k));
           if (f.k === 'msgp') { const [m0, m1] = v.split(PSEP); cfg.msg0 = m0 || ''; cfg.msg1 = m1 || ''; } else cfg[f.k] = v; });
         const suf = gNorm('suf', grpVal(q, 'suf'));
@@ -4375,6 +4388,8 @@ function openDecision(C, p) {
   $('.x', dr).addEventListener('click', () => { C.openK = null; closeTag(); });
   validate(); refreshDrawerHist(C);
   dr.classList.toggle('dwide', !!GR);   /* la ficha de un tag con grupo es más ancha, por la tabla del grupo */
+  /* la barra bajo el encabezado toma el color del estado del tag (pedido 09-12-2026) */
+  dr.style.setProperty('--dst', ST[f.st] ? `var(--s-${f.st})` : 'var(--brand)');
   dr.classList.add('open'); bg.classList.add('open'); dr.scrollTop = 0; $('.db', dr).scrollTop = 0;
 }
 async function refreshDrawerHist(C) {
@@ -5370,10 +5385,12 @@ function p3FiltersSync() {
   if (cs) { const live = [...DZ.V.values()].filter(v => v && v.field === 'CENTRAL').map(v => v.code);
     const L = (live.length ? live : [...new Set(P3ROWS.map(p3Central))]).sort((a, b) => { const va = DZ.V.get('CENTRAL.' + a), vb = DZ.V.get('CENTRAL.' + b); return ((va && va.ord) ?? 99) - ((vb && vb.ord) ?? 99) || a.localeCompare(b); });
     const sig = L.map(c => c + ':' + p3CenLabel(c)).join('|');
-    if (cs.dataset.sig !== sig) { cs.dataset.sig = sig; cs.innerHTML = '<option value="">Todas las centrales</option>' + L.map(c => `<option value="${esc(c)}">${esc(p3CenLabel(c))}</option>`).join(''); }
-    if (DZB.cen && !L.includes(DZB.cen)) { DZB.cen = ''; try { localStorage.setItem(TEMPLATE_ID + ':cen', ''); } catch (x) {} }
+    /* pestañas por central (09-12-2026): siempre hay una central elegida, la misma en las pestañas de la propuesta y en este filtro */
+    DZB.cenL = L;
+    if (cs.dataset.sig !== sig) { cs.dataset.sig = sig; cs.innerHTML = L.map(c => `<option value="${esc(c)}">${esc(p3CenLabel(c))}</option>`).join(''); }
+    if ((!DZB.cen || !L.includes(DZB.cen)) && L.length) { DZB.cen = L[0]; try { localStorage.setItem(TEMPLATE_ID + ':cen', DZB.cen); } catch (x) {} }
     cs.value = DZB.cen; }
-  const active = !!(DZB.st || DZB.cen || DZB.unit || DZB.q.trim() || DZB.hide), fc = $('#p3-fclear'); if (fc) fc.hidden = !active;
+  const active = !!(DZB.st || DZB.unit || DZB.q.trim() || DZB.hide), fc = $('#p3-fclear'); if (fc) fc.hidden = !active;
   const n = P3ROWS.filter(p3UnitOk).length, un = $('#p3-unit-n');
   const stL = { apr: 'Aprobado', por: 'Por aprobar', del: 'Eliminar', sin: 'Sin clasificar', mod: 'Modificado', env: 'Enviado', off: 'Aprobados con regla anterior' };
   if (un && !DZB.unote) un.textContent = DZB.cen || DZB.unit || DZB.st ? `Filtro: ${[DZB.unit ? DEPT[DZB.unit] : '', DZB.cen ? p3CenLabel(DZB.cen) : '', DZB.st ? (stL[DZB.st] || (ST[DZB.st] || {}).n) : ''].filter(Boolean).join(' · ')} — ${fmt(n)} de ${fmt(P3ROWS.length)} tags.` : `${fmt(P3ROWS.length)} tags de todas las centrales.`;
@@ -5430,6 +5447,12 @@ function p3Right() {
   DZB.tpl = dzTid();
   $('#p3-rsel').innerHTML = C3.mode === 'edit' && DZB.sel.size ? `<span><b>${fmt(DZB.sel.size)}</b> seleccionados</span>${p3MoveBtn()}${p3DelBtn()} <button class="lnk" type="button" data-selclear>quitar selección</button>` : C3.mode === 'edit' ? '<span>Arrastre tags entre carpetas, márquelos para moverlos o eliminarlos en grupo, o use los iconos de cada tag.</span>' : '';
   const rq = DZB.q.trim().toLowerCase();
+  /* Pestañas por central (09-12-2026): una central a la vez, para no abrir por error la carpeta de otra.
+     El número es lo que se ve con los filtros y la búsqueda de arriba; con búsqueda, dice en qué central hay coincidencias */
+  const tb = $('#p3-ctabs'), nC = {};
+  if (tb) { const okX = p => (!DZB.st || (DZB.st === 'off' ? p3Off(p3Doc(p)) : p3StKey(p) === DZB.st)) && (!rq || p3QOk(p, rq)) && !(DZB.hide && p3StKey(p) === 'apr');
+    P3ROWS.forEach(p => { if (okX(p)) { const c = p3Central(p); nC[c] = (nC[c] || 0) + 1; } });
+    tb.innerHTML = (DZB.cenL || []).map(c => `<button type="button" role="tab" class="p3-ctab${c === DZB.cen ? ' on' : ''}${rq && !nC[c] ? ' none' : ''}" data-cen="${esc(c)}" aria-selected="${c === DZB.cen}" data-tip="${esc(p3CenLabel(c))}"><b>${esc(c)}</b><span class="nm">${esc(p3CenLabel(c))}</span><span class="n">${fmt(nC[c] || 0)}</span></button>`).join(''); }
   /* "Ocultar aprobados" del filtro */
   const B = P3ROWS.filter(p3UnitOk).filter(p => !rq || p3QOk(p, rq)).filter(p => !(DZB.hide && p3StKey(p) === 'apr'));
   const A = B.map(p => [p, p3In(p)]).filter(x => x[1]), can = C3.mode === 'edit', t = DZ.T.get(DZB.tpl);
@@ -5484,8 +5507,10 @@ function p3Right() {
   const rpL = A.filter(([p, d]) => d.tpl !== '__del' && (p3RepOf(d).length || (C3.nameIdx.get(p3NameOf(d)) || []).some(x => x !== p))).map(x => x[0])
     .sort((a, b) => p3NameOf(p3Doc(a)).localeCompare(p3NameOf(p3Doc(b))));
   const rpInfo = rpL.length ? `<div class="p3-rep"><b>⚠ ${fmt(rpL.length)} nombre${rpL.length === 1 ? '' : 's'} propuesto${rpL.length === 1 ? '' : 's'} con repetición</b> <span class="muted">(mismo nombre que otro tag, o una palabra dos veces; clic para abrir la ficha)</span><div>${rpL.slice(0, 30).map(p => `<button class="lnk" type="button" data-rk="${p.k}">${esc(p3NameOf(p3Doc(p)))}</button>`).join(' · ')}${rpL.length > 30 ? ` <span class="muted">y ${fmt(rpL.length - 30)} más</span>` : ''}</div></div>` : '';
-  const qinfo = rpInfo + (rq ? `<p class="muted p3-qinfo">${fmt(nq)} coincidencia${nq === 1 ? '' : 's'} en la propuesta${nq && can ? ` · <button class="lnk" type="button" data-rselall>seleccionar ${fmt(nq)}</button>` : ''}${nq ? '' : ' · pruebe con otro texto o revise los filtros'}</p>` : '');
-  $('#p3-rtree').innerHTML = `${qinfo}<div class="dz-tinfo" style="margin:2px 4px 6px">${dzChips(F)}</div><ul class="p3-tree">${html}${F.length ? node(0, []) : ''}${rq && !del.length ? '' : delLi}</ul>`;
+  const qinfo = rpInfo + (rq ? `<p class="muted p3-qinfo">${fmt(nq)} coincidencia${nq === 1 ? '' : 's'} en la propuesta${nq && can ? ` · <button class="lnk" type="button" data-rselall>seleccionar ${fmt(nq)}</button>` : ''}${nq ? '' : (() => { const o = (DZB.cenL || []).filter(c => c !== DZB.cen && nC[c]); return o.length ? ' en esta central · hay en ' + o.map(c => esc(c) + ' (' + fmt(nC[c]) + ')').join(', ') : ' · pruebe con otro texto o revise los filtros'; })()}</p>` : '');
+  /* con la pestaña de una central, el árbol arranca en sus unidades (la central ya es la pestaña) */
+  const top = F.length ? (F[0] === 'CENTRAL' && DZB.cen ? node(1, [DZB.cen]) : node(0, [])) : '';
+  $('#p3-rtree').innerHTML = `${qinfo}<div class="dz-tinfo" style="margin:2px 4px 6px">${dzChips(F)}</div><ul class="p3-tree">${html}${top}${rq && !del.length ? '' : delLi}</ul>`;
   $('#p3-rtree').querySelectorAll('[data-ind]').forEach(x => { x.indeterminate = true; });
   p3ScrollHit('#p3-rtree', rq, 'lastRQ');
 }
@@ -5578,7 +5603,10 @@ function p3Init() {
   $('#p3-ltoggle').addEventListener('click', () => setPanel(true));
   $('#p3-lclose').addEventListener('click', () => setPanel(false));
   $('#p3-prog').addEventListener('click', e => { const b = e.target.closest('[data-stf]'); if (!b) return; DZB.st = DZB.st === b.dataset.stf ? '' : b.dataset.stf; DZB.sel.clear(); p3Render(); });
-  $('#p3-fclear').addEventListener('click', () => { DZB.st = ''; DZB.q = ''; DZB.cen = ''; DZB.hide = false; $('#p3-q').value = ''; $('#p3-hide').checked = false; try { localStorage.setItem(TEMPLATE_ID + ':cen', ''); } catch (x) {} DZB.sel.clear(); p3Render(); });
+  /* limpiar filtros no cambia la central: es la pestaña abierta */
+  $('#p3-fclear').addEventListener('click', () => { DZB.st = ''; DZB.q = ''; DZB.hide = false; $('#p3-q').value = ''; $('#p3-hide').checked = false; DZB.sel.clear(); p3Render(); });
+  $('#p3-ctabs').addEventListener('click', e => { const b = e.target.closest('[data-cen]'); if (!b || b.dataset.cen === DZB.cen) return;
+    DZB.cen = b.dataset.cen; try { localStorage.setItem(TEMPLATE_ID + ':cen', DZB.cen); } catch (x) {} DZB.sel.clear(); p3Render(); });
   $('#p3-hide').addEventListener('change', e => { DZB.hide = e.target.checked; p3Render(); });
   board.addEventListener('click', e => {
     if (e.target.closest('[data-p3reauto]')) { const L = (DZB.reL || []).slice(); if (L.length) p3Assign(L, null, p3AutoKey); return; }
