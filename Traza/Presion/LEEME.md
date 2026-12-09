@@ -68,8 +68,29 @@ Cuerpo de una prueba:
 
 Alcance de una ronda en presión: transmisores en bar y presostatos confirmados, que se verifican, de la central; si la ronda tiene unidad, solo esa unidad; si es puntual, solo sus tags. Las pruebas simuladas cuentan solo con `PermitirAprobarSimuladas`.
 
+## Informes y tablero (fase 4, 09-12-2026)
+Los informes salen de `wwwroot/informe_cp.js` (`GestorCPInforme.prueba` y `.ronda`) y se ven igual que los de temperatura (clases `ict-`). El servidor arma un HTML que se abre solo (lleva el script, los datos, el logo de `comun\` y las fotos dentro) y lo convierte en PDF con `GestorCT.Pdf`, que usa Edge o Chrome sin ventana y su propio perfil en `datos\cp\pdf_perfil`. Hace una conversión a la vez y tarda unos 6 s. El navegador se puede fijar con `GestorCP:NavegadorPdf`.
+
+| Método | Ruta | Para qué |
+|---|---|---|
+| GET | `/cp/api/pruebas/{id}/informe` | HTML con la barra Imprimir / Descargar PDF. |
+| GET | `/cp/api/pruebas/{id}/informe.pdf?descargar=true` | PDF de la prueba. Sin `descargar`, se abre en el navegador. |
+| GET | `/cp/api/rondas/{id}/informe` · `/informe.pdf` | Informe general de la ronda. |
+
+- **Prueba.** Muestra:
+  - el sensor (placa), la prueba (fase, ronda o fuera de ronda con su motivo, técnico, captura), los patrones y el 754;
+  - un resumen, la ficha con fotos y la gráfica: error por punto con la banda ±tol (subida rellena, bajada hueca) o, en un presostato, la escala con el ajuste ± tol, el disparo y la reposición;
+  - la tabla de puntos, las observaciones, la revisión del ingeniero, la firma del técnico, la huella SHA-256 y el id.
+- **Ronda.** Incluye **solo pruebas aprobadas**: la más reciente de cada tag en la ronda. Muestra:
+  - los indicadores, la tabla de todos los tags con su estado en la ronda y el detalle por sensor;
+  - la firma del ingeniero con el nombre del administrador que lo abre (para un técnico, la línea queda en blanco).
+- **Tablero** (`/api/tablero`). Se agregan:
+  - `lista_por_aprobar` (las 10 más viejas) y `n_por_aprobar_viejas` (más de 7 días);
+  - `patrones_vencimiento` (vencidos y los que vencen dentro de `AvisoDias`);
+  - `no_cumplen_recientes` (las pruebas reales de los últimos 90 días).
+- **Estación.** En una prueba ya recibida aparece «📄 Informe (PDF)», que pasa por el puente `/api/cp/pruebas/{id}/informe.pdf`.
+
 ## Pendiente
 - Respaldo automático de la base GestorCP (CT usa `Traspaso`; aquí falta).
 - Recibir avisos de descarte de la Estación (como `/api/descartes` en /ct).
-- Informe PDF de la prueba.
-- Publicar el esquema v3 en producción (5080) antes de usar la Estación contra producción.
+- Publicar la fase 4 (informes y tablero) en 5080: no cambia el esquema de la base; el portal de la Estación también se tiene que publicar para tener el botón del informe.
