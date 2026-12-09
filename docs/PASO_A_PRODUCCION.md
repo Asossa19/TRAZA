@@ -676,3 +676,26 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 | 1 | Solo navegador: se copiaron `vistas\planta.js` y `datos\planta_equipos.js` a `publicar\web\app` sin reiniciar TRAZA (PID 27312); verificado que el 5080 sirve la versión nueva |
 
 **Vuelta atrás:** volver a copiar esos dos archivos del commit `798da02`.
+
+## Publicación · rondas compartidas, Calendario de rondas y Verificaciones de presión (Gestor CP) · 06-12-2026, 18:42–18:46 (pedido del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Rama `presion` (commits `197aca7` agente del 754, `a0ee2c9` Gestor CP, `7a6b8e6` rondas compartidas y Calendario) unida a `portal` por avance rápido. Probado antes en el 5070 sobre las bases `_prueba`: importación única, alta/edición/cierre/eliminación, traslapes por unidad, copia en CP, reasignación de pruebas, bloqueo de eliminación con pruebas, portal. Estación sin barrido, pozo desconectado |
+| 1 | Respaldo nativo con `CHECKSUM` y `RESTORE VERIFYONLY`: `MSSQL\Backup\GestorTags_antes_rondas_publicacion_20261206_1842.bak` (140,2 MB) y `GestorCT_antes_rondas_publicacion_20261206_1842.bak` (12,3 MB) |
+| 2 | `detener.ps1 -Que traza` (PID 27312), `publicar.ps1` (commit `7a6b8e6`) y `Start-ScheduledTask '\TRAZA\TRAZA · Portal 5080'` → **TRAZA PID 51416**. Fuera de servicio 12 s. Esquemas: `GestorTags` **v12** (`gestion.ronda`, `ronda_tag`, `ronda_cambio`, `ronda_importacion`), `GestorCT` **v7** (`rondas.unidad_gen`, `cerrada_por`, `cerrada_en`), base nueva **`GestorCP` v2** |
+| 3 | Registro: «Se importaron 1 rondas de GestorCT (4 tags de rondas puntuales)» (CHOCO2 2026-S2, puntual, cerrada; mismo id 1); Gestor CP sincronizó 72 transmisores en bar y 193 candidatos a presostato. Verificación: `/api/v1/rondas` (1 ronda, avance ct 4/4 aprobados, cp 0), `/ct/api/rondas` igual que antes, `/cp/` responde, portal sirve las áreas «Calendario de rondas» y «Verificaciones de presión» |
+
+**Desde ahora** las rondas se crean, cambian y cierran en el calendario central (área «Calendario de rondas» o la página de rondas de Verificaciones); las dos bases guardan una copia con los mismos ids.
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `6299b3f` y arrancar con la tarea. Las columnas y tablas nuevas no estorban al código anterior; si hiciera falta, restaurar los dos `.bak` de arriba (y la base `GestorCP` se puede borrar).
+
+## Publicación · Taller de nombres: reorganización de los sistemas · 07-12-2026, 09:02–09:04 (pedido del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | Rama `sistemas-taller` (commit `e112753`) unida a `portal` por avance rápido. Probado antes en un TRAZA de desarrollo en el 5071 sobre `GestorTags_prueba` (diccionario, árbol de carpetas, sugerencia automática, Planta). Simulación contra el 5080 con los mismos números que en desarrollo |
+| 1 | Respaldo nativo con `CHECKSUM` y `RESTORE VERIFYONLY`: `MSSQL\Backup\GestorTags_antes_sistemas_publicacion_20261207_0902.bak` |
+| 2 | `detener.ps1 -Que traza` (PID 51416), `publicar.ps1` y `Start-ScheduledTask '\TRAZA\TRAZA · Portal 5080'` → **TRAZA PID 1944**. Fuera de servicio 15 s. Sin cambios de esquema |
+| 3 | `migraciones\2026-12-07_sistemas_taller.ps1 -Url http://localhost:5080 -Produccion -Aplicar` (por la API: bitácora `gestion.cambios` y tiempo real). COJ → CEG 237, CGG 208, CET 158, CGT 77; OHR→HPU 298, OHL→LPU 338, PRO→PROT 414, SUB→ST 155, MED→MET 543, OPE→CONT 243, SAX→SSP 93 y PLG 30; TRAFO 178 (SUB 133, OBH 20, GEN 12, SAX 7, PRO 6). 2.972 tags movidos, 19 códigos de sistema, 8 borrados, 1 solicitud de cambio al día. Los 6 `CUBU_U*_CCG_*` (bajas; CCG = CGG) con clasificación manual CGG en el catálogo. Informe y respaldo JSON previo en `publicar\datos\migraciones\` |
+
+**Vuelta atrás:** detener TRAZA, volver a publicar el commit `9e8b261` y arrancar con la tarea; restaurar el `.bak` de arriba (o volver a escribir los documentos del respaldo JSON por la API).

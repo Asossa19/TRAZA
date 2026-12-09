@@ -12,46 +12,48 @@ const NS = "http://www.w3.org/2000/svg";
 const SALUD = { ok: "#22c55e", calidad_mala: "#ef4444", sin_actualizar: "#f59e0b", sin_dato: "#9ca3af", excluido: "#cbd5e1" };
 const ORDEN_SALUD = ["calidad_mala", "sin_actualizar", "sin_dato", "ok", "excluido"];
 
-/* Dónde va cada tag: por palabras de su nombre o descripción y, si no, por su sistema (clasificación de TRAZA). */
+/* Dónde va cada tag: por palabras de su nombre o descripción y, si no, por su sistema (clasificación de TRAZA).
+   07-12-2026: COJ se dividió en CEG/CGG/CET/CGT; OHR→HPU, OHL→LPU, PRO→PROT, SUB→ST, MED→MET, SAX→SSP, OPE→CONT; nuevos TRAFO y PLG. */
+const COJINETES = ["CEG", "CGG", "CET", "CGT"];
 const REGLAS = [
   ["jacking", t => /JACKING/.test(t.txt)],
-  ["cojnde", t => t.sistema === "COJ" && /\bNDE\b|TE311/.test(t.txt)],
-  ["cojde", t => t.sistema === "COJ"],
-  ["valvula", t => /VALVULA|BY ?PASS|ZTP101\b|PRESION_TURBINA\b|PRESION TURBINA/.test(t.txt) && t.sistema !== "OHR"],
+  ["cojnde", t => COJINETES.includes(t.sistema) && /\bNDE\b|TE311/.test(t.txt)],
+  ["cojde", t => COJINETES.includes(t.sistema)],
+  ["valvula", t => /VALVULA|BY ?PASS|ZTP101\b|PRESION_TURBINA\b|PRESION TURBINA/.test(t.txt) && t.sistema !== "HPU"],
   ["tuberia", t => t.sistema === "OBH" || /TUBERIA|ZTP100\b/.test(t.txt)],
-  ["hpu", t => t.sistema === "OHR" || /\bHPU\b/.test(t.txt)],
-  ["lubricacion", t => t.sistema === "OHL"],
+  ["hpu", t => t.sistema === "HPU" || /\bHPU\b/.test(t.txt)],
+  ["lubricacion", t => t.sistema === "LPU"],
   ["enfriamiento", t => t.sistema === "REF"],
   ["avr", t => t.sistema === "EXC" || /\bAVR\b|EXCITA/.test(t.txt)],
   ["turbina", t => t.sistema === "TUR"],
   ["generador", t => t.sistema === "GEN"],
-  ["medidor", t => t.sistema === "MED"],
-  ["operacion", t => t.sistema === "OPE"],
-  ["rele", t => t.sistema === "PRO" || /\b489\b|RELE\b|SOBRECORRIENTE/.test(t.txt)],
-  ["transformador", t => t.sistema === "SUB" || /52G\d|TRANSFORM/.test(t.txt)],
-  ["plc", t => t.sistema === "SAX" || /\bPLC\b|PLG FALLA/.test(t.txt)],
+  ["medidor", t => t.sistema === "MET"],
+  ["operacion", t => t.sistema === "CONT"],
+  ["rele", t => t.sistema === "PROT" || /\b489\b|RELE\b|SOBRECORRIENTE/.test(t.txt)],
+  ["transformador", t => t.sistema === "TRAFO" || t.sistema === "ST" || /52G\d|TRANSFORM/.test(t.txt)],
+  ["plc", t => t.sistema === "PLG" || t.sistema === "SSP" || /\bPLC\b|PLG FALLA/.test(t.txt)],
   ["otros", () => true],
 ];
 
 /* Lugares: [x, y, ancho, alto] del equipo y su bandeja de tags (arriba de la fila de proceso; abajo de los auxiliares). */
 const LUGAR = {
   transformador: { t: "Transformador", s: "interruptor y trafo", n: [30, 470, 100, 90], b: "arriba" },
-  medidor: { t: "Medidor", s: "MED", n: [146, 486, 84, 70], b: "arriba" },
-  cojnde: { t: "Cojinete NDE", s: "COJ · TE311", n: [246, 486, 96, 70], b: "arriba" },
+  medidor: { t: "Medidor", s: "MET", n: [146, 486, 84, 70], b: "arriba" },
+  cojnde: { t: "Cojinete NDE", s: "CGG · TE311", n: [246, 486, 96, 70], b: "arriba" },
   generador: { t: "Generador", s: "GEN · estator · aire", n: [356, 452, 180, 108], b: "arriba" },
-  cojde: { t: "Cojinete DE", s: "COJ · TE301", n: [550, 486, 116, 70], b: "arriba" },
+  cojde: { t: "Cojinete DE", s: "CEG · TE301", n: [550, 486, 116, 70], b: "arriba" },
   turbina: { t: "Turbina Francis", s: "TUR · distribuidor", n: [680, 450, 170, 110], b: "arriba" },
   valvula: { t: "Válvula", s: "máquina y bypass", n: [864, 476, 86, 84], b: "arriba" },
   tuberia: { t: "Tubería", s: "presión · caudal", n: [964, 452, 106, 108], b: "arriba" },
   avr: { t: "AVR", s: "EXC · DECS-250", n: [30, 650, 140, 70], b: "abajo" },
   enfriamiento: { t: "Enfriamiento", s: "REF · TE500", n: [186, 650, 176, 70], b: "abajo" },
   jacking: { t: "Jacking oil", s: "DE y NDE", n: [378, 650, 116, 70], b: "abajo" },
-  lubricacion: { t: "Lubricación", s: "OHL · TE2-TE4", n: [510, 650, 166, 70], b: "abajo" },
-  hpu: { t: "HPU", s: "OHR · 110 bar", n: [692, 650, 180, 70], b: "abajo" },
+  lubricacion: { t: "Lubricación", s: "LPU · TE2-TE4", n: [510, 650, 166, 70], b: "abajo" },
+  hpu: { t: "HPU", s: "HPU · 110 bar", n: [692, 650, 180, 70], b: "abajo" },
   otros: { t: "Sin ubicar", s: "revisar en el Taller", n: [888, 650, 182, 70], b: "abajo" },
-  plc: { t: "PLC de la unidad", s: "SAX", n: [20, 262, 150, 56], b: "derecha", bw: 180 },
-  rele: { t: "Relé de protección", s: "PRO", n: [400, 262, 150, 56], b: "derecha", bw: 180 },
-  operacion: { t: "Operación", s: "OPE · mandos y estados", n: [770, 262, 150, 56], b: "derecha", bw: 158 },
+  plc: { t: "PLC de la unidad", s: "PLG · SSP", n: [20, 262, 150, 56], b: "derecha", bw: 180 },
+  rele: { t: "Relé de protección", s: "PROT", n: [400, 262, 150, 56], b: "derecha", bw: 180 },
+  operacion: { t: "Operación", s: "CONT · mandos y estados", n: [770, 262, 150, 56], b: "derecha", bw: 158 },
 };
 // Conexiones del proceso (agua, aceite, eje, energía) y del control (cada sistema a su PLC; supuesto hasta leer los topics).
 const PROCESO = [
@@ -65,10 +67,11 @@ const PROCESO = [
 ];
 
 // Nombres de los sistemas (clasificación de TRAZA) y el dibujo que usa cada uno en el bloque de equipos comunes.
-const SISTEMA = { GEN: ["Generador", "generador"], TUR: ["Turbina", "turbina"], COJ: ["Cojinetes", "cojde"], REF: ["Refrigeración", "enfriamiento"],
-  EXC: ["Excitación / AVR", "avr"], OHR: ["Oleohidráulico de regulación", "hpu"], OHL: ["Oleohidráulico de lubricación", "lubricacion"],
-  MED: ["Medición eléctrica", "medidor"], PRO: ["Protecciones", "rele"], SAX: ["Servicios auxiliares", "plc"], OBH: ["Obra hidráulica", "tuberia"],
-  SUB: ["Subestación / transformador", "transformador"], OPE: ["Operación", "operacion"], OTR: ["Otros", "otros"], "": ["Sin sistema", "otros"] };
+const SISTEMA = { GEN: ["Generador", "generador"], TUR: ["Turbina", "turbina"], CEG: ["Cojinete de empuje del generador", "cojde"], CGG: ["Cojinete guía del generador", "cojnde"],
+  CET: ["Cojinete de empuje de la turbina", "cojde"], CGT: ["Cojinete guía de la turbina", "cojde"], REF: ["Refrigeración", "enfriamiento"],
+  EXC: ["Excitación / AVR", "avr"], HPU: ["Unidad hidráulica de alta presión (regulación)", "hpu"], LPU: ["Unidad hidráulica de baja presión (lubricación)", "lubricacion"],
+  MET: ["Medición eléctrica", "medidor"], PROT: ["Protecciones", "rele"], SSP: ["Sistema de servicio propio", "plc"], PLG: ["Panel local generador", "plc"], OBH: ["Obra hidráulica", "tuberia"],
+  ST: ["Subestación", "transformador"], TRAFO: ["Transformador", "transformador"], CONT: ["Operación (contadores)", "operacion"], OTR: ["Otros", "otros"], "": ["Sin sistema", "otros"] };
 const ANCHO_U = 1100, SEP = 50, Y0_BLOQUE = 350;
 
 let cache = {}, vistas = {};
