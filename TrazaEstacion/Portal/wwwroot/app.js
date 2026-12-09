@@ -57,7 +57,64 @@ function dialogo(titulo, cuerpo, { ok = 'Aceptar', alAceptar, ancho, alAbrir } =
   dlg.showModal(); alAbrir?.(f);
 }
 
-/* ---------- Encabezado: usuario, contadores y estado del agente ---------- */
+/* ---------- Íconos (mismos trazos que el portal TRAZA, 24×24) ---------- */
+const IC = {
+  inicio: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+  presion: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/><path d="M8 3h8"/><path d="M12 3v2"/>',
+  pruebas: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 12.5l2 2 4-4"/><path d="M8.5 17h7"/>',
+  tags: '<path d="M4 6h10M4 12h7M4 18h6"/><circle cx="16.5" cy="15.5" r="3.5"/><path d="M19 18l2.5 2.5"/>',
+  equipos: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  luna: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  abajo: '<path d="M6 9l6 6 6-6"/>',
+  externo: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  pc: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>',
+};
+const icono = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ''}</svg>`;
+
+/* ---------- Barra superior: menú, tema y menú de usuario (como el portal TRAZA) ---------- */
+const MENU = [
+  ['#/', 'inicio', 'Inicio', ''],
+  ['#/banco', 'presion', 'Banco Presión', '<span class="cuenta" id="nTrabajos" hidden></span>'],
+  ['#/pruebas', 'pruebas', 'Mis pruebas', '<span class="cuenta alerta" id="nSinEnviar" hidden></span>'],
+  ['#/tags', 'tags', 'Tags', ''],
+  ['#/equipos', 'equipos', 'Equipos', ''],
+];
+$('#menu').innerHTML = MENU.map(([h, ic, t, extra]) => `<a href="${h}" title="${esc(t)}">${icono(ic)}<span class="txt">${esc(t)}</span>${extra}</a>`).join('');
+$('#ic-abajo').innerHTML = icono('abajo');
+const tema = () => document.documentElement.dataset.tema;
+const pintarBotonTema = () => { $('#tema').innerHTML = icono(tema() === 'oscuro' ? 'sol' : 'luna'); };
+function cambiarTema() {
+  document.documentElement.dataset.tema = tema() === 'oscuro' ? 'claro' : 'oscuro';
+  localStorage.setItem('traza-tema', tema()); pintarBotonTema(); pintarMenuUsuario();
+}
+$('#tema').addEventListener('click', cambiarTema);
+pintarBotonTema();
+const ROL = { owner: 'Owner', admin: 'Administrador', tecnico: 'Técnico', sin_acceso: 'Sin acceso' };
+const iniciales = n => { const p = String(n || '?').trim().split(/\s+/); return ((p[0]?.[0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
+function pintarMenuUsuario() {
+  const y = YO, i = INFO;
+  $('#menu-usuario').innerHTML = `
+    ${y ? `<div class="mu-cab"><span class="avatar grande">${esc(iniciales(y.nombre))}</span><div><b>${esc(y.nombre)}</b><small>${esc(y.cuenta)}</small></div></div>
+    <div class="mu-perfil"><span class="chip ${y.tecnico ? 'ok' : ''}">${esc(ROL[y.rol] || y.rol)}</span>${y.tecnico ? '<small>Puede preparar y enviar pruebas</small>' : '<small>Solo consulta</small>'}</div>
+    <div class="mu-perfil tenue"><small>Entra con su cuenta de Windows: no hay contraseñas propias.</small></div>`
+    : '<div class="mu-perfil tenue"><small>Sin conexión con TRAZA.</small></div>'}
+    ${i ? `<a href="${esc(i.traza)}" target="_blank" rel="noopener" role="menuitem">${icono('externo')} Abrir TRAZA${i.desarrollo ? ' (desarrollo)' : ''}</a>` : ''}
+    <button type="button" role="menuitem" id="mu-tema">${icono(tema() === 'oscuro' ? 'sol' : 'luna')} Tema ${tema() === 'oscuro' ? 'claro' : 'oscuro'}</button>
+    <div class="mu-pie">${i ? `${icono('pc')} ${esc(i.equipo)} · TRAZA Estación ${esc(i.version)}` : 'TRAZA Estación'} · Automatización · Generación</div>`;
+  $('#mu-tema').onclick = cambiarTema;
+  $('#menu-usuario').querySelectorAll('a').forEach(a => a.addEventListener('click', cerrarMenuUsuario));
+}
+function cerrarMenuUsuario() { $('#menu-usuario').classList.add('oculto'); $('#usuario-btn').setAttribute('aria-expanded', 'false'); }
+$('#usuario-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  const abierto = $('#menu-usuario').classList.toggle('oculto') === false;
+  $('#usuario-btn').setAttribute('aria-expanded', String(abierto));
+});
+document.addEventListener('click', e => { if (!e.target.closest('.usuario-menu')) cerrarMenuUsuario(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarMenuUsuario(); });
+
+/* ---------- Encabezado: contadores y estado del agente ---------- */
 async function refrescarEncabezado() {
   try {
     const [reg, trab, ag] = await Promise.all([api('/api/registro'), api('/api/presion/trabajos'), api('/api/754/estado')]);
@@ -66,7 +123,7 @@ async function refrescarEncabezado() {
     $('#nTrabajos').hidden = !trab.length; $('#nTrabajos').textContent = trab.length;
     const p = $('#punto754');
     p.className = 'punto ' + (!ag.conectado ? 'mal' : ag.estado?.ocupado ? 'ocupado' : 'ok');
-    p.title = !ag.conectado ? 'Agente del 754: sin conexión' : ag.estado?.ocupado ? `Agente del 754: ocupado (${ag.estado.operacion})` : 'Agente del 754: listo';
+    $('#estado754').title = !ag.conectado ? 'Agente del 754: sin conexión' : ag.estado?.ocupado ? `Agente del 754: ocupado (${ag.estado.operacion})` : 'Agente del 754: listo';
   } catch { }
 }
 
@@ -103,10 +160,10 @@ async function vInicio(v) {
   const prox = rondas.filter(r => r.estado === 'programada' && esMia(r)).sort((a, b) => a.inicio.localeCompare(b.inicio)).slice(0, 3);
   const sinEnviar = reg.filter(e => e.estado === 'sin_enviar'), pend = reg.filter(e => e.estado === 'pendiente'), rech = reg.filter(e => e.estado === 'rechazada');
   const tarjeta = r => `<div class="tarjeta" onclick="irA('#/ronda/${r.id}')">
-      <div class="fila" style="justify-content:space-between"><h3>${esc(rondaTxt(r))}</h3>${chipRonda(r)}</div>
+      <div class="t-cab"><h3>${esc(rondaTxt(r))}</h3>${chipRonda(r)}</div>
       <div class="sub">${fDia(r.inicio)} al ${fDia(r.fin)}${r.tipo === 'puntual' ? ' · puntual' : ''}</div>
-      <div class="barra-av"><span style="width:${r.tags_total ? Math.round(100 * r.tags_probados / r.tags_total) : 0}%"></span></div>
-      <div class="sub">Presión: ${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados</div></div>`;
+      <div class="t-pie"><div class="barra-av"><span style="width:${r.tags_total ? Math.round(100 * r.tags_probados / r.tags_total) : 0}%"></span></div>
+      <div class="sub">Presión: ${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados</div></div></div>`;
   v.innerHTML = `
     ${sinEnviar.length || pend.length || rech.length ? `<div class="aviso">${[
       sinEnviar.length ? `${sinEnviar.length} prueba(s) sin enviar` : '', pend.length ? `${pend.length} pendiente(s) de llegar a TRAZA` : '', rech.length ? `${rech.length} rechazada(s) por TRAZA` : '']
@@ -148,7 +205,7 @@ async function vRonda(v, id) {
         <div class="fila" id="pestUnidad">${['', ...ug].map(u => `<button class="chico ${u === '' ? 'primario' : ''}" data-u="${esc(u)}">${esc(u || 'Todas')}</button>`).join('')}</div>
         <input type="search" id="buscaRonda" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:340px">
       </div></div>
-    <table><thead><tr><th>Tag</th><th>Tipo</th><th>Sensor</th><th>En esta ronda</th><th></th></tr></thead><tbody id="tagsRonda"></tbody></table>`;
+    <div class="panel tabla"><table><thead><tr><th>Tag</th><th>Tipo</th><th>Sensor</th><th>En esta ronda</th><th></th></tr></thead><tbody id="tagsRonda"></tbody></table></div>`;
   $('#buscaRonda').oninput = e => { filtro = e.target.value; pintar(); };
   $('#buscaRonda').onkeydown = e => { if (e.key === 'Escape') { e.target.value = ''; filtro = ''; pintar(); } };
   $('#pestUnidad').onclick = e => { const b = e.target.closest('button'); if (!b) return; unidad = b.dataset.u; $('#pestUnidad').querySelectorAll('button').forEach(x => x.classList.toggle('primario', x === b)); pintar(); };
@@ -162,7 +219,7 @@ async function vTags(v) {
     <div class="fila"><select id="tCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select>
     <input type="search" id="tBuscar" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:360px"></div>
     <div class="sub" style="margin-top:6px">Para un tag que no está en una de sus rondas en curso, la prueba queda «fuera de ronda» y pide el motivo.</div></div>
-    <table><thead><tr><th>Tag</th><th>Central</th><th>Tipo</th><th>Estado</th><th></th></tr></thead><tbody id="tLista"><tr><td colspan="5" class="vacio">Escriba para buscar.</td></tr></tbody></table>`;
+    <div class="panel tabla"><table><thead><tr><th>Tag</th><th>Central</th><th>Tipo</th><th>Estado</th><th></th></tr></thead><tbody id="tLista"><tr><td colspan="5" class="vacio">Escriba para buscar.</td></tr></tbody></table></div>`;
   let h;
   const buscar = async () => {
     const c = $('#tCentral').value, q = $('#tBuscar').value.trim();
@@ -486,12 +543,12 @@ async function vPruebas(v) {
   v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Mis pruebas (en esta PC)</h2>
       <div class="fila">${Object.entries(filtros).map(([k, [n, f]]) => `<a class="boton ${k === estado ? 'primario' : ''}" href="#/pruebas?estado=${k}">${n} (${reg.filter(f).length})</a>`).join('')}</div></div>
       <div class="sub">Cada prueba se guarda aquí antes de enviarse. Las pendientes se reintentan solas cada pocos minutos.</div></div>
-    <table><thead><tr><th>Fecha</th><th>Banco</th><th>Tag</th><th>Fase</th><th>Ronda</th><th>Resultado</th><th>Envío</th></tr></thead><tbody>
+    <div class="panel tabla"><table><thead><tr><th>Fecha</th><th>Banco</th><th>Tag</th><th>Fase</th><th>Ronda</th><th>Resultado</th><th>Envío</th></tr></thead><tbody>
     ${lista.length ? lista.map(e => `<tr class="clic" onclick="irA('#/prueba/${e.id}')"><td>${fFecha(e.inicio)}</td><td>${e.banco === 'presion' ? 'Presión' : esc(e.banco)}</td>
       <td><b>${esc(e.tag || '—')}</b><div class="sub">${esc(e.sensor)}</div></td><td>${esc(FASE[e.fase] || e.fase)}</td>
       <td>${e.simulada ? chip('sim', 'Práctica') : e.fueraRonda ? 'Fuera de ronda' : esc(e.ronda || '—')}</td><td>${chipRes(e.resultado)}</td>
       <td>${chipReg(e)}${e.error ? `<div class="sub mal-txt">${esc(e.error)}</div>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" class="vacio">No hay pruebas con ese filtro.</td></tr>'}
-    </tbody></table>`;
+    </tbody></table></div>`;
 }
 
 /* ================= Prueba: revisar, enviar, descartar, etiqueta ================= */
@@ -530,6 +587,7 @@ async function vPrueba(v, id) {
     <div class="panel">
       ${puedeEnviar ? `<label>Observaciones (opcional; viajan selladas con la prueba)</label><textarea id="obsEnvio" maxlength="2000"></textarea>` : ''}
       <div class="acciones">
+        ${e.estado === 'recibida' ? `<a class="boton" href="/api/cp/pruebas/${encodeURIComponent(e.id)}/informe.pdf" target="_blank" rel="noopener" title="Informe en PDF generado por TRAZA (Gestor CP)">📄 Informe (PDF)</a>` : ''}
         ${e.estado !== 'descartada' ? '<button id="bEtiqueta">🏷 Imprimir etiqueta</button>' : ''}
         ${puedeEnviar || puedeReintentar ? '<button class="peligro" id="bDescartar">Descartar…</button>' : ''}
         ${puedeReintentar ? '<button class="primario" id="bReintentar">Reintentar el envío</button>' : ''}
@@ -598,12 +656,14 @@ async function vEquipos(v) {
 (async () => {
   try {
     INFO = await api('/api/info');
-    $('#equipoPc').textContent = `${INFO.equipo} · TRAZA Estación ${INFO.version}`;
     $('#franjaDev').hidden = !INFO.desarrollo;
     YO = await api('/api/cp/yo');
-    $('#yo').innerHTML = `${esc(YO.nombre)}<div class="sub">${esc({ owner: 'Owner', admin: 'Administrador', tecnico: 'Técnico', sin_acceso: 'Sin acceso' }[YO.rol] || YO.rol)}</div>`;
+    $('#avatar').textContent = iniciales(YO.nombre);
+    $('#nombre-sup').textContent = YO.nombre;
+    $('#usuario-btn').title = `${YO.nombre} · ${ROL[YO.rol] || YO.rol}`;
     if (!YO.tecnico) toast('Su cuenta no tiene rol de técnico en Gestor CP: puede consultar, pero no preparar ni enviar pruebas.', true);
-  } catch (e) { $('#yo').textContent = 'Sin conexión con TRAZA'; toast(e.message, true); }
+  } catch (e) { $('#avatar').textContent = '!'; $('#nombre-sup').textContent = 'Sin conexión con TRAZA'; toast(e.message, true); }
+  pintarMenuUsuario();
   navegar();
   setInterval(refrescarEncabezado, 30000);
 })();
