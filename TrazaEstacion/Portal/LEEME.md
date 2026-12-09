@@ -14,6 +14,11 @@ powershell -File TrazaEstacion\Portal\iniciar.ps1 -Desarrollo   # contra TRAZA d
 powershell -File TrazaEstacion\Agente754\iniciar.ps1            # agente del 754 (aparte; el portal funciona sin él)
 ```
 
+## Diseño
+- Usa el mismo sistema de diseño que el portal TRAZA (`Traza/web/app/traza.css`): los mismos colores y la misma barra superior, con el menú de la Estación, el estado del 754, el botón de tema y el menú de usuario.
+- Tema claro y oscuro: se guarda en `traza-tema`, la misma clave que el portal. Si no hay nada guardado, sigue el tema del sistema.
+- Logo: `wwwroot/img/estacion.svg`. Es la marca de TRAZA con el último nodo convertido en un manómetro (el banco de prueba). También sirve de ícono de la pestaña.
+
 ## Páginas
 | Página | Para qué |
 |---|---|

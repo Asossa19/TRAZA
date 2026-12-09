@@ -145,6 +145,13 @@ public static class ModuloPresion
                 sincronizacion = sincro.Estado,
                 rondas = db.Rondas(cfg, null).Where(r => (string?)r["estado"] != "cerrada").OrderBy(r => (string)r["inicio"]!).ToList(),
                 rondas_conectadas = Centrales != null,
+                // Fase 4: listas del tablero (lo que espera al ingeniero, lo que vence y lo que no cumplió en los últimos 90 días).
+                lista_por_aprobar = db.Q("SELECT TOP 10 x.* FROM (" + Db.SqlPruebas + " WHERE p.estado='recibida') x ORDER BY x.recibida"),
+                n_por_aprobar_viejas = db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE estado='recibida' AND recibida < @hace", new { hace = DateTime.UtcNow.AddDays(-7).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }),
+                patrones_vencimiento = db.Q("SELECT id, tipo, marca, modelo, serie, certificado, vence FROM patrones WHERE activo=1 AND vence IS NOT NULL AND vence <= @aviso ORDER BY vence", new { aviso }),
+                no_cumplen_recientes = db.Q("SELECT TOP 10 x.* FROM (" + Db.SqlPruebas + " WHERE p.resultado='no_cumple' AND p.simulada=0 AND p.inicio >= @desde) x ORDER BY x.inicio DESC",
+                    new { desde = DateTime.UtcNow.AddDays(-90).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }),
+                aviso_dias = cfg.AvisoDias, hoy,
             });
         });
 
@@ -408,21 +415,90 @@ public static class ModuloPresion
             prm.Add("lim", Math.Clamp(limite ?? 300, 1, 2000));
             return Results.Json(db.Q(Db.SqlPruebas + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY p.inicio DESC OFFSET 0 ROWS FETCH NEXT @lim ROWS ONLY", prm));
         });
-        g.MapGet("/api/pruebas/{id}", (string id) =>
+        // Detalle completo de una prueba: lo usan la página, el informe (HTML y PDF) y el informe general de la ronda.
+        Dictionary<string, object?>? Detalle(string id)
         {
             var p = db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).FirstOrDefault();
-            if (p == null) return Err("No existe esa prueba.", 404);
+            if (p == null) return null;
             var extra = db.Q("SELECT equipo_json, config_json, sensor_json, ficha_json, patrones_json, resultado_754_json, notas FROM pruebas WHERE id=@id", new { id }).First();
-            return Results.Json(new
+            return new Dictionary<string, object?>
             {
-                prueba = p, puntos = db.Q("SELECT * FROM puntos WHERE prueba_id=@id ORDER BY n", new { id }),
-                presostato = db.Q("SELECT * FROM presostato_resultados WHERE prueba_id=@id", new { id }).FirstOrDefault(),
-                equipo = Json(extra["equipo_json"]), config = Json(extra["config_json"]), sensor = Json(extra["sensor_json"]), ficha = Json(extra["ficha_json"]),
-                patrones = Json(extra["patrones_json"]), resultado_754 = Json(extra["resultado_754_json"]), notas = extra["notas"],
-                fotos = db.Q("SELECT n, mime, sha256, bytes FROM fotos_prueba WHERE prueba_id=@id ORDER BY n", new { id }),
-                envios = db.Q("SELECT recibido, hash, bytes, cuenta, resultado FROM envios WHERE prueba_id=@id ORDER BY recibido", new { id }),
-            });
-        });
+                ["prueba"] = p, ["puntos"] = db.Q("SELECT * FROM puntos WHERE prueba_id=@id ORDER BY n", new { id }),
+                ["presostato"] = db.Q("SELECT * FROM presostato_resultados WHERE prueba_id=@id", new { id }).FirstOrDefault(),
+                ["equipo"] = Json(extra["equipo_json"]), ["config"] = Json(extra["config_json"]), ["sensor"] = Json(extra["sensor_json"]), ["ficha"] = Json(extra["ficha_json"]),
+                ["patrones"] = Json(extra["patrones_json"]), ["resultado_754"] = Json(extra["resultado_754_json"]), ["notas"] = extra["notas"],
+                ["fotos"] = db.Q("SELECT n, mime, sha256, bytes FROM fotos_prueba WHERE prueba_id=@id ORDER BY n", new { id }),
+                ["envios"] = db.Q("SELECT recibido, hash, bytes, cuenta, resultado FROM envios WHERE prueba_id=@id ORDER BY recibido", new { id }),
+            };
+        }
+        g.MapGet("/api/pruebas/{id}", (string id) => Detalle(id) is { } d ? Results.Json(d) : Err("No existe esa prueba.", 404));
+
+        /* ================= Informes (fase 4): HTML autónomo y PDF con el navegador del equipo (mismo motor que Gestor CT) =================
+           El HTML lleva dentro el script del informe (wwwroot/informe_cp.js), los datos, el logo y las fotos: se abre solo, se imprime
+           y es lo que el navegador sin ventana convierte en PDF. El informe general de la ronda usa SOLO las pruebas aprobadas. */
+        var pdf = new GestorCT.Pdf(cfg.NavegadorPdf, Path.Combine(app.Environment.ContentRootPath, "datos", "cp"), app.Logger);
+        string Logo()
+        {
+            var f = Path.Combine(AppContext.BaseDirectory, "comun", "logo-coopelesca-electricidad.png");
+            return File.Exists(f) ? "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(f)) : "";
+        }
+        static string EnHtml(string json) => json.Replace("</", "<\\/").Replace("<!--", "<\\!--");
+        string HtmlInforme(string titulo, string llamada, object datos, Dictionary<string, object?> ex, string? pdfUrl)
+        {
+            ex["logo"] = Logo(); ex["emitido"] = Db.Ahora();
+            var barra = pdfUrl == null ? "" : $@"<div class=""icp-barra""><button onclick=""print()"">Imprimir</button><a href=""{WebUtility.HtmlEncode(pdfUrl)}"">Descargar PDF</a><span>TRAZA · Gestor de Verificaciones de Presión</span></div>";
+            return $@"<!doctype html><html lang=""es""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width, initial-scale=1""><title>{WebUtility.HtmlEncode(titulo)}</title>
+<style>body{{margin:0;background:#eef1f4;font-family:'Segoe UI',system-ui,sans-serif}}.icp-barra{{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;padding:8px 16px;background:#0f2a30;color:#c7d6d8;font-size:13px}}
+.icp-barra button,.icp-barra a{{font:inherit;padding:5px 14px;border-radius:6px;border:0;background:#5fd3c2;color:#062320;font-weight:600;cursor:pointer;text-decoration:none}}.icp-barra span{{margin-left:auto;opacity:.8}}
+.icp-hoja{{padding:16px}}@media print{{.icp-barra{{display:none}}.icp-hoja{{padding:0}}body{{background:#fff}}}}@page{{size:A4;margin:12mm}}</style></head><body>
+{barra}<div class=""icp-hoja"" id=""informe""></div>
+<script>{File.ReadAllText(Path.Combine(Wwwroot, "informe_cp.js"), System.Text.Encoding.UTF8)}</script>
+<script type=""application/json"" id=""datos"">{EnHtml(JsonSerializer.Serialize(datos))}</script>
+<script type=""application/json"" id=""ex"">{EnHtml(JsonSerializer.Serialize(ex))}</script>
+<script>const d = JSON.parse(document.getElementById('datos').textContent), ex = JSON.parse(document.getElementById('ex').textContent);
+ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').innerHTML = GestorCPInforme.{llamada}(d, ex);</script></body></html>";
+        }
+        string NombreArchivo(string s) => Regex.Replace(s, @"[\\/:*?""<>|]+", "_").Trim();
+        (string html, string nombre)? InformePrueba(string id, bool barra)
+        {
+            var d = Detalle(id); if (d == null) return null;
+            var p = (Dictionary<string, object?>)d["prueba"]!;
+            var fotos = db.Q("SELECT n, mime, datos FROM fotos_prueba WHERE prueba_id=@id ORDER BY n", new { id })
+                .ToDictionary(f => Convert.ToString(f["n"], CultureInfo.InvariantCulture)!, f => (object?)$"data:{f["mime"]};base64,{Convert.ToBase64String((byte[])f["datos"]!)}");
+            var nombre = NombreArchivo($"Informe presión {p["tag_nombre"] ?? "sin tag"} {((string?)p["inicio"] ?? "")[..Math.Min(10, ((string?)p["inicio"] ?? "").Length)]}") + ".pdf";
+            return (HtmlInforme($"Informe · {p["tag_nombre"]}", "prueba", d, new() { ["fotos"] = fotos }, barra ? $"informe.pdf?descargar=true" : null), nombre);
+        }
+        (string html, string nombre)? InformeRonda(long id, Usuario u, bool barra)
+        {
+            var r = db.Rondas(cfg, null, id).FirstOrDefault(); if (r == null) return null;
+            var tags = db.TagsDeRonda(cfg, r);
+            var aprobadas = db.Q(@"SELECT tid, id FROM (SELECT p.tid, p.id, ROW_NUMBER() OVER (PARTITION BY p.tid ORDER BY p.inicio DESC) AS rn
+                FROM pruebas p WHERE p.ronda_id=@id AND p.tid IS NOT NULL AND p.estado='aprobada') x WHERE rn=1", new { id });
+            var enRonda = tags.Select(t => (string)t["tid"]!).ToHashSet();
+            var det = new Dictionary<string, object?>();
+            foreach (var a in aprobadas) if (enRonda.Contains((string)a["tid"]!)) det[(string)a["tid"]!] = Detalle((string)a["id"]!);
+            string? Res(object? x) => (string?)((Dictionary<string, object?>)((Dictionary<string, object?>)x!)["prueba"]!)["resultado"];
+            var datos = new Dictionary<string, object?>
+            {
+                ["ronda"] = r, ["tags"] = tags, ["pruebas"] = det,
+                ["indicadores"] = new { tags = tags.Count, aprobados = det.Count, cumplen = det.Values.Count(x => Res(x) == "cumple"), no_cumplen = det.Values.Count(x => Res(x) == "no_cumple"),
+                    por_aprobar = tags.Count(t => (string?)t["estado_ronda"] == "por_aprobar") },
+            };
+            // Firma: el ingeniero (administrador) que lo abre o lo descarga; para un técnico, la línea queda en blanco (como en Gestor CT).
+            var ex = new Dictionary<string, object?> { ["firma"] = u.Admin ? new { nombre = u.Nombre, cuenta = u.Cuenta } : null };
+            var nombre = NombreArchivo($"Informe general presión {r["central"]}{(r["unidad_gen"] is string ug ? " " + ug : "")} {r["nombre"]}") + ".pdf";
+            return (HtmlInforme($"Informe general · {r["nombre"]}", "ronda", datos, ex, barra ? $"informe.pdf?descargar=true" : null), nombre);
+        }
+        async Task<IResult> EnPdf((string html, string nombre)? x, bool? descargar)
+        {
+            if (x == null) return Err("No existe.", 404);
+            try { return Results.File(await pdf.Convertir(x.Value.html), "application/pdf", descargar == true ? x.Value.nombre : null); }
+            catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
+        }
+        g.MapGet("/api/pruebas/{id}/informe", (string id) => InformePrueba(id, true) is { } x ? Results.Content(x.html, "text/html; charset=utf-8") : Err("No existe esa prueba.", 404));
+        g.MapGet("/api/pruebas/{id}/informe.pdf", async Task<IResult> (string id, bool? descargar) => await EnPdf(InformePrueba(id, false), descargar));
+        g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) => InformeRonda(id, U(ctx), true) is { } x ? Results.Content(x.html, "text/html; charset=utf-8") : Err("No existe esa ronda.", 404));
+        g.MapGet("/api/rondas/{id:long}/informe.pdf", async Task<IResult> (HttpContext ctx, long id, bool? descargar) => await EnPdf(InformeRonda(id, U(ctx), false), descargar));
         g.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n) =>
         {
             var f = db.Q("SELECT mime, datos FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, n }).FirstOrDefault();
@@ -477,6 +553,7 @@ public static class ModuloPresion
         public GestorTagsCfg GestorTags { get; set; } = new();
         public int AvisoDias { get; set; } = 30;
         public bool PermitirAprobarSimuladas { get; set; }
+        public string NavegadorPdf { get; set; } = "";   // msedge.exe o chrome.exe para los informes PDF; vacío = se busca Edge y luego Chrome
     }
     public sealed class GestorTagsCfg { public string Url { get; set; } = "http://localhost:5080"; public string Unidad { get; set; } = "bar"; public string BuscarPresostatos { get; set; } = "PRES"; public int SincronizarCadaMin { get; set; } = 60; }
 

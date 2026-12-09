@@ -103,7 +103,23 @@ async function inicio(v) {
       ${kpi(e.sin_prueba, 'Sin prueba', '#/tags?estado=sin_prueba')}
       ${kpi(d.pruebas_por_aprobar, 'Pruebas por aprobar', '#/pruebas?estado=recibida', d.pruebas_por_aprobar ? '' : 'ok')}
       ${kpi(e.no_cumple, 'No cumplen', '#/tags?estado=no_cumple')}
-      ${kpi(d.patrones_vencidos, 'Patrones vencidos', '#/patrones')}
+      ${kpi(d.patrones_vencidos, 'Patrones vencidos', '#/patrones', d.patrones_vencidos ? 'err' : 'ok')}
+      ${kpi(d.patrones_por_vencer, `Patrones que vencen en ${d.aviso_dias} días`, '#/patrones', d.patrones_por_vencer ? 'warn' : 'ok')}
+    </div>
+    <div class="rejilla" style="margin-top:14px">
+      <div class="tarjeta"><h3>Pruebas por aprobar${d.n_por_aprobar_viejas ? ` <span class="chip por_vencer">${d.n_por_aprobar_viejas} con más de 7 días</span>` : ''}</h3>
+        <table><thead><tr><th>Recibida</th><th>Tag</th><th>Técnico</th><th>Resultado</th></tr></thead><tbody>
+        ${(d.lista_por_aprobar || []).map(p => `<tr class="clic" onclick="irA('#/prueba/${p.id}')"><td>${fFecha(p.recibida)}</td><td style="overflow-wrap:anywhere"><b>${esc(p.tag_nombre || '—')}</b><div class="sub">${esc(p.central || '')} · ${esc(p.tipo)}</div></td>
+          <td>${esc(p.tecnico_nombre || p.tecnico)}</td><td>${chipRes(p.resultado)}</td></tr>`).join('') || '<tr><td colspan="4" class="vacio">No hay pruebas esperando revisión.</td></tr>'}</tbody></table>
+        ${d.pruebas_por_aprobar > (d.lista_por_aprobar || []).length ? `<p class="sub"><a href="#/pruebas?estado=recibida">Ver las ${d.pruebas_por_aprobar}</a></p>` : ''}</div>
+      <div class="tarjeta"><h3>Vencimientos de patrones (próximos ${d.aviso_dias} días)</h3>
+        <table><thead><tr><th>Patrón</th><th>Serie</th><th>Certificado</th><th>Vence</th></tr></thead><tbody>
+        ${(d.patrones_vencimiento || []).map(x => `<tr class="clic" onclick="irA('#/patrones')"><td>${esc(TIPO_PAT[x.tipo] || x.tipo)} ${esc([x.marca, x.modelo].filter(Boolean).join(' '))}</td><td>${esc(x.serie)}</td><td>${esc(x.certificado || '—')}</td>
+          <td>${fDia(x.vence)} ${x.vence < d.hoy ? chip('vencido', 'Vencido') : chip('por_vencer', 'Por vencer')}</td></tr>`).join('') || '<tr><td colspan="4" class="vacio">Ningún patrón vence pronto.</td></tr>'}</tbody></table></div>
+      ${(d.no_cumplen_recientes || []).length ? `<div class="tarjeta"><h3>No cumplieron (últimos 90 días)</h3>
+        <table><thead><tr><th>Fecha</th><th>Tag</th><th>Error máx.</th><th>Estado</th></tr></thead><tbody>
+        ${d.no_cumplen_recientes.map(p => `<tr class="clic" onclick="irA('#/prueba/${p.id}')"><td>${fFecha(p.inicio)}</td><td style="overflow-wrap:anywhere"><b>${esc(p.tag_nombre || '—')}</b><div class="sub">${esc(p.central || '')}</div></td>
+          <td>${p.error_max_pct != null ? fSig(p.error_max_pct, 3) + ' %' : '—'}</td><td>${chipPr(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     </div>
     <div class="tarjeta"><h3>Rondas abiertas</h3>
     ${d.rondas_conectadas ? '' : '<div class="aviso warn">El calendario central de rondas no está conectado (TRAZA sin SQL Server): no se asignan rondas.</div>'}
@@ -128,7 +144,9 @@ const EST_TR = { pendiente: ['info', 'Pendiente'], por_aprobar: ['por_vencer', '
 async function ronda(v, [id]) {
   const d = await api('api/rondas/' + id); const r = d.ronda;
   v.innerHTML = `${volver('#/', 'Inicio')}
-    <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}</div>
+    <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}
+      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener">Informe general</a><a class="btn-informe" href="api/rondas/${r.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
+    <p class="sub">El informe general incluye solo las pruebas aprobadas${YO.admin ? '; lo firma el administrador que lo descarga' : ''}.</p>
     <div class="tarjeta"><dl class="kv">
       <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${r.unidad_gen ? 'unidad ' + esc(r.unidad_gen) : 'toda la central'}</dd>
       <dt>Técnicos</dt><dd>${esc((r.tecnicos || []).join(', ') || '—')}</dd>${r.notas ? `<dt>Notas</dt><dd>${esc(r.notas)}</dd>` : ''}
@@ -360,7 +378,8 @@ async function prueba(v, [id]) {
   const revisable = YO.admin && (p.estado === 'recibida' || (p.estado === 'simulada' && YO.aprobar_simuladas));
   const ps = d.presostato;
   v.innerHTML = `${volver('#/pruebas', 'Pruebas')}
-    <div class="cabecera"><h2>Prueba de ${esc(p.tipo)} · ${esc(p.tag_nombre || 'sin tag')}</h2>${chipRes(p.resultado)} ${chipPr(p)}${p.simulada ? ' ' + chip('simulada', 'Simulada') : ''}</div>
+    <div class="cabecera"><h2>Prueba de ${esc(p.tipo)} · ${esc(p.tag_nombre || 'sin tag')}</h2>${chipRes(p.resultado)} ${chipPr(p)}${p.simulada ? ' ' + chip('simulada', 'Simulada') : ''}
+      <span class="fila"><a class="btn-informe" href="api/pruebas/${p.id}/informe" target="_blank" rel="noopener">Ver informe</a><a class="btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
     <div class="rejilla"><div class="tarjeta"><h3>Datos</h3><dl class="kv">
       <dt>Fase</dt><dd>${esc(FASE[p.fase] || p.fase)}</dd><dt>Inicio</dt><dd>${fFecha(p.inicio)}</dd><dt>Fin</dt><dd>${fFecha(p.fin)}</dd>
       <dt>Tag</dt><dd>${p.tid ? `<a href="#/tag/${encodeURIComponent(p.tid)}">${esc(p.tag_nombre)}</a> · ${esc(p.central)}` : '—'}</dd>
