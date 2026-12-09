@@ -572,7 +572,7 @@ async function vPrueba(v, id) {
     <div class="aviso ${e.estado === 'recibida' ? 'ok' : e.estado === 'rechazada' ? 'mal' : ''}"><b>${esc(EST_REG[e.estado] || e.estado)}</b>
       ${e.estado === 'recibida' ? ` · TRAZA la recibió el ${fFecha(e.recibida)} con la misma huella (${esc(e.hash.slice(0, 16))}…). Estado en TRAZA: ${esc(e.estadoServidor || '')}${e.resultadoServidor ? ' · resultado oficial: ' + esc(e.resultadoServidor) : ''}.` : ''}
       ${e.estado === 'sin_enviar' ? ' · Revísela, escriba sus observaciones y envíela, o descártela.' : ''}
-      ${e.error ? `<div>${esc(e.error)}</div>` : ''}${e.estado === 'descartada' ? ` · ${esc(e.motivoDescarte)}` : ''}</div>
+      ${e.error ? `<div>${esc(e.error)}</div>` : ''}${e.estado === 'descartada' ? ` · ${esc(e.motivoDescarte)}<div class="sub">${e.descarteAvisado ? (e.errorAviso ? esc(e.errorAviso) : 'TRAZA tiene el aviso del descarte.') : 'Aviso a TRAZA pendiente' + (e.errorAviso ? ': ' + esc(e.errorAviso) : ' (se envía solo).')}</div>` : ''}</div>
     <dl class="datos">
       <dt>Sensor</dt><dd>${esc(e.sensor)} · ${esc(TIPO[e.tipo] || e.tipo)}</dd>
       <dt>Fecha</dt><dd>${fFecha(e.inicio)} · ${e.captura === '754' ? `leída del 754 (${esc(p.equipo?.modelo || '')} S/N ${esc(p.equipo?.serie || '')})` : 'captura manual'}</dd>

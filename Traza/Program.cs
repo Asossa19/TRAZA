@@ -43,6 +43,7 @@ var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg
    procesar-cola                                         procesa los pedidos de rangos largos, ahora */
 /* TRAZA T6: comandos del módulo Verificaciones (ct-exportar, ct-importar-respaldo, ct-migrar-sqlserver, ct-verificar). */
 if (GestorCT.ModuloCalibraciones.EsComando(args)) { GestorCT.ModuloCalibraciones.Comando(args, builder.Configuration, Abs); return; }
+if (GestorCP.ModuloPresion.EsComando(args)) { GestorCP.ModuloPresion.Comando(args, builder.Configuration); return; }   // cp-exportar, cp-importar-respaldo
 if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto" or "revisar-salud" or "exportar-vivo"
     or "copiar-seguimiento" or "procesar-cola")
 {

@@ -41,6 +41,11 @@ const EST_PR = { recibida: 'Por aprobar', aprobada: 'Aprobada', rechazada: 'Rech
 const RES = { cumple: 'Cumple', no_cumple: 'No cumple', sin_veredicto: 'Sin veredicto' };
 const FASE = { verificacion: 'Verificación', as_found: 'As-found', as_left: 'As-left' };
 const TIPO_PAT = { calibrador: 'Calibrador', modulo_presion: 'Módulo de presión', bomba: 'Bomba', manometro: 'Manómetro', otro: 'Otro' };
+/* Pruebas hechas y NO enviadas: la Estación avisa cada descarte con su motivo (también los de práctica, marcados como simulados). */
+const tablaDescartes = l => `<table><thead><tr><th>Fecha</th><th>Tag</th><th>Técnico</th><th>Prueba</th><th>Motivo</th></tr></thead><tbody>${l.map(x => `<tr>
+  <td>${fFecha(x.inicio)}<div class="sub">descartada ${fFecha(x.descartada)}</div></td><td>${esc(x.tag_nombre || '—')}<div class="sub">${esc(x.sensor || '')}</div></td>
+  <td>${esc(x.tecnico_nombre || x.tecnico)}<div class="sub">${esc(x.estacion || '')}</div></td>
+  <td>${esc(FASE[x.fase] || x.fase || '')} ${x.resultado ? chipRes(x.resultado) : ''}${x.error_max_pct != null ? `<div class="sub">error máx. ${fSig(x.error_max_pct, 3)} %</div>` : ''}${x.simulada ? ' ' + chip('simulada', 'Simulada') : ''}</td>  <td>${esc(x.motivo)}</td></tr>`).join('')}</tbody></table>`;
 const EST_PAT = { vigente: ['cumple', 'Vigente'], por_vencer: ['por_vencer', 'Por vencer'], vencido: ['vencido', 'Vencido'], sin_fecha: ['info', 'Sin fecha'] };
 const ROL = { owner: 'Owner', admin: 'Administrador', tecnico: 'Técnico', sin_acceso: 'Sin acceso' };
 const chipPr = p => chip(p.estado, EST_PR[p.estado] || p.estado);
@@ -106,6 +111,7 @@ async function inicio(v) {
       ${kpi(d.patrones_vencidos, 'Patrones vencidos', '#/patrones', d.patrones_vencidos ? 'err' : 'ok')}
       ${kpi(d.patrones_por_vencer, `Patrones que vencen en ${d.aviso_dias} días`, '#/patrones', d.patrones_por_vencer ? 'warn' : 'ok')}
     </div>
+    ${YO.admin ? `<p class="sub">${d.respaldo?.error ? `<span class="chip vencido">Respaldo con error</span> ${esc(d.respaldo.error)}` : d.respaldo?.archivo ? `Último respaldo de la base: ${fFecha(d.respaldo.fecha)} (${esc(d.respaldo.archivo)}, ${Math.round(d.respaldo.bytes / 1024)} KB)` : "Respaldo diario de la base: todavía no hay ninguno"} · carpeta <span class="mono">${esc(d.respaldo?.carpeta || "—")}</span>${d.descartes_30d ? ` · ${d.descartes_30d} prueba(s) descartada(s) en la Estación en los últimos 30 días` : ""}.</p>` : ""}
     <div class="rejilla" style="margin-top:14px">
       <div class="tarjeta"><h3>Pruebas por aprobar${d.n_por_aprobar_viejas ? ` <span class="chip por_vencer">${d.n_por_aprobar_viejas} con más de 7 días</span>` : ''}</h3>
         <table><thead><tr><th>Recibida</th><th>Tag</th><th>Técnico</th><th>Resultado</th></tr></thead><tbody>
@@ -191,7 +197,8 @@ async function tags(v, _, p) {
 }
 
 async function tag(v, [tid]) {
-  const [d, conf, plantillasL] = await Promise.all([api('api/tags/' + encodeURIComponent(tid)), api(`api/tags/${encodeURIComponent(tid)}/configuracion`), api('api/plantillas')]);
+  const [d, conf, plantillasL, descartes] = await Promise.all([api('api/tags/' + encodeURIComponent(tid)), api(`api/tags/${encodeURIComponent(tid)}/configuracion`), api('api/plantillas'),
+    api('api/descartes?tid=' + encodeURIComponent(tid)).catch(() => [])]);
   const t = d.tag, inst = d.instalaciones.find(i => !i.hasta);
   const esTr = t.clase === 'transmisor';
   v.innerHTML = `${volver('#/tags', 'Tags')}
@@ -222,6 +229,7 @@ async function tag(v, [tid]) {
           <dt>Banda muerta</dt><dd>${conf.presostato.banda_min ?? '—'} a ${conf.presostato.banda_max ?? '—'} bar</dd>` : ''}</dl></div>
     </div>
     <div class="tarjeta"><h3>Pruebas</h3>${tablaPruebas(d.pruebas, false)}</div>
+    ${descartes.length ? `<div class="tarjeta"><h3>Pruebas descartadas en la Estación</h3>${tablaDescartes(descartes)}</div>` : ""}
     <div class="tarjeta"><h3>Historial de sensores</h3><table><thead><tr><th>Sensor</th><th>Desde</th><th>Hasta</th><th>Motivo</th></tr></thead><tbody>
       ${d.instalaciones.map(i => `<tr><td><a href="#/sensor/${i.sensor_id}">${esc(sensorTxt(i.marca, i.modelo, i.serie))}</a></td><td>${fFecha(i.desde)}</td><td>${i.hasta ? fFecha(i.hasta) : chip('cumple', 'Instalado')}</td>
         <td>${esc(i.motivo || '')}${i.motivo_retiro ? ` <span class="sub">Retiro: ${esc(i.motivo_retiro)}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="vacio">Nunca tuvo sensor.</td></tr>'}</tbody></table></div>`;
@@ -375,6 +383,8 @@ async function pruebas(v, _, p) {
 }
 async function prueba(v, [id]) {
   const d = await api('api/pruebas/' + id); const p = d.prueba, s = d.sensor || {};
+  // Descartes del mismo tag en los 30 días anteriores: el ingeniero ve si hubo intentos no enviados antes de esta prueba.
+  const previos = p.tid ? await api('api/descartes?' + new URLSearchParams({ tid: p.tid, hasta: p.inicio, dias: 30 })).catch(() => []) : [];
   const revisable = YO.admin && (p.estado === 'recibida' || (p.estado === 'simulada' && YO.aprobar_simuladas));
   const ps = d.presostato;
   v.innerHTML = `${volver('#/pruebas', 'Pruebas')}
@@ -406,6 +416,7 @@ async function prueba(v, [id]) {
       <dt>Disparo medido</dt><dd>${fNum(ps.disparo, 4)} bar · error ${fSig(ps.error_disparo, 4)} bar ${ps.cumple_disparo == null ? '' : ps.cumple_disparo ? chip('cumple', 'Cumple') : chip('no_cumple', 'No cumple')}</dd>
       <dt>Reposición</dt><dd>${fNum(ps.reposicion, 4)} bar</dd>
       <dt>Banda muerta</dt><dd>${fNum(ps.banda_muerta, 4)} bar (admitida ${ps.banda_min ?? '—'} a ${ps.banda_max ?? '—'}) ${ps.cumple_banda == null ? '' : ps.cumple_banda ? chip('cumple', 'Cumple') : chip('no_cumple', 'No cumple')}</dd></dl></div>` : ''}
+    ${previos.length ? `<div class="tarjeta"><h3>Descartes del mismo tag en los 30 días anteriores</h3><div class="aviso warn">Antes de esta prueba se hicieron ${previos.length} prueba(s) de este tag que el técnico descartó (no se enviaron).</div>${tablaDescartes(previos)}</div>` : ""}
     <div class="tarjeta"><h3>Envíos</h3><table><thead><tr><th>Recibido</th><th>Cuenta</th><th class="num">Bytes</th><th>Resultado</th></tr></thead><tbody>
       ${d.envios.map(e => `<tr><td>${fFecha(e.recibido)}</td><td>${esc(e.cuenta)}</td><td class="num">${e.bytes}</td><td>${esc(e.resultado)}</td></tr>`).join('')}</tbody></table></div>`;
   const revisar = (decision, obs) => api(`api/pruebas/${p.id}/revisar`, { json: { decision, observaciones: obs } }).then(() => { toast(decision === 'aprobada' ? 'Prueba aprobada.' : 'Prueba rechazada.'); navegar(); });

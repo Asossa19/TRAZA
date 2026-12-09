@@ -42,6 +42,8 @@ public sealed class EntradaRegistro
     public string? TecnicoNombre { get; set; }
     public DateTime? Descartada { get; set; }
     public string? MotivoDescarte { get; set; }
+    public bool DescarteAvisado { get; set; }               // TRAZA ya tiene el aviso del descarte (POST /cp/api/descartes)
+    public string? ErrorAviso { get; set; }
     public bool FueraRonda { get; set; }
     public string? MotivoFueraRonda { get; set; }
     public long? RondaId { get; set; }
@@ -163,10 +165,47 @@ namespace TrazaEstacion.Portal
             {
                 var e = Indice.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("No existe esa prueba en esta PC.");
                 if (e.Estado is "recibida" or "enviando") throw new InvalidOperationException("La prueba ya llegó (o está llegando) a TRAZA: no se puede descartar.");
-                if (e.Estado != "descartada") { e.Estado = "descartada"; e.Descartada = DateTime.Now; e.MotivoDescarte = m; e.Error = null; GuardarIndice(); }
+                if (e.Estado != "descartada") { e.Estado = "descartada"; e.Descartada = DateTime.Now; e.MotivoDescarte = m; e.Error = null; e.DescarteAvisado = false; GuardarIndice(); }
+                _ = Task.Run(() => AvisarDescarte(id));   // el aviso a TRAZA no demora al técnico; si falla, lo reintenta el ciclo de envíos
                 log.LogInformation("Prueba {id} descartada: {m}", id, m);
                 return e;
             }
+        }
+
+        /* Aviso del descarte a TRAZA (Gestor CP guarda tag, sensor, motivo y huella; el ingeniero lo ve al revisar ese tag).
+           200 = avisado. 4xx = no se reintenta (queda el motivo en ErrorAviso). Sin conexión o 5xx = se reintenta en el ciclo. */
+        public async Task AvisarDescarte(string id)
+        {
+            await envio.WaitAsync();
+            try
+            {
+                var e = Buscar(id);
+                if (e == null || e.Estado != "descartada" || e.DescarteAvisado) return;
+                JsonNode? j = null;
+                try { j = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(datos, e.Archivo + ".json"))); } catch { }
+                var cuerpo = JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    id = e.Id, tid = e.Tid, tag = e.Tag, central = e.Central, sensor_id = (long?)j?["sensor_id"], sensor = e.Sensor,
+                    estacion = Environment.MachineName, inicio = e.Inicio.ToString("o"), fin = e.Fin?.ToString("o"), descartada = (e.Descartada ?? DateTime.Now).ToString("o"),
+                    tipo = e.Tipo, fase = e.Fase, resultado = e.Resultado, simulada = e.Simulada, n_puntos = e.NPuntos, error_max_pct = e.ErrorMaxPct,
+                    ronda_id = e.RondaId, motivo = e.MotivoDescarte, origen = "tecnico", hash = e.Hash,
+                });
+                var (st, txt) = await traza.PublicarDescarte(e.Banco, cuerpo);
+                lock (lk)
+                {
+                    if (st == 200) { e.DescarteAvisado = true; e.ErrorAviso = null; log.LogInformation("Descarte {id} avisado a TRAZA", id); }
+                    else if (st is >= 400 and < 500 and not 404)   // 404: ese TRAZA todavía no tiene /cp/api/descartes (versión anterior): se reintenta
+                    {
+                        string msg; try { msg = JsonDocument.Parse(txt).RootElement.GetProperty("error").GetString() ?? txt; } catch { msg = txt; }
+                        e.DescarteAvisado = true; e.ErrorAviso = $"TRAZA no aceptó el aviso (HTTP {st}): {msg}";
+                        log.LogWarning("Descarte {id}: {m}", id, e.ErrorAviso);
+                    }
+                    else e.ErrorAviso = st == 0 ? txt : $"TRAZA respondió HTTP {st}. Se reintentará.";
+                    GuardarIndice();
+                }
+            }
+            catch (Exception x) { log.LogWarning("Aviso de descarte {id}: {m}", id, x.Message); }
+            finally { envio.Release(); }
         }
 
         public async Task<EntradaRegistro> Enviar(string id, bool manual)
@@ -223,6 +262,8 @@ namespace TrazaEstacion.Portal
                 {
                     List<string> pend; lock (lk) pend = Indice.Where(x => x.Estado == "pendiente").Select(x => x.Id).ToList();
                     foreach (var id in pend) { if (ct.IsCancellationRequested) break; await Enviar(id, manual: false); }
+                    List<string> avisos; lock (lk) avisos = Indice.Where(x => x.Estado == "descartada" && !x.DescarteAvisado).Select(x => x.Id).ToList();
+                    foreach (var id in avisos) { if (ct.IsCancellationRequested) break; await AvisarDescarte(id); }
                     if (DateTime.Now - ultimaLimpieza > TimeSpan.FromHours(24)) { Limpiar(); ultimaLimpieza = DateTime.Now; }
                 }
                 catch (Exception e) { log.LogWarning("Reintento de envíos: {m}", e.Message); }

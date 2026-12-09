@@ -65,6 +65,8 @@ public static class ModuloPresion
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseDefaultCredentials = true });
         builder.Services.AddSingleton<SincroTags>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SincroTags>());
+        var dirRespaldos = Path.GetFullPath(Path.IsPathRooted(cfg.Respaldos) ? cfg.Respaldos : Path.Combine(builder.Environment.ContentRootPath, cfg.Respaldos));
+        builder.Services.AddHostedService(sp => new Respaldos(db, dirRespaldos, cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
         Activo = true;
     }
 
@@ -152,6 +154,8 @@ public static class ModuloPresion
                 no_cumplen_recientes = db.Q("SELECT TOP 10 x.* FROM (" + Db.SqlPruebas + " WHERE p.resultado='no_cumple' AND p.simulada=0 AND p.inicio >= @desde) x ORDER BY x.inicio DESC",
                     new { desde = DateTime.UtcNow.AddDays(-90).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }),
                 aviso_dias = cfg.AvisoDias, hoy,
+                descartes_30d = db.Q1<long>("SELECT COUNT(*) FROM descartes WHERE simulada=0 AND recibido >= @d", new { d = DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }),
+                respaldo = new { carpeta = Respaldos.Carpeta, archivo = Respaldos.Ultimo.archivo, fecha = Respaldos.Ultimo.fecha, bytes = Respaldos.Ultimo.bytes, error = Respaldos.Ultimo.error },
             });
         });
 
@@ -398,6 +402,51 @@ public static class ModuloPresion
             if (r.error != null) return Err(r.error, r.status);
             return Results.Json(db.Acuse(p.Id!, r.repetido));
         });
+        /* Avisos de descarte: la Estación avisa cada prueba hecha y NO enviada (descartada por el técnico), con su motivo.
+           Idempotente: el mismo id se acepta una sola vez, para que la Estación reintente sin duplicar. */
+        g.MapPost("/api/descartes", async (HttpContext ctx) =>
+        {
+            var u = U(ctx); if (!u.Tecnico) return SoloTec();
+            DescarteEnvio? d;
+            try { d = await JsonSerializer.DeserializeAsync<DescarteEnvio>(ctx.Request.Body, JS); } catch (JsonException ex) { return Err("JSON no válido: " + ex.Message); }
+            if (d == null) return Err("Cuerpo vacío.");
+            if (!Guid.TryParse(d.Id, out var gid)) return Err("El id de la prueba debe ser un GUID.");
+            var id = gid.ToString("D"); var motivo = (d.Motivo ?? "").Trim();
+            if (motivo.Length < 3) return Err("Falta el motivo del descarte.");
+            if (d.Origen is not ("tecnico" or "detenida" or "interrumpida")) return Err("Origen no válido (tecnico, detenida o interrumpida).");
+            if (db.Q1<string>("SELECT id FROM pruebas WHERE id=@id", new { id }) != null) return Err("Esa prueba ya fue enviada al servidor: no se puede descartar.", 409);
+            var tag = string.IsNullOrWhiteSpace(d.Tid) ? null : db.Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = d.Tid }).FirstOrDefault();
+            static string? Utc(string? s) => DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var x) ? x.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : null;
+            static string? C(string? s, int n) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().Length > n ? s.Trim()[..n] : s.Trim();
+            var n = db.X(@"INSERT INTO descartes (prueba_id, tid, tag_nombre, central, sensor_id, sensor, tecnico, estacion, inicio, fin, descartada, tipo, fase, resultado,
+                  simulada, n_puntos, error_max_pct, ronda_id, motivo, origen, hash, recibido)
+                SELECT @id,@tid,@tag,@cen,@sid,@sen,@tec,@est,@ini,@fin,@des,@tipo,@fase,@res,@sim,@np,@em,@rid,@mot,@ori,@h,@t
+                WHERE NOT EXISTS (SELECT 1 FROM descartes WHERE prueba_id=@id)",
+                new { id, tid = tag?["tid"] ?? C(d.Tid, 64), tag = tag?["tag"] ?? C(d.Tag, 400), cen = tag?["central"] ?? C(d.Central, 100),
+                    sid = d.SensorId is long s && db.Q1<long?>("SELECT id FROM sensores WHERE id=@s", new { s }) != null ? s : (long?)null, sen = C(d.Sensor, 400),
+                    tec = u.Cuenta, est = C(d.Estacion, 200), ini = Utc(d.Inicio), fin = Utc(d.Fin), des = Utc(d.Descartada) ?? Db.Ahora(),
+                    tipo = C(d.Tipo, 20), fase = C(d.Fase, 20), res = C(d.Resultado, 20), sim = d.Simulada ? 1 : 0, np = d.NPuntos,
+                    em = d.ErrorMaxPct is double e && double.IsFinite(e) ? e : (double?)null, rid = d.RondaId, mot = C(motivo, 1000), ori = d.Origen, h = C(d.Hash, 128), t = Db.Ahora() });
+            if (n > 0) db.Bitacora(u.Cuenta, "descarte.recibir", id, $"{tag?["tag"] ?? d.Tag ?? "sin tag"} · {d.Origen} · {motivo}");
+            return Results.Json(new { id, nuevo = n > 0 });
+        });
+        g.MapGet("/api/descartes", (string? tid, long? sensor_id, string? central, string? hasta, int? dias, int? limite) =>
+        {
+            var w = new List<string>(); var prm = new DynamicParameters();
+            if (!string.IsNullOrWhiteSpace(tid)) { w.Add("d.tid=@tid"); prm.Add("tid", tid); }
+            if (sensor_id != null) { w.Add("d.sensor_id=@sid"); prm.Add("sid", sensor_id); }
+            if (!string.IsNullOrWhiteSpace(central)) { w.Add("d.central=@central"); prm.Add("central", central); }
+            // hasta + dias: descartes en los N días anteriores a una fecha (por ejemplo, antes de la prueba que se está revisando).
+            if (DateTimeOffset.TryParse(hasta, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var h))
+            {
+                w.Add("d.inicio <= @hasta AND d.inicio >= @desde");
+                prm.Add("hasta", h.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+                prm.Add("desde", h.UtcDateTime.AddDays(-Math.Clamp(dias ?? 30, 1, 366)).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+            }
+            prm.Add("lim", Math.Clamp(limite ?? 200, 1, 2000));
+            return Results.Json(db.Q("SELECT TOP (@lim) d.*, u.nombre AS tecnico_nombre FROM descartes d LEFT JOIN usuarios u ON u.cuenta=d.tecnico"
+                + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY d.inicio DESC", prm));
+        });
         g.MapGet("/api/pruebas/{id}/acuse", (string id) => db.Q1<string>("SELECT id FROM pruebas WHERE id=@id", new { id }) == null ? Err("El servidor no tiene esa prueba.", 404) : Results.Json(db.Acuse(id, true)));
         g.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? sensor_id, long? ronda_id, string? tipo, bool? simuladas, int? limite, string? ids) =>
         {
@@ -554,6 +603,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public int AvisoDias { get; set; } = 30;
         public bool PermitirAprobarSimuladas { get; set; }
         public string NavegadorPdf { get; set; } = "";   // msedge.exe o chrome.exe para los informes PDF; vacío = se busca Edge y luego Chrome
+        public string Respaldos { get; set; } = "datos/cp/respaldos";   // carpeta de los respaldos diarios (.json.gz); relativa a la carpeta de TRAZA
+        public int RespaldosConservar { get; set; } = 30;
     }
     public sealed class GestorTagsCfg { public string Url { get; set; } = "http://localhost:5080"; public string Unidad { get; set; } = "bar"; public string BuscarPresostatos { get; set; } = "PRES"; public int SincronizarCadaMin { get; set; } = 60; }
 
@@ -658,6 +709,16 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
 
     /* Prueba que envía la Estación. Puntos de transmisor: presión aplicada (bar, del módulo del 754) y salida medida (mA).
        nominal_pct en % del rango (0–100); sentido «sube» o «baja» (si falta, se deduce del orden). El servidor calcula lo demás. */
+    /* Aviso de descarte que manda la Estación (snake_case: tid, sensor_id, n_puntos, error_max_pct, ronda_id…). */
+    public sealed class DescarteEnvio
+    {
+        public string? Id { get; set; } public string? Tid { get; set; } public string? Tag { get; set; } public string? Central { get; set; }
+        public long? SensorId { get; set; } public string? Sensor { get; set; } public string? Estacion { get; set; }
+        public string? Inicio { get; set; } public string? Fin { get; set; } public string? Descartada { get; set; }
+        public string? Tipo { get; set; } public string? Fase { get; set; } public string? Resultado { get; set; } public bool Simulada { get; set; }
+        public int? NPuntos { get; set; } public double? ErrorMaxPct { get; set; } public long? RondaId { get; set; }
+        public string? Motivo { get; set; } public string? Origen { get; set; } public string? Hash { get; set; }
+    }
     public sealed class PruebaEnvio
     {
         public string? Id { get; set; } public string? Tipo { get; set; } public string? Fase { get; set; }
@@ -1171,5 +1232,79 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 try { await Task.Delay(TimeSpan.FromMinutes(Math.Max(5, cfg.GestorTags.SincronizarCadaMin)), ct); } catch (OperationCanceledException) { }
             }
         }
+    }
+
+    /* Respaldo automático de la base GestorCP: un .json.gz portátil cada 24 h (se revisa cada 30 min), igual que el Gestor CT.
+       Se restaura con «Traza.exe cp-importar-respaldo <archivo>» en una base vacía (o con --reemplazar) y se verifica tabla por tabla. */
+    public sealed class Respaldos(Db db, string dir, int conservar, ILogger<Respaldos> log) : BackgroundService
+    {
+        static readonly TimeSpan Cada = TimeSpan.FromHours(24), Revisar = TimeSpan.FromMinutes(30);
+        public static string? Carpeta { get; private set; }
+        public static (string? archivo, string? fecha, long bytes, string? error) Ultimo { get; private set; }
+        IEnumerable<FileInfo> Archivos() => new DirectoryInfo(dir).GetFiles("gestorcp_*.json.gz");
+        protected override async Task ExecuteAsync(CancellationToken ct)
+        {
+            Carpeta = dir;
+            try { await Task.Delay(TimeSpan.FromSeconds(20), ct); } catch (OperationCanceledException) { return; }   // TRAZA termina de arrancar
+            var primero = true;
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    var ahora = DateTime.UtcNow;
+                    // Un archivo con fecha futura (reloj adelantado) no cuenta: si contara, no se respaldaría hasta esa fecha.
+                    var ultimo = Archivos().Where(x => x.LastWriteTimeUtc <= ahora.AddHours(1)).OrderByDescending(x => x.LastWriteTimeUtc).FirstOrDefault();
+                    if (ultimo == null || ahora - ultimo.LastWriteTimeUtc >= Cada)
+                    {
+                        var f = GestorCT.Traspaso.Respaldar(db.Conexion, dir, BaseCP.Esquema);
+                        if (f != null) { log.LogInformation("Gestor CP · respaldo creado: {f}", f); ultimo = new FileInfo(f); }
+                        foreach (var viejo in Archivos().OrderByDescending(x => x.Name).Skip(Math.Max(1, conservar))) viejo.Delete();
+                    }
+                    else if (primero)
+                        log.LogInformation("Gestor CP · último respaldo hace {h:0.0} h; el próximo cuando pasen 24 h.", (ahora - ultimo.LastWriteTimeUtc).TotalHours);
+                    if (ultimo != null) Ultimo = (ultimo.Name, ultimo.LastWriteTimeUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), ultimo.Length, null);
+                }
+                catch (Exception e) { log.LogError(e, "Gestor CP · no se pudo crear el respaldo"); Ultimo = Ultimo with { error = e.Message }; }
+                primero = false;
+                try { await Task.Delay(Revisar, ct); } catch (OperationCanceledException) { }
+            }
+        }
+    }
+
+    /* Comandos de línea (Traza.exe cp-…): respaldo manual y restauración, con la verificación de huellas del Gestor CT. */
+    public static bool EsComando(string[] args) => args.Length > 0 && args[0] is "cp-exportar" or "cp-importar-respaldo";
+    public static void Comando(string[] args, IConfiguration conf)
+    {
+        var cfg = LeerConfig(conf);
+        try
+        {
+            var cs = BaseCP.Preparar(cfg.ConexionSql);
+            if (args.Length < 2 || args[1].StartsWith("--")) { Console.WriteLine($"Uso: {args[0]} <archivo.json.gz>{(args[0] == "cp-importar-respaldo" ? " [--reemplazar]" : "")}"); Environment.ExitCode = 1; return; }
+            var archivo = Path.GetFullPath(args[1]);
+            if (args[0] == "cp-exportar")
+            {
+                var v = GestorCT.Traspaso.LeerSqlServer(cs, null, BaseCP.Esquema);
+                GestorCT.Traspaso.Escribir(v, archivo, BaseCP.Esquema);
+                Console.WriteLine($"Respaldo de {v.Origen}: {v.Resumen()} → {archivo} ({new FileInfo(archivo).Length:N0} bytes)");
+            }
+            else
+            {
+                var v = GestorCT.Traspaso.LeerArchivo(archivo, BaseCP.Esquema);
+                Console.WriteLine($"Respaldo {archivo} ({v.Generado}): {v.Resumen()}");
+                // Una base recién creada solo trae las plantillas de fábrica (las pone la migración): se reemplazan sin pedir --reemplazar.
+                var reemplazar = args.Contains("--reemplazar");
+                if (!reemplazar)
+                {
+                    using var c = new SqlConnection(cs); c.Open();
+                    reemplazar = BaseCP.Tablas.Where(t => t != "plantillas").All(t => c.ExecuteScalar<long>($"SELECT COUNT_BIG(*) FROM dbo.[{t}]") == 0);
+                    if (reemplazar) Console.WriteLine("  La base está vacía (solo las plantillas de fábrica): se cargan las del respaldo.");
+                }
+                foreach (var a in GestorCT.Traspaso.Cargar(cs, v, reemplazar, BaseCP.Esquema)) Console.WriteLine("  Aviso: " + a);
+                Console.WriteLine($"Cargado en {BaseCP.Describir(cs)}. Verificación:");
+                if (!GestorCT.Traspaso.Verificar(v, cs, Console.Out, BaseCP.Esquema)) Environment.ExitCode = 1;
+            }
+        }
+        catch (Exception e) { Console.WriteLine("Error: " + e.Message); Environment.ExitCode = 1; }
     }
 }

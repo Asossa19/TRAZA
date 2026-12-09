@@ -16,7 +16,10 @@ public static class BaseCP
     /* Tablas en orden de carga (las referenciadas primero): respaldos y comparaciones. */
     public static readonly string[] Tablas =
         { "usuarios", "plantillas", "tags", "sensores", "instalaciones", "patrones", "rondas", "ronda_tags", "pruebas", "pruebas_crudo", "puntos",
-          "presostato_resultados", "fotos_prueba", "envios", "bitacora" };
+          "presostato_resultados", "fotos_prueba", "descartes", "envios", "bitacora" };
+    public static readonly string[] ConIdentidad = { "plantillas", "sensores", "instalaciones", "patrones", "envios", "bitacora" };
+    /* Respaldo portátil (.json.gz) con el mismo formato y la misma verificación que el Gestor CT (GestorCT.Traspaso). */
+    public static readonly GestorCT.EsquemaVolcado Esquema = new("gestorcp-volcado", "Gestor CP", "gestorcp", Tablas, ConIdentidad);
 
     public static string Preparar(string conexion)
     {
@@ -49,6 +52,9 @@ public static class BaseCP
               ALTER DATABASE [{db}] SET COMPATIBILITY_LEVEL = 140;
               ALTER DATABASE [{db}] SET READ_COMMITTED_SNAPSHOT ON;
             END;
+            -- Lectura en instantánea: el respaldo lee todas las tablas del mismo momento (como el Gestor CT).
+            IF (SELECT snapshot_isolation_state FROM sys.databases WHERE name = N'{db}') = 0
+              ALTER DATABASE [{db}] SET ALLOW_SNAPSHOT_ISOLATION ON;
             IF (SELECT is_auto_close_on FROM sys.databases WHERE name = N'{db}') = 1
               ALTER DATABASE [{db}] SET AUTO_CLOSE OFF;");
     }
@@ -206,7 +212,28 @@ public static class BaseCP
             }) Exec(c, t, sql);
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 4) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (4, ...) }
+        if (actual < 4)
+        {
+            // Avisos de descarte (09-12-2026): la Estación avisa cada prueba hecha y NO enviada, con su motivo. Igual que en el Gestor CT;
+            // el ingeniero los ve en el tag y al revisar una prueba (descartes del mismo tag en los 30 días anteriores).
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                $@"CREATE TABLE dbo.descartes (
+                    prueba_id nvarchar(64) {Bin} NOT NULL CONSTRAINT PK_descartes PRIMARY KEY,
+                    tid nvarchar(64) {Bin} NULL, tag_nombre nvarchar(400) {Bin} NULL, central nvarchar(100) {Bin} NULL,
+                    sensor_id bigint NULL, sensor nvarchar(400) NULL, tecnico nvarchar(128) {Bin} NOT NULL, estacion nvarchar(200) NULL,
+                    inicio nvarchar(40) {Bin} NULL, fin nvarchar(40) {Bin} NULL, descartada nvarchar(40) {Bin} NULL,
+                    tipo nvarchar(20) {Bin} NULL, fase nvarchar(20) {Bin} NULL, resultado nvarchar(20) {Bin} NULL,
+                    simulada bigint NOT NULL CONSTRAINT DF_descartes_simulada DEFAULT 0, n_puntos bigint NULL, error_max_pct float NULL,
+                    ronda_id bigint NULL, motivo nvarchar(1000) NOT NULL, origen nvarchar(20) {Bin} NOT NULL, hash nvarchar(128) {Bin} NULL,
+                    recibido nvarchar(40) {Bin} NOT NULL)",
+                "CREATE INDEX IX_descartes_tid ON dbo.descartes (tid, inicio)",
+                "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (4, N'Avisos de descarte de la Estación')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 5) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (5, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
