@@ -727,3 +727,24 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 - El portal de la Estación (5082) todavía no corre en producción.
 
 **Vuelta atrás:** detener TRAZA, volver a publicar el commit `9a03bb5` y arrancar con la tarea. No hay cambios de base.
+
+## Publicación · Gestor CP v4 (respaldo y descartes) y Estación de presión en producción · 09-12-2026, 12:32–12:34 (pedido del responsable)
+
+| Paso | Resultado |
+|---|---|
+| 0 | `presion` (`80c190e`: respaldo automático y descartes; `ddf19e6`: arranque automático de la Estación de presión) se unió en `portal` → `f421e6e`. La página del Taller sigue siendo la de `e5edd19` (`71b0602…`). Antes se probó en el 5070 y el 5082: restauración completa del respaldo (las 16 tablas iguales), descartes (repetido, 409, 400) y el arranque y la parada con los scripts |
+| 1 | Respaldo nativo con `CHECKSUM` y `RESTORE VERIFYONLY`: `MSSQL\Backup\GestorCP_antes_v4_publicacion_20261209_1232.bak` (GestorCP v3, 0 pruebas) |
+| 2 | `detener.ps1 -Que traza` (PID 13016), `publicar.ps1` y `Start-ScheduledTask '\TRAZA\TRAZA · Portal 5080'` → **TRAZA PID 59080**. Estuvo fuera de servicio 17 s. Esquema `GestorCP` **v4** (tabla `descartes`) con `ALLOW_SNAPSHOT_ISOLATION` |
+| 3 | Verificación: responden 200 `/`, `/cp/`, `/cp/api/yo`, `/cp/api/tablero`, `/cp/api/descartes`, `/cp/api/rondas`, `/api/v1/rondas` y `/ct/api/rondas`. El primer respaldo automático es `Proyectos\GestorCP\datos\respaldos\gestorcp_20261209_1233.json.gz` |
+| 4 | Se instalaron las tareas con `instalar_arranque_presion.ps1` y se arrancaron: **`\TRAZA\TRAZA · Estación presión 5082`** (PID 42144) y **`\TRAZA\TRAZA · Agente 754 5091`** (PID 56044, 32 bits, `dpclnk3.dll` encontrada). Corren desde esta carpeta (`portal`). Datos en `Proyectos\TrazaEstacion\datos` y `\agente754`. El portal habla con TRAZA 5080 con la cuenta de Windows. La Estación de temperatura (5081) no se tocó |
+
+**Desde ahora:**
+- La Estación de presión (http://localhost:5082) arranca sola al iniciar sesión.
+- Las pruebas reales que envía llegan a Gestor CP de producción.
+- Los descartes se avisan a TRAZA.
+- GestorCP se respalda solo cada 24 h.
+- En desarrollo, el portal de la Estación ya no puede usar el puerto 5082: hay que usar otro (por ejemplo `$env:Urls='http://localhost:5083'`) o detener el de producción.
+
+**Vuelta atrás:**
+- Estación de presión: `detener.ps1 -Que presion` y `instalar_arranque_presion.ps1 -Quitar`.
+- TRAZA: volver a publicar el commit `04ab140` y arrancar con la tarea. La tabla `descartes` no estorba al código anterior; si hiciera falta, restaurar el `.bak` de arriba.
