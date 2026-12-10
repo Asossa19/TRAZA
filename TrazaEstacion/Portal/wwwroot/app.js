@@ -531,7 +531,7 @@ async function vTrabajo(v, id) {
       <dt>Preparó</dt><dd>${esc(t.tecnicoNombre || t.tecnico || '')} · ${fFecha(t.creado)}</dd>
     </dl>
     ${t.estado === 'preparado' ? `<div class="aviso info">Falta cargar la tarea al 754. <button class="primario chico" id="bCargarUno">Cargar este trabajo</button></div>` : ''}
-    ${t.estado === 'cargado' && !t.simulada ? `<div class="aviso info">En el 754: Tareas → <code>${esc(t.nombreEn754)}</code>. Conecte el módulo 750P, la bomba y el sensor${t.tipo === 'transmisor' ? ' (el 754 alimenta el lazo de 24 V)' : ''}, haga la prueba y guárdela. Luego lea los resultados.</div>` : ''}
+    ${t.estado === 'cargado' && !t.simulada ? `<div class="aviso info">En el 754: Tareas → <code>${esc(t.nombreEn754)}</code>. Conecte el módulo 750P, la bomba y el sensor${t.tipo === 'transmisor' ? (s.lazo_754 === false ? ' (el transmisor tiene su propia fuente: el 754 solo mide los mA)' : ' (el 754 alimenta el lazo de 24 V)') : ''}, haga la prueba y guárdela. Luego lea los resultados.</div>` : ''}
     ${t.estado === 'anulado' ? `<div class="aviso">Anulado: ${esc(t.motivoAnulado)}</div>` : ''}
     ${mias.length ? `<h3>Pruebas de este trabajo</h3><table><thead><tr><th>Fase</th><th>Fecha</th><th>Captura</th><th>Resultado</th><th>Envío</th></tr></thead><tbody>${mias.map(e => `<tr class="clic" onclick="irA('#/prueba/${e.id}')">
       <td>${esc(FASE[e.fase] || e.fase)}</td><td>${fFecha(e.inicio)}</td><td>${e.captura === '754' ? 'Del 754' : 'A mano'}</td><td>${chipRes(e.resultado)}</td><td>${chipReg(e)}</td></tr>`).join('')}</tbody></table>` : ''}
