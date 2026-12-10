@@ -230,7 +230,7 @@ public static class ModuloPresion
         });
         g.MapPut("/api/tags/{tid}/plantilla", (HttpContext ctx, string tid, PlantillaTagDto d) =>
         {
-            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            var u = U(ctx); if (!u.Tecnico) return SoloTec(); // 10-12-2026: también los técnicos (desde la Estación, en «Preparar»)
             // Puntos manuales: se escriben para este tag (fracciones del rango, en el orden de la prueba) y mandan sobre cualquier plantilla.
             if (d.Puntos != null)
             {
