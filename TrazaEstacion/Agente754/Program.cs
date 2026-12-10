@@ -49,6 +49,7 @@ app.MapGet("/api/estado", () => Results.Ok(f754.Estado()));
 app.MapPost("/api/identificar", () => Atender(f754.Identificar));
 app.MapPost("/api/subir", () => Atender(f754.Subir));
 app.MapPost("/api/bajar", (SolicitudBajada s) => Atender(() => f754.Bajar(s)));
+app.MapPost("/api/quitar", (SolicitudQuitar q) => Atender(() => f754.Quitar(q)));
 app.MapGet("/api/respaldos", () => Results.Ok(f754.Respaldos()));
 app.MapGet("/api/mapa/{nombre}", (string nombre) => Atender(() => f754.Mapa(nombre)));
 // Diagnóstico sin el 754 (10-12-2026): quitar grupos de un volcado y cargarlo de nuevo en la memoria de la PC.

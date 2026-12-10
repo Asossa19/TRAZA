@@ -166,6 +166,52 @@ public sealed class Fluke754 : IDisposable
         });
     }
 
+    /// <summary>
+    /// Quita tareas del 754 por su nombre (10-12-2026). Igual que «Reemplazar»: respaldo, volcado de la memoria, se sacan los grupos
+    /// (FiltrarVolcado corre las referencias a estrategias), MEM3restore y se baja la memoria completa. Exige la serie del 754 esperado.
+    /// </summary>
+    public Task<object> Quitar(SolicitudQuitar q)
+    {
+        var nombres = (q.Nombres ?? []).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (nombres.Count == 0) throw new ArgumentException("Indique las tareas que se quitan.");
+        if (string.IsNullOrWhiteSpace(q.Serie)) throw new ArgumentException("Indique la serie del 754 (para no tocar otro equipo).");
+        return Exclusivo(q.Simular ? "probar-quitar" : "quitar", () =>
+        {
+            var id = SubirMemoria();
+            if (!string.Equals(id.Serie, q.Serie.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new ConflictoException($"El 754 conectado es el {id.Serie}, no el {q.Serie}. No se tocó.");
+            var antes = LeerMemoria(id);
+            var respaldo = antes.Respaldo = Respaldar(antes, q.Simular ? "antes-de-probar-quitar" : "antes-de-quitar");
+            var faltan = nombres.Where(n => !antes.Tareas.Any(t => t.Nombre.Equals(n, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (faltan.Count > 0) throw new ConflictoException($"No están en el 754: {string.Join(", ", faltan)}. No se tocó.");
+            if (!q.Simular && antes.Resultados.Count > 0 && !q.AceptarBorrarResultados)
+                throw new ConflictoException($"El 754 tiene {antes.Resultados.Count} resultado(s). Quedaron respaldados en {respaldo}, pero bajar la memoria los borra: " +
+                                             "envíelos primero y luego confirme con aceptarBorrarResultados.");
+            var quitar = antes.Tareas.Where(t => nombres.Contains(t.Nombre, StringComparer.OrdinalIgnoreCase)).Select(t => t.Grupo).ToHashSet();
+            int esperadas = antes.Tareas.Count - quitar.Count;
+
+            var id2 = SubirMemoria();   // memoria limpia de la librería (ver Bajar)
+            if (id2.Serie != id.Serie) throw new ConflictoException($"Cambió el 754 conectado ({id.Serie} → {id2.Serie}) durante la operación.");
+            var dir = Path.Combine(respaldo!, "sin-quitadas");
+            Directory.CreateDirectory(dir);
+            Chk("MEM3dump", Dpc.MEM3dump(dir));
+            FiltrarVolcado(dir, quitar);
+            Dpc.MEM3clear();
+            Chk("MEM3restore", Dpc.MEM3restore(dir));
+            Dpc.MEM3ngroups(1, out int n0);
+            if (n0 != esperadas) throw new ConflictoException($"No se pudieron quitar las tareas (quedaron {n0} de {esperadas} esperadas). El 754 no se tocó.");
+            if (q.Simular) { Dpc.MEM3clear(); return (object)new { simulado = true, respaldo, quitar = nombres, grupos = quitar.OrderBy(g => g), quedan = n0 }; }
+
+            log.LogWarning("Quitando del 754 {Serie}: {Tareas} (grupos {Grupos}); se borran {R} resultados (respaldo {Dir})",
+                id.Serie, string.Join(", ", nombres), string.Join(",", quitar.OrderBy(g => g)), antes.Resultados.Count, respaldo);
+            var validacion = BajarMemoria();
+            var despues = LeerMemoria(SubirMemoria());
+            var enEl754 = despues.Tareas.Select(t => t.Nombre).ToList();
+            bool ok = enEl754.Count == esperadas && !enEl754.Any(x => nombres.Contains(x, StringComparer.OrdinalIgnoreCase));
+            return (object)new { simulado = false, respaldo, quitar = nombres, grupos = quitar.OrderBy(g => g), resultadosBorrados = antes.Resultados.Count, validacion, tareasEnEl754 = enEl754, verificado = ok };
+        });
+    }
+
     // ------------------------------------------------------------------ infraestructura
 
     async Task<T> Exclusivo<T>(string nombre, Func<T> f)
