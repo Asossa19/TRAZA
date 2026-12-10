@@ -305,19 +305,38 @@ async function vTags(v) {
   const centrales = await api('/api/cp/centrales');
   v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2>${pestBanco('presion', '#/tags', '#/temperatura/tags')}</div>
     <div class="fila"><select id="tCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select>
+    <select id="tTipo" style="max-width:220px"><option value="">Todos los tipos</option><option value="transmisor">Transmisores 4-20 mA</option><option value="presostato">Presostatos</option>
+      <option value="revisar">Por revisar (¿presostato?)</option><option value="no">No son presostatos</option></select>
     <input type="search" id="tBuscar" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:360px"></div>
-    <div class="sub" style="margin-top:6px">Para un tag que no está en una de sus rondas en curso, la prueba queda «fuera de ronda» y pide el motivo.</div></div>
+    <div class="sub" style="margin-top:6px">Para un tag que no está en una de sus rondas en curso, la prueba queda «fuera de ronda» y pide el motivo.
+      Los tags en bar son transmisores. Los que no tienen unidad pueden ser presostatos: elija en «Tipo» lo que tiene instalado en campo.</div></div>
     <div class="panel tabla"><table><thead><tr><th>Tag</th><th>Central</th><th>Tipo</th><th>Estado</th><th></th></tr></thead><tbody id="tLista"><tr><td colspan="5" class="vacio">Cargando…</td></tr></tbody></table></div>`;
   let h;
+  // 10-12-2026: el técnico elige el tipo de los candidatos (tags sin unidad): presostato o no. Los tags en bar son siempre transmisores.
+  const tipoDe = t => t.clase === 'transmisor' ? 'transmisor' : t.es_presostato === 1 ? 'presostato' : t.es_presostato === 0 ? 'no' : 'revisar';
+  const celdaTipo = t => t.clase === 'transmisor' ? 'Transmisor 4-20 mA' : `<select class="selTipo" data-tid="${esc(t.tid)}" style="max-width:190px">
+      <option value="" ${t.es_presostato == null ? 'selected' : ''}>¿Presostato? Sin revisar</option><option value="1" ${t.es_presostato === 1 ? 'selected' : ''}>Presostato</option>
+      <option value="0" ${t.es_presostato === 0 ? 'selected' : ''}>No es presostato</option></select>`;
+  const fila = t => `<tr data-tid="${esc(t.tid)}"><td><b>${esc(t.tag)}</b><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
+      <td>${esc(t.central || '')}${t.unidad_gen ? ' ' + esc(t.unidad_gen) : ''}</td><td>${celdaTipo(t)}</td><td>${esc(t.estado_cp)}</td>
+      <td style="text-align:right">${tipoDe(t) === 'transmisor' || tipoDe(t) === 'presostato' ? `<button onclick="irA('#/preparar/${t.tid}')">Preparar</button>` : ''}</td></tr>`;
   const buscar = async () => {
-    const c = $('#tCentral').value, q = $('#tBuscar').value.trim();
+    const c = $('#tCentral').value, q = $('#tBuscar').value.trim(), ti = $('#tTipo').value;
     // 09-12-2026: al entrar se muestran todos los tags; la central y la búsqueda solo filtran.
-    const tags = (await api(`/api/cp/tags?central=${encodeURIComponent(c)}&q=${encodeURIComponent(q)}`)).filter(t => t.clase === 'transmisor' || t.es_presostato === 1);
-    $('#tLista').innerHTML = tags.length ? tags.map(t => `<tr><td><b>${esc(t.tag)}</b><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
-      <td>${esc(t.central || '')}${t.unidad_gen ? ' ' + esc(t.unidad_gen) : ''}</td><td>${t.clase === 'transmisor' ? 'Transmisor' : 'Presostato'}</td><td>${esc(t.estado_cp)}</td>
-      <td style="text-align:right"><button onclick="irA('#/preparar/${t.tid}')">Preparar</button></td></tr>`).join('') : '<tr><td colspan="5" class="vacio">Ningún tag de presión coincide.</td></tr>';
+    const tags = (await api(`/api/cp/tags?central=${encodeURIComponent(c)}&q=${encodeURIComponent(q)}`)).filter(t => !ti || tipoDe(t) === ti);
+    $('#tLista').innerHTML = tags.length ? tags.map(fila).join('') : '<tr><td colspan="5" class="vacio">Ningún tag de presión coincide.</td></tr>';
   };
-  $('#tCentral').onchange = buscar; $('#tBuscar').oninput = () => { clearTimeout(h); h = setTimeout(buscar, 300); };
+  $('#tLista').onchange = async e => {
+    const s = e.target.closest('.selTipo'); if (!s) return;
+    const tid = s.dataset.tid, val = s.value === '' ? null : s.value === '1';
+    s.disabled = true;
+    try {
+      const t = await api(`/api/cp/tags/${encodeURIComponent(tid)}/presostato`, { method: 'PUT', json: { es_presostato: val } });
+      s.closest('tr').outerHTML = fila(t);
+      toast(val === true ? `${t.tag}: marcado como presostato. Ya puede prepararlo.` : val === false ? `${t.tag}: no es presostato.` : `${t.tag}: vuelve a «sin revisar».`);
+    } catch (x) { toast(x.message, true); s.disabled = false; await buscar(); }
+  };
+  $('#tCentral').onchange = buscar; $('#tTipo').onchange = buscar; $('#tBuscar').oninput = () => { clearTimeout(h); h = setTimeout(buscar, 300); };
   await buscar();
 }
 

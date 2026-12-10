@@ -218,7 +218,7 @@ public static class ModuloPresion
         // Mapeo de presostatos: un candidato se confirma (true), se descarta (false) o vuelve a «sin revisar» (null).
         g.MapPut("/api/tags/{tid}/presostato", (HttpContext ctx, string tid, PresostatoTagDto d) =>
         {
-            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            var u = U(ctx); if (!u.Tecnico) return SoloTec(); // 10-12-2026: también los técnicos, desde la Estación (ven en campo qué hay instalado)
             var clase = db.Q1<string>("SELECT clase FROM tags WHERE tid=@t", new { t = tid });
             if (clase == null) return Err("No existe ese tag.", 404);
             if (clase != "candidato") return Err("Solo los candidatos (tags sin unidad) se marcan como presostato; este tag es un transmisor en bar.");
