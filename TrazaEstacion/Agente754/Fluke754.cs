@@ -286,10 +286,24 @@ public sealed class Fluke754 : IDisposable
     public static void FiltrarVolcado(string dir, ISet<int> quitar)
     {
         var sav = Path.Combine(dir, "prc.sav"); var pdir = Path.Combine(dir, "prc.dir");
-        var salida = new StringBuilder(); int g = -1;
-        foreach (var l in File.ReadAllLines(sav, Encoding.Latin1))
+        var salida = new StringBuilder(); int g = -1; bool plantilla = false;
+        foreach (var l0 in File.ReadAllLines(sav, Encoding.Latin1))
         {
+            var l = l0;
             if (l.StartsWith("group ", StringComparison.Ordinal)) g++;
+            else if (plantilla && l.Length >= 20 && (g < 0 || !quitar.Contains(g)))
+            {
+                // Plantilla de calibración (átomo 1405, 10-12-2026): los bytes 6-7 son el grupo de la estrategia de puntos (big-endian).
+                // Al quitar grupos los de después se renumeran, así que la referencia se corre igual; el grupo 0 (estrategias del 754) no cambia.
+                int ge = Convert.ToInt32(l.Substring(12, 4), 16);
+                if (l.Substring(0, 2) == "01" && ge > 0)
+                {
+                    if (quitar.Contains(ge)) throw new ConflictoException($"La tarea del grupo {g} usa los puntos del grupo {ge}, que se quitaría. El 754 no se tocó.");
+                    int nuevoGe = ge - quitar.Count(q => q < ge);
+                    if (nuevoGe != ge) l = l[..12] + nuevoGe.ToString("x4") + l[16..];
+                }
+            }
+            plantilla = l.StartsWith("atom ", StringComparison.Ordinal) && l.Contains(" alias 1405 ", StringComparison.Ordinal);
             if (g < 0 || !quitar.Contains(g)) salida.Append(l).Append("\r\n");
         }
         File.WriteAllText(sav, salida.ToString(), Encoding.Latin1);
@@ -516,7 +530,11 @@ public sealed class Fluke754 : IDisposable
             F("root", "tol", t.ToleranciaPct!.Value);
         });
         var pts = t.Puntos!;
-        Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out int sTipo, out int sGrupo, out int sAtomo, $"CST{pts.Length}", pts, pts.Length));
+        // Nombre propio de la estrategia (10-12-2026): la librería REUTILIZA una estrategia que ya esté en la memoria con el mismo nombre
+        // (con «CST11» enlazó la de otra tarea, grupo 3) aunque sus puntos sean otros. Con un nombre por tarea y puntos, la estrategia
+        // queda dentro del grupo de la tarea y FiltrarVolcado puede correr la referencia al reemplazar.
+        var huella = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(NombreTarea(t) + "|" + string.Join(";", pts.Select(p => p.ToString("R", System.Globalization.CultureInfo.InvariantCulture))))))[..6];
+        Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out int sTipo, out int sGrupo, out int sAtomo, "S" + huella, pts, pts.Length));
         // Plantilla de calibración (MEM3instrCalTemplate), 10-12-2026, según la traza de DPCTrack2 y pruebas en el 7096011:
         //  - los 3 primeros enteros son la referencia a la estrategia de puntos que devuelve MEM3strategyDefn (tipo, grupo, átomo);
         //    con 0,0 la tarea no tiene estrategia y el 754 usa sus 3 puntos por defecto (0-50-100 %). Antes iba fijo 1,2,2.
