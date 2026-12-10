@@ -43,6 +43,8 @@ internal static class Dpc
     [DllImport(L, EntryPoint = "_MEM3atomDir@36", CharSet = CharSet.Ansi)] public static extern int MEM3atomDir(int tipo, int grupo, int atomo, out int a4, out int a5, out int a6,
         byte[] nombre, int lenNombre, out int a9);
     [DllImport(L, EntryPoint = "_MEM3dump@4", CharSet = CharSet.Ansi)] public static extern int MEM3dump(string carpeta);
+    /// <summary>Carga en la memoria de la PC un volcado de MEM3dump (prc.dir/prc.sav, res.dir/res.sav). No habla con el 754. Se usa para quitar tareas (10-12-2026).</summary>
+    [DllImport(L, EntryPoint = "_MEM3restore@4", CharSet = CharSet.Ansi)] public static extern int MEM3restore(string carpeta);
     [DllImport(L, EntryPoint = "_MEM3instrTagInfo@36", CharSet = CharSet.Ansi)] public static extern int MEM3instrTagInfo(int tipo, int grupo, int atomo,
         byte[] a4, int len4, byte[] a6, int len6, byte[] a8, int len8);
     [DllImport(L, EntryPoint = "_MEM3switchTestResultInfo@36")] public static extern int MEM3switchTestResultInfo(int tipo, int grupo, int atomo,

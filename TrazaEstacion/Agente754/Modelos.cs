@@ -109,6 +109,8 @@ public sealed class SolicitudBajada
     public bool Simular { get; set; } = true;
     /// <summary>Bajar tareas borra los resultados del 754 (mc r). Si hay resultados, hay que aceptarlo explícitamente (después de respaldarlos y enviarlos).</summary>
     public bool AceptarBorrarResultados { get; set; }
+    /// <summary>Si una tarea ya existe en el 754 con el mismo nombre, se quita la vieja y se baja la nueva (10-12-2026).</summary>
+    public bool Reemplazar { get; set; }
 }
 
 public sealed class ResultadoBajada
@@ -119,6 +121,8 @@ public sealed class ResultadoBajada
     public int ResultadosBorrados { get; set; }
     public List<GrupoTarea> TareasArmadas { get; set; } = [];
     public List<string> Validacion { get; set; } = [];
+    /// <summary>Tareas que ya estaban en el 754 con el mismo nombre y se quitaron para bajar las nuevas (Reemplazar).</summary>
+    public List<string> TareasReemplazadas { get; set; } = [];
     /// <summary>Nombres de las tareas que quedaron en el 754, leídos de nuevo después de bajar.</summary>
     public List<string>? TareasEnEl754 { get; set; }
     public bool? Verificado { get; set; }
@@ -126,3 +130,4 @@ public sealed class ResultadoBajada
 
 public sealed class OcupadoException(string? operacion) : Exception($"El agente del 754 está ocupado ({operacion ?? "otra operación"}). Espere a que termine.");
 public sealed class ConflictoException(string mensaje) : Exception(mensaje);
+public sealed record DiagVolcado(string Carpeta, int[]? Quitar);

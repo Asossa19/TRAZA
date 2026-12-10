@@ -96,8 +96,8 @@ public sealed class Fluke754 : IDisposable
 
             var existentes = antes.Tareas.Select(t => t.Nombre).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var repetidas = tareas.Select(NombreTarea).Where(existentes.Contains).ToList();
-            if (repetidas.Count > 0)
-                throw new ConflictoException($"Ya existe en el 754: {string.Join(", ", repetidas)}. Bórrela en el 754 (memoria de tareas) o use otro tag.");
+            if (repetidas.Count > 0 && !s.Reemplazar)
+                throw new ConflictoException($"Ya existe en el 754: {string.Join(", ", repetidas)}. Puede reemplazarla (se quita la vieja y se baja la nueva) o borrarla en el 754 (memoria de tareas).");
             if (!s.Simular && antes.Resultados.Count > 0 && !s.AceptarBorrarResultados)
                 throw new ConflictoException($"El 754 tiene {antes.Resultados.Count} resultado(s). Quedaron respaldados en {r.Respaldo}, pero bajar tareas los borra: " +
                                              "envíelos primero y luego confirme con aceptarBorrarResultados.");
@@ -108,6 +108,29 @@ public sealed class Fluke754 : IDisposable
             if (id2.Serie != id.Serie) throw new ConflictoException($"Cambió el 754 conectado ({id.Serie} → {id2.Serie}) durante la operación.");
             Dpc.MEM3ngroups(1, out int n0);
             if (n0 != antes.Tareas.Count) throw new ConflictoException("La memoria de tareas del 754 cambió durante la operación; vuelva a intentarlo.");
+            bool restaurada = false;
+            int quedanAntes = n0;
+            if (repetidas.Count > 0)
+            {
+                // Reemplazar (10-12-2026): la librería no borra tareas. Se vuelca la memoria de la PC, se sacan del volcado los grupos
+                // repetidos y se vuelve a cargar (MEM3clear + MEM3restore). El 754 no se toca hasta la bajada, que reescribe toda la memoria de tareas.
+                var quitar = antes.Tareas.Where(t => repetidas.Contains(t.Nombre, StringComparer.OrdinalIgnoreCase)).Select(t => t.Grupo).ToHashSet();
+                var quedan = antes.Tareas.Where(t => !quitar.Contains(t.Grupo)).Select(t => t.Nombre).ToList();
+                var dir = Path.Combine(r.Respaldo!, "sin-reemplazadas");
+                Directory.CreateDirectory(dir);
+                Chk("MEM3dump", Dpc.MEM3dump(dir));
+                FiltrarVolcado(dir, quitar);
+                Dpc.MEM3clear();
+                Chk("MEM3restore", Dpc.MEM3restore(dir));
+                restaurada = true;
+                Dpc.MEM3ngroups(1, out n0);
+                // Después de MEM3restore los grupos no traen nombre (MEM3groupDir lo saca del directorio de la subida): se comprueba la cantidad.
+                if (n0 != quedan.Count)
+                    throw new ConflictoException($"No se pudo quitar la tarea vieja (quedaron {n0} de {quedan.Count} esperadas). El 754 no se tocó.");
+                r.TareasReemplazadas = repetidas;
+                quedanAntes = n0;
+                log.LogWarning("Reemplazo: se quitan de la memoria {Tareas} (grupos {Grupos}) antes de bajar", string.Join(", ", repetidas), string.Join(",", quitar));
+            }
             foreach (var t in tareas)
             {
                 int g = t.Tipo == "presostato" ? ArmarPresostato(t) : ArmarTransmisor(t);
@@ -117,7 +140,8 @@ public sealed class Fluke754 : IDisposable
             // MEM3groupDir no da el nombre de un grupo que todavía no se ha bajado (repite uno viejo): se usa el nombre armado.
             for (int g = n0; g < n1; g++)
             {
-                var gt = LeerGrupoTarea(g);
+                // Después de MEM3dump, leer un grupo recién armado puede tumbar el proceso (ver arriba): con reemplazo solo se informa el nombre.
+                var gt = restaurada ? new GrupoTarea { Grupo = g } : LeerGrupoTarea(g);
                 if (g - n0 < tareas.Count) gt.Nombre = NombreTarea(tareas[g - n0]);
                 r.TareasArmadas.Add(gt);
             }
@@ -130,7 +154,8 @@ public sealed class Fluke754 : IDisposable
             // Verificación: subir de nuevo y comprobar que las tareas quedaron en el 754.
             var despues = LeerMemoria(SubirMemoria());
             r.TareasEnEl754 = despues.Tareas.Select(t => t.Nombre).ToList();
-            r.Verificado = tareas.All(t => r.TareasEnEl754.Contains(NombreTarea(t), StringComparer.OrdinalIgnoreCase));
+            r.Verificado = tareas.All(t => r.TareasEnEl754.Count(x => x.Equals(NombreTarea(t), StringComparison.OrdinalIgnoreCase)) == 1)
+                           && r.TareasEnEl754.Count == quedanAntes + tareas.Count;
             return r;
         });
     }
@@ -247,6 +272,52 @@ public sealed class Fluke754 : IDisposable
         log.LogInformation("Respaldo de la memoria del 754: {Dir} ({N} resultados)", dir, m.Resultados.Count);
         return dir;
     }
+
+    /// <summary>
+    /// Saca grupos de tareas de un volcado de MEM3dump (prc.dir/prc.sav, texto ASCII con CRLF). En prc.sav cada grupo empieza con
+    /// «group …»; en prc.dir con «N: …» (y sus átomos « k: …»). Los grupos que quedan se renumeran desde 0.
+    /// </summary>
+    public static void FiltrarVolcado(string dir, ISet<int> quitar)
+    {
+        var sav = Path.Combine(dir, "prc.sav"); var pdir = Path.Combine(dir, "prc.dir");
+        var salida = new StringBuilder(); int g = -1;
+        foreach (var l in File.ReadAllLines(sav, Encoding.Latin1))
+        {
+            if (l.StartsWith("group ", StringComparison.Ordinal)) g++;
+            if (g < 0 || !quitar.Contains(g)) salida.Append(l).Append("\r\n");
+        }
+        File.WriteAllText(sav, salida.ToString(), Encoding.Latin1);
+        salida.Clear(); g = -1; int nuevo = -1; bool queda = true;
+        foreach (var l in File.ReadAllLines(pdir, Encoding.Latin1))
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(l, @"^(\d+): (.*)$");
+            if (m.Success) { g++; queda = !quitar.Contains(g); if (queda) salida.Append(++nuevo).Append(": ").Append(m.Groups[2].Value).Append("\r\n"); continue; }
+            if (queda) salida.Append(l).Append("\r\n");
+        }
+        File.WriteAllText(pdir, salida.ToString(), Encoding.Latin1);
+    }
+
+    /// <summary>
+    /// Diagnóstico sin el 754: copia un volcado, le saca los grupos indicados, lo carga con MEM3restore y lo vuelve a volcar.
+    /// Devuelve las tareas que quedaron y si el segundo volcado es idéntico al filtrado (prueba de ida y vuelta).
+    /// </summary>
+    public Task<object> ProbarVolcado(string origen, int[] quitar) => Exclusivo("probar-volcado", () =>
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "agente754_volcado_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N")[..6]);
+        var a = Path.Combine(tmp, "filtrado"); var b = Path.Combine(tmp, "revolcado");
+        Directory.CreateDirectory(a); Directory.CreateDirectory(b);
+        foreach (var fi in Directory.GetFiles(origen)) File.Copy(fi, Path.Combine(a, Path.GetFileName(fi)));
+        FiltrarVolcado(a, quitar.ToHashSet());
+        Dpc.MEM3clear();
+        int rr = Dpc.MEM3restore(a);
+        Dpc.MEM3ngroups(1, out int nt); Dpc.MEM3ngroups(2, out int nr);
+        var tareas = Enumerable.Range(0, nt).Select(g => Grupo(1, g).nombre).ToList();
+        int rd = Dpc.MEM3dump(b);
+        var iguales = new[] { "prc.dir", "prc.sav", "res.dir", "res.sav" }.ToDictionary(n => n, n =>
+            File.Exists(Path.Combine(a, n)) && File.Exists(Path.Combine(b, n)) && File.ReadAllBytes(Path.Combine(a, n)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(b, n))));
+        Dpc.MEM3clear();
+        return (object)new { carpeta = tmp, restore = rr, dump = rd, tareas, resultados = nr, iguales };
+    });
 
     // ------------------------------------------------------------------ lectura de la memoria de la PC
 
