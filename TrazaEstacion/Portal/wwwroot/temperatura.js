@@ -141,7 +141,7 @@ async function vTemperatura(v) {
       ${e.ultimoError ? `<div class="sub mal-txt">${esc(e.ultimoError)}</div>` : ''}
       <div class="fila" style="margin-top:8px">
         ${e.conectado ? `<button id="tDesc" ${ocup ? 'disabled title="Hay una prueba en curso"' : ''}>Desconectar</button>`
-          : `<select id="tPuerto" style="max-width:120px">${(puertos.length ? puertos : [a.puerto || 'COM6']).map(p => `<option ${p === a.puerto ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+          : `<select id="tPuerto" style="max-width:120px">${['auto', ...puertos.filter(p => p !== 'auto')].map(p => `<option value="${esc(p)}" ${p === (a.puerto || 'auto') ? 'selected' : ''}>${p === 'auto' ? 'Automático' : esc(p)}</option>`).join('')}</select>
              ${av ? `<select id="tFuente" style="max-width:220px"><option value="equipo">Equipo 9143 · RS-232</option><option value="sim" ${a.simulado ? 'selected' : ''}>Simulador (práctica)</option></select>` : ''}
              <button class="primario" id="tCon">Conectar</button>`}
       </div>

@@ -29,6 +29,8 @@ public sealed class Fluke754 : IDisposable
     public Fluke754(ConfigAgente cfg, ILogger<Fluke754> log) { this.cfg = cfg; this.log = log; }
 
     public string RutaDll => Path.Combine(cfg.CarpetaDll, "dpclnk3.dll");
+    // «auto»: el COM del cable del 754 (USB VID_0F7E PID_9009), buscado en el registro cada vez; null si no está conectado.
+    string? Puerto => TrazaEstacion.Comun.PuertosUsb.Resolver(cfg.Puerto, TrazaEstacion.Comun.PuertosUsb.Fluke754);
     string CarpetaRespaldos => Path.Combine(cfg.Datos, "respaldos");
 
     public object Estado() => new
@@ -36,7 +38,8 @@ public sealed class Fluke754 : IDisposable
         proceso32Bits = !Environment.Is64BitProcess,
         dll = RutaDll,
         dllExiste = File.Exists(RutaDll),
-        puerto = cfg.Puerto,
+        puerto = Puerto ?? cfg.Puerto,          // con «auto», el COM detectado del cable del 754 (o «auto» si no está conectado)
+        puertoAuto = string.Equals(cfg.Puerto, "auto", StringComparison.OrdinalIgnoreCase),
         ocupado = operacion != null,
         operacion,
         instrumento = ultimo,
@@ -177,9 +180,10 @@ public sealed class Fluke754 : IDisposable
 
     void Abrir()
     {
-        int r = Dpc.DPC3open(cfg.Baudios, @"\\.\" + cfg.Puerto, cfg.TimeoutMs, cfg.Reintentos);
+        var com = Puerto ?? throw new InvalidOperationException("No se detectó el cable USB del 754 (Puerto = auto): conéctelo y enciéndalo.");
+        int r = Dpc.DPC3open(cfg.Baudios, @"\\.\" + com, cfg.TimeoutMs, cfg.Reintentos);
         if (r != 0)
-            throw new InvalidOperationException($"No se pudo abrir el 754 en {cfg.Puerto} (DPC3open={r}, error de comunicación {Dpc.DPC3getCommError()}). " +
+            throw new InvalidOperationException($"No se pudo abrir el 754 en {com} (DPC3open={r}, error de comunicación {Dpc.DPC3getCommError()}). " +
                                                 "Revise que esté encendido, conectado por USB y que ningún otro programa (DPCTrack2) esté usando el puerto.");
     }
 
