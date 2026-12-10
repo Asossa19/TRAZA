@@ -231,8 +231,18 @@ public static class ModuloPresion
         g.MapPut("/api/tags/{tid}/plantilla", (HttpContext ctx, string tid, PlantillaTagDto d) =>
         {
             var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            // Puntos manuales: se escriben para este tag (fracciones del rango, en el orden de la prueba) y mandan sobre cualquier plantilla.
+            if (d.Puntos != null)
+            {
+                if (d.Puntos.Count is < 2 or > 21) return Err("Escriba de 2 a 21 puntos.");
+                if (d.Puntos.Any(x => !double.IsFinite(x) || x < 0 || x > 1)) return Err("Cada punto tiene que estar dentro del rango del sensor (0 % a 100 %).");
+                var pj = JsonSerializer.Serialize(d.Puntos.Select(x => Math.Round(x, 4)).ToList());
+                if (db.X("UPDATE tags SET plantilla_id=NULL, puntos_json=@pj WHERE tid=@t", new { pj, t = tid }) == 0) return Err("No existe ese tag.", 404);
+                db.Bitacora(u.Cuenta, "tag.plantilla", tid, "manual: " + pj);
+                return Results.Json(db.TagsEstado(null, tid).FirstOrDefault());
+            }
             if (d.PlantillaId != null && db.Q1<long?>("SELECT id FROM plantillas WHERE id=@p AND activo=1", new { p = d.PlantillaId }) == null) return Err("No existe esa plantilla (o está inactiva).");
-            if (db.X("UPDATE tags SET plantilla_id=@p WHERE tid=@t", new { p = d.PlantillaId, t = tid }) == 0) return Err("No existe ese tag.", 404);
+            if (db.X("UPDATE tags SET plantilla_id=@p, puntos_json=NULL WHERE tid=@t", new { p = d.PlantillaId, t = tid }) == 0) return Err("No existe ese tag.", 404);
             db.Bitacora(u.Cuenta, "tag.plantilla", tid, d.PlantillaId?.ToString() ?? "por defecto");
             return Results.Json(db.TagsEstado(null, tid).FirstOrDefault());
         });
@@ -615,7 +625,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
     }
     public sealed record AlcanceDto(bool Aplica, string? Motivo);
     public sealed record PresostatoTagDto(bool? EsPresostato);
-    public sealed record PlantillaTagDto(long? PlantillaId);
+    public sealed record PlantillaTagDto(long? PlantillaId, List<double>? Puntos = null);
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
@@ -776,7 +786,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
 
         /* ---- Tags con su sensor instalado, su última prueba y su estado ---- */
         const string SqlTags = @"SELECT t.tid, t.tag, t.nombre_propuesto, t.central, t.unidad_gen, t.descripcion, t.unidad, t.min_eu, t.max_eu, t.clase, t.es_presostato,
-              t.baja, t.en_fuente, t.aplica, t.motivo_no_aplica, t.plantilla_id, pl.nombre AS plantilla, t.sincronizado,
+              t.baja, t.en_fuente, t.aplica, t.motivo_no_aplica, t.plantilla_id, pl.nombre AS plantilla, t.puntos_json, t.sincronizado,
               i.id AS instalacion_id, s.id AS sensor_id, s.tipo AS sensor_tipo, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie,
               s.rango_min, s.rango_max, s.exactitud_pct, s.tolerancia_pct, s.ajustable, s.punto_disparo,
               p.id AS ultima_prueba, p.inicio AS ultima_inicio, p.resultado AS ultima_resultado, p.estado AS ultima_estado
@@ -816,7 +826,9 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             if ((string?)t["clase"] == "candidato" && !(t["es_presostato"] is long v && v == 1)) faltan.Add("El tag no está confirmado como presostato.");
             var s = t["sensor_id"] is long sid ? Q("SELECT * FROM sensores WHERE id=@sid", new { sid }).First() : null;
             if (s == null) faltan.Add("El tag no tiene un sensor instalado.");
-            var pl = Plantillas().FirstOrDefault(p => t["plantilla_id"] is long pid ? (long)p["id"]! == pid : (long)p["por_defecto"]! == 1);
+            var pl = t["puntos_json"] is string pm
+                ? new Dictionary<string, object?> { ["id"] = null, ["nombre"] = "Puntos manuales", ["puntos"] = JsonSerializer.Deserialize<double[]>(pm) }
+                : Plantillas().FirstOrDefault(p => t["plantilla_id"] is long pid ? (long)p["id"]! == pid : (long)p["por_defecto"]! == 1);
             object? presostato = null; double? tol = null;
             if (s != null && (string)s["tipo"]! == "transmisor")
             {

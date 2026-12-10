@@ -233,7 +233,19 @@ public static class BaseCP
             }) Exec(c, t, sql);
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 5) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (5, ...) }
+        if (actual < 5)
+        {
+            // Puntos manuales por tag (10-12-2026): fracciones del rango en el orden de la prueba, escritas a mano para ese tag.
+            // Si el tag tiene puntos manuales, mandan sobre la plantilla (plantilla_id queda en NULL).
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE dbo.tags ADD puntos_json nvarchar(max) NULL",
+                "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (5, N'Puntos de prueba manuales por tag')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 6) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (6, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
