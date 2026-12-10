@@ -289,13 +289,17 @@ async function vTempRonda(v, id) {
   const r = rondas.find(x => String(x.id) === id); if (!r) throw new Error('No existe esa ronda de temperatura.');
   const [ts, ps] = await Promise.all([ct('tags?central=' + enc(r.central)), ct(`pruebas?central=${enc(r.central)}&simuladas=true&limite=2000`)]);
   // Estado de cada tag en la ronda: el mismo criterio que la Estación anterior (la prueba más reciente de la ronda, del servidor o de esta PC).
-  const practica = !!YO_CT?.aprobar_simuladas, ult = new Map();
+  const practica = !!YO_CT?.aprobar_simuladas, ult = new Map(), prac = new Map();
+  // 10-12-2026: una prueba de práctica (pozo simulado) no cuenta para la ronda, pero se muestra para que el técnico sepa que la hizo.
+  const anotarPrac = (tid, inicio) => { const t = new Date(inicio).getTime(), a = prac.get(tid); if (!a || t > a) prac.set(tid, t); };
   const anotar = (tid, estado, inicio) => { const t = new Date(inicio).getTime(), a = ult.get(tid); if (!a || t > a.t) ult.set(tid, { estado, t }); };
+  for (const p of ps) if (p.ronda_id === r.id && p.tid && p.simulada && !practica) anotarPrac(p.tid, p.inicio);
   for (const p of ps) if (p.ronda_id === r.id && p.tid && !(p.simulada && !practica)) anotar(p.tid, p.estado === 'aprobada' ? 'aprobada' : p.estado === 'rechazada' ? 'rechazada' : 'por_aprobar', p.inicio);
   const desde = new Date(r.inicio + 'T00:00:00').getTime(), hasta = new Date(r.fin + 'T23:59:59').getTime();
   for (const e of reg.filter(e => e.banco === 'temperatura')) {
     const t = new Date(e.inicio).getTime();
     if (e.tid && ['sin_enviar', 'pendiente', 'enviando'].includes(e.estado) && !(e.simulada && !practica) && t >= desde && t <= hasta) anotar(e.tid, 'sin_enviar', e.inicio);
+    else if (e.tid && e.simulada && !practica && e.estado !== 'descartada' && t >= desde && t <= hasta) anotarPrac(e.tid, e.inicio);
   }
   // Ronda de una unidad: solo los tags de esa unidad (sin los comunes), el mismo criterio que TRAZA (RondaIncluyeTag) para contar y asignar la ronda.
   const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)) && (!r.unidad_gen || t.unidad_gen === r.unidad_gen));
@@ -308,7 +312,7 @@ async function vTempRonda(v, id) {
     const l = tags.filter(t => (!unidad || (t.unidad_gen || 'Comunes') === unidad) && q.every(w => `${t.tid} ${t.tag} ${t.descripcion || ''} ${t.sensor_serie || ''}`.toLowerCase().includes(w)));
     $('#tagsRondaT').innerHTML = l.length ? l.map(t => { const u = ult.get(t.tid)?.estado; return `<tr><td><a href="#/temperatura/tag/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
       <td>${t.sensor_id ? esc(t.sensor_modelo || 'Sensor ' + t.sensor_id) + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'} · clase ${esc(t.sensor_clase || '—')}</div>` : '<span class="sub">Sin sensor</span>'}</td>
-      <td>${u ? chip(...EST[u]) : chip('info', 'Pendiente')}</td><td>${t.vence ? fDia(t.vence) : '—'}</td>
+      <td>${u ? chip(...EST[u]) : chip('info', 'Pendiente')}${!u && prac.has(t.tid) ? `<div class="sub">${chip('sim', 'Práctica')} ${fDia(new Date(prac.get(t.tid)).toISOString())} · no cuenta: el pozo estaba simulado</div>` : ''}</td><td>${t.vence ? fDia(t.vence) : '—'}</td>
       <td style="text-align:right">${t.sensor_id && r.estado !== 'cerrada' ? `<button class="${!u || u === 'rechazada' ? 'primario' : ''}" onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`; }).join('')
       : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
   };
