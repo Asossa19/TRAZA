@@ -495,21 +495,22 @@ public sealed class Fluke754 : IDisposable
         float mn = t.RangoMin!.Value, mx = t.RangoMax!.Value;
         GuardarOps(() =>
         {
-            M("root", "mcMode", "Current"); M("root", "scMode", "Pressure"); M("root", "scDamping", "Off"); M("root", "mcDamping", "On"); M("root", "mcMinmax", "Off");
+            M("root", "mcMode", "Current"); M("root", "scMode", "Pressure"); M("root", "scDamping", "Off"); M("root", "mcDamping", t.AmortiguarMedicion == true ? "On" : "Off"); M("root", "mcMinmax", "Off");
             F("root", "sUutZero", mn); F("root", "sUutFS", mx); F("root", "sZero", mn); F("root", "sFS", mx); F("root", "sRequest", mn);
             M("root", "scScale", "None"); M("root", "mcScale", "None");
             F("root", "mUutZero", 0.004f); F("root", "mUutFS", 0.02f); F("root", "mZero", 0.004f); F("root", "mFS", 0.02f);
             U("root", "defaultPres", "bar");
             // Mapa «loop» del 754: Disabled, Enabled 24V, Enabled 28V (leído con /api/mapa/loop el 2026-12-06).
-            // 10-12-2026: con «Enabled 24V» el 7096011 APAGA el lazo al abrir la tarea. Con el lazo habilitado a mano en SETUP, el estado
-            // que guarda el propio 754 es «Enabled 28V» (resultados del 10-12, respaldo 7096011_20261210_104130_subida): se usa ese valor.
-            M("root", "loop", t.AlimentarLazo ? "Enabled 28V" : "Disabled");
+            // 10-12-2026: con esta receta (mcDamping On) el 754 apagaba el LOOP al abrir la tarea, con 24 V y con 28 V. Una tarea de DPCTrack2 con
+            // «Fuente de alimentación de bucle 24 V» lo mantiene: difiere en mcDamping (Off) y en la plantilla de calibración. Ver PlantillaCal.
+            M("root", "loop", t.AlimentarLazo ? (t.VoltajeLazo == "28" ? "Enabled 28V" : "Enabled 24V") : "Disabled");
             M("root", "cError", "Normal");
             F("root", "tol", t.ToleranciaPct!.Value);
         });
         var pts = t.Puntos!;
         Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out _, out _, out _, $"CST{pts.Length}", pts, pts.Length));
-        Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, 1, 2, 2, 1, 2, 1, 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
+        var pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [1, 2, 2, 1, 2, 1];
+        Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
         Chk("MEM3endTask", Dpc.MEM3endTask());
         return g;
     }

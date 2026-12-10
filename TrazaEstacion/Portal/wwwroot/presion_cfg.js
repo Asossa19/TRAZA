@@ -18,7 +18,7 @@ function formSensorCp(s, tipo, despues) {
       ${tr ? `<fieldset><legend>Transmisor (de la placa y la hoja técnica)</legend>
         ${campo('rango_min', 'Rango técnico mínimo (bar)', true, n)}${campo('rango_max', 'Rango técnico máximo (bar)', true, n)}
         ${campo('exactitud_pct', 'Exactitud (% del alcance)', false, n)}${campo('tolerancia_pct', 'Tolerancia de la prueba (%)', false, n + ' placeholder="vacía = la exactitud"')}
-        <label class="ancho" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="lazo_754" ${s?.lazo_754 === 0 || s?.lazo_754 === false ? '' : 'checked'}> El 754 alimenta el lazo (28 V). Desmárquelo si el transmisor tiene su propia fuente: el 754 solo mide los mA.</label></fieldset>`
+        <label class="ancho" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="lazo_754" ${s?.lazo_754 === 0 || s?.lazo_754 === false ? '' : 'checked'}> El 754 alimenta el lazo (24 V). Desmárquelo si el transmisor tiene su propia fuente: el 754 solo mide los mA.</label></fieldset>`
       : `<fieldset><legend>Presostato</legend>
         ${campo('punto_disparo', 'Punto de disparo (bar)', true, n)}
         <label>Dispara${selCp('sube', [['true', 'subiendo'], ['false', 'bajando']], s?.sube === 0 ? 'false' : 'true')}</label>
