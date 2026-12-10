@@ -145,4 +145,6 @@ public sealed class SolicitudQuitar
     /// <summary>true = solo prueba en la PC (volcado, filtro y restore); no escribe en el 754.</summary>
     public bool Simular { get; set; } = true;
     public bool AceptarBorrarResultados { get; set; }
+    /// <summary>Quitar todas las tareas (queda el grupo 0). Sin nombres y sin «todas» solo se borran los resultados.</summary>
+    public bool Todas { get; set; }
 }

@@ -60,3 +60,7 @@ Pendiente: crear la tarea programada `\TRAZA\TRAZA · Agente 754`, como la Estac
 
 ## Quitar tareas (10-12-2026)
 `POST /api/quitar` con `{ "nombres": [...], "serie": "7096011", "simular": false, "aceptarBorrarResultados": false }`. La serie es obligatoria: si hay otro 754 conectado no se toca. Hace lo mismo que «Reemplazar» (respaldo `antes-de-quitar`, volcado, `FiltrarVolcado`, `MEM3restore`) y baja la memoria completa; con `simular` (por defecto) solo prueba el filtro en la PC.
+
+## Nombre de la tarea y limpiar el 754 (10-12-2026, tarde)
+- El nombre de la tarea es el que manda el Portal, **sin «G1-»**: el tag desde la unidad, sin la central (`CHOCO2_U2_PRESION_ENTRADA_TURBINA` → `U2_PRESION_ENTRADA_TURBINA`). Una tarea vieja `G1-<mismo nombre>` cuenta como repetida al «Reemplazar».
+- `POST /api/quitar` sin `nombres`: borra solo los resultados (vuelve a bajar las mismas tareas). Con `"todas": true`: quita además todas las tareas (queda el grupo 0). La Estación lo usa en Equipos → «Borrar pruebas del 754…», con doble confirmación (diálogo + escribir BORRAR) y la serie del 754.
