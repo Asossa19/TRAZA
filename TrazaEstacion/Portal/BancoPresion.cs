@@ -94,6 +94,35 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
     static bool B(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.True;
     static JsonElement P(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) ? v : default;
     static bool Ascii(string s) => s.All(ch => ch >= 0x21 && ch <= 0x7E);
+
+    // 10-12-2026: el nombre de la tarea en el 754 es «G1-» + hasta 29 caracteres. Antes, si el tag no cabía, se usaba el ID de TRAZA
+    // (G1-TG-003107), que en el 754 no dice nada. Ahora se acorta el tag: sin tildes, palabras largas abreviadas y, si aún no cabe, cortado.
+    static readonly (string, string)[] Abreviaturas =
+    {
+        ("TEMPERATURA", "TEMP"), ("TRANSFORMADOR", "TRAFO"), ("DIFERENCIAL", "DIF"), ("HIDRAULICA", "HID"), ("HIDRAULICO", "HID"),
+        ("GENERADOR", "GEN"), ("COJINETE", "COJ"), ("DESCARGA", "DESC"), ("SUCCION", "SUC"), ("PRESION", "PRES"), ("ENTRADA", "ENT"),
+        ("SALIDA", "SAL"), ("TURBINA", "TURB"), ("ACEITE", "AC"), ("TUBERIA", "TUB"), ("FORZADA", "FZ"), ("VALVULA", "VALV"),
+        ("REGULADOR", "REG"), ("ENFRIAMIENTO", "ENF"), ("LUBRICACION", "LUB"), ("NIVEL", "NIV"), ("CAUDAL", "CAU"),
+    };
+    // Si otro trabajo abierto (de otro tag) ya usa ese nombre acortado, se usa el ID de TRAZA para no repetir nombres en el 754.
+    string ClaveUnica(string tag, string tid)
+    {
+        var c = tag.Length <= 29 && Ascii(tag) ? tag : ClaveCorta(tag);
+        if (c.Length == 0) return tid;
+        lock (lk) return Trabajos.Any(x => x.Tid != tid && x.Estado is "preparado" or "cargado" && x.Clave754.Equals(c, StringComparison.OrdinalIgnoreCase)) ? tid : c;
+    }
+    static string ClaveCorta(string tag)
+    {
+        var s = new string(tag.Normalize(System.Text.NormalizationForm.FormD).Where(ch => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray())
+            .Replace(' ', '_').ToUpperInvariant();
+        s = new string(s.Where(ch => ch >= 0x21 && ch <= 0x7E).ToArray());
+        foreach (var (largo, corto) in Abreviaturas)
+        {
+            if (s.Length <= 29) break;
+            s = System.Text.RegularExpressions.Regex.Replace(s, $@"(?<=^|[_\-]){largo}(?=$|[_\-])", corto);
+        }
+        return s.Length <= 29 ? s : s[..29].TrimEnd('_', '-');
+    }
     static string Iso(DateTime d) => new DateTimeOffset(d).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CI);
 
     /* ================= Preparar ================= */
@@ -175,8 +204,8 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             Sensor = (string.Join(' ', new[] { S(sen, "marca"), S(sen, "modelo") }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } mm ? mm : $"Sensor n.º {L(sen, "id")}") + (serie != null ? " · " + serie : ""),
             Config = cfg, RondaId = d.FueraRonda ? null : d.RondaId, Ronda = rondaNombre, FueraRonda = d.FueraRonda, MotivoFueraRonda = d.FueraRonda ? motivo : null,
             Simulada = d.Simulada, Patrones = patrones, PatronesInfo = patInfo,
-            // El nombre de la tarea en el 754 tiene hasta 32 caracteres ASCII: «G1-» + el tag si cabe; si no, el ID estable (TG-…).
-            Clave754 = tag.Length <= 29 && Ascii(tag) ? tag : tid,
+            // El nombre de la tarea en el 754 tiene hasta 32 caracteres ASCII: «G1-» + el tag (acortado si no cabe; ver ClaveCorta).
+            Clave754 = ClaveUnica(tag, tid),
             Tecnico = S(yo, "cuenta"), TecnicoNombre = S(yo, "nombre"), Observaciones = obs,
         };
         var carpeta = Path.Combine(dir, "trabajos", t.Id);
