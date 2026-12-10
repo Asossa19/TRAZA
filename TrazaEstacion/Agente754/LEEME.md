@@ -37,7 +37,7 @@ Ejemplo (`simular: true` no escribe en el 754):
 - **Transmisor:**
   - 4–20 mA, presión en bar.
   - `puntos` va en fracción del rango y en el orden de la prueba. Por defecto: 0, 0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.25, 0.
-  - Receta de DPCTrack2, verificada byte a byte el 2026-12-04, salvo `loop`. Con `alimentarLazo: true` va en «Enabled 24V» (o 28 con `voltajeLazo: "28"`) y la medición sin amortiguar, como una tarea de DPCTrack2 con «Fuente de alimentación de bucle 24 V», que sí mantiene el LOOP (10-12-2026). `plantillaCal` permite probar los 6 enteros de MEM3instrCalTemplate. El mapa `loop` acepta Disabled, Enabled 24V y Enabled 28V; se leyó con `/api/mapa/loop` el 2026-12-06.
+  - Receta de DPCTrack2, verificada byte a byte el 2026-12-04, salvo `loop`. Con `alimentarLazo: true` va en «Enabled 24V» (o 28 con `voltajeLazo: "28"`) y la medición sin amortiguar, como una tarea de DPCTrack2 con «Fuente de alimentación de bucle 24 V», que sí mantiene el LOOP (10-12-2026). La clave es la plantilla de calibración: con lazo, MEM3instrCalTemplate va con 1,0,0,1,8,1 (la de DPCTrack2); con 1,2,2,1,2,1 el 754 apaga el LOOP al abrir la tarea aunque `loop` diga «Enabled 24V» (probado el 10-12-2026). `plantillaCal` permite cambiarla. Las simulaciones vuelcan lo armado en `respaldo\armado`. El mapa `loop` acepta Disabled, Enabled 24V y Enabled 28V; se leyó con `/api/mapa/loop` el 2026-12-06.
 - **Presostato:** receta de PRUEBA-PS-01: un límite, disparo y reposición, banda muerta mínima y máxima.
 
 ## Detalles de la librería (probados con el 7096011 el 2026-12-06)
