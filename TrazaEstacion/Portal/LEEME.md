@@ -22,13 +22,13 @@ powershell -File TrazaEstacion\Agente754\iniciar.ps1            # agente del 754
 ## Páginas
 | Página | Para qué |
 |---|---|
-| **Inicio** | Mis rondas en curso (con el avance de presión y de temperatura), las próximas y las de otros técnicos. Avisos de pruebas sin enviar, pendientes o rechazadas. |
-| **Ronda** | Tags de presión de la ronda, por unidad y con buscador, con su estado en ella (pendiente, enviada, aprobada, rechazada). «Preparar» abre la ficha. |
-| **Tags** | Cualquier tag de presión. Si no está en una de sus rondas en curso, la prueba queda **fuera de ronda** y pide el motivo. |
+| **Inicio** | Mis rondas en curso con sus **KPIs** (tags, probados, aprobados, por aprobar, faltan, días restantes) y el avance por banco; las próximas y las de otros técnicos. Avisos de pruebas sin enviar, pendientes o rechazadas. Clic en una ronda: se abre en «Mis pruebas». |
+| **Mis pruebas** | (Desde el 09-12-2026, segunda opción del menú.) **Por ronda**, como el Inicio: rondas en curso, rondas pasadas (cerradas) y un grupo aparte con lo fuera de ronda, libre o de práctica. «Todas en una lista…» (`#/pruebas/lista`) tiene los filtros por banco y estado, la **revisión en TRAZA** («Rechazadas por el ingeniero», «Repetir la prueba») y **Corregir…** para las de temperatura enviadas. |
+| **Ronda** (dentro de Mis pruebas, `#/pruebas/ronda/<id>/presion\|temperatura`) | Una pestaña por banco: los tags de la ronda, por unidad y con buscador, con su estado en ella y «Preparar» (si la ronda no está cerrada), y debajo **las pruebas de esta PC en esa ronda**. «Preparar otro tag…» de cada banco abre aquí su ronda en curso (con varias, «Mis pruebas» para elegir). |
+| **Tags** | Cualquier tag (al entrar aparece la lista completa; la central y el buscador filtran). Si no está en una de sus rondas en curso, la prueba queda **fuera de ronda** y pide el motivo. Desde el 09-12-2026 ningún botón lleva aquí: queda para otro uso. |
 | **Preparar** | Configuración que da Gestor CP (rango de placa, tolerancia, puntos, fases), ronda o fuera de ronda, **ficha** (observaciones y de 1 a 3 fotos, reducidas a 1600 px), patrones y modo práctica. Crea el **trabajo**. |
 | **Banco Presión** | Trabajos preparados (se marcan y se **cargan al 754**), los que están en el 754, la **lectura de resultados** del 754 y los terminados. |
 | **Trabajo** | Registrar el resultado: fase (as-found / as-left si el sensor es ajustable), resultado del 754 o captura manual, tabla de puntos con el cálculo en vivo, o disparo y reposición del presostato. |
-| **Mis pruebas** | Lo guardado en esta PC (los dos bancos), con filtros por banco y por estado. Desde R3b, la **revisión en TRAZA** (lo que decidió el ingeniero; «Rechazadas por el ingeniero» y «Repetir la prueba») y **Corregir…** para las de temperatura enviadas. |
 | **Prueba** | Revisión, observaciones, **Enviar a TRAZA**, reintentar, **Descartar** (con motivo) y **etiqueta**. |
 | **Equipos** | Agente del 754 (estado, identificar, respaldos), patrones de Gestor CP, **pozo 9143** (desde R3), impresora de etiquetas (con etiqueta libre) y conexión con TRAZA. |
 
@@ -118,7 +118,7 @@ Resultado del 09-12-2026:
 - La ficha del tag (TG-002735) muestra la última prueba, el sensor instalado y el vencimiento leídos de producción. La calibración del pozo, Equipos y Sensores cargan sin errores. El único error en consola es el 503 del 754, que está apagado a propósito.
 - **Queda para R6:** probar con el pozo real (COM6) y con la impresora, porque mientras corra la 5081 no se toca su puerto.
 
-## Corte (fase 5, R6 · preparado el 09-12-2026, todavía sin hacer)
+## Corte (fase 5, R6 · HECHO el 09-12-2026 18:13)
 El portal único (presión y temperatura) toma el puerto **5081**. El pozo pasa a su agente en **5092** (COM6, sin simulador). El agente del 754 sigue en 5091 con su tarea de siempre. La 5082 queda libre.
 
 Guiones en `Traza\produccion\`:
@@ -216,5 +216,5 @@ Los scripts están en `Traza\produccion\`: igual que TRAZA y la Estación de tem
 - **R3b hecha el 09-12-2026**: revisión del ingeniero en «Mis pruebas» y corregir una prueba de temperatura enviada (ver «Lo común a los dos bancos»).
 - **R4 hecha el 09-12-2026**: migración de los datos de la Estación anterior (ver «Migración…»), probada con destino de desarrollo.
 - **R5 hecha el 09-12-2026**: validación en paralelo, solo lectura contra TRAZA de producción (ver «Validación en paralelo»).
-- **R6 preparada el 09-12-2026** (sin hacer): `corte_estacion.ps1` con simulacro, verificación y vuelta atrás (ver «Corte»). Falta la aprobación para el commit, unir la rama y cortar.
+- **R6 hecha el 09-12-2026 18:13**: merge c3aa876 en `portal`; `corte_estacion.ps1 -Ejecutar` sin errores (bitácora `ProyectosTrazaEstaciondatosrterte_20261209_181313.log`). La 5081 es el portal único y el agente del pozo corre en 5092. Las 5 pruebas están migradas con su huella. TRAZA (5080) y el 754 (5091) no se tocaron. Pendiente: el COM6 no existía al cortar (el 9143 estaba desenchufado); falta conectar el pozo desde Equipos y hacer la primera prueba real.
 - Observación de R2: el simulador del pozo no suma la resistencia de cable del sensor, y el motor sí la resta. Con un sensor con `r_cable_ohm` > 0 la práctica sale «no cumple». Es igual en la Estación anterior (motor sin cambios).

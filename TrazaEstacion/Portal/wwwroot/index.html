@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TRAZA Estación</title>
 <script>/* Tema antes de pintar: lo guardado o lo del sistema (igual que el portal TRAZA). */ (() => { const t = localStorage.getItem("traza-tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro"); document.documentElement.dataset.tema = t; })();</script>
-<link rel="stylesheet" href="estilos.css?v=10">
+<link rel="stylesheet" href="estilos.css?v=11">
 <link rel="icon" href="img/estacion.svg" type="image/svg+xml">
 </head>
 <body>
@@ -33,8 +33,8 @@
 <main id="vista" class="contenido" aria-live="polite"><div class="vacio">Cargando…</div></main>
 <dialog class="modal" id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="app.js?v=10"></script>
-<script src="temperatura.js?v=4"></script>
+<script src="app.js?v=11"></script>
+<script src="temperatura.js?v=5"></script>
 <script src="catalogo.js?v=1"></script>
 <script src="pozo.js?v=1"></script>
 <script src="correccion.js?v=1"></script>

@@ -109,7 +109,7 @@ async function vTemperatura(v) {
   const avanzado = localStorage.getItem('traza-pozo-avanzado') === '1';
   v.innerHTML = `
     <div class="panel"><div class="cabecera"><h2>Banco Temperatura · Fluke 9143</h2>
-      <div class="fila"><a class="boton" href="#/temperatura/tags">Preparar otro tag…</a><a class="boton" href="#/temperatura/calibracion">Calibración del pozo</a><label style="color:inherit;font-size:13px"><input type="checkbox" id="tAvanzado" ${avanzado ? 'checked' : ''}> Modo avanzado</label></div></div>
+      <div class="fila"><button onclick="irRondaEnCurso('temperatura')" title="Abre su ronda en curso (Mis pruebas, pestaña Temperatura)">Preparar otro tag…</button><a class="boton" href="#/temperatura/calibracion">Calibración del pozo</a><label style="color:inherit;font-size:13px"><input type="checkbox" id="tAvanzado" ${avanzado ? 'checked' : ''}> Modo avanzado</label></div></div>
       <div class="sub">Flujo: <b>1</b> preparar el tag (ficha con fotos) → <b>2</b> conectar el pozo → <b>3</b> configurar e iniciar → <b>4</b> la prueba corre sola → <b>5</b> revisar y enviar en «Mis pruebas».
       La prueba la ejecuta el agente del pozo: puede cambiar de página o trabajar en el banco Presión mientras tanto.</div>
       ${recol.error ? `<div class="aviso mal">Bandeja del agente: ${esc(recol.error)}</div>` : ''}</div>
@@ -260,7 +260,7 @@ async function vTemperatura(v) {
   }
   async function pintarRondas() {
     const rs = [...mis.en_curso, ...mis.proximas];
-    $('#tRondas').innerHTML = `<h3 style="margin-top:0">Mis rondas de temperatura (Gestor CT)</h3>` + (rs.length ? `<div class="rejilla">${rs.map(r => `<div class="tarjeta" onclick="irA('#/temperatura/ronda/${r.id}')">
+    $('#tRondas').innerHTML = `<h3 style="margin-top:0">Mis rondas de temperatura (Gestor CT)</h3>` + (rs.length ? `<div class="rejilla">${rs.map(r => `<div class="tarjeta" onclick="irA(rutaRonda(${r.id}, 'temperatura'))">
         <div class="t-cab"><h3>${esc(r.nombre)}</h3>${chip(r.estado === 'en_curso' ? 'aviso' : 'info', r.estado === 'en_curso' ? 'En curso' : 'Programada')}</div>
         <div class="sub">${esc(r.central)} · ${fDia(r.inicio)} al ${fDia(r.fin)}${r.tipo === 'puntual' ? ' · puntual' : ''}</div>
         <div class="t-pie"><div class="barra-av"><span style="width:${r.tags_total ? Math.round(100 * r.tags_probados / r.tags_total) : 0}%"></span></div>
@@ -284,7 +284,8 @@ async function vTemperatura(v) {
 
 /* ================= Ronda de temperatura (Gestor CT) ================= */
 async function vTempRonda(v, id) {
-  const [rondas, reg] = await Promise.all([ct('rondas'), api('/api/registro')]);
+  const [rondas, reg] = await Promise.all([ct('rondas?cerradas=true'), api('/api/registro')]);
+  localStorage.setItem('traza-banco', 'temperatura');
   const r = rondas.find(x => String(x.id) === id); if (!r) throw new Error('No existe esa ronda de temperatura.');
   const [ts, ps] = await Promise.all([ct('tags?central=' + enc(r.central)), ct(`pruebas?central=${enc(r.central)}&simuladas=true&limite=2000`)]);
   // Estado de cada tag en la ronda: el mismo criterio que la Estación anterior (la prueba más reciente de la ronda, del servidor o de esta PC).
@@ -307,16 +308,19 @@ async function vTempRonda(v, id) {
     $('#tagsRondaT').innerHTML = l.length ? l.map(t => { const u = ult.get(t.tid)?.estado; return `<tr><td><a href="#/temperatura/tag/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
       <td>${t.sensor_id ? esc(t.sensor_modelo || 'Sensor ' + t.sensor_id) + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'} · clase ${esc(t.sensor_clase || '—')}</div>` : '<span class="sub">Sin sensor</span>'}</td>
       <td>${u ? chip(...EST[u]) : chip('info', 'Pendiente')}</td><td>${t.vence ? fDia(t.vence) : '—'}</td>
-      <td style="text-align:right">${t.sensor_id ? `<button class="${!u || u === 'rechazada' ? 'primario' : ''}" onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`; }).join('')
+      <td style="text-align:right">${t.sensor_id && r.estado !== 'cerrada' ? `<button class="${!u || u === 'rechazada' ? 'primario' : ''}" onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`; }).join('')
       : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
   };
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Ronda ${esc(r.nombre)} · temperatura</h2><div class="sub">${esc(r.central)} · ${fDia(r.inicio)} al ${fDia(r.fin)} · ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · técnicos: ${r.tecnicos?.length ? esc(r.tecnicos.join(', ')) : 'todos'}</div></div>
-      <div class="fila">${pestBanco('temperatura', '#/ronda/' + r.id, '#/temperatura/ronda/' + r.id)}<a class="boton" href="#/temperatura">← Banco Temperatura</a></div></div>
+      <div class="fila">${pestRonda('temperatura', r.id)}${chipRonda(r)}<a class="boton" href="#/pruebas">← Mis pruebas</a></div></div>
+      ${r.estado === 'cerrada' ? '<div class="aviso info">Ronda cerrada: queda para consulta.</div>' : ''}
       <div class="barra-av"><span style="width:${tags.length ? Math.round(100 * hechos / tags.length) : 0}%"></span></div>
       <div class="sub">${hechos} de ${tags.length} realizadas · ${aprob} aprobadas</div>
       <div class="fila" style="margin-top:12px"><div class="fila" id="pestUT">${['', ...ug].map(u => `<button class="chico ${u === '' ? 'primario' : ''}" data-u="${esc(u)}">${esc(u || 'Todas')}</button>`).join('')}</div>
         <input type="search" id="buscaRT" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:340px"></div></div>
-    <div class="panel tabla"><table><thead><tr><th>Tag</th><th>Sensor</th><th>En esta ronda</th><th>Vence</th><th></th></tr></thead><tbody id="tagsRondaT"></tbody></table></div>`;
+    <div class="panel tabla"><table><thead><tr><th>Tag</th><th>Sensor</th><th>En esta ronda</th><th>Vence</th><th></th></tr></thead><tbody id="tagsRondaT"></tbody></table></div>
+    <div id="pruebasRondaT"></div>`;
+  panelPruebas($('#pruebasRondaT'), reg.filter(e => e.banco === 'temperatura' && deRonda(e, r)), 'Mis pruebas de temperatura en esta ronda', reg);
   $('#buscaRT').oninput = e => { filtro = e.target.value; pintar(); };
   $('#buscaRT').onkeydown = e => { if (e.key === 'Escape') { e.target.value = ''; filtro = ''; pintar(); } };
   $('#pestUT').onclick = e => { const b = e.target.closest('button'); if (!b) return; unidad = b.dataset.u; $('#pestUT').querySelectorAll('button').forEach(x => x.classList.toggle('primario', x === b)); pintar(); };
@@ -330,17 +334,18 @@ async function vTempTags(v) {
     <div class="fila"><select id="tcCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central ?? c)}</option>`).join('')}</select>
     <input type="search" id="tcBuscar" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:360px"></div>
     <div class="sub" style="margin-top:6px">Si el tag no está en una de sus rondas en curso, la prueba queda «fuera de ronda» y pide el motivo.</div></div>
-    <div class="panel tabla"><table><thead><tr><th>Tag</th><th>Central</th><th>Sensor</th><th>Estado</th><th></th></tr></thead><tbody id="tcLista"><tr><td colspan="5" class="vacio">Elija la central o escriba para buscar.</td></tr></tbody></table></div>`;
+    <div class="panel tabla"><table><thead><tr><th>Tag</th><th>Central</th><th>Sensor</th><th>Estado</th><th></th></tr></thead><tbody id="tcLista"><tr><td colspan="5" class="vacio">Cargando…</td></tr></tbody></table></div>`;
   let h;
   const buscar = async () => {
     const c = $('#tcCentral').value, q = $('#tcBuscar').value.trim();
-    if (!c && q.length < 2) { $('#tcLista').innerHTML = '<tr><td colspan="5" class="vacio">Elija la central o escriba al menos 2 letras.</td></tr>'; return; }
+    // 09-12-2026: al entrar se muestran todos los tags; la central y la búsqueda solo filtran.
     const ts = await ct('tags?' + new URLSearchParams({ central: c, q }));
-    $('#tcLista').innerHTML = ts.length ? ts.slice(0, 300).map(t => `<tr><td><a href="#/temperatura/tag/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td><td>${esc(t.central || '')} ${esc(t.unidad_gen || '')}</td>
+    $('#tcLista').innerHTML = ts.length ? ts.map(t => `<tr><td><a href="#/temperatura/tag/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td><td>${esc(t.central || '')} ${esc(t.unidad_gen || '')}</td>
       <td>${t.sensor_id ? esc(t.sensor_modelo || '') + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'}</div>` : '<span class="sub">Sin sensor</span>'}</td><td>${esc(t.estado_cal || '')}</td>
       <td style="text-align:right">${t.sensor_id && t.estado_cal !== 'no_aplica' ? `<button onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
   };
   $('#tcCentral').onchange = buscar; $('#tcBuscar').oninput = () => { clearTimeout(h); h = setTimeout(buscar, 300); };
+  await buscar();
   $('#bLibre').onclick = async () => {
     const ss = await ct('sensores?libres=true').catch(() => []);
     dialogo('Prueba libre: sensor sin tag', `<div class="sub">Para probar un sensor que no está instalado en un tag (repuesto, sensor nuevo).</div>
@@ -570,6 +575,7 @@ function cargarInformeCt() {
 }
 
 /* ================= Registro en el router y arranque ================= */
-RUTAS.push([/^#\/temperatura$/, vTemperatura], [/^#\/temperatura\/ronda\/(\d+)$/, vTempRonda], [/^#\/temperatura\/tags$/, vTempTags], [/^#\/temperatura\/preparar\/([^?]+)$/, vTempPreparar]);
+RUTAS.push([/^#\/temperatura$/, vTemperatura], [/^#\/pruebas\/ronda\/(\d+)\/temperatura$/, vTempRonda],
+  [/^#\/temperatura\/ronda\/(\d+)$/, (v, id) => location.replace(rutaRonda(id, 'temperatura'))],[/^#\/temperatura\/tags$/, vTempTags], [/^#\/temperatura\/preparar\/([^?]+)$/, vTempPreparar]);
 ct('yo').then(y => { YO_CT = y; }).catch(() => { });
 conectarStream();
