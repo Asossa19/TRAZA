@@ -183,7 +183,7 @@ async function tags(v, _, p) {
       ${sel('estado', [['', 'Cualquier estado'], ...Object.entries(EST).map(([k, x]) => [k, x[1]])], p.estado)}
       <input name="q" placeholder="Buscar tag, descripción o serie" value="${esc(p.q || '')}">
     </form>
-    <table><thead><tr><th>Tag</th><th>Central</th><th>Descripción</th><th>Sensor</th><th>Rango de placa</th><th class="num">Tol.</th><th>Plantilla</th><th>Estado</th></tr></thead>
+    <table><thead><tr><th>Tag</th><th>Central</th><th>Descripción</th><th>Sensor</th><th>Rango técnico</th><th class="num">Tol.</th><th>Plantilla</th><th>Estado</th></tr></thead>
     <tbody>${lista.filter(t => p.clase || t.clase === 'transmisor' || t.es_presostato === 1).map(t => `<tr class="clic" onclick="irA('#/tag/${encodeURIComponent(t.tid)}')">
       <td><b>${esc(t.tag)}</b><div class="sub mono">${esc(t.tid)}</div></td><td>${esc(t.central)} ${t.unidad_gen ? `<span class="sub">${esc(t.unidad_gen)}</span>` : ''}</td>
       <td>${esc(t.descripcion)}</td><td>${t.sensor_id ? esc(sensorTxt(t.sensor_marca, t.sensor_modelo, t.sensor_serie)) : '—'}</td>
@@ -216,7 +216,7 @@ async function tag(v, [tid]) {
         ${esTr ? `<button id="bPlantilla">Puntos de prueba</button>` : ''}</div>` : ''}</div>
       <div class="tarjeta"><h3>Sensor instalado</h3>${inst ? `<dl class="kv">
         <dt>Sensor</dt><dd><a href="#/sensor/${inst.sensor_id}">${esc(sensorTxt(inst.marca, inst.modelo, inst.serie))}</a> <span class="sub">#${inst.sensor_id}</span></dd>
-        <dt>Tipo</dt><dd>${esc(inst.tipo)}</dd>${inst.tipo === 'transmisor' ? `<dt>Rango de placa</dt><dd>${rangoTxt(inst.rango_min, inst.rango_max)}</dd>` : ''}
+        <dt>Tipo</dt><dd>${esc(inst.tipo)}</dd>${inst.tipo === 'transmisor' ? `<dt>Rango técnico</dt><dd>${rangoTxt(inst.rango_min, inst.rango_max)}</dd>` : ''}<dt>Rango de operación</dt><dd>${rangoTxt(inst.operacion_min, inst.operacion_max)}</dd>
         <dt>Desde</dt><dd>${fFecha(inst.desde)} · ${esc(inst.por_nombre || inst.por || '')}</dd></dl>` : '<p class="vacio">Sin sensor.</p>'}
         ${YO.tecnico && t.aplica && (esTr || t.es_presostato === 1) ? `<div class="acciones"><button class="primario" id="bInstalar">${inst ? 'Cambiar sensor' : 'Instalar sensor'}</button>
           ${inst ? '<button id="bRetirar">Retirar</button>' : ''}</div>` : ''}</div>
@@ -364,11 +364,12 @@ async function sensor(v, [id]) {
     <div class="cabecera"><h2>Sensor #${s.id} · ${esc(s.tipo)}</h2>${YO.tecnico ? '<button id="bEditar">Editar</button>' : ''}</div>
     <div class="rejilla"><div class="tarjeta"><h3>Datos de placa y hoja técnica</h3><dl class="kv">
       <dt>Marca / modelo</dt><dd>${esc([s.marca, s.modelo].filter(Boolean).join(' ') || '—')}</dd><dt>Serie</dt><dd class="mono">${esc(s.serie || '—')}</dd>
-      ${s.tipo === 'transmisor' ? `<dt>Rango</dt><dd>${rangoTxt(s.rango_min, s.rango_max)}</dd><dt>Salida</dt><dd>${esc(s.salida)}</dd>
+      ${s.tipo === 'transmisor' ? `<dt>Rango técnico</dt><dd>${rangoTxt(s.rango_min, s.rango_max)}</dd><dt>Salida</dt><dd>${esc(s.salida)}</dd>
         <dt>Exactitud</dt><dd>${s.exactitud_pct != null ? s.exactitud_pct + ' %' : '—'}</dd><dt>Tolerancia de la prueba</dt><dd>${s.tolerancia_pct != null ? s.tolerancia_pct + ' %' : 'la exactitud'}</dd>`
       : `<dt>Disparo</dt><dd>${fNum(s.punto_disparo, 2)} bar ${s.sube === 0 ? 'bajando' : 'subiendo'} ± ${s.tolerancia_disparo ?? '—'}</dd>
         <dt>Contacto</dt><dd>${s.normal_cerrado == null ? '—' : s.normal_cerrado ? 'Normalmente cerrado' : 'Normalmente abierto'}</dd>
         <dt>Banda muerta</dt><dd>${s.banda_min ?? '—'} a ${s.banda_max ?? '—'} bar</dd>${s.rango_min != null ? `<dt>Rango ajustable</dt><dd>${rangoTxt(s.rango_min, s.rango_max)}</dd>` : ''}`}
+      <dt>Rango de operación</dt><dd>${rangoTxt(s.operacion_min, s.operacion_max)}</dd>
       <dt>Ajustable</dt><dd>${s.ajustable ? 'Sí (as-found y as-left)' : 'No (solo se verifica)'}</dd>
       <dt>Instalado en</dt><dd>${s.tid ? `<a href="#/tag/${encodeURIComponent(s.tid)}">${esc(s.tag)}</a> · ${esc(s.central)}` : 'Libre'}</dd>
       <dt>Notas</dt><dd>${esc(s.notas || '—')}</dd><dt>Registrado</dt><dd>${fFecha(s.creado)} · ${esc(s.creado_por)}</dd></dl></div></div>
@@ -386,8 +387,8 @@ function formSensor(s, despues) {
       <label>Marca<input name="marca" value="${esc(s.marca)}" maxlength="100"></label><label>Modelo<input name="modelo" value="${esc(s.modelo)}" maxlength="100"></label>
       <label>Serie<input name="serie" value="${esc(s.serie)}" maxlength="100"></label>
       <fieldset class="ancho" data-tipo="transmisor"><legend>Transmisor (de la placa y la hoja técnica)</legend>
-        <label class="obligatorio">Rango mínimo (bar)<input name="rango_min" inputmode="decimal" value="${s.rango_min ?? ''}"></label>
-        <label class="obligatorio">Rango máximo (bar)<input name="rango_max" inputmode="decimal" value="${s.rango_max ?? ''}"></label>
+        <label class="obligatorio">Rango técnico mínimo (bar)<input name="rango_min" inputmode="decimal" value="${s.rango_min ?? ''}"></label>
+        <label class="obligatorio">Rango técnico máximo (bar)<input name="rango_max" inputmode="decimal" value="${s.rango_max ?? ''}"></label>
         <label>Exactitud (% del alcance)<input name="exactitud_pct" inputmode="decimal" value="${s.exactitud_pct ?? ''}"></label>
         <label>Tolerancia de la prueba (%)<input name="tolerancia_pct" inputmode="decimal" value="${s.tolerancia_pct ?? ''}" placeholder="vacía = la exactitud"></label></fieldset>
       <fieldset class="ancho" data-tipo="presostato"><legend>Presostato</legend>
@@ -399,12 +400,16 @@ function formSensor(s, despues) {
         <label>Banda muerta máxima (bar)<input name="banda_max" inputmode="decimal" value="${s.banda_max ?? ''}"></label>
         <label>Rango ajustable mín. (bar)<input name="rango_min_p" inputmode="decimal" value="${s.tipo === 'presostato' ? s.rango_min ?? '' : ''}"></label>
         <label>Rango ajustable máx. (bar)<input name="rango_max_p" inputmode="decimal" value="${s.tipo === 'presostato' ? s.rango_max ?? '' : ''}"></label></fieldset>
+      <fieldset class="ancho"><legend>Rango de operación (donde trabaja en el sistema; solo se registra, la prueba usa el rango técnico)</legend>
+        <label>Operación mínima (bar)<input name="operacion_min" inputmode="decimal" value="${s.operacion_min ?? ''}"></label>
+        <label>Operación máxima (bar)<input name="operacion_max" inputmode="decimal" value="${s.operacion_max ?? ''}"></label></fieldset>
       <label class="check"><input type="checkbox" name="ajustable" ${b(s.ajustable) ? 'checked' : ''}> Ajustable (la prueba es as-found y, si se ajusta, as-left)</label>
       <label class="ancho">Notas<textarea name="notas" rows="2" maxlength="1000">${esc(s.notas)}</textarea></label></div>`, {
     alGuardar: async fd => {
       const o = fdObj(fd), tr = o.tipo === 'transmisor';
       const cuerpo = { tipo: o.tipo, marca: o.marca, modelo: o.modelo, serie: o.serie, ajustable: fd.get('ajustable') === 'on', notas: o.notas,
         rango_min: numO(tr ? o.rango_min : o.rango_min_p), rango_max: numO(tr ? o.rango_max : o.rango_max_p),
+        operacion_min: numO(o.operacion_min), operacion_max: numO(o.operacion_max),
         exactitud_pct: tr ? numO(o.exactitud_pct) : null, tolerancia_pct: tr ? numO(o.tolerancia_pct) : null,
         punto_disparo: tr ? null : numO(o.punto_disparo), sube: tr ? null : o.sube === 'true', normal_cerrado: tr || o.normal_cerrado === '' ? null : o.normal_cerrado === 'true',
         tolerancia_disparo: tr ? null : numO(o.tolerancia_disparo), banda_min: tr ? null : numO(o.banda_min), banda_max: tr ? null : numO(o.banda_max) };
