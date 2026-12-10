@@ -391,6 +391,8 @@ public sealed class Fluke754 : IDisposable
             if (Dpc.STA3restore(2, g, info.Atomo, out int nListas) == 0 && nListas > 0) ar.Estado = LeerEstado(nListas);
             r.Atomos.Add(ar);
         }
+        // 10-12-2026: un resultado 102 con átomo «Calibración» (1601) y sin datos de presostato es la calibración de un transmisor.
+        if (a4 == 102 && r.Atomos.All(a => a.PresostatoInfo == null) && r.Atomos.Any(a => a.Info.A9 == 1601)) r.Tipo = "transmisor";
         return r;
     }
 
@@ -495,7 +497,7 @@ public sealed class Fluke754 : IDisposable
     }
 
     /// <summary>Transmisor 4–20 mA: el 754 mide presión (módulo 750P) y corriente; estrategia de puntos que sube y baja.</summary>
-    static int ArmarTransmisor(TareaSpec t)
+    int ArmarTransmisor(TareaSpec t)
     {
         int g = IniciarTarea(t);
         float mn = t.RangoMin!.Value, mx = t.RangoMax!.Value;
@@ -514,11 +516,14 @@ public sealed class Fluke754 : IDisposable
             F("root", "tol", t.ToleranciaPct!.Value);
         });
         var pts = t.Puntos!;
-        Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out _, out _, out _, $"CST{pts.Length}", pts, pts.Length));
-        // Plantilla de calibración (MEM3instrCalTemplate). Con lazo, la de DPCTrack2 con «Fuente de alimentación de bucle 24 V»: 1,0,0,1,8,1
-        // (átomo 1405 = 01 00 08 00 01 01 00 00 00 00). Con 1,2,2,1,2,1 (tarea de DPCTrack2 sin lazo) el 754 APAGA el LOOP al abrir la tarea,
-        // aunque el átomo 1401 diga «Enabled 24V»: probado en el 7096011 el 10-12-2026 (G1-PRUEBA-PLANTILLA lo mantiene).
-        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : t.AlimentarLazo ? [1, 0, 0, 1, 8, 1] : [1, 2, 2, 1, 2, 1];
+        Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out int sTipo, out int sGrupo, out int sAtomo, $"CST{pts.Length}", pts, pts.Length));
+        // Plantilla de calibración (MEM3instrCalTemplate), 10-12-2026, según la traza de DPCTrack2 y pruebas en el 7096011:
+        //  - los 3 primeros enteros son la referencia a la estrategia de puntos que devuelve MEM3strategyDefn (tipo, grupo, átomo);
+        //    con 0,0 la tarea no tiene estrategia y el 754 usa sus 3 puntos por defecto (0-50-100 %). Antes iba fijo 1,2,2.
+        //  - el quinto es el lazo: 8 = el 754 alimenta el lazo (DPCTrack2 con «Fuente de alimentación de bucle 24 V»); con 2 el 754
+        //    APAGA el LOOP al abrir la tarea aunque el átomo 1401 diga «Enabled 24V» (G1-PRUEBA-PLANTILLA con 8 lo mantiene).
+        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [sTipo, sGrupo, sAtomo, 1, t.AlimentarLazo ? 8 : 2, 1];
+        log.LogInformation("Plantilla de calibración de {Tarea}: {P}", NombreTarea(t), string.Join(",", pc));
         Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
         Chk("MEM3endTask", Dpc.MEM3endTask());
         return g;
