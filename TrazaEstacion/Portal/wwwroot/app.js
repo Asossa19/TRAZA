@@ -781,6 +781,9 @@ async function vPrueba(v, id) {
       ${e.observaciones ? `<dt>Observaciones</dt><dd>${esc(e.observaciones)}</dd>` : ''}
     </dl></div>
     <div class="panel"><h3>Resultado</h3>${tabla || '<div class="vacio">Sin datos.</div>'}</div>
+    <div class="panel"><div class="cabecera"><h3 style="margin:0">Informe de la prueba</h3><button id="bImpP">🖨 Imprimir informe</button></div>
+      <div class="sub" style="margin:4px 0 8px">El mismo informe de TRAZA (Gestor CP), armado aquí con los datos de la prueba. Para guardarlo en PDF elija «Guardar como PDF» al imprimir.${e.estado === 'recibida' ? ' El oficial, con la revisión del ingeniero, es «📄 Informe (PDF)».' : ''}</div>
+      <div class="informe-ct" id="infP"><div class="vacio">Armando el informe…</div></div></div>
     <div class="panel">
       ${puedeEnviar ? `<label>Observaciones (opcional; viajan selladas con la prueba)</label><textarea id="obsEnvio" maxlength="2000"></textarea>` : ''}
       <div class="acciones">
@@ -805,6 +808,47 @@ async function vPrueba(v, id) {
       <label>Motivo</label><input type="text" name="motivo" maxlength="500" required>`,
     { ok: 'Descartar', alAceptar: async fd => { await api(`/api/registro/${id}/descartar`, { json: { motivo: fd.get('motivo') } }); navegar(); } }));
   $('#bEtiqueta')?.addEventListener('click', () => etiqueta(id));
+  // Informe (10-12-2026): GestorCPInforme (comun/informe_cp.js, el de TRAZA) con los datos sellados de la prueba.
+  let dInf = null, exInf = null;
+  try {
+    const [pq] = await Promise.all([api(`/api/registro/${e.id}/json`), cargarInformeCp()]);
+    dInf = datosInformeCp(e, pq);
+    const fotos = Object.fromEntries((pq.ficha?.fotos || []).filter(x => x.datos).map(x => [x.n, `data:${x.mime || 'image/jpeg'};base64,${x.datos}`]));
+    exInf = { logo: '/comun/logo-coopelesca-electricidad.png', foto: n => fotos[n] || '', emitido: new Date().toISOString() };
+    $('#infP').innerHTML = GestorCPInforme.prueba(dInf, exInf);
+  } catch (er) { $('#infP').innerHTML = `<div class="aviso mal">No se pudo armar el informe: ${esc(er.message)}</div>`; }
+  $('#bImpP').onclick = () => dInf ? GestorCPInforme.imprimir(dInf, exInf) : toast('El informe no está listo.', true);
+}
+function cargarInformeCp() {
+  if (window.GestorCPInforme) return Promise.resolve();
+  return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = '/comun/informe_cp.js?v=1'; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el informe (comun/informe_cp.js).')); document.head.appendChild(s); });
+}
+/* Lo que GestorCPInforme.prueba espera (lo mismo que GET /cp/api/pruebas/{id} de TRAZA), armado con el JSON sellado de la Estación.
+   Los cálculos son los mismos de Gestor CP: salida esperada, error en % del alcance y en bar, histéresis. */
+function datosInformeCp(e, pq) {
+  const cfg = pq.config || {}, cp = cfg.configuracion_cp || {}, s = cp.sensor || {};
+  const mn = s.rango_min ?? cfg.rango_min, mx = s.rango_max ?? cfg.rango_max, tol = cfg.tolerancia_pct ?? cp.tolerancia_pct;
+  let puntos = [], hist = null, presostato = null;
+  if (e.tipo === 'transmisor') {
+    const r = calcPuntos({ config: { ...cp, sensor: { ...s, rango_min: mn, rango_max: mx }, tolerancia_pct: tol } }, pq.puntos || []);
+    hist = r.hist;
+    puntos = r.filas.map(x => ({ n: x.n, sentido: x.sentido, nominal_pct: x.nominal_pct, presion: x.presion, salida: x.salida, salida_esperada: x.esp, error_pct: x.err,
+      error_unid: x.err == null ? null : x.err / 100 * (mx - mn), tolerancia_pct: tol, cumple: x.cumple }));
+  } else if (pq.presostato) {
+    const c = cfg.presostato || cp.presostato || {}, dis = pq.presostato.disparo, rep = pq.presostato.reposicion;
+    const banda = dis == null || rep == null ? null : Math.abs(dis - rep);
+    presostato = { ...c, disparo: dis, reposicion: rep, error_disparo: dis == null || c.punto_disparo == null ? null : dis - c.punto_disparo, banda_muerta: banda,
+      sube: c.sube === false ? 0 : 1, normal_cerrado: c.normal_cerrado ? 1 : 0,
+      cumple_disparo: dis == null || c.tolerancia == null ? null : Math.abs(dis - c.punto_disparo) <= c.tolerancia + 1e-9,
+      cumple_banda: banda == null || (c.banda_min == null && c.banda_max == null) ? null : (c.banda_min == null || banda >= c.banda_min - 1e-9) && (c.banda_max == null || banda <= c.banda_max + 1e-9) };
+  }
+  return {
+    prueba: { id: e.id, tipo: e.tipo, fase: e.fase, resultado: e.resultado, inicio: pq.inicio || e.inicio, fin: pq.fin || e.fin, tag_nombre: e.tag, tid: e.tid, central: e.central,
+      ronda_id: e.rondaId, ronda_nombre: e.ronda, fuera_ronda: e.fueraRonda, motivo_fuera_ronda: e.motivoFueraRonda, tecnico_nombre: e.tecnicoNombre, simulada: e.simulada,
+      estacion: pq.estacion, version_estacion: pq.version_estacion, hash: e.hash, n_puntos: e.nPuntos, histeresis_max_pct: hist, estado: e.simulada ? 'simulada' : 'borrador' },
+    sensor: { ...s, rango_min: mn, rango_max: mx }, config: { ...cfg, tolerancia_pct: tol, captura: cfg.captura === '754' ? 'automatica' : 'manual' },
+    equipo: pq.equipo, patrones: pq.equipo?.patrones || [], ficha: pq.ficha, notas: e.observaciones, fotos: (pq.ficha?.fotos || []).map(x => ({ n: x.n })), puntos, presostato,
+  };
 }
 async function etiqueta(id) {
   let est, def;

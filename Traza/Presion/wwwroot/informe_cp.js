@@ -52,6 +52,33 @@
     ${o.sinLeyenda ? '' : `<div class="ict-leyenda"><span><i class="icp-i-sube"></i>Subiendo</span><span><i class="icp-i-baja"></i>Bajando</span>${t ? `<span><i class="ict-l-tolb"></i>Tolerancia ±${f(t, 2)} % del alcance</span>` : ''}<span><i class="ict-l-no"></i>Punto fuera de tolerancia</span><span class="ict-tenue">Eje horizontal: punto nominal (% del rango)</span></div>`}`;
   }
 
+  /* ---------- Gráfica del transmisor (10-12-2026): corriente medida contra la presión aplicada, con la recta ideal 4-20 mA ---------- */
+  function graficaCurva(puntos, s, o = {}) {
+    const mn = num(s?.rango_min), mx = num(s?.rango_max);
+    const ps = (puntos || []).filter(p => num(p.presion) !== null && num(p.salida) !== null);
+    if (!ps.length || mn === null || mx === null || !(mx > mn)) return '';
+    const W = o.W || 900, H = o.H || 300, m = { l: 52, r: 14, t: 14, b: 36 };
+    const x0 = Math.min(mn, ...ps.map(p => +p.presion)), x1 = Math.max(mx, ...ps.map(p => +p.presion));
+    const y0 = Math.min(4, ...ps.map(p => +p.salida)) - 0.5, y1 = Math.max(20, ...ps.map(p => +p.salida)) + 0.5;
+    const X = v => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r), Y = v => m.t + (y1 - v) / (y1 - y0) * (H - m.t - m.b);
+    const serie = (sent, cls) => {
+      const q = ps.filter(p => (p.sentido || 'sube') === sent);
+      if (!q.length) return '';
+      const linea = q.length > 1 ? `<polyline class="icp-l-${cls}" points="${q.map(p => `${X(+p.presion).toFixed(1)},${Y(+p.salida).toFixed(1)}`).join(' ')}"/>` : '';
+      return linea + q.map(p => `<circle class="icp-pt ${cls}${p.cumple === 0 || p.cumple === false ? ' no' : ''}" cx="${X(+p.presion).toFixed(1)}" cy="${Y(+p.salida).toFixed(1)}" r="4.2"><title>${f(p.presion, 3)} bar → ${f(p.salida, 3)} mA</title></circle>`).join('');
+    };
+    const xt = ticks(x0, x1, 8), yt = ticks(y0, y1, 6);
+    return `<svg class="ict-svg icp-curva" viewBox="0 0 ${W} ${H}" role="img" aria-label="Corriente medida contra la presión aplicada">
+      <g class="ict-ejes">${yt.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+        ${xt.map(v => `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${H - m.b}"/><text x="${X(v)}" y="${H - m.b + 16}" text-anchor="middle">${v}</text>`).join('')}</g>
+      <line class="icp-ideal" x1="${X(mn)}" y1="${Y(4)}" x2="${X(mx)}" y2="${Y(20)}"/>
+      <text class="ict-eje-tit" transform="translate(12 ${(H - m.b) / 2}) rotate(-90)" text-anchor="middle">Corriente (mA)</text>
+      <text class="ict-eje-tit" x="${(W + m.l) / 2}" y="${H - 4}" text-anchor="middle">Presión aplicada (${esc(s.unidad || 'bar')})</text>
+      ${serie('sube', 'sube')}${serie('baja', 'baja')}
+    </svg>
+    <div class="ict-leyenda"><span><i class="icp-i-ideal"></i>Salida ideal: 4 mA en ${f(mn, 2)} y 20 mA en ${f(mx, 2)} ${esc(s.unidad || 'bar')}</span><span><i class="icp-i-sube"></i>Subiendo</span><span><i class="icp-i-baja"></i>Bajando</span><span><i class="ict-l-no"></i>Punto fuera de tolerancia</span></div>`;
+  }
+
   /* ---------- Gráfica del presostato: escala de presión con el punto de disparo ± tolerancia, el disparo y la reposición ---------- */
   function graficaPresostato(ps, o = {}) {
     if (!ps || num(ps.punto_disparo) === null) return '';
@@ -80,7 +107,8 @@
     return { n: ps.length, fuera: ps.filter(p => p.cumple === 0 || p.cumple === false).length, max: +peor.error_pct, maxBar: num(peor.error_unid),
       hist: num(d.prueba.histeresis_max_pct), tol: num(ps[0].tolerancia_pct) };
   }
-  const ESTADO = { recibida: 'Pendiente de revisión por el ingeniero.', simulada: 'Prueba simulada: sin validez metrológica.' };
+  const ESTADO = { recibida: 'Pendiente de revisión por el ingeniero.', simulada: 'Prueba simulada: sin validez metrológica.',
+    borrador: 'Informe preliminar de la Estación: la prueba todavía no se revisa en TRAZA.' };
   const revisionTxt = p => p.estado === 'aprobada' || p.estado === 'rechazada'
     ? `<b>${p.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'}</b> por ${esc(p.revisor_nombre || p.revisor || '—')} el ${fecha(p.revisada)}.${p.observaciones ? `<div class="ict-obs">${esc(p.observaciones)}</div>` : ''}`
     : ESTADO[p.estado] || esc(p.estado);
@@ -146,7 +174,8 @@
       ${d.ficha ? `<section class="ict-ficha"><h3>Ficha del sensor (antes de la prueba)</h3><div class="ict-ficha-grid">
         <div class="ict-obs">${esc(d.ficha.observaciones || 'Sin observaciones.')}</div>
         ${fotos.length ? `<div class="ict-fotos">${fotos.map(o => `<img src="${o.u}" alt="Foto ${o.x.n} del sensor">`).join('')}</div>` : '<div class="ict-tenue">Sin fotos.</div>'}</div></section>` : ''}
-      ${p.tipo === 'transmisor' ? `<section class="ict-graf"><h3>Error en cada punto</h3>${graficaError(d.puntos, r?.tol)}</section>
+      ${p.tipo === 'transmisor' ? `${graficaCurva(d.puntos, s) ? `<section class="ict-graf"><h3>Respuesta del transmisor</h3>${graficaCurva(d.puntos, s)}</section>` : ''}
+      <section class="ict-graf"><h3>Error en cada punto</h3>${graficaError(d.puntos, r?.tol)}</section>
       <section><h3>Resultados por punto</h3><table class="ict-tabla"><thead><tr><th>#</th><th>Sentido</th><th>Nominal</th><th>Presión (bar)</th><th>Esperada (mA)</th><th>Medida (mA)</th>
         <th>Error (% alc.)</th><th>Error (bar)</th><th>Tol. (%)</th><th>Resultado</th></tr></thead><tbody>
         ${(d.puntos || []).map(x => { const c = x.cumple === 1 || x.cumple === true ? ['Cumple', 'ok'] : x.cumple === 0 || x.cumple === false ? ['No cumple', 'err'] : ['—', ''];
@@ -270,6 +299,7 @@
   .icp-l-sube{fill:none;stroke:#2563eb;stroke-width:1.8}.icp-l-baja{fill:none;stroke:#2563eb;stroke-width:1.4;stroke-dasharray:5 4}
   .icp-pt{stroke:#2563eb;stroke-width:2}.icp-pt.sube{fill:#2563eb}.icp-pt.baja{fill:#fff}.icp-pt.no{stroke:#c0322f}.icp-pt.sube.no{fill:#c0322f}
   i.icp-i-sube{background:#2563eb;width:9px;height:9px;border-radius:50%}i.icp-i-baja{border:2px solid #2563eb;width:9px;height:9px;border-radius:50%;background:#fff}
+  .icp-ideal{stroke:#16834a;stroke-width:1.6;stroke-dasharray:6 4}.icp-i-ideal{border-top:2px dashed #16834a;width:16px;height:0}.icp-curva{max-height:300px}
   .icp-eje{stroke:#888;stroke-width:1.2}.icp-tick{font-size:11px!important}
   .icp-m{stroke-width:2.4}.icp-m.sp{stroke:#16834a;stroke-dasharray:4 3}.icp-m.disp{stroke:#2563eb}.icp-m.rep{stroke:#db2777}
   .icp-m-txt{font-size:11.5px!important;font-weight:600}.icp-m-txt.sp{fill:#16834a!important}.icp-m-txt.disp{fill:#2563eb!important}.icp-m-txt.rep{fill:#db2777!important}
@@ -288,5 +318,16 @@
     const st = document.createElement('style'); st.id = 'gestorcp-informe-css'; st.textContent = CSS; document.head.appendChild(st); puestos = true;
   }
 
-  window.GestorCPInforme = { prueba, ronda, graficaError, graficaPresostato, estilos, version: '1.0' };
+  /* Imprimir (o guardar en PDF desde el navegador) el informe de una prueba en una ventana aparte, como el de temperatura. */
+  function imprimir(d, ex = {}) {
+    const w = window.open('', '_blank');
+    if (!w) { alert('El navegador bloqueó la ventana del informe. Permita las ventanas emergentes para este sitio.'); return; }
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><base href="${location.origin}/"><title>Informe ${esc(d.prueba?.tag_nombre || 'prueba')}</title>
+      <style>${CSS}body{margin:0;background:#fff}@page{size:A4;margin:12mm}</style></head><body>${prueba(d, ex)}</body></html>`);
+    w.document.close(); w.focus();
+    const ir = () => setTimeout(() => w.print(), 200);
+    Promise.all([...w.document.images].map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))).then(ir);
+  }
+
+  window.GestorCPInforme = { prueba, ronda, graficaError, graficaCurva, graficaPresostato, estilos, imprimir, version: '1.1' };
 })();
