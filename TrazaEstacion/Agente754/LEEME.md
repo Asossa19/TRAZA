@@ -57,3 +57,6 @@ Los resultados de transmisor (`MEM3instrCalResult*`) se interpretan después de 
 powershell -File TrazaEstacion\Agente754\iniciar.ps1
 ```
 Pendiente: crear la tarea programada `\TRAZA\TRAZA · Agente 754`, como la Estación.
+
+## Quitar tareas (10-12-2026)
+`POST /api/quitar` con `{ "nombres": [...], "serie": "7096011", "simular": false, "aceptarBorrarResultados": false }`. La serie es obligatoria: si hay otro 754 conectado no se toca. Hace lo mismo que «Reemplazar» (respaldo `antes-de-quitar`, volcado, `FiltrarVolcado`, `MEM3restore`) y baja la memoria completa; con `simular` (por defecto) solo prueba el filtro en la PC.

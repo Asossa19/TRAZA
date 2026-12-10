@@ -136,3 +136,13 @@ public sealed class ResultadoBajada
 public sealed class OcupadoException(string? operacion) : Exception($"El agente del 754 está ocupado ({operacion ?? "otra operación"}). Espere a que termine.");
 public sealed class ConflictoException(string mensaje) : Exception(mensaje);
 public sealed record DiagVolcado(string Carpeta, int[]? Quitar);
+
+/// <summary>Quitar tareas del 754 por su nombre (10-12-2026). La serie es obligatoria para no tocar otro 754.</summary>
+public sealed class SolicitudQuitar
+{
+    public List<string>? Nombres { get; set; }
+    public string Serie { get; set; } = "";
+    /// <summary>true = solo prueba en la PC (volcado, filtro y restore); no escribe en el 754.</summary>
+    public bool Simular { get; set; } = true;
+    public bool AceptarBorrarResultados { get; set; }
+}
