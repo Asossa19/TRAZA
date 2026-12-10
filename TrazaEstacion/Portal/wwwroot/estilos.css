@@ -231,3 +231,11 @@ tr.actual-t td { background: var(--panel-2); font-weight: 600; }
 .etiqueta-vista { border: 1px dashed var(--linea); border-radius: 6px; padding: 10px; font-family: Consolas, monospace; white-space: pre-wrap; }
 /* R3b: prueba rechazada por el ingeniero que hay que repetir. */
 tr.fila-rechazada td { background: color-mix(in srgb, var(--critica) 9%, transparent); }
+/* 09-12-2026: Mis pruebas por ronda y KPIs de la ronda (Inicio y Mis pruebas). */
+.rejilla.ancha { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+.kpis-ronda { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 6px; margin: 8px 0 6px; }
+.kpis-ronda > div { background: var(--panel-2); border: 1px solid var(--linea); border-radius: var(--radio); padding: 6px 8px; display: flex; flex-direction: column; align-items: flex-start; }
+.kpis-ronda b { font-size: 18px; line-height: 1.1; }
+.kpis-ronda span { font-size: 11px; color: var(--tinta-3); }
+.cab-tabla { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 18px 6px; }
+.cab-tabla h2 { margin: 0; }
