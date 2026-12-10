@@ -343,7 +343,8 @@ async function vPreparar(v, tid) {
     <dl class="datos">
       <dt>Tipo</dt><dd>${esc(TIPO[cfg.tipo] || cfg.tipo)}</dd>
       <dt>Sensor instalado</dt><dd>${cfg.sensor ? esc([s.marca, s.modelo].filter(Boolean).join(' ') || 'Sensor n.º ' + s.id) + (s.serie ? ' · S/N ' + esc(s.serie) : ' · sin serie') : '—'}</dd>
-      ${cfg.tipo === 'transmisor' ? `<dt>Rango de placa</dt><dd>${rangoTxt(s.rango_min, s.rango_max)} → 4-20 mA</dd>
+      ${cfg.tipo === 'transmisor' ? `<dt>Rango técnico</dt><dd>${rangoTxt(s.rango_min, s.rango_max)} → 4-20 mA <span class="sub">(la prueba se basa en este)</span></dd>
+        <dt>Rango de operación</dt><dd>${s.operacion_min != null && s.operacion_max != null ? rangoTxt(s.operacion_min, s.operacion_max) : `— <span class="sub">(regístrelo con «Editar datos del sensor»)</span>`}</dd>
         <dt>Tolerancia</dt><dd>${cfg.tolerancia_pct != null ? '± ' + cfg.tolerancia_pct + ' % del alcance' : '—'}</dd>
         <dt>Puntos</dt><dd>${cfg.plantilla ? esc(cfg.plantilla.nombre) + ': ' + cfg.plantilla.puntos.map(x => +(x * 100).toFixed(1) + ' %').join(' → ')
           + (s.rango_min != null && s.rango_max != null ? `<div class="sub">${cfg.plantilla.puntos.map(x => +(s.rango_min + x * (s.rango_max - s.rango_min)).toFixed(3)).join(' → ')} bar</div>` : '') : '—'}</dd>`

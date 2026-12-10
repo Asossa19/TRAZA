@@ -245,7 +245,19 @@ public static class BaseCP
             }) Exec(c, t, sql);
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 6) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (6, ...) }
+        if (actual < 6)
+        {
+            // Rango de operación del sensor (10-12-2026): donde trabaja en el sistema, en bar. Solo se registra: la prueba sigue usando
+            // el rango técnico (de placa), rango_min/rango_max.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE dbo.sensores ADD operacion_min float NULL, operacion_max float NULL",
+                "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (6, N'Rango de operación del sensor')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 7) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (7, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }

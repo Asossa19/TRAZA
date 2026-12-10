@@ -201,7 +201,7 @@ public static class ModuloPresion
         {
             var t = db.TagsEstado(null, tid).FirstOrDefault();
             if (t == null) return Err("No existe ese tag en el Gestor CP.", 404);
-            var inst = db.Q(@"SELECT i.*, s.tipo, s.marca, s.modelo, s.serie, s.rango_min, s.rango_max, u.nombre AS por_nombre FROM instalaciones i
+            var inst = db.Q(@"SELECT i.*, s.tipo, s.marca, s.modelo, s.serie, s.rango_min, s.rango_max, s.operacion_min, s.operacion_max, u.nombre AS por_nombre FROM instalaciones i
                 JOIN sensores s ON s.id=i.sensor_id LEFT JOIN usuarios u ON u.cuenta=i.por WHERE i.tid=@t ORDER BY i.desde DESC, i.id DESC", new { t = tid });
             var pruebas = db.Q(Db.SqlPruebas + " WHERE p.tid=@t ORDER BY p.inicio DESC", new { t = tid });
             return Results.Json(new { tag = t, instalaciones = inst, pruebas });
@@ -279,9 +279,9 @@ public static class ModuloPresion
             try
             {
                 var id = db.Insertar(@"INSERT INTO sensores (tipo, marca, modelo, serie, unidad, rango_min, rango_max, salida, exactitud_pct, tolerancia_pct, ajustable, hart,
-                    punto_disparo, sube, normal_cerrado, tolerancia_disparo, banda_min, banda_max, notas, creado, creado_por, modificado, modificado_por)
+                    punto_disparo, sube, normal_cerrado, tolerancia_disparo, banda_min, banda_max, operacion_min, operacion_max, notas, creado, creado_por, modificado, modificado_por)
                     VALUES (@Tipo,@Marca,@Modelo,@Serie,'bar',@RangoMin,@RangoMax,@Salida,@ExactitudPct,@ToleranciaPct,@Aj,@Ha,
-                    @PuntoDisparo,@Su,@Nc,@ToleranciaDisparo,@BandaMin,@BandaMax,@Notas,@t,@u,@t,@u)", d.Param(Db.Ahora(), u.Cuenta));
+                    @PuntoDisparo,@Su,@Nc,@ToleranciaDisparo,@BandaMin,@BandaMax,@OperacionMin,@OperacionMax,@Notas,@t,@u,@t,@u)", d.Param(Db.Ahora(), u.Cuenta));
                 db.Bitacora(u.Cuenta, "sensor.crear", id.ToString(), $"{d.Tipo} {d.Marca} {d.Modelo} {d.Serie}".Trim());
                 return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
             }
@@ -300,7 +300,7 @@ public static class ModuloPresion
                 var p = d.Param(Db.Ahora(), u.Cuenta); p.Add("id", id);
                 db.X(@"UPDATE sensores SET tipo=@Tipo, marca=@Marca, modelo=@Modelo, serie=@Serie, rango_min=@RangoMin, rango_max=@RangoMax, salida=@Salida,
                     exactitud_pct=@ExactitudPct, tolerancia_pct=@ToleranciaPct, ajustable=@Aj, hart=@Ha, punto_disparo=@PuntoDisparo, sube=@Su, normal_cerrado=@Nc,
-                    tolerancia_disparo=@ToleranciaDisparo, banda_min=@BandaMin, banda_max=@BandaMax, notas=@Notas, modificado=@t, modificado_por=@u WHERE id=@id", p);
+                    tolerancia_disparo=@ToleranciaDisparo, banda_min=@BandaMin, banda_max=@BandaMax, operacion_min=@OperacionMin, operacion_max=@OperacionMax, notas=@Notas, modificado=@t, modificado_por=@u WHERE id=@id", p);
             }
             catch (SqlException x) when (x.Number is 2601 or 2627) { return Err("Ya existe otro sensor con esa marca y número de serie.", 409); }
             db.Bitacora(u.Cuenta, "sensor.editar", id.ToString(), Cambios(antes, db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First()));
@@ -642,10 +642,14 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public double? ExactitudPct { get; set; } public double? ToleranciaPct { get; set; } public bool Ajustable { get; set; } public bool Hart { get; set; }
         public double? PuntoDisparo { get; set; } public bool? Sube { get; set; } public bool? NormalCerrado { get; set; }
         public double? ToleranciaDisparo { get; set; } public double? BandaMin { get; set; } public double? BandaMax { get; set; } public string? Notas { get; set; }
+        // Rango de operación (10-12-2026): donde trabaja el sensor en el sistema. Solo se registra; la prueba usa el rango técnico (de placa).
+        public double? OperacionMin { get; set; } public double? OperacionMax { get; set; }
         public string? Validar()
         {
             Tipo = T(Tipo, 20)?.ToLowerInvariant(); Marca = SinRelleno(T(Marca, 100)); Modelo = SinRelleno(T(Modelo, 100)); Serie = SinRelleno(T(Serie, 100)); Notas = T(Notas, 1000);
-            if (!Fin(RangoMin, RangoMax, ExactitudPct, ToleranciaPct, PuntoDisparo, ToleranciaDisparo, BandaMin, BandaMax)) return "Hay un valor numérico no válido (NaN o infinito).";
+            if (!Fin(RangoMin, RangoMax, ExactitudPct, ToleranciaPct, PuntoDisparo, ToleranciaDisparo, BandaMin, BandaMax, OperacionMin, OperacionMax)) return "Hay un valor numérico no válido (NaN o infinito).";
+            if (OperacionMin != null && OperacionMax != null && OperacionMax <= OperacionMin) return "El rango de operación está invertido (el máximo debe ser mayor que el mínimo).";
+            if (OperacionMin is < -1.1 || OperacionMax is > 1000) return "Rango de operación fuera de lo admitido (−1 a 1000 bar).";
             if (Tipo is not ("transmisor" or "presostato")) return "Tipo de sensor no válido (transmisor o presostato).";
             if (RangoMin != null && RangoMax != null && RangoMax <= RangoMin) return "El rango está invertido (el máximo debe ser mayor que el mínimo).";
             if (RangoMin is < -1.1 || RangoMax is > 1000) return "Rango fuera de lo admitido (−1 a 1000 bar).";
@@ -851,7 +855,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 ["descripcion"] = t["descripcion"], ["tipo"] = s?["tipo"] ?? ((string?)t["clase"] == "transmisor" ? "transmisor" : "presostato"),
                 ["sensor"] = s == null ? null : new Dictionary<string, object?>
                 {
-                    ["id"] = s["id"], ["marca"] = s["marca"], ["modelo"] = s["modelo"], ["serie"] = s["serie"], ["unidad"] = s["unidad"], ["rango_min"] = s["rango_min"], ["rango_max"] = s["rango_max"],
+                    ["id"] = s["id"], ["marca"] = s["marca"], ["modelo"] = s["modelo"], ["serie"] = s["serie"], ["unidad"] = s["unidad"], ["rango_min"] = s["rango_min"], ["rango_max"] = s["rango_max"], ["operacion_min"] = s["operacion_min"], ["operacion_max"] = s["operacion_max"],
                     ["salida"] = s["salida"], ["exactitud_pct"] = s["exactitud_pct"], ["tolerancia_pct"] = s["tolerancia_pct"], ["ajustable"] = (long)s["ajustable"]! == 1,
                 },
                 ["tolerancia_pct"] = tol, ["fases"] = s != null && (long)s["ajustable"]! == 1 ? new[] { "as_found", "as_left" } : new[] { "verificacion" },

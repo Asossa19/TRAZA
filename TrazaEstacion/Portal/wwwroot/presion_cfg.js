@@ -16,19 +16,22 @@ function formSensorCp(s, tipo, despues) {
     <div class="campos-sensor">
       <fieldset><legend>Identificación</legend>${campo('marca', 'Marca')}${campo('modelo', 'Modelo')}${campo('serie', 'Serie')}</fieldset>
       ${tr ? `<fieldset><legend>Transmisor (de la placa y la hoja técnica)</legend>
-        ${campo('rango_min', 'Rango mínimo (bar)', true, n)}${campo('rango_max', 'Rango máximo (bar)', true, n)}
+        ${campo('rango_min', 'Rango técnico mínimo (bar)', true, n)}${campo('rango_max', 'Rango técnico máximo (bar)', true, n)}
         ${campo('exactitud_pct', 'Exactitud (% del alcance)', false, n)}${campo('tolerancia_pct', 'Tolerancia de la prueba (%)', false, n + ' placeholder="vacía = la exactitud"')}</fieldset>`
       : `<fieldset><legend>Presostato</legend>
         ${campo('punto_disparo', 'Punto de disparo (bar)', true, n)}
         <label>Dispara${selCp('sube', [['true', 'subiendo'], ['false', 'bajando']], s?.sube === 0 ? 'false' : 'true')}</label>
         <label>Contacto${selCp('normal_cerrado', [['', '—'], ['true', 'Normalmente cerrado'], ['false', 'Normalmente abierto']], s?.normal_cerrado == null ? '' : String(s.normal_cerrado === 1))}</label>
         ${campo('tolerancia_disparo', 'Tolerancia del disparo (± bar)', false, n)}${campo('banda_min', 'Banda muerta mínima (bar)', false, n)}${campo('banda_max', 'Banda muerta máxima (bar)', false, n)}</fieldset>`}
+      <fieldset><legend>Rango de operación (donde trabaja en el sistema; solo se registra, la prueba usa el rango técnico)</legend>
+        ${campo('operacion_min', 'Operación mínima (bar)', false, n)}${campo('operacion_max', 'Operación máxima (bar)', false, n)}</fieldset>
       <label class="ancho" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="ajustable" ${s?.ajustable === 1 ? 'checked' : ''}> Ajustable (la prueba es as-found y, si se ajusta, as-left)</label>
       <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(v('notas'))}</textarea></label></div>`, {
     ok: s ? 'Guardar cambios' : 'Registrar', ancho: '760px',
     alAceptar: async (fd) => {
       const t = k => String(fd.get(k) ?? '').trim(), x = k => { const r = num(t(k)); if (Number.isNaN(r)) throw new Error('Hay un número mal escrito.'); return r; };
       const cuerpo = { ...(s || {}), tipo: s?.tipo || tipo, marca: t('marca'), modelo: t('modelo'), serie: t('serie'), ajustable: fd.get('ajustable') === 'on', notas: t('notas'), hart: s?.hart === 1 };
+      Object.assign(cuerpo, { operacion_min: x('operacion_min'), operacion_max: x('operacion_max') });
       if (tr) Object.assign(cuerpo, { rango_min: x('rango_min'), rango_max: x('rango_max'), exactitud_pct: x('exactitud_pct'), tolerancia_pct: x('tolerancia_pct') });
       else Object.assign(cuerpo, { punto_disparo: x('punto_disparo'), sube: t('sube') === 'true', normal_cerrado: t('normal_cerrado') === '' ? null : t('normal_cerrado') === 'true',
         tolerancia_disparo: x('tolerancia_disparo'), banda_min: x('banda_min'), banda_max: x('banda_max') });
