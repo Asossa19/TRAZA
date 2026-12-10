@@ -145,7 +145,13 @@ public sealed class Fluke754 : IDisposable
                 if (g - n0 < tareas.Count) gt.Nombre = NombreTarea(tareas[g - n0]);
                 r.TareasArmadas.Add(gt);
             }
-            if (s.Simular) { log.LogInformation("Armadas {N} tareas (simulación, no se escribió en el 754)", tareas.Count); return r; }
+            if (s.Simular)
+            {
+                // Diagnóstico (10-12-2026): se vuelca lo armado en respaldo\\armado para comparar los átomos con los de DPCTrack2.
+                var arm = Path.Combine(r.Respaldo!, "armado"); Directory.CreateDirectory(arm);
+                int rd = Dpc.MEM3dump(arm); if (rd != 0) log.LogWarning("MEM3dump de lo armado devolvió {R}", rd);
+                log.LogInformation("Armadas {N} tareas (simulación, no se escribió en el 754); volcado en {Dir}", tareas.Count, arm); return r;
+            }
 
             log.LogWarning("Bajando {N} tareas al 754 {Serie}; se borran {R} resultados (respaldo {Dir})", tareas.Count, id.Serie, antes.Resultados.Count, r.Respaldo);
             r.ResultadosBorrados = antes.Resultados.Count;
