@@ -237,7 +237,7 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         return new
         {
             tipo = "transmisor", tag = t.Clave754, serie, rangoMin = D(sen, "rango_min"), rangoMax = D(sen, "rango_max"),
-            toleranciaPct = D(c, "tolerancia_pct"), puntos, alimentarLazo = true,
+            toleranciaPct = D(c, "tolerancia_pct"), puntos, alimentarLazo = P(sen, "lazo_754").ValueKind != JsonValueKind.False, // 10-12-2026: según el sensor (Gestor CP); sin dato, 24 V del 754
         };
     }
 
