@@ -321,7 +321,7 @@ async function presostatos(v, _, p) {
   const filtro = { sin_revisar: t => t.es_presostato == null, si: t => t.es_presostato === 1, no: t => t.es_presostato === 0, todos: () => true }[rev] || (() => true);
   const filas = lista.filter(filtro);
   v.innerHTML = `<div class="cabecera"><h2>Presostatos</h2><span class="sub">${filas.length} de ${lista.length} candidatos</span></div>
-    <div class="aviso">Candidatos: tags sin unidad con «PRES» en el nombre o la descripción. Un administrador confirma cuáles son presostatos reales; solo esos se verifican.</div>
+    <div class="aviso">Candidatos: tags sin unidad con «PRES» en el nombre o la descripción. Un administrador los confirma aquí, o el técnico desde la Estación («Tags», columna «Tipo»); solo los presostatos confirmados se verifican.</div>
     <form class="filtros" id="fPres" onsubmit="event.preventDefault()">
       ${sel('central', [['', 'Todas las centrales'], ...centrales.map(c => [c.central, c.central])], p.central)}
       ${sel('revision', [['sin_revisar', 'Sin revisar'], ['si', 'Son presostato'], ['no', 'No son presostato'], ['todos', 'Todos']], rev)}
