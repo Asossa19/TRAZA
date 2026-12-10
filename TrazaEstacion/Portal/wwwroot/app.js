@@ -524,7 +524,12 @@ async function vTrabajo(v, id) {
   // Puntos de la plantilla en el orden de la prueba (el sentido sale del orden, igual que en Gestor CP).
   const fr = c.plantilla?.puntos || [0, .25, .5, .75, 1, .75, .5, .25, 0];
   let prev = null, sent = 'sube';
-  const base = fr.map((x, i) => { if (prev != null) sent = x > prev + 1e-9 ? 'sube' : x < prev - 1e-9 ? 'baja' : sent; prev = x; return { n: i + 1, sentido: sent, nominal_pct: x * 100, nominal: s.rango_min + x * (s.rango_max - s.rango_min) }; });
+  const base0 = fr.map((x, i) => { if (prev != null) sent = x > prev + 1e-9 ? 'sube' : x < prev - 1e-9 ? 'baja' : sent; prev = x; return { n: i + 1, sentido: sent, nominal_pct: x * 100, nominal: s.rango_min + x * (s.rango_max - s.rango_min) }; });
+  // Filas de la tabla: las de la plantilla, o las que guardó el 754 si su resultado trae otros puntos (10-12-2026).
+  let base = base0;
+  const filaHtml = (b, i) => `<tr data-i="${i}"><td>${b.n}</td><td>${b.sentido === 'sube' ? '↑ sube' : '↓ baja'}</td><td class="num">${+b.nominal_pct.toFixed(1)}</td><td class="num">${fNum(b.nominal, 4)}</td>
+            <td class="num"><input type="text" inputmode="decimal" name="p${i}"></td><td class="num"><input type="text" inputmode="decimal" name="s${i}"></td>
+            <td class="num" data-c="esp">—</td><td class="num" data-c="err">—</td><td data-c="ok"></td></tr>`;
 
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(t.tag)} ${chipTrab(t)}</h2>
       <div class="sub">${esc(t.tid)} · ${esc(t.central || '')} ${esc(t.unidadGen || '')} · ${esc(t.descripcion || '')}</div></div><a class="boton" href="#/banco">← Banco</a></div>
@@ -557,9 +562,7 @@ async function vTrabajo(v, id) {
         <div class="aviso info" id="avisoCaptura">Escriba, para cada punto, la presión que midió el módulo del 754 y la corriente que leyó (mA), tal como las muestra el 754 en el resultado.</div>
         <table class="puntos"><thead><tr><th>N.º</th><th>Sentido</th><th class="num">% rango</th><th class="num">Nominal (bar)</th><th class="num">Presión aplicada (bar)</th><th class="num">Corriente medida (mA)</th>
           <th class="num">Esperada (mA)</th><th class="num">Error (% alcance)</th><th></th></tr></thead>
-          <tbody>${base.map((b, i) => `<tr data-i="${i}"><td>${b.n}</td><td>${b.sentido === 'sube' ? '↑ sube' : '↓ baja'}</td><td class="num">${+b.nominal_pct.toFixed(1)}</td><td class="num">${fNum(b.nominal, 4)}</td>
-            <td class="num"><input type="text" inputmode="decimal" name="p${i}"></td><td class="num"><input type="text" inputmode="decimal" name="s${i}"></td>
-            <td class="num" data-c="esp">—</td><td class="num" data-c="err">—</td><td data-c="ok"></td></tr>`).join('')}</tbody></table>
+          <tbody>${base.map(filaHtml).join('')}</tbody></table>
         <div class="fila" style="margin-top:8px"><button type="button" id="bNominal">Copiar la presión nominal</button>${t.simulada ? '<button type="button" id="bSimular">Llenar con valores simulados</button>' : ''}
           <span id="resumenCalc" class="sub"></span></div>`
       : `<div class="campos" style="margin-top:10px">
@@ -606,12 +609,33 @@ async function vTrabajo(v, id) {
       $('#resumenCalc').innerHTML = `Error del disparo ${fSig(err, 3)} bar ${okD == null ? '' : okD ? '<span class="ok-txt">✓</span>' : '<span class="mal-txt">✗</span>'} · banda muerta ${fNum(banda, 3)} bar ${okB == null ? '' : okB ? '<span class="ok-txt">✓</span>' : '<span class="mal-txt">✗</span>'}`;
     }
   };
-  // Resultado del 754 elegido: un presostato trae disparo y reposición; un transmisor se captura a mano (su lectura llega con la fase 0).
+  // Resultado del 754 elegido: un presostato trae disparo y reposición; un transmisor, sus puntos (presión del módulo y corriente medida).
+  const pintarFilas = () => { f.querySelector('table.puntos tbody').innerHTML = base.map(filaHtml).join(''); };
   const aplicarResultado = () => {
     const r = resultados.find(x => String(x.indice) === f.r754.value);
     if (t.tipo === 'presostato' && r?.presostato) { f.disparo.value = r.presostato.disparo ?? ''; f.reposicion.value = r.presostato.reposicion ?? ''; }
-    if (t.tipo === 'transmisor') $('#avisoCaptura').innerHTML = r ? `Resultado <b>${esc(r.nombre)}</b> (${esc(r.fecha)}): la lectura automática de los puntos de un transmisor llega con la fase 0. Por ahora escriba los valores que muestra el 754; el resultado completo del 754 viaja con la prueba.`
-      : 'Escriba, para cada punto, la presión que midió el módulo del 754 y la corriente que leyó (mA), tal como las muestra el 754 en el resultado.';
+    if (t.tipo === 'transmisor') {
+      const pts = r?.puntos, span = s.rango_max - s.rango_min;
+      if (pts?.length) {
+        // Si el 754 guardó los mismos puntos del trabajo se llenan esas filas; si no, la tabla pasa a los puntos que guardó el 754.
+        const calza = pts.length === base0.length && pts.every((p, i) => p.nominal == null || Math.abs(p.nominal - base0[i].nominal) <= Math.abs(span) * 0.005);
+        if (calza) base = base0;
+        else {
+          let pv = null, se = 'sube';
+          base = pts.map((p, i) => { const nom = p.nominal ?? p.presion; if (pv != null) se = nom > pv + 1e-9 ? 'sube' : nom < pv - 1e-9 ? 'baja' : se; pv = nom;
+            return { n: i + 1, sentido: se, nominal_pct: 100 * (nom - s.rango_min) / span, nominal: nom }; });
+        }
+        pintarFilas();
+        pts.forEach((p, i) => { f[`p${i}`].value = p.presion; f[`s${i}`].value = p.salida; });
+        $('#avisoCaptura').innerHTML = `Resultado <b>${esc(r.nombre)}</b> (${esc(r.fecha)}): se llenaron los ${pts.length} puntos que guardó el 754 (presión del módulo y corriente medida).`
+          + (calza ? '' : ` El 754 guardó puntos distintos a los del trabajo (${pts.map(p => fNum(p.nominal ?? p.presion, 2)).join(' · ')} bar): la tabla muestra los del 754.`)
+          + ' Revíselos y guarde la prueba; el resultado completo del 754 viaja con ella.';
+      } else {
+        if (base !== base0) { base = base0; pintarFilas(); }
+        $('#avisoCaptura').innerHTML = r ? `Resultado <b>${esc(r.nombre)}</b> (${esc(r.fecha)}): no trae puntos de transmisor. Escriba los valores que muestra el 754; el resultado completo del 754 viaja con la prueba.`
+          : 'Escriba, para cada punto, la presión que midió el módulo del 754 y la corriente que leyó (mA), tal como las muestra el 754 en el resultado.';
+      }
+    }
     recalcular();
   };
   f.r754.onchange = aplicarResultado;

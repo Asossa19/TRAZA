@@ -339,8 +339,8 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
     }
 
     /* Cada resultado del 754 con el trabajo que le corresponde (por el nombre de la tarea o el tag que lleva) y, si se pudieron
-       interpretar, sus valores: disparo y reposición de un presostato. Los puntos de un transmisor se interpretan en la fase 0;
-       mientras tanto se capturan a mano y el resultado crudo del 754 viaja completo con la prueba. */
+       interpretar, sus valores: disparo y reposición de un presostato, o los puntos de un transmisor (presión y corriente);
+       el resultado crudo del 754 viaja completo con la prueba. */
     public object Resumen(JsonElement m)
     {
         var serie = S(P(m, "instrumento"), "serie");
@@ -357,7 +357,7 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
                 var trabajo = abiertos.FirstOrDefault(t => claves.Any(k => k.Equals(t.NombreEn754, StringComparison.OrdinalIgnoreCase) || k.Equals(t.Clave754, StringComparison.OrdinalIgnoreCase)));
                 var origen = Origen(serie, x);
                 var e = lista.FirstOrDefault(p => p.Origen754 == origen && p.Estado != "descartada");
-                return new { indice = i, grupo = L(x, "grupo"), nombre = S(x, "nombre"), fecha = S(x, "fecha"), tipo = S(x, "tipo"), claves, trabajo = trabajo?.Id, presostato = Presostato(x), prueba = e?.Id, estado_prueba = e?.Estado };
+                return new { indice = i, grupo = L(x, "grupo"), nombre = S(x, "nombre"), fecha = S(x, "fecha"), tipo = S(x, "tipo"), claves, trabajo = trabajo?.Id, presostato = Presostato(x), puntos = PuntosTransmisor(x), prueba = e?.Id, estado_prueba = e?.Estado };
             }).ToList(),
         };
     }
@@ -379,6 +379,24 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             return new { disparo = V("swtTrip1"), reposicion = V("swtReset1"), punto = V("swtSetpoint1"), unidad = S(P(swt, "swtSetpoint1"), "unidad"), banda = V("swtDeadband1") };
         }
         return null;
+    }
+
+    /* Puntos de un transmisor (10-12-2026): cada «Estado guardado» del resultado es un punto. sSetPoint = presión nominal del 754,
+       sPrimary = presión que midió el módulo (bar), mPrimary = corriente medida (el 754 la da en A: se pasa a mA), error = error que
+       calculó el 754 (% del alcance). Los estados sin presión o sin corriente se omiten. */
+    static List<object>? PuntosTransmisor(JsonElement r)
+    {
+        var l = new List<object>();
+        foreach (var a in P(r, "atomos").ValueKind == JsonValueKind.Array ? P(r, "atomos").EnumerateArray() : Enumerable.Empty<JsonElement>())
+        {
+            var e = P(P(a, "estado"), "root");
+            if (e.ValueKind != JsonValueKind.Object || S(P(e, "mcMode"), "texto") != "Current") continue;
+            double? sp = D(P(e, "sSetPoint"), "valor"), pr = D(P(e, "sPrimary"), "valor"), ma = D(P(e, "mPrimary"), "valor");
+            if (pr == null || ma == null) continue;
+            if (S(P(e, "mPrimary"), "unidad") == "mA") ma *= 1000;   // valor en A, texto en mA
+            l.Add(new { n = l.Count + 1, nominal = sp, presion = Math.Round(pr.Value, 6), salida = Math.Round(ma.Value, 6), error_754 = D(P(e, "error"), "valor") });
+        }
+        return l.Count > 0 ? l : null;
     }
 
     /* ================= Registrar la prueba ================= */
