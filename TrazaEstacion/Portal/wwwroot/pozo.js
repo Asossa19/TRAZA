@@ -12,11 +12,12 @@ const hms = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600
 async function pintarEquipoPozo(box) {
   let e;
   try { e = await pz('estado'); } catch (er) { box.innerHTML = `<div class="panel"><h2>Pozo Fluke 9143 (agente)</h2><div class="aviso mal">${esc(er.message)}</div></div>`; return; }
+  const coms = await api('/api/puertos').catch(() => null);
   const a = e.ajustes || {}, c = e.canales || {}, ocup = e.barrido?.activo || e.calibracion?.activo;
   box.innerHTML = `<div class="panel"><div class="cabecera"><h2>Pozo Fluke 9143 (agente)</h2>
       <div class="fila"><a class="boton" href="#/temperatura">Banco Temperatura</a><a class="boton primario" href="#/temperatura/calibracion">Calibración del pozo</a></div></div>
-    <dl class="datos"><dt>Agente</dt><dd>${esc(INFO.agentePozo || '')} · ${ocup ? chip('aviso', e.barrido?.activo ? 'Prueba en curso' : 'Calibración en curso') : chip('ok', 'Listo')}</dd>
-      <dt>Equipo</dt><dd>${e.conectado ? `${esc(e.idn)}${e.simulado ? ' · ' + chip('sim', 'Simulador') : ` · ${esc(a.puerto)}`}` : 'Desconectado'}</dd>
+    <dl class="datos"><dt>Agente</dt><dd>${esc(INFO.agentePozo || '')} · ${ocup ? chip('aviso', e.barrido?.activo ? 'Prueba en curso' : 'Calibración en curso') : chip('info', 'En marcha')}</dd>
+      <dt>Equipo</dt><dd>${e.conectado ? `${esc(e.idn)}${e.simulado ? ' · ' + chip('sim', 'Simulador') : ` · ${esc(a.puerto)}`}` : `${chip('mal', 'Desconectado')}${coms && a.puerto ? `<div class="sub">${coms.includes(a.puerto) ? `El cable está en ${esc(a.puerto)}: conéctelo con «Conectar» en Banco Temperatura.` : `${esc(a.puerto)} no existe en esta PC: conecte el cable del pozo.`}</div>` : ''}`}</dd>
       ${e.conectado ? `<dt>Referencia (CH1)</dt><dd>${c.ch1Serie ? `<code>${esc(c.ch1Serie)}</code> · ` : ''}${esc(c.ch1Conv || '')}${c.ch1R0 != null ? ` · R0 ${nf(c.ch1R0, 4)} Ω` : ''}</dd><dt>Sensor (CH2)</dt><dd>${esc(c.ch2Conv || '')}</dd>` : ''}
       <dt>Sesión</dt><dd>${esc((e.archivoSesion || '—').split(/[\\/]/).pop())} · ${e.muestras} muestras</dd>${e.ultimoError ? `<dt>Último error</dt><dd class="mal-txt">${esc(e.ultimoError)}</dd>` : ''}</dl>
     <div class="acciones" style="justify-content:flex-start"><button id="eqConfig">Comunicación y metrología…</button><button id="eqHist">Historial de sesiones…</button>

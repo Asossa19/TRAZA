@@ -123,7 +123,7 @@ const enlazarInformes = v => v.querySelectorAll('[data-infserv]').forEach(b => b
 /* ---------- Etiqueta con texto propio (tag, sensor o libre): la misma impresora y vista previa que la de una prueba ---------- */
 async function etiquetaTexto(titulo, def) {
   let est; try { est = await api('/api/etiqueta/estado'); } catch (e) { est = { lista: false, mensaje: e.message }; }
-  dialogo(titulo, `${est.lista ? `<div class="sub">Impresora ${esc(est.impresora)} · ${esc(est.papel || '')}</div>` : `<div class="aviso mal">Impresora no disponible: ${esc(est.mensaje || est.impresora || '')}</div>`}
+  dialogo(titulo, `${est.lista && est.conectada === false ? `<div class="aviso">${esc(est.mensaje)} Si imprime, la etiqueta queda en la cola y sale al conectarla.</div>` : ''}${est.lista ? `<div class="sub">Impresora ${esc(est.impresora)} · ${esc(est.papel || '')}</div>` : `<div class="aviso mal">Impresora no disponible: ${esc(est.mensaje || est.impresora || '')}</div>`}
     <label>Línea 1</label><input type="text" name="l1" maxlength="60" value="${esc(def.linea1 || '')}">
     <label>Línea 2</label><input type="text" name="l2" maxlength="40" value="${esc(def.linea2 ?? 'Verificado el:')}">
     <label>Línea 3</label><div class="fila"><input type="text" name="l3" maxlength="40" value="${esc(def.linea3 || '')}" style="flex:1"><button type="button" class="chico" id="etHoy">Hoy</button></div>

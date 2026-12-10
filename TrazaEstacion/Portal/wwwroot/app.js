@@ -61,7 +61,7 @@ function kpisRonda(id, cp, ct, r) {
     ${cp?.tags_total ? barraBanco('Presión', cp.tags_probados, cp.tags_total, cp.tags_aprobados, rutaRonda(id, 'presion')) : ''}
     ${ct?.tags_total ? barraBanco('Temperatura', ct.tags_probados, ct.tags_total, ct.tags_aprobados, rutaRonda(id, 'temperatura')) : ''}`;
 }
-// «Preparar otro tag…» (bancos): lleva a la ronda en curso del técnico, en la pestaña de ese banco. Con varias rondas, a «Mis pruebas» para elegir.
+// «Seleccionar tag…» (bancos): lleva a la ronda en curso del técnico, en la pestaña de ese banco. Con varias rondas, a «Mis pruebas» para elegir.
 async function irRondaEnCurso(banco) {
   localStorage.setItem('traza-banco', banco);
   const rs = (await api(`/api/${banco === 'presion' ? 'cp' : 'ct'}/rondas`).catch(() => [])).filter(r => enCurso(r) && esMia(r));
@@ -179,13 +179,16 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarMenuUs
 /* ---------- Encabezado: contadores y estado del agente ---------- */
 async function refrescarEncabezado() {
   try {
-    const [reg, trab, ag] = await Promise.all([api('/api/registro'), api('/api/presion/trabajos'), api('/api/754/estado')]);
+    const [reg, trab, ag, coms] = await Promise.all([api('/api/registro'), api('/api/presion/trabajos'), api('/api/754/estado'), api('/api/puertos').catch(() => null)]);
     const n = reg.filter(e => e.estado === 'sin_enviar' || e.estado === 'pendiente' || e.estado === 'rechazada').length;
     $('#nSinEnviar').hidden = !n; $('#nSinEnviar').textContent = n;
     $('#nTrabajos').hidden = !trab.length; $('#nTrabajos').textContent = trab.length;
     const p = $('#punto754');
-    p.className = 'punto ' + (!ag.conectado ? 'mal' : ag.estado?.ocupado ? 'ocupado' : 'ok');
-    $('#estado754').title = !ag.conectado ? 'Agente del 754: sin conexión' : ag.estado?.ocupado ? `Agente del 754: ocupado (${ag.estado.operacion})` : 'Agente del 754: listo';
+    // 09-12-2026: verde solo con el cable del 754 conectado (su COM existe); con el agente en marcha y sin cable, gris.
+    const com = ag.estado?.puerto, cable = !coms || !com || coms.includes(com);
+    p.className = 'punto ' + (!ag.conectado ? 'mal' : ag.estado?.ocupado ? 'ocupado' : cable ? 'ok' : '');
+    $('#estado754').title = !ag.conectado ? 'Agente del 754: sin conexión' : ag.estado?.ocupado ? `Agente del 754: ocupado (${ag.estado.operacion})`
+      : cable ? `754: cable conectado (${com}). Se confirma con «Identificar el 754».` : `754 desconectado: el agente está en marcha, pero no hay cable en ${com}.`;
   } catch { }
 }
 
@@ -405,7 +408,7 @@ async function vBanco(v) {
       <td>${chipTrab(t)}${t.pruebas.length ? ` <span class="sub">${t.pruebas.length} prueba(s)</span>` : ''}</td><td class="sub">${fFecha(t.cargado || t.creado)}</td>
       <td style="text-align:right"><a class="boton" href="#/trabajo/${t.id}">${t.estado === 'cargado' ? 'Registrar resultado' : 'Abrir'}</a></td></tr>`;
   v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Banco Presión · Fluke 754</h2>
-      <div class="fila"><button onclick="irRondaEnCurso('presion')" title="Abre su ronda en curso (Mis pruebas, pestaña Presión)">Preparar otro tag…</button><a class="boton" href="#/banco${verTodos ? '' : '?todos=1'}">${verTodos ? 'Solo abiertos' : 'Ver terminados'}</a></div></div>
+      <div class="fila"><button onclick="irRondaEnCurso('presion')" title="Abre su ronda en curso (Mis pruebas, pestaña Presión)">Seleccionar tag…</button><a class="boton" href="#/banco${verTodos ? '' : '?todos=1'}">${verTodos ? 'Solo abiertos' : 'Ver terminados'}</a></div></div>
     ${!ag.conectado ? `<div class="aviso mal">Agente del 754 sin conexión: ${esc(ag.error)}<br>Para trabajar con el 754, inicie <code>TrazaEstacion\\Agente754\\iniciar.ps1</code>. La práctica (simulada) funciona sin él.</div>`
       : `<div class="aviso ${e.ocupado ? '' : 'ok'}">Agente listo${e.ocupado ? ` (ocupado: ${esc(e.operacion)})` : ''}${ins ? ` · último 754: <b>${esc(ins.modelo)} S/N ${esc(ins.serie)}</b> (firmware ${esc(ins.firmware)})` : ' · todavía no se identificó el 754'}</div>`}
     <div class="sub">Flujo: <b>1</b> preparar el tag (ficha) → <b>2</b> cargar las tareas al 754 → <b>3</b> probar en el 754 → <b>4</b> leer los resultados → <b>5</b> registrar, revisar y enviar.</div></div>
@@ -757,7 +760,7 @@ async function vPrueba(v, id) {
 async function etiqueta(id) {
   let est, def;
   try { [est, def] = await Promise.all([api('/api/etiqueta/estado'), api(`/api/registro/${id}/etiqueta`)]); } catch (e) { toast(e.message, true); return; }
-  dialogo('Etiqueta del sensor', `${est.lista ? `<div class="sub">Impresora ${esc(est.impresora)} · ${esc(est.papel || '')}</div>` : `<div class="aviso mal">Impresora no disponible: ${esc(est.mensaje || est.impresora)}</div>`}
+  dialogo('Etiqueta del sensor', `${est.lista && est.conectada === false ? `<div class="aviso">${esc(est.mensaje)} Si imprime, la etiqueta queda en la cola y sale al conectarla.</div>` : ''}${est.lista ? `<div class="sub">Impresora ${esc(est.impresora)} · ${esc(est.papel || '')}</div>` : `<div class="aviso mal">Impresora no disponible: ${esc(est.mensaje || est.impresora)}</div>`}
     <label>Línea 1</label><input type="text" name="l1" maxlength="60" value="${esc(def.linea1)}">
     <label>Línea 2</label><input type="text" name="l2" maxlength="40" value="${esc(def.linea2)}">
     <label>Línea 3</label><input type="text" name="l3" maxlength="40" value="${esc(def.linea3)}">
@@ -775,12 +778,13 @@ async function etiqueta(id) {
 
 /* ================= Equipos ================= */
 async function vEquipos(v) {
-  const [ag, et, pats, resp] = await Promise.all([api('/api/754/estado'), api('/api/etiqueta/estado').catch(e => ({ lista: false, mensaje: e.message })), api('/api/cp/patrones').catch(() => []), api('/api/754/respaldos').catch(() => [])]);
-  const e = ag.estado;
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Fluke 754 (agente)</h2><button id="bIdent" ${ag.conectado ? '' : 'disabled'}>Identificar el 754</button></div>
-      ${ag.conectado ? `<dl class="datos"><dt>Agente</dt><dd>${esc(ag.url)} · ${e.ocupado ? chip('aviso', 'Ocupado: ' + e.operacion) : chip('ok', 'Listo')}</dd>
-        <dt>Puerto</dt><dd>${esc(e.puerto || '')}</dd><dt>Librería</dt><dd>${e.dllExiste ? esc(e.dll) : '<span class="mal-txt">No se encontró dpclnk3.dll</span>'}</dd>
-        <dt>Instrumento</dt><dd id="instr">${e.instrumento ? `${esc(e.instrumento.modelo)} · S/N ${esc(e.instrumento.serie)} · firmware ${esc(e.instrumento.firmware)}` : 'Todavía no identificado'}</dd>
+  const [ag, et, pats, resp, coms] = await Promise.all([api('/api/754/estado'), api('/api/etiqueta/estado').catch(e => ({ lista: false, mensaje: e.message })), api('/api/cp/patrones').catch(() => []), api('/api/754/respaldos').catch(() => []), api('/api/puertos').catch(() => null)]);
+  const e = ag.estado, cable = !coms || !e?.puerto || coms.includes(e.puerto);
+  // 09-12-2026: «Listo» decía solo que el agente responde. Ahora se separa el agente (en marcha) del equipo (cable conectado o no).
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Fluke 754 (agente)</h2><button id="bIdent" ${ag.conectado && cable ? '' : 'disabled'}>Identificar el 754</button></div>
+      ${ag.conectado ? `<dl class="datos"><dt>Agente</dt><dd>${esc(ag.url)} · ${e.ocupado ? chip('aviso', 'Ocupado: ' + e.operacion) : chip('info', 'En marcha')}</dd>
+        <dt>Puerto</dt><dd>${esc(e.puerto || '')} · ${cable ? chip('ok', 'Cable conectado') : chip('mal', 'Desconectado')}${cable ? '' : `<div class="sub">${esc(e.puerto)} no existe en esta PC: conecte el cable USB del 754.</div>`}</dd><dt>Librería</dt><dd>${e.dllExiste ? esc(e.dll) : '<span class="mal-txt">No se encontró dpclnk3.dll</span>'}</dd>
+        <dt>Instrumento</dt><dd id="instr">${e.instrumento ? `${esc(e.instrumento.modelo)} · S/N ${esc(e.instrumento.serie)} · firmware ${esc(e.instrumento.firmware)}<div class="sub">Última identificación; para confirmar que está encendido, «Identificar el 754».</div>` : 'Todavía no identificado'}</dd>
         <dt>Última operación</dt><dd>${fFecha(e.ultimaOperacion)}</dd>${e.ultimoError ? `<dt>Último error</dt><dd class="mal-txt">${esc(e.ultimoError)}</dd>` : ''}</dl>`
       : `<div class="aviso mal">${esc(ag.error)}</div>`}
       ${resp.length ? `<h3>Respaldos de la memoria del 754 (antes de cada carga)</h3><div class="sub">${resp.slice(0, 8).map(r => `<div><code>${esc(r.nombre)}</code></div>`).join('')}</div>` : ''}</div>
@@ -788,7 +792,7 @@ async function vEquipos(v) {
       ${pats.length ? `<table><thead><tr><th>Tipo</th><th>Equipo</th><th>Serie</th><th>Certificado</th><th>Vence</th><th>Estado</th></tr></thead><tbody>${pats.filter(x => x.activo === 1).map(x => `<tr><td>${esc(x.tipo)}</td><td>${esc([x.marca, x.modelo].filter(Boolean).join(' '))}</td><td>${esc(x.serie)}</td><td>${esc(x.certificado || '')}</td><td>${fDia(x.vence)}</td>
         <td>${chip(x.estado === 'vigente' ? 'ok' : x.estado === 'por_vencer' ? 'aviso' : x.estado === 'vencido' ? 'mal' : 'info', x.estado)}</td></tr>`).join('')}</tbody></table>` : '<div class="vacio">Sin patrones registrados en Gestor CP.</div>'}</div>
     <div id="eqPozo"><div class="panel"><h2>Pozo Fluke 9143 (agente)</h2><div class="sub">Cargando…</div></div></div>
-    <div class="panel"><div class="cabecera"><h2>Impresora de etiquetas</h2><button id="bEtqLibre">Etiqueta libre…</button></div>${et.lista ? `<div class="aviso ok">${esc(et.impresora)} lista · ${esc(et.papel || '')} (${et.anchoMm} × ${et.altoMm} mm)</div>` : `<div class="aviso">${esc(et.impresora || 'M511')}: ${esc(et.mensaje || 'no disponible')}</div>`}</div>
+    <div class="panel"><div class="cabecera"><h2>Impresora de etiquetas</h2><button id="bEtqLibre">Etiqueta libre…</button></div>${et.lista && et.conectada === false ? `<div class="aviso">${esc(et.mensaje)} · ${esc(et.papel || '')}</div>` : et.lista ? `<div class="aviso ok">${esc(et.impresora)} conectada · ${esc(et.papel || '')} (${et.anchoMm} × ${et.altoMm} mm)</div>` : `<div class="aviso">${esc(et.impresora || 'M511')}: ${esc(et.mensaje || 'no disponible')}</div>`}</div>
     <div class="panel"><h2>TRAZA</h2><dl class="datos"><dt>Dirección</dt><dd>${esc(INFO.traza)}${INFO.desarrollo ? ' (desarrollo)' : ''}</dd><dt>Usuario</dt><dd>${esc(YO?.nombre || '')} (${esc(YO?.cuenta || '')}) · ${esc(YO?.rol || '')}</dd>
       <dt>Esta PC</dt><dd>${esc(INFO.equipo)} · TRAZA Estación ${esc(INFO.version)}</dd><dt>Datos</dt><dd><code>${esc(INFO.datos)}</code></dd></dl></div>`;
   $('#bEtqLibre').onclick = () => etiquetaTexto('Etiqueta libre', '');
