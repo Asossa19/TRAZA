@@ -501,7 +501,9 @@ public sealed class Fluke754 : IDisposable
             F("root", "mUutZero", 0.004f); F("root", "mUutFS", 0.02f); F("root", "mZero", 0.004f); F("root", "mFS", 0.02f);
             U("root", "defaultPres", "bar");
             // Mapa «loop» del 754: Disabled, Enabled 24V, Enabled 28V (leído con /api/mapa/loop el 2026-12-06).
-            M("root", "loop", t.AlimentarLazo ? "Enabled 24V" : "Disabled");
+            // 10-12-2026: con «Enabled 24V» el 7096011 APAGA el lazo al abrir la tarea. Con el lazo habilitado a mano en SETUP, el estado
+            // que guarda el propio 754 es «Enabled 28V» (resultados del 10-12, respaldo 7096011_20261210_104130_subida): se usa ese valor.
+            M("root", "loop", t.AlimentarLazo ? "Enabled 28V" : "Disabled");
             M("root", "cError", "Normal");
             F("root", "tol", t.ToleranciaPct!.Value);
         });
