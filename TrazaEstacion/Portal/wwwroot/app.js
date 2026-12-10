@@ -1,5 +1,5 @@
 /* TRAZA Estación · portal del técnico (fase 3). Vistas: Inicio, Ronda, Tags, Preparar, Banco Presión, Trabajo (registrar la prueba),
-   Mis pruebas, Prueba (revisar, enviar, etiqueta) y Equipos. La página habla solo con esta PC (/api/…); el portal llama a TRAZA y a los agentes. */
+   Mis pruebas, Prueba (revisar, enviar, etiqueta) y Equipos. El banco Temperatura (fase 5) está en temperatura.js. La página habla solo con esta PC (/api/…); el portal llama a TRAZA y a los agentes. */
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,6 +39,39 @@ const EST_TRAB = { preparado: ['info', 'Preparado'], cargado: ['cargado', 'En el
 const chipTrab = t => chip(...(EST_TRAB[t.estado] || ['info', t.estado])) + (t.simulada ? ' ' + chip('sim', 'Práctica') : '');
 const TIPO = { transmisor: 'Transmisor 4-20 mA', presostato: 'Presostato' };
 const esMia = r => !r.tecnicos?.length || r.tecnicos.some(c => c.toLowerCase() === (YO?.cuenta || '').toLowerCase());
+// R3: el calendario (rondas) es uno solo para los dos bancos; las páginas de ronda y de tags tienen una pestaña por banco.
+const pestBanco = (actual, presion, temperatura) => `<div class="fila pest-banco">${[['presion', 'Presión', presion], ['temperatura', 'Temperatura', temperatura]]
+  .map(([k, n, h]) => `<a class="boton chico ${k === actual ? 'primario' : ''}" href="${h}">${icono(k)} ${n}</a>`).join('')}</div>`;
+const barraBanco = (n, probados, total, aprobados, href) => `<a class="barra-banco" href="${href}" onclick="event.stopPropagation()"><span>${n}</span>
+  <div class="barra-av"><span style="width:${total ? Math.round(100 * probados / total) : 0}%"></span></div><small>${probados} de ${total} · ${aprobados} aprobados</small></a>`;
+// R3b: revisión del ingeniero en TRAZA de las pruebas enviadas desde esta PC (Gestor CP o Gestor CT según el banco), como «Mis pruebas» de la
+// Estación anterior. Devuelve { id: prueba del servidor }. Si TRAZA no responde, ese banco queda sin dato (no es un error de la PC).
+const REV_ING = { recibida: ['por_aprobar', 'Por aprobar'], aprobada: ['aprobada', 'Aprobada'], rechazada: ['rechazada', 'Rechazada'], simulada: ['sim', 'Simulada'] };
+const chipRevIng = sv => chip(...(REV_ING[sv.estado] || ['info', sv.estado]));
+async function revisionServidor(reg) {
+  const m = {}, env = reg.filter(e => e.estado === 'recibida');
+  const pedir = async (banco, gestor) => {
+    const ids = env.filter(e => e.banco === banco).map(e => e.id);
+    for (let i = 0; i < ids.length; i += 100)
+      for (const p of await api(`/api/${gestor}/pruebas?limite=300&ids=${ids.slice(i, i + 100).join(',')}`)) m[p.id] = p;
+  };
+  await Promise.all([pedir('presion', 'cp').catch(() => { }), pedir('temperatura', 'ct').catch(() => { })]);
+  return m;
+}
+// Rechazada por el ingeniero y sin una prueba posterior (del mismo tag y banco) que la reemplace: hay que repetirla.
+const clavePrueba = e => `${e.banco}|${e.tid || 'libre:' + e.sensor}`;
+const porRepetir = (reg, rv) => reg.filter(e => rv[e.id]?.estado === 'rechazada'
+  && !reg.some(o => clavePrueba(o) === clavePrueba(e) && o.inicio > e.inicio && o.estado !== 'descartada' && rv[o.id]?.estado !== 'rechazada'));
+// Una prueba de temperatura enviada se puede corregir (tag, datos del sensor, ficha, observaciones) si no está rechazada ni tiene otra corrección esperando.
+const puedeCorregir = (e, sv) => e.banco === 'temperatura' && e.estado === 'recibida' && sv && sv.estado !== 'rechazada' && !(sv.correccion_pendiente > 0) && YO?.tecnico !== false;
+function celdaRevision(e, sv, repetir) {
+  if (e.estado !== 'recibida') return '<span class="sub">—</span>';
+  if (!sv) return '<span class="sub">sin dato de TRAZA</span>';
+  const cambioTag = sv.rev > 0 && (sv.tid || null) !== (e.tid || null);
+  return `${chipRevIng(sv)}${sv.rev > 0 ? ' ' + chip('info', 'Rev. ' + sv.rev) : ''}${sv.correccion_pendiente > 0 ? ' ' + chip('aviso', 'Corrección por aprobar') : ''}
+    ${repetir ? '<div class="mal-txt"><b>Repetir la prueba</b></div>' : ''}${cambioTag ? `<div class="sub">corregida: ahora ${esc(sv.tag_nombre || 'sin tag')}</div>` : ''}
+    ${sv.observaciones ? `<div class="sub">${esc(sv.observaciones)}${sv.revisor_nombre ? ' — ' + esc(sv.revisor_nombre) : ''}</div>` : ''}`;
+}
 
 /* ---------- Diálogo genérico ---------- */
 function dialogo(titulo, cuerpo, { ok = 'Aceptar', alAceptar, ancho, alAbrir } = {}) {
@@ -60,9 +93,11 @@ function dialogo(titulo, cuerpo, { ok = 'Aceptar', alAceptar, ancho, alAbrir } =
 /* ---------- Íconos (mismos trazos que el portal TRAZA, 24×24) ---------- */
 const IC = {
   inicio: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+  temperatura: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 11v6"/><path d="M17 6h3M17 10h3"/>',
   presion: '<circle cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/><path d="M8 3h8"/><path d="M12 3v2"/>',
   pruebas: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 12.5l2 2 4-4"/><path d="M8.5 17h7"/>',
   tags: '<path d="M4 6h10M4 12h7M4 18h6"/><circle cx="16.5" cy="15.5" r="3.5"/><path d="M19 18l2.5 2.5"/>',
+  sensores: '<path d="M9 3h6v4H9z"/><path d="M12 7v9"/><circle cx="12" cy="18.5" r="2.5"/><path d="M5 11h3M16 11h3"/>',
   equipos: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
   sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   luna: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
@@ -76,8 +111,10 @@ const icono = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[
 const MENU = [
   ['#/', 'inicio', 'Inicio', ''],
   ['#/banco', 'presion', 'Banco Presión', '<span class="cuenta" id="nTrabajos" hidden></span>'],
+  ['#/temperatura', 'temperatura', 'Banco Temperatura', ''],
   ['#/pruebas', 'pruebas', 'Mis pruebas', '<span class="cuenta alerta" id="nSinEnviar" hidden></span>'],
   ['#/tags', 'tags', 'Tags', ''],
+  ['#/sensores', 'sensores', 'Sensores', ''],
   ['#/equipos', 'equipos', 'Equipos', ''],
 ];
 $('#menu').innerHTML = MENU.map(([h, ic, t, extra]) => `<a href="${h}" title="${esc(t)}">${icono(ic)}<span class="txt">${esc(t)}</span>${extra}</a>`).join('');
@@ -154,7 +191,9 @@ addEventListener('hashchange', navegar);
 
 /* ================= Inicio ================= */
 async function vInicio(v) {
-  const [rondas, trab, reg] = await Promise.all([api('/api/cp/rondas'), api('/api/presion/trabajos'), api('/api/registro')]);
+  const [rondas, trab, reg, rct, pozoEst] = await Promise.all([api('/api/cp/rondas'), api('/api/presion/trabajos'), api('/api/registro'),
+    api('/api/ct/rondas').catch(() => []), api('/api/pozo/estado').catch(() => null)]);
+  const ctPorId = new Map(rct.map(r => [r.id, r]));   // las rondas son las mismas en los dos bancos (mismo id)
   const abiertas = rondas.filter(r => r.estado === 'en_curso' || r.estado === 'atrasada');
   const mias = abiertas.filter(esMia), otras = abiertas.filter(r => !esMia(r));
   const prox = rondas.filter(r => r.estado === 'programada' && esMia(r)).sort((a, b) => a.inicio.localeCompare(b.inicio)).slice(0, 3);
@@ -162,18 +201,30 @@ async function vInicio(v) {
   const tarjeta = r => `<div class="tarjeta" onclick="irA('#/ronda/${r.id}')">
       <div class="t-cab"><h3>${esc(rondaTxt(r))}</h3>${chipRonda(r)}</div>
       <div class="sub">${fDia(r.inicio)} al ${fDia(r.fin)}${r.tipo === 'puntual' ? ' · puntual' : ''}</div>
-      <div class="t-pie"><div class="barra-av"><span style="width:${r.tags_total ? Math.round(100 * r.tags_probados / r.tags_total) : 0}%"></span></div>
-      <div class="sub">Presión: ${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados</div></div></div>`;
+      <div class="t-pie">${barraBanco('Presión', r.tags_probados, r.tags_total, r.tags_aprobados, '#/ronda/' + r.id)}
+        ${ctPorId.has(r.id) ? (c => barraBanco('Temperatura', c.tags_probados, c.tags_total, c.tags_aprobados, '#/temperatura/ronda/' + r.id))(ctPorId.get(r.id)) : ''}</div></div>`;
+  const pb = pozoEst?.barrido, pt = pozoEst?.trabajo;
   v.innerHTML = `
     ${sinEnviar.length || pend.length || rech.length ? `<div class="aviso">${[
       sinEnviar.length ? `${sinEnviar.length} prueba(s) sin enviar` : '', pend.length ? `${pend.length} pendiente(s) de llegar a TRAZA` : '', rech.length ? `${rech.length} rechazada(s) por TRAZA` : '']
       .filter(Boolean).join(' · ')}. <a href="#/pruebas">Ir a Mis pruebas</a></div>` : ''}
+    <div id="avisoRevIng"></div>
     ${trab.length ? `<div class="aviso info">${trab.length} trabajo(s) abierto(s) en el banco Presión. <a href="#/banco">Ir al banco</a></div>` : ''}
-    <div class="panel"><div class="cabecera"><h2>Mis rondas en curso</h2><a class="boton" href="#/tags">Otro tag (fuera de ronda)…</a></div>
+    ${pb?.activo ? `<div class="aviso info">Prueba de temperatura en curso: <b>${esc(pb.trabajo?.tag || 'prueba libre')}</b>, punto ${pb.actual + 1} de ${pb.puntos.length}. <a href="#/temperatura">Ver la prueba</a></div>`
+      : pt?.ficha ? `<div class="aviso info">Banco Temperatura: tiene preparado <b>${esc(pt.libre ? 'una prueba libre' : pt.tag)}</b>. <a href="#/temperatura">Ir a la prueba</a></div>` : ''}
+    <div class="panel"><div class="cabecera"><h2>Mis rondas en curso</h2><div class="fila"><a class="boton" href="#/tags">Otro tag de presión…</a><a class="boton" href="#/temperatura/tags">Otro tag de temperatura…</a></div></div>
+      <div class="sub" style="margin-bottom:8px">Cada ronda tiene su avance por banco: clic en «Presión» o «Temperatura» para ver sus tags.</div>
       ${mias.length ? `<div class="rejilla">${mias.map(tarjeta).join('')}</div>` : '<div class="vacio">No tiene rondas en curso asignadas. Para probar un tag use «Otro tag (fuera de ronda)».</div>'}
     </div>
     ${prox.length ? `<div class="panel"><h2>Próximas</h2><div class="rejilla">${prox.map(tarjeta).join('')}</div></div>` : ''}
     ${otras.length ? `<div class="panel"><h2>Otras rondas en curso</h2><div class="sub" style="margin-bottom:8px">Asignadas a otros técnicos.</div><div class="rejilla">${otras.map(tarjeta).join('')}</div></div>` : ''}`;
+  // Rechazadas por el ingeniero (R3b): se consulta a TRAZA después de pintar, para no demorar el Inicio.
+  const box = $('#avisoRevIng');
+  if (reg.some(e => e.estado === 'recibida')) {
+    const rep = porRepetir(reg, await revisionServidor(reg));
+    if (rep.length && box.isConnected) box.innerHTML = `<div class="aviso mal"><b>${rep.length} prueba(s) rechazada(s) por el ingeniero: hay que repetirlas.</b>
+      ${rep.slice(0, 5).map(e => esc(e.tag || 'prueba libre')).join(', ')}${rep.length > 5 ? '…' : ''}. <a href="#/pruebas?estado=rechazada_ing">Ver en Mis pruebas</a></div>`;
+  }
 }
 
 /* ================= Ronda ================= */
@@ -196,7 +247,8 @@ async function vRonda(v, id) {
   };
   const mia = esMia(r);
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Ronda ${esc(rondaTxt(r))}</h2>
-      <div class="sub">${fDia(r.inicio)} al ${fDia(r.fin)} · ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · técnicos: ${r.tecnicos?.length ? esc(r.tecnicos.join(', ')) : 'todos'}</div></div>${chipRonda(r)}</div>
+      <div class="sub">${fDia(r.inicio)} al ${fDia(r.fin)} · ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · técnicos: ${r.tecnicos?.length ? esc(r.tecnicos.join(', ')) : 'todos'}</div></div>
+      <div class="fila">${pestBanco('presion', '#/ronda/' + r.id, '#/temperatura/ronda/' + r.id)}${chipRonda(r)}</div></div>
       ${!mia ? '<div class="aviso">No está asignado a esta ronda: TRAZA no le dejará preparar sus tags dentro de ella (use «fuera de ronda»).</div>' : ''}
       ${r.estado === 'programada' ? '<div class="aviso">La ronda todavía no empieza.</div>' : ''}
       <div class="barra-av"><span style="width:${r.tags_total ? Math.round(100 * r.tags_probados / r.tags_total) : 0}%"></span></div>
@@ -215,7 +267,7 @@ async function vRonda(v, id) {
 /* ================= Tags (cualquier tag de presión) ================= */
 async function vTags(v) {
   const centrales = await api('/api/cp/centrales');
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2>${pestBanco('presion', '#/tags', '#/temperatura/tags')}</div>
     <div class="fila"><select id="tCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select>
     <input type="search" id="tBuscar" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:360px"></div>
     <div class="sub" style="margin-top:6px">Para un tag que no está en una de sus rondas en curso, la prueba queda «fuera de ronda» y pide el motivo.</div></div>
@@ -536,24 +588,42 @@ async function vTrabajo(v, id) {
 /* ================= Mis pruebas ================= */
 async function vPruebas(v) {
   const reg = await api('/api/registro');
-  const estado = params().get('estado') || 'activas';
+  const estado = params().get('estado') || 'activas', banco = params().get('banco') || '';
+  // «Rechazadas por el ingeniero» necesita la revisión de TRAZA antes de filtrar; los demás filtros pintan enseguida y la revisión llega después.
+  let rv = estado === 'rechazada_ing' ? await revisionServidor(reg) : null;
   const filtros = { activas: ['Sin descartadas', e => e.estado !== 'descartada'], sin_enviar: ['Sin enviar', e => e.estado === 'sin_enviar'], pendiente: ['Pendientes', e => e.estado === 'pendiente'],
-    rechazada: ['Rechazadas', e => e.estado === 'rechazada'], recibida: ['Enviadas', e => e.estado === 'recibida'], descartada: ['Descartadas', e => e.estado === 'descartada'], todas: ['Todas', () => true] };
-  const lista = reg.filter(filtros[estado]?.[1] || (() => true));
+    rechazada: ['Rechazadas por la PC', e => e.estado === 'rechazada'], recibida: ['Enviadas', e => e.estado === 'recibida'],
+    rechazada_ing: ['Rechazadas por el ingeniero', e => rv?.[e.id]?.estado === 'rechazada'], descartada: ['Descartadas', e => e.estado === 'descartada'], todas: ['Todas', () => true] };
+  const delBanco = reg.filter(e => !banco || e.banco === banco);
+  const lista = delBanco.filter(filtros[estado]?.[1] || (() => true));
+  const url = (est, ban) => `#/pruebas?estado=${est}${ban ? '&banco=' + ban : ''}`;
   v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Mis pruebas (en esta PC)</h2>
-      <div class="fila">${Object.entries(filtros).map(([k, [n, f]]) => `<a class="boton ${k === estado ? 'primario' : ''}" href="#/pruebas?estado=${k}">${n} (${reg.filter(f).length})</a>`).join('')}</div></div>
-      <div class="sub">Cada prueba se guarda aquí antes de enviarse. Las pendientes se reintentan solas cada pocos minutos.</div></div>
-    <div class="panel tabla"><table><thead><tr><th>Fecha</th><th>Banco</th><th>Tag</th><th>Fase</th><th>Ronda</th><th>Resultado</th><th>Envío</th></tr></thead><tbody>
-    ${lista.length ? lista.map(e => `<tr class="clic" onclick="irA('#/prueba/${e.id}')"><td>${fFecha(e.inicio)}</td><td>${e.banco === 'presion' ? 'Presión' : esc(e.banco)}</td>
-      <td><b>${esc(e.tag || '—')}</b><div class="sub">${esc(e.sensor)}</div></td><td>${esc(FASE[e.fase] || e.fase)}</td>
-      <td>${e.simulada ? chip('sim', 'Práctica') : e.fueraRonda ? 'Fuera de ronda' : esc(e.ronda || '—')}</td><td>${chipRes(e.resultado)}</td>
-      <td>${chipReg(e)}${e.error ? `<div class="sub mal-txt">${esc(e.error)}</div>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" class="vacio">No hay pruebas con ese filtro.</td></tr>'}
-    </tbody></table></div>`;
+      <div class="fila">${[['', 'Los dos bancos'], ['presion', 'Presión'], ['temperatura', 'Temperatura']].map(([k, n]) => `<a class="boton chico ${k === banco ? 'primario' : ''}" href="${url(estado, k)}">${n}</a>`).join('')}</div></div>
+      <div class="fila">${Object.entries(filtros).map(([k, [n, f]]) => `<a class="boton ${k === estado ? 'primario' : ''}" href="${url(k, banco)}">${n}${k === 'rechazada_ing' && !rv ? '' : ` (${delBanco.filter(f).length})`}</a>`).join('')}</div>
+      <div class="sub" style="margin-top:6px">Cada prueba se guarda aquí antes de enviarse. Las pendientes se reintentan solas cada pocos minutos.
+        «Revisión en TRAZA» es lo que decidió el ingeniero (se consulta al abrir la página). Una prueba de temperatura enviada se puede <b>corregir</b> (tag, datos del sensor, ficha u observaciones) sin medirla de nuevo.</div></div>
+    <div class="panel tabla"><table><thead><tr><th>Fecha</th><th>Banco</th><th>Tag</th><th>Fase y ronda</th><th>Resultado</th><th>Envío</th><th>Revisión en TRAZA</th></tr></thead><tbody id="tMisPruebas"></tbody></table></div>`;
+  const tb = $('#tMisPruebas');
+  const pintar = () => {
+    const rep = rv ? porRepetir(reg, rv) : [];
+    tb.innerHTML = lista.length ? lista.map(e => {
+      const sv = rv?.[e.id], corregida = sv?.rev > 0;
+      return `<tr class="clic${rep.includes(e) ? ' fila-rechazada' : ''}" onclick="irA('#/prueba/${e.id}')"><td>${fFecha(e.inicio)}</td><td>${e.banco === 'presion' ? 'Presión' : e.banco === 'temperatura' ? 'Temperatura' : esc(e.banco)}</td>
+      <td><b>${esc(corregida && sv.tid !== e.tid ? sv.tag_nombre || 'Prueba libre' : e.tag || (e.libre ? 'Prueba libre' : '—'))}</b><div class="sub">${esc(corregida && sv.sensor_modelo ? `${sv.sensor_modelo} · ${sv.sensor_serie || ''}` : e.sensor)}</div></td>
+      <td>${esc(FASE[e.fase] || e.fase)}<div class="sub">${e.simulada ? chip('sim', 'Práctica') : e.fueraRonda ? 'Fuera de ronda' : esc(e.ronda || '—')}</div></td><td>${chipRes(corregida ? sv.resultado : e.resultado)}${corregida && sv.clase_objetivo ? `<div class="sub">clase ${esc(sv.clase_objetivo)}</div>` : ''}</td>
+      <td>${chipReg(e)}${e.error ? `<div class="sub mal-txt">${esc(e.error)}</div>` : ''}</td>
+      <td>${rv ? celdaRevision(e, sv, rep.includes(e)) : e.estado === 'recibida' ? '<span class="sub">consultando…</span>' : '<span class="sub">—</span>'}
+        ${puedeCorregir(e, sv) ? `<div><a href="#/temperatura/corregir/${e.id}" onclick="event.stopPropagation()" title="Tag equivocado, datos o clase del sensor, ficha u observaciones">Corregir…</a></div>` : ''}</td></tr>`;
+    }).join('') : '<tr><td colspan="7" class="vacio">No hay pruebas con ese filtro.</td></tr>';
+  };
+  pintar();
+  if (!rv && lista.some(e => e.estado === 'recibida')) { rv = await revisionServidor(reg); if (tb.isConnected) pintar(); }
 }
 
 /* ================= Prueba: revisar, enviar, descartar, etiqueta ================= */
 async function vPrueba(v, id) {
   const d = await api(`/api/registro/${id}`), e = d.entrada, p = d.prueba || {};
+  if (e.banco === 'temperatura') return vPruebaTemp(v, d);   // temperatura.js
   let t = null; try { if (e.trabajoId) t = await api(`/api/presion/trabajos/${e.trabajoId}`); } catch { }
   const cfg = p.config || {};
   let tabla = '';
@@ -642,9 +712,12 @@ async function vEquipos(v) {
     <div class="panel"><h2>Patrones (Gestor CP)</h2>
       ${pats.length ? `<table><thead><tr><th>Tipo</th><th>Equipo</th><th>Serie</th><th>Certificado</th><th>Vence</th><th>Estado</th></tr></thead><tbody>${pats.filter(x => x.activo === 1).map(x => `<tr><td>${esc(x.tipo)}</td><td>${esc([x.marca, x.modelo].filter(Boolean).join(' '))}</td><td>${esc(x.serie)}</td><td>${esc(x.certificado || '')}</td><td>${fDia(x.vence)}</td>
         <td>${chip(x.estado === 'vigente' ? 'ok' : x.estado === 'por_vencer' ? 'aviso' : x.estado === 'vencido' ? 'mal' : 'info', x.estado)}</td></tr>`).join('')}</tbody></table>` : '<div class="vacio">Sin patrones registrados en Gestor CP.</div>'}</div>
-    <div class="panel"><h2>Impresora de etiquetas</h2>${et.lista ? `<div class="aviso ok">${esc(et.impresora)} lista · ${esc(et.papel || '')} (${et.anchoMm} × ${et.altoMm} mm)</div>` : `<div class="aviso">${esc(et.impresora || 'M511')}: ${esc(et.mensaje || 'no disponible')}</div>`}</div>
+    <div id="eqPozo"><div class="panel"><h2>Pozo Fluke 9143 (agente)</h2><div class="sub">Cargando…</div></div></div>
+    <div class="panel"><div class="cabecera"><h2>Impresora de etiquetas</h2><button id="bEtqLibre">Etiqueta libre…</button></div>${et.lista ? `<div class="aviso ok">${esc(et.impresora)} lista · ${esc(et.papel || '')} (${et.anchoMm} × ${et.altoMm} mm)</div>` : `<div class="aviso">${esc(et.impresora || 'M511')}: ${esc(et.mensaje || 'no disponible')}</div>`}</div>
     <div class="panel"><h2>TRAZA</h2><dl class="datos"><dt>Dirección</dt><dd>${esc(INFO.traza)}${INFO.desarrollo ? ' (desarrollo)' : ''}</dd><dt>Usuario</dt><dd>${esc(YO?.nombre || '')} (${esc(YO?.cuenta || '')}) · ${esc(YO?.rol || '')}</dd>
       <dt>Esta PC</dt><dd>${esc(INFO.equipo)} · TRAZA Estación ${esc(INFO.version)}</dd><dt>Datos</dt><dd><code>${esc(INFO.datos)}</code></dd></dl></div>`;
+  $('#bEtqLibre').onclick = () => etiquetaTexto('Etiqueta libre', '');
+  conectarStream(); pintarEquipoPozo($('#eqPozo'));
   $('#bIdent')?.addEventListener('click', async ev => {
     ev.target.disabled = true;
     try { const i = await api('/api/754/identificar', { method: 'POST' }); $('#instr').textContent = `${i.modelo} · S/N ${i.serie} · firmware ${i.firmware}`; toast('754 identificado.'); }
@@ -656,7 +729,8 @@ async function vEquipos(v) {
 (async () => {
   try {
     INFO = await api('/api/info');
-    $('#franjaDev').hidden = !INFO.desarrollo;
+    $('#franjaDev').hidden = !INFO.desarrollo && !INFO.soloLectura;
+    if (INFO.soloLectura) $('#franjaDev').textContent = 'Modo validación: lee TRAZA, no envía ni cambia nada' + (INFO.desarrollo ? ' (TRAZA de pruebas)' : ' (TRAZA de producción)');
     YO = await api('/api/cp/yo');
     $('#avatar').textContent = iniciales(YO.nombre);
     $('#nombre-sup').textContent = YO.nombre;

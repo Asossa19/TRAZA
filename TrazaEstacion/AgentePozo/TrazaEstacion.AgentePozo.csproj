@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- TRAZA Estación · Agente del pozo (Fluke 9143, banco de temperatura).
+       Proceso aparte (x64) con el motor de la Estación de temperatura trasladado sin cambios (Motor.cs, PozoCalibracion.cs).
+       API local solo en 127.0.0.1 para el portal TRAZA Estación. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TrazaEstacion.AgentePozo</RootNamespace>
+    <AssemblyName>TrazaEstacion.AgentePozo</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- 2.0.0: la Estación anterior (GestorCT.Estacion) era la 1.0.0; va en "version_estacion" de cada prueba -->
+    <Version>2.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Remove="datos\**" />
+    <None Remove="datos\**" />
+  </ItemGroup>
+
+</Project>

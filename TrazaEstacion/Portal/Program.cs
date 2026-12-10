@@ -1,7 +1,9 @@
 // TRAZA Estación · portal (fase 3 del plan de verificación de presión, 2026-12-07)
 // - Página local (solo esta PC) para el técnico. Habla con TRAZA con la cuenta de Windows y con los agentes de los instrumentos.
 // - Común: rondas, tags, ficha con fotos, bandeja de envío con huella SHA-256 («Mis pruebas»), etiquetas y equipos.
-// - Banco Presión: Fluke 754 a través de su agente (proceso x86 aparte). El banco Temperatura sigue en la Estación de 5081.
+// - Banco Presión: Fluke 754 a través de su agente (proceso x86 aparte).
+// - Banco Temperatura (fase 5, desde R2): pozo Fluke 9143 a través de su agente (TrazaEstacion\AgentePozo, 127.0.0.1:5092).
+//   Las dos pruebas pueden correr a la vez: cada instrumento tiene su puerto y su proceso.
 using System.Globalization;
 using System.Text.Json;
 using TrazaEstacion.Portal;
@@ -9,21 +11,31 @@ using TrazaEstacion.Portal;
 var builder = WebApplication.CreateBuilder(args);
 var cfgTraza = builder.Configuration.GetSection("Traza").Get<ConfigTraza>() ?? new ConfigTraza();
 var cfgAgente = builder.Configuration.GetSection("Agente754").Get<ConfigAgente>() ?? new ConfigAgente();
+var cfgPozo = builder.Configuration.GetSection("AgentePozo").Get<ConfigAgentePozo>() ?? new ConfigAgentePozo();
 var cfgEtiqueta = builder.Configuration.GetSection("Etiqueta").Get<ConfigEtiqueta>() ?? new ConfigEtiqueta();
 var datos = builder.Configuration["Datos"] ?? "datos";
 datos = Path.GetFullPath(Path.IsPathRooted(datos) ? datos : Path.Combine(builder.Environment.ContentRootPath, datos));
 Directory.CreateDirectory(datos);
+// R4: migrar los datos de la Estación de temperatura anterior y terminar (ver MigracionTemperatura.cs). El origen solo se lee.
+if (args.Length > 0 && args[0] == "migrar-temperatura")
+    Environment.Exit(MigracionTemperatura.Ejecutar(args, datos, builder.Configuration["Urls"], cfgPozo.Url));
 
 builder.Services.AddSingleton(cfgTraza);
 builder.Services.AddSingleton(cfgAgente);
 builder.Services.AddHttpClient("traza", c => { c.BaseAddress = new Uri(cfgTraza.Url.TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfgTraza.TimeoutS); })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseDefaultCredentials = true });
 builder.Services.AddHttpClient("agente754", c => { c.BaseAddress = new Uri(cfgAgente.Url.TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfgAgente.TimeoutS); });
+builder.Services.AddHttpClient("agentepozo", c => { c.BaseAddress = new Uri(cfgPozo.Url.TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfgPozo.TimeoutS); });
+builder.Services.AddHttpClient("agentepozo-stream", c => { c.BaseAddress = new Uri(cfgPozo.Url.TrimEnd('/') + "/"); c.Timeout = Timeout.InfiniteTimeSpan; });
+builder.Services.AddSingleton(cfgPozo);
 builder.Services.AddSingleton<ClienteTraza>();
 builder.Services.AddSingleton<ClienteAgente>();
+builder.Services.AddSingleton<ClienteAgentePozo>();
 builder.Services.AddSingleton(sp => new Registro(datos, sp.GetRequiredService<ClienteTraza>(), cfgTraza, sp.GetRequiredService<ILogger<Registro>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Registro>());
 builder.Services.AddSingleton<BancoPresion>();
+builder.Services.AddSingleton<BancoTemperatura>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<BancoTemperatura>());
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -35,7 +47,22 @@ var traza = app.Services.GetRequiredService<ClienteTraza>();
 var agente = app.Services.GetRequiredService<ClienteAgente>();
 var registro = app.Services.GetRequiredService<Registro>();
 var banco = app.Services.GetRequiredService<BancoPresion>();
-registro.UsarExcel(ExcelPresion.Escribir);
+var temp = app.Services.GetRequiredService<BancoTemperatura>();
+var pozo = app.Services.GetRequiredService<ClienteAgentePozo>();
+var httpF = app.Services.GetRequiredService<IHttpClientFactory>();
+registro.UsarExcel("presion", ExcelPresion.Escribir);
+// Excel de la prueba de temperatura: el mismo generador que la Estación anterior y el portal TRAZA (GestorCT\Comun\InformeExcel.cs).
+var logoCt = new[] { Path.Combine(AppContext.BaseDirectory, "comun", "logo-coopelesca-electricidad.png") }.FirstOrDefault(File.Exists);
+registro.UsarExcel("temperatura", (ruta, e, json) =>
+{
+    var extra = new InformeExcel.Extra
+    {
+        Tag = e.Tag, Tid = e.Tid, Central = e.Central, Descripcion = e.Descripcion, Tecnico = e.TecnicoNombre, Ronda = e.Ronda, Hash = e.Hash,
+        Estado = e.Simulada ? "simulada" : e.EstadoServidor ?? (e.Estado == "recibida" ? "recibida" : e.Estado), Logo = logoCt != null ? File.ReadAllBytes(logoCt) : null,
+    };
+    File.WriteAllBytes(ruta + ".tmp", InformeExcel.Generar(json, extra));
+    File.Move(ruta + ".tmp", ruta, true);
+});
 var etiquetadora = new Etiquetadora(cfgEtiqueta, app.Services.GetRequiredService<ILogger<Etiquetadora>>());
 
 // Solo esta PC: el portal maneja instrumentos y firma envíos con la cuenta de quien está sentado frente a ella.
@@ -60,8 +87,9 @@ async Task<IResult> Atender(Func<Task<object?>> f)
 /* ================= Información y puente a TRAZA ================= */
 app.MapGet("/api/info", () => Results.Ok(new
 {
-    equipo = Environment.MachineName, version = ClienteTraza.Version, traza = cfgTraza.Url, desarrollo = traza.Desarrollo, agente754 = cfgAgente.Url, datos,
-    bancos = new[] { new { id = "presion", nombre = "Presión", instrumento = "Fluke 754" } },
+    equipo = Environment.MachineName, version = ClienteTraza.Version, traza = cfgTraza.Url, desarrollo = traza.Desarrollo, soloLectura = traza.SoloLectura, agente754 = cfgAgente.Url, datos,
+    agentePozo = cfgPozo.Url,
+    bancos = new[] { new { id = "presion", nombre = "Presión", instrumento = "Fluke 754" }, new { id = "temperatura", nombre = "Temperatura", instrumento = "Fluke 9143" } },
 }));
 // La página habla solo con esta PC; desde aquí se llama a Gestor CP con la cuenta de Windows. Solo estas rutas; las pruebas se envían desde «Mis pruebas».
 string[] lecturaCp = ["yo", "tablero", "rondas", "tags", "sensores", "plantillas", "patrones", "centrales", "pruebas", "sincronizacion"];
@@ -79,6 +107,81 @@ async Task PuenteCp(HttpContext ctx, string ruta)
 app.MapGet("/api/cp/{**ruta}", (HttpContext ctx, string ruta) => PuenteCp(ctx, ruta));
 app.MapPost("/api/cp/{**ruta}", (HttpContext ctx, string ruta) => PuenteCp(ctx, ruta));
 app.MapPut("/api/cp/{**ruta}", (HttpContext ctx, string ruta) => PuenteCp(ctx, ruta));
+
+/* ================= Gestor CT (banco Temperatura): puente con lista de rutas permitidas ================= */
+// Lectura: lo que la Estación de temperatura consultaba. Escritura: solo datos del sensor y su instalación (ficha) y asociar una prueba libre a un tag.
+// Las pruebas nunca pasan por aquí: salen del registro («Mis pruebas») con su huella.
+string[] lecturaCt = ["yo", "mis-rondas", "rondas", "tags", "sensores", "pruebas", "centrales", "patrones", "instalaciones"];
+// R3: también el certificado del patrón (sonda de referencia del pozo), como en la Estación anterior. R3b: corregir una prueba enviada (TRAZA guarda una revisión nueva).
+bool EscrituraCtPermitida(string ruta) => ruta is "sensores" or "instalaciones" or "patrones" || System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^(sensores/\d+|instalaciones/\d+(/\w+)?|patrones/\d+|pruebas/[0-9a-f-]{36}/(asociar|corregir))$");
+async Task PuenteCt(HttpContext ctx, string ruta)
+{
+    var ok = ctx.Request.Method == "GET" ? lecturaCt.Any(r => ruta == r || ruta.StartsWith(r + "/")) : EscrituraCtPermitida(ruta);
+    if (!ok) { ctx.Response.StatusCode = 404; await ctx.Response.WriteAsJsonAsync(new { error = "Ruta no permitida." }); return; }
+    byte[]? cuerpo = null;
+    if (ctx.Request.Method != "GET") { using var ms = new MemoryStream(); await ctx.Request.Body.CopyToAsync(ms); cuerpo = ms.ToArray(); }
+    var (status, tipo, bytes) = await traza.Reenviar(ctx.Request.Method, "ct/api/" + ruta + ctx.Request.QueryString, cuerpo);
+    ctx.Response.StatusCode = status; ctx.Response.ContentType = tipo;
+    await ctx.Response.Body.WriteAsync(bytes);
+}
+app.MapGet("/api/ct/{**ruta}", (HttpContext ctx, string ruta) => PuenteCt(ctx, ruta));
+app.MapPost("/api/ct/{**ruta}", (HttpContext ctx, string ruta) => PuenteCt(ctx, ruta));
+app.MapPut("/api/ct/{**ruta}", (HttpContext ctx, string ruta) => PuenteCt(ctx, ruta));
+
+/* ================= Agente del pozo (banco Temperatura) ================= */
+// La página maneja el pozo a través del portal. El trabajo (tag + sensor + ficha) lo arma el portal (POST /api/temperatura/trabajo),
+// y la bandeja de pruebas cerradas solo la toca el recolector: esas rutas del agente no se exponen.
+string[] lecturaPozo = ["info", "estado", "puertos", "muestras", "estadistica", "simulador", "sensores", "sesiones", "sesion.csv", "barrido/resultados.csv", "calibracion", "trabajo", "cerradas"];
+string[] escrituraPozo = ["conectar", "desconectar", "ajustes", "consigna", "calentamiento", "comando", "sesion/nueva", "simulador", "simulador/reiniciar",
+    "barrido/iniciar", "barrido/detener", "trabajo/quitar", "calibracion/plan", "calibracion/iniciar", "calibracion/detener", "calibracion/confirmar"];
+async Task PuentePozo(HttpContext ctx, string ruta)
+{
+    var ok = ctx.Request.Method == "GET"
+        ? lecturaPozo.Any(r => ruta == r || ruta.StartsWith(r + "/")) && !ruta.StartsWith("cerradas/")
+        : escrituraPozo.Contains(ruta);
+    if (!ok) { ctx.Response.StatusCode = 404; await ctx.Response.WriteAsJsonAsync(new { error = "Ruta no permitida." }); return; }
+    byte[]? cuerpo = null;
+    if (ctx.Request.Method != "GET") { using var ms = new MemoryStream(); await ctx.Request.Body.CopyToAsync(ms); cuerpo = ms.ToArray(); }
+    var (status, tipo, bytes) = await pozo.Reenviar(ctx.Request.Method, "api/" + ruta + ctx.Request.QueryString, cuerpo);
+    ctx.Response.StatusCode = status; ctx.Response.ContentType = tipo;
+    await ctx.Response.Body.WriteAsync(bytes);
+}
+// Tiempo real: el stream SSE del agente pasa tal cual a la página (muestra, estado, aviso, cerradas).
+app.MapGet("/api/pozo/stream", async (HttpContext ctx) =>
+{
+    try
+    {
+        var c = httpF.CreateClient("agentepozo-stream");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "api/stream");
+        req.Headers.Add("X-Traza-Estacion", "portal");
+        using var r = await c.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted);
+        ctx.Response.Headers.ContentType = "text/event-stream"; ctx.Response.Headers.CacheControl = "no-cache";
+        await using var s = await r.Content.ReadAsStreamAsync(ctx.RequestAborted);
+        var buf = new byte[8192]; int n;
+        while ((n = await s.ReadAsync(buf, ctx.RequestAborted)) > 0) { await ctx.Response.Body.WriteAsync(buf.AsMemory(0, n), ctx.RequestAborted); await ctx.Response.Body.FlushAsync(ctx.RequestAborted); }
+    }
+    catch (OperationCanceledException) { }
+    catch (HttpRequestException e) { if (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 503; await ctx.Response.WriteAsJsonAsync(new { error = "El agente del pozo no responde: " + e.Message }); } }
+});
+app.MapGet("/api/pozo/{**ruta}", (HttpContext ctx, string ruta) => PuentePozo(ctx, ruta));
+app.MapPost("/api/pozo/{**ruta}", (HttpContext ctx, string ruta) => PuentePozo(ctx, ruta));
+
+/* ================= Banco Temperatura ================= */
+app.MapPost("/api/temperatura/trabajo", (TrabajoTempDto d) => Atender(async () => await temp.Preparar(d)));
+app.MapPost("/api/temperatura/recoger", () => Atender(async () => new { nuevas = await temp.Recoger(), error = temp.ErrorRecoleccion }));
+app.MapGet("/api/temperatura/recolector", () => Results.Ok(new { ultima = temp.UltimaRevision, error = temp.ErrorRecoleccion }));
+// Calibración del pozo (R3): el paquete evaluado con el patrón de TRAZA (para el informe) y su envío a /ct/api/calibraciones-pozo.
+app.MapGet("/api/temperatura/calibraciones/{id}", (string id) => Atender(async () => await temp.CalibracionEvaluada(id)));
+app.MapPost("/api/temperatura/calibraciones/{id}/enviar", (string id) => Atender(async () => await temp.EnviarCalibracion(id)));
+// Informe común con TRAZA: el mismo informe.js y el logo de GestorCT\Comun (se copian a «comun\» al compilar).
+app.MapGet("/comun/{archivo}", (HttpContext ctx, string archivo) =>
+{
+    string? tipo = archivo switch { "informe.js" => "text/javascript; charset=utf-8", "logo-coopelesca-electricidad.png" => "image/png", _ => null };
+    var ruta = Path.Combine(AppContext.BaseDirectory, "comun", archivo);
+    if (tipo == null || !File.Exists(ruta)) return Results.NotFound();
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return Results.File(ruta, tipo);
+});
 
 /* ================= Agente del 754 (Equipos) ================= */
 app.MapGet("/api/754/estado", async () => { var (st, j) = await agente.Llamar("GET", "api/estado"); return Results.Json(new { conectado = st == 200, url = cfgAgente.Url, estado = st == 200 ? j : (JsonElement?)null, error = st == 200 ? null : ClienteTraza.MensajeDe(j, $"HTTP {st}") }); });
