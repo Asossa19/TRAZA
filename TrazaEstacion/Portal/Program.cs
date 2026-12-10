@@ -184,6 +184,14 @@ app.MapGet("/comun/{archivo}", (HttpContext ctx, string archivo) =>
 });
 
 /* ================= Agente del 754 (Equipos) ================= */
+// 09-12-2026: puertos COM presentes en esta PC (los agentes corren aquí). El cable USB del 754 y el del pozo crean su COM
+// al conectarse y lo quitan al desconectarse: «agente en marcha» no basta para decir que el equipo está conectado.
+app.MapGet("/api/puertos", () =>
+{
+    if (!OperatingSystem.IsWindows()) return Results.Ok(Array.Empty<string>());
+    using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DEVICEMAP\SERIALCOMM");
+    return Results.Ok(k == null ? [] : k.GetValueNames().Select(n => k.GetValue(n) as string).OfType<string>().Distinct().ToArray());
+});
 app.MapGet("/api/754/estado", async () => { var (st, j) = await agente.Llamar("GET", "api/estado"); return Results.Json(new { conectado = st == 200, url = cfgAgente.Url, estado = st == 200 ? j : (JsonElement?)null, error = st == 200 ? null : ClienteTraza.MensajeDe(j, $"HTTP {st}") }); });
 app.MapPost("/api/754/identificar", () => Atender(async () => await agente.Pedir("POST", "api/identificar")));
 app.MapGet("/api/754/respaldos", () => Atender(async () => await agente.Pedir("GET", "api/respaldos")));

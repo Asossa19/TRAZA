@@ -8,6 +8,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Printing;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 
@@ -47,22 +48,57 @@ public sealed class Etiquetadora(ConfigEtiqueta cfg, ILogger<Etiquetadora> log)
 
     public string Impresora => cfg.Impresora;
 
-    /* Estado de la impresora para la página: si está instalada y qué etiqueta tiene puesta. */
+    /* Estado de la impresora para la página: si está instalada, si Windows la ve conectada y qué etiqueta tiene puesta.
+       09-12-2026: «instalada» no es «conectada». Con la M511 desenchufada la cola sigue «Normal», pero Windows la marca sin
+       conexión (atributo WORK_OFFLINE del puerto USB). Eso se informa como «conectada = false»; no bloquea la impresión,
+       porque el trabajo queda en la cola y sale al conectarla. */
     public object Estado()
     {
         try
         {
             var ps = new PrinterSettings { PrinterName = cfg.Impresora };
             if (!ps.IsValid)
-                return new { lista = false, impresora = cfg.Impresora,
+                return new { lista = false, conectada = (bool?)false, impresora = cfg.Impresora,
                     mensaje = $"La impresora «{cfg.Impresora}» no está instalada en esta PC. Ejecute instalar_impresora.ps1 (carpeta de la Estación) y conecte la impresora." };
             var (w, h) = Medida(ps.DefaultPageSettings.PaperSize);
             tamano = (w, h, DateTime.Now.AddMinutes(1));
-            return new { lista = true, impresora = cfg.Impresora, papel = ps.DefaultPageSettings.PaperSize.PaperName, anchoMm = Math.Round(w, 1), altoMm = Math.Round(h, 1),
-                max1 = DatosEtiqueta.Max1, max2 = DatosEtiqueta.Max2, max3 = DatosEtiqueta.Max3 };
+            var con = Conectada(cfg.Impresora);
+            return new { lista = true, conectada = con, impresora = cfg.Impresora, papel = ps.DefaultPageSettings.PaperSize.PaperName, anchoMm = Math.Round(w, 1), altoMm = Math.Round(h, 1),
+                max1 = DatosEtiqueta.Max1, max2 = DatosEtiqueta.Max2, max3 = DatosEtiqueta.Max3,
+                mensaje = con == false ? $"{cfg.Impresora} instalada, pero Windows la ve sin conexión: conecte el cable USB y enciéndala." : null };
         }
-        catch (Exception ex) { return new { lista = false, impresora = cfg.Impresora, mensaje = ex.Message }; }
+        catch (Exception ex) { return new { lista = false, conectada = (bool?)null, impresora = cfg.Impresora, mensaje = ex.Message }; }
     }
+
+    // Lee PRINTER_INFO_2 de la cola: sin conexión si tiene WORK_OFFLINE (0x400) o el estado OFFLINE (0x80). null = no se pudo saber.
+    static bool? Conectada(string impresora)
+    {
+        if (!OperatingSystem.IsWindows() || !OpenPrinter(impresora, out var h, IntPtr.Zero)) return null;
+        try
+        {
+            GetPrinter(h, 2, IntPtr.Zero, 0, out var n);
+            if (n <= 0) return null;
+            var buf = Marshal.AllocHGlobal(n);
+            try
+            {
+                if (!GetPrinter(h, 2, buf, n, out _)) return null;
+                var pi = Marshal.PtrToStructure<PrinterInfo2>(buf);
+                return (pi.Attributes & 0x400) == 0 && (pi.Status & 0x80) == 0;
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        finally { ClosePrinter(h); }
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PrinterInfo2
+    {
+        public IntPtr pServerName, pPrinterName, pShareName, pPortName, pDriverName, pComment, pLocation, pDevMode,
+            pSepFile, pPrintProcessor, pDatatype, pParameters, pSecurityDescriptor;
+        public uint Attributes, Priority, DefaultPriority, StartTime, UntilTime, Status, cJobs, AveragePPM;
+    }
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool OpenPrinter(string nombre, out IntPtr h, IntPtr def);
+    [DllImport("winspool.drv", SetLastError = true)] static extern bool ClosePrinter(IntPtr h);
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetPrinter(IntPtr h, int nivel, IntPtr buf, int tam, out int necesita);
 
     /* Valores por defecto a partir de la prueba del registro local: nombre del tag, «Verificado el:» y la fecha de la
        prueba (al imprimir apenas termina es la de hoy; si se reimprime después, conserva la fecha real de la verificación). */

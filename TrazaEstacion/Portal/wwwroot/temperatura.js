@@ -109,7 +109,7 @@ async function vTemperatura(v) {
   const avanzado = localStorage.getItem('traza-pozo-avanzado') === '1';
   v.innerHTML = `
     <div class="panel"><div class="cabecera"><h2>Banco Temperatura · Fluke 9143</h2>
-      <div class="fila"><button onclick="irRondaEnCurso('temperatura')" title="Abre su ronda en curso (Mis pruebas, pestaña Temperatura)">Preparar otro tag…</button><a class="boton" href="#/temperatura/calibracion">Calibración del pozo</a><label style="color:inherit;font-size:13px"><input type="checkbox" id="tAvanzado" ${avanzado ? 'checked' : ''}> Modo avanzado</label></div></div>
+      <div class="fila"><button onclick="irRondaEnCurso('temperatura')" title="Abre su ronda en curso (Mis pruebas, pestaña Temperatura)">Seleccionar tag…</button><a class="boton" href="#/temperatura/calibracion">Calibración del pozo</a><label style="color:inherit;font-size:13px"><input type="checkbox" id="tAvanzado" ${avanzado ? 'checked' : ''}> Modo avanzado</label></div></div>
       <div class="sub">Flujo: <b>1</b> preparar el tag (ficha con fotos) → <b>2</b> conectar el pozo → <b>3</b> configurar e iniciar → <b>4</b> la prueba corre sola → <b>5</b> revisar y enviar en «Mis pruebas».
       La prueba la ejecuta el agente del pozo: puede cambiar de página o trabajar en el banco Presión mientras tanto.</div>
       ${recol.error ? `<div class="aviso mal">Bandeja del agente: ${esc(recol.error)}</div>` : ''}</div>
@@ -167,7 +167,7 @@ async function vTemperatura(v) {
         <dt>Ronda</dt><dd>${t.libre ? '—' : t.fueraRonda ? 'Fuera de ronda: ' + esc(t.motivoFueraRonda) : esc(t.ronda || '—')}</dd>
         <dt>Ficha</dt><dd>${esc(t.ficha?.observaciones || '')}<div class="fotos" style="margin-top:6px">${(t.ficha?.fotos || []).map(f => `<a href="/api/pozo/trabajo/fotos/${f.n}" target="_blank"><img src="/api/pozo/trabajo/fotos/${f.n}" alt="Foto ${f.n}"></a>`).join('')}</div></dd></dl>
       ${b.activo ? '' : '<div class="acciones"><button id="tQuitar">Quitar el trabajo</button></div>'}`
-      : `<div class="aviso">No hay tag preparado. Elija uno de su ronda (abajo) o use «Preparar otro tag…». La ficha del sensor es obligatoria antes de probar.</div>`);
+      : `<div class="aviso">No hay tag preparado. Elija uno de su ronda (abajo) o use «Seleccionar tag…». La ficha del sensor es obligatoria antes de probar.</div>`);
     $('#tQuitar')?.addEventListener('click', async () => { try { POZO.est = await pz('trabajo/quitar', { method: 'POST' }); pintarTodo(true); } catch (er) { toast(er.message, true); } });
   }
   function pintarPrueba() {
@@ -265,7 +265,7 @@ async function vTemperatura(v) {
         <div class="sub">${esc(r.central)} · ${fDia(r.inicio)} al ${fDia(r.fin)}${r.tipo === 'puntual' ? ' · puntual' : ''}</div>
         <div class="t-pie"><div class="barra-av"><span style="width:${r.tags_total ? Math.round(100 * r.tags_probados / r.tags_total) : 0}%"></span></div>
         <div class="sub">Temperatura: ${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados</div></div></div>`).join('')}</div>`
-      : '<div class="vacio">No tiene rondas de temperatura en curso. Para probar un tag use «Preparar otro tag…».</div>');
+      : '<div class="vacio">No tiene rondas de temperatura en curso. Para probar un tag use «Seleccionar tag…».</div>');
   }
   function pintarTodo(forzar = false) {
     const e = POZO.est, b = e.barrido;
