@@ -349,7 +349,7 @@ async function vPreparar(v, tid) {
       <dt>Sensor instalado</dt><dd>${cfg.sensor ? esc([s.marca, s.modelo].filter(Boolean).join(' ') || 'Sensor n.º ' + s.id) + (s.serie ? ' · S/N ' + esc(s.serie) : ' · sin serie') : '—'}</dd>
       ${cfg.tipo === 'transmisor' ? `<dt>Rango técnico</dt><dd>${rangoTxt(s.rango_min, s.rango_max)} → 4-20 mA <span class="sub">(la prueba se basa en este)</span></dd>
         <dt>Rango de operación</dt><dd>${s.operacion_min != null && s.operacion_max != null ? rangoTxt(s.operacion_min, s.operacion_max) : `— <span class="sub">(regístrelo con «Editar datos del sensor»)</span>`}</dd>
-        <dt>Lazo 4-20 mA</dt><dd>${s.lazo_754 === false ? 'Fuente propia del transmisor: el 754 solo mide los mA' : 'Lo alimenta el 754 (28 V)'}</dd>
+        <dt>Lazo 4-20 mA</dt><dd>${s.lazo_754 === false ? 'Fuente propia del transmisor: el 754 solo mide los mA' : 'Lo alimenta el 754 (24 V)'}</dd>
         <dt>Tolerancia</dt><dd>${cfg.tolerancia_pct != null ? '± ' + cfg.tolerancia_pct + ' % del alcance' : '—'}</dd>
         <dt>Puntos</dt><dd>${cfg.plantilla ? esc(cfg.plantilla.nombre) + ': ' + cfg.plantilla.puntos.map(x => +(x * 100).toFixed(1) + ' %').join(' → ')
           + (s.rango_min != null && s.rango_max != null ? `<div class="sub">${cfg.plantilla.puntos.map(x => +(s.rango_min + x * (s.rango_max - s.rango_min)).toFixed(3)).join(' → ')} bar</div>` : '') : '—'}</dd>`
@@ -539,7 +539,7 @@ async function vTrabajo(v, id) {
       <dt>Preparó</dt><dd>${esc(t.tecnicoNombre || t.tecnico || '')} · ${fFecha(t.creado)}</dd>
     </dl>
     ${t.estado === 'preparado' ? `<div class="aviso info">Falta cargar la tarea al 754. <button class="primario chico" id="bCargarUno">Cargar este trabajo</button></div>` : ''}
-    ${t.estado === 'cargado' && !t.simulada ? `<div class="aviso info">En el 754: Tareas → <code>${esc(t.nombreEn754)}</code>. Conecte el módulo 750P, la bomba y el sensor${t.tipo === 'transmisor' ? (s.lazo_754 === false ? ' (el transmisor tiene su propia fuente: el 754 solo mide los mA)' : ' (el 754 alimenta el lazo, 28 V: si arriba no aparece LOOP, habilite «Alimentación bucle» en el SETUP del 754)') : ''}, haga la prueba y guárdela. Luego lea los resultados.</div>` : ''}
+    ${t.estado === 'cargado' && !t.simulada ? `<div class="aviso info">En el 754: Tareas → <code>${esc(t.nombreEn754)}</code>. Conecte el módulo 750P, la bomba y el sensor${t.tipo === 'transmisor' ? (s.lazo_754 === false ? ' (el transmisor tiene su propia fuente: el 754 solo mide los mA)' : ' (el 754 alimenta el lazo, 24 V: si arriba no aparece LOOP, habilite «Alimentación bucle» en el SETUP del 754)') : ''}, haga la prueba y guárdela. Luego lea los resultados.</div>` : ''}
     ${t.estado === 'anulado' ? `<div class="aviso">Anulado: ${esc(t.motivoAnulado)}</div>` : ''}
     ${mias.length ? `<h3>Pruebas de este trabajo</h3><table><thead><tr><th>Fase</th><th>Fecha</th><th>Captura</th><th>Resultado</th><th>Envío</th></tr></thead><tbody>${mias.map(e => `<tr class="clic" onclick="irA('#/prueba/${e.id}')">
       <td>${esc(FASE[e.fase] || e.fase)}</td><td>${fFecha(e.inicio)}</td><td>${e.captura === '754' ? 'Del 754' : 'A mano'}</td><td>${chipRes(e.resultado)}</td><td>${chipReg(e)}</td></tr>`).join('')}</tbody></table>` : ''}

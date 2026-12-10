@@ -87,6 +87,11 @@ public sealed class TareaSpec
     public float[]? Puntos { get; set; }
     /// <summary>El 754 alimenta el lazo de 24 V (decisión del 2026-12-04: sí, para transmisores de 2 hilos).</summary>
     public bool AlimentarLazo { get; set; } = true;
+    /// <summary>Diagnóstico del lazo (10-12-2026): voltaje «24» o «28» (por defecto 24, como DPCTrack2), amortiguamiento de la medición
+    /// (null = Off, como DPCTrack2) y los 6 enteros de MEM3instrCalTemplate (null = 1,2,2,1,2,1).</summary>
+    public string? VoltajeLazo { get; set; }
+    public bool? AmortiguarMedicion { get; set; }
+    public int[]? PlantillaCal { get; set; }
 
     // Presostato
     public float? PuntoDisparo { get; set; }
