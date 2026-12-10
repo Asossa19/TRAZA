@@ -365,7 +365,8 @@ async function sensor(v, [id]) {
     <div class="rejilla"><div class="tarjeta"><h3>Datos de placa y hoja técnica</h3><dl class="kv">
       <dt>Marca / modelo</dt><dd>${esc([s.marca, s.modelo].filter(Boolean).join(' ') || '—')}</dd><dt>Serie</dt><dd class="mono">${esc(s.serie || '—')}</dd>
       ${s.tipo === 'transmisor' ? `<dt>Rango técnico</dt><dd>${rangoTxt(s.rango_min, s.rango_max)}</dd><dt>Salida</dt><dd>${esc(s.salida)}</dd>
-        <dt>Exactitud</dt><dd>${s.exactitud_pct != null ? s.exactitud_pct + ' %' : '—'}</dd><dt>Tolerancia de la prueba</dt><dd>${s.tolerancia_pct != null ? s.tolerancia_pct + ' %' : 'la exactitud'}</dd>`
+        <dt>Exactitud</dt><dd>${s.exactitud_pct != null ? s.exactitud_pct + ' %' : '—'}</dd><dt>Tolerancia de la prueba</dt><dd>${s.tolerancia_pct != null ? s.tolerancia_pct + ' %' : 'la exactitud'}</dd>
+        <dt>Lazo 4-20 mA</dt><dd>${s.lazo_754 === 0 ? 'Fuente propia (el 754 solo mide)' : 'Lo alimenta el 754 (24 V)'}</dd>`
       : `<dt>Disparo</dt><dd>${fNum(s.punto_disparo, 2)} bar ${s.sube === 0 ? 'bajando' : 'subiendo'} ± ${s.tolerancia_disparo ?? '—'}</dd>
         <dt>Contacto</dt><dd>${s.normal_cerrado == null ? '—' : s.normal_cerrado ? 'Normalmente cerrado' : 'Normalmente abierto'}</dd>
         <dt>Banda muerta</dt><dd>${s.banda_min ?? '—'} a ${s.banda_max ?? '—'} bar</dd>${s.rango_min != null ? `<dt>Rango ajustable</dt><dd>${rangoTxt(s.rango_min, s.rango_max)}</dd>` : ''}`}
@@ -390,7 +391,8 @@ function formSensor(s, despues) {
         <label class="obligatorio">Rango técnico mínimo (bar)<input name="rango_min" inputmode="decimal" value="${s.rango_min ?? ''}"></label>
         <label class="obligatorio">Rango técnico máximo (bar)<input name="rango_max" inputmode="decimal" value="${s.rango_max ?? ''}"></label>
         <label>Exactitud (% del alcance)<input name="exactitud_pct" inputmode="decimal" value="${s.exactitud_pct ?? ''}"></label>
-        <label>Tolerancia de la prueba (%)<input name="tolerancia_pct" inputmode="decimal" value="${s.tolerancia_pct ?? ''}" placeholder="vacía = la exactitud"></label></fieldset>
+        <label>Tolerancia de la prueba (%)<input name="tolerancia_pct" inputmode="decimal" value="${s.tolerancia_pct ?? ''}" placeholder="vacía = la exactitud"></label>
+        <label class="check ancho"><input type="checkbox" name="lazo_754" ${s.lazo_754 === 0 ? '' : 'checked'}> El 754 alimenta el lazo (24 V). Desmárquelo si el transmisor tiene su propia fuente: el 754 solo mide los mA.</label></fieldset>
       <fieldset class="ancho" data-tipo="presostato"><legend>Presostato</legend>
         <label class="obligatorio">Punto de disparo (bar)<input name="punto_disparo" inputmode="decimal" value="${s.punto_disparo ?? ''}"></label>
         <label>Dispara ${sel('sube', [['true', 'subiendo'], ['false', 'bajando']], s.sube === 0 ? 'false' : 'true')}</label>
@@ -410,6 +412,7 @@ function formSensor(s, despues) {
       const cuerpo = { tipo: o.tipo, marca: o.marca, modelo: o.modelo, serie: o.serie, ajustable: fd.get('ajustable') === 'on', notas: o.notas,
         rango_min: numO(tr ? o.rango_min : o.rango_min_p), rango_max: numO(tr ? o.rango_max : o.rango_max_p),
         operacion_min: numO(o.operacion_min), operacion_max: numO(o.operacion_max),
+        lazo_754: tr ? fd.get('lazo_754') === 'on' : null,
         exactitud_pct: tr ? numO(o.exactitud_pct) : null, tolerancia_pct: tr ? numO(o.tolerancia_pct) : null,
         punto_disparo: tr ? null : numO(o.punto_disparo), sube: tr ? null : o.sube === 'true', normal_cerrado: tr || o.normal_cerrado === '' ? null : o.normal_cerrado === 'true',
         tolerancia_disparo: tr ? null : numO(o.tolerancia_disparo), banda_min: tr ? null : numO(o.banda_min), banda_max: tr ? null : numO(o.banda_max) };

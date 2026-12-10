@@ -257,7 +257,19 @@ public static class BaseCP
             }) Exec(c, t, sql);
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 7) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (7, ...) }
+        if (actual < 7)
+        {
+            // Alimentación del lazo (10-12-2026): 1 = el 754 alimenta el transmisor con 24 V; 0 = el transmisor tiene su propia fuente
+            // y el 754 solo mide los mA. La Estación lo usa al armar la tarea del 754.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE dbo.sensores ADD lazo_754 bigint NOT NULL CONSTRAINT DF_sensores_lazo_754 DEFAULT 1",
+                "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (7, N'Alimentación del lazo por el 754 (sí/no)')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 8) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (8, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
