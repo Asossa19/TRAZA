@@ -51,6 +51,8 @@ app.MapPost("/api/subir", () => Atender(f754.Subir));
 app.MapPost("/api/bajar", (SolicitudBajada s) => Atender(() => f754.Bajar(s)));
 app.MapGet("/api/respaldos", () => Results.Ok(f754.Respaldos()));
 app.MapGet("/api/mapa/{nombre}", (string nombre) => Atender(() => f754.Mapa(nombre)));
+// Diagnóstico sin el 754 (10-12-2026): quitar grupos de un volcado y cargarlo de nuevo en la memoria de la PC.
+app.MapPost("/api/diag/volcado", (DiagVolcado d) => Atender(() => f754.ProbarVolcado(d.Carpeta, d.Quitar ?? [])));
 
 app.Run();
 return 0;

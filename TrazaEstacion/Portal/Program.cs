@@ -217,6 +217,8 @@ app.MapPost("/api/presion/cargar", async (CargarDto d) =>
         object? resultados = banco.UltimaLectura is JsonElement m ? banco.EstadoResultados(m) : null;
         return Results.Json(new { error = e.Message, hay_resultados = true, resultados }, statusCode: 409);
     }
+    // 10-12-2026: la tarea ya está en el 754 con el mismo nombre: el técnico puede reemplazarla (se repite con reemplazar).
+    catch (ErrorRemoto e) when (e.Status == 409 && e.Message.Contains("Ya existe en el 754")) { return Results.Json(new { error = e.Message, ya_existe = true }, statusCode: 409); }
     catch (ErrorRemoto e) { return e.Cuerpo is JsonElement j && j.ValueKind == JsonValueKind.Object ? Results.Json(j, statusCode: e.Status) : Error(e.Message, e.Status); }
     catch (KeyNotFoundException e) { return Error(e.Message, 404); }
     catch (ArgumentException e) { return Error(e.Message); }

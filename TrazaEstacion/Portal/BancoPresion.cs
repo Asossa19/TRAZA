@@ -16,7 +16,7 @@ namespace TrazaEstacion.Portal;
 public sealed record FotoDto(string? Mime, string? Datos);
 public sealed record FichaDto(string? Observaciones, List<FotoDto>? Fotos);
 public sealed record TrabajoDto(string? Tid, long? RondaId, bool FueraRonda, string? MotivoFueraRonda, bool Simulada, List<long>? Patrones, FichaDto? Ficha);
-public sealed record CargarDto(List<string>? Ids, bool AceptarBorrarResultados);
+public sealed record CargarDto(List<string>? Ids, bool AceptarBorrarResultados, bool Reemplazar = false);
 public sealed record AnularDto(string? Motivo);
 public sealed record PuntoDto(int N, string? Sentido, double? NominalPct, double? Presion, double? Salida);
 public sealed record PresostatoDto(double? Disparo, double? Reposicion);
@@ -292,7 +292,7 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             return new { simulado = true, trabajos = ts.Select(t => t.Id), armado, aviso };
         }
 
-        var r = await agente.Pedir("POST", "api/bajar", new { simular = false, aceptarBorrarResultados = d.AceptarBorrarResultados, tareas = ts.Select(Tarea).ToList() });
+        var r = await agente.Pedir("POST", "api/bajar", new { simular = false, aceptarBorrarResultados = d.AceptarBorrarResultados, reemplazar = d.Reemplazar, tareas = ts.Select(Tarea).ToList() });
         var serie754 = S(P(r, "instrumento"), "serie");
         var verificado = P(r, "verificado").ValueKind == JsonValueKind.True;
         lock (lk) { foreach (var t in ts) { t.Estado = "cargado"; t.Cargado = DateTime.Now; t.Serie754 = serie754; t.Respaldo754 = S(r, "respaldo"); } Guardar(); }

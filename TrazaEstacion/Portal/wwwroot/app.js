@@ -458,13 +458,20 @@ function pintarLectura(l, trab) {
         <td style="text-align:right">${t && !r.prueba ? `<a class="boton" href="#/trabajo/${t.id}?r=${r.indice}">Registrar</a>` : ''}</td></tr>`;
     }).join('')}</tbody></table>` : '<div class="vacio">El 754 no tiene resultados.</div>'}`;
 }
-async function cargar(ids, aceptar = false) {
+// 10-12-2026: la tarea ya está en el 754 con el mismo nombre (por ejemplo, se anuló el trabajo y se preparó otra vez).
+function dialogoReemplazar(msg, reintentar) {
+  dialogo('La tarea ya está en el 754', `<div class="aviso">${esc(msg.replace(/ Puede reemplazarla.*$/, ''))}</div>
+    <p>Al reemplazarla se quita la tarea vieja del 754 y se baja la nueva, con la configuración actual del sensor. Las demás tareas del 754 se conservan.</p>
+    <div class="sub">Si ya hizo una prueba con la tarea vieja, guárdela en el 754 y léala antes: bajar tareas borra los resultados del 754 (se le avisará si hay).</div>`,
+    { ok: 'Reemplazar y cargar', alAceptar: async () => { setTimeout(reintentar); } });
+}
+async function cargar(ids, aceptar = false, reemplazar = false) {
   if (!ids.length) { toast('Marque los trabajos que va a cargar.', true); return; }
   const sim = [...document.querySelectorAll('.selCarga:checked')].every(x => x.dataset.sim === '1');
-  if (!aceptar && !sim && !confirm(`Se van a bajar ${ids.length} tarea(s) al 754. El agente respalda antes la memoria. ¿Continuar?`)) return;
+  if (!aceptar && !reemplazar && !sim && !confirm(`Se van a bajar ${ids.length} tarea(s) al 754. El agente respalda antes la memoria. ¿Continuar?`)) return;
   const b = $('#bCargar'); if (b) { b.disabled = true; b.textContent = 'Cargando… (puede tardar unos minutos)'; }
   try {
-    const r = await api('/api/presion/cargar', { json: { ids, aceptarBorrarResultados: aceptar } });
+    const r = await api('/api/presion/cargar', { json: { ids, aceptarBorrarResultados: aceptar, reemplazar } });
     toast(r.simulado ? 'Práctica: tareas armadas (no se escribió en el 754).' + (r.aviso ? ' ' + r.aviso : '') : r.verificado ? 'Tareas cargadas y verificadas en el 754.' : 'Tareas bajadas, pero no se pudo verificar que estén en el 754: revíselo.', !r.simulado && !r.verificado);
     navegar();
   } catch (e) {
@@ -476,8 +483,9 @@ async function cargar(ids, aceptar = false) {
           : '<div class="sub">Lea los resultados del 754 para ver cuáles ya quedaron registrados.</div>'}
         ${sinReg.length || sinEnv.length ? `<div class="aviso">${sinReg.length} sin registrar y ${sinEnv.length} registrados pero todavía sin llegar a TRAZA. Lo recomendable es registrarlos y enviarlos antes de cargar.</div>` : ''}
         <label style="color:inherit;font-size:14px;margin-top:10px"><input type="checkbox" name="acepto" required> Entiendo que se borran del 754 (quedan respaldados en la PC).</label>`,
-        { ok: 'Borrar y cargar', alAceptar: async fd => { if (!fd.get('acepto')) throw new Error('Marque la confirmación.'); setTimeout(() => cargar(ids, true)); } });
-    } else toast(e.message, true);
+        { ok: 'Borrar y cargar', alAceptar: async fd => { if (!fd.get('acepto')) throw new Error('Marque la confirmación.'); setTimeout(() => cargar(ids, true, reemplazar)); } });
+    } else if (e.status === 409 && e.datos?.ya_existe) dialogoReemplazar(e.message, () => cargar(ids, aceptar, true));
+    else toast(e.message, true);
     if (b) { b.disabled = false; b.textContent = 'Cargar al 754'; }
   }
 }
@@ -566,8 +574,9 @@ async function vTrabajo(v, id) {
 
   $('#bCargarUno')?.addEventListener('click', async ev => {
     ev.target.disabled = true;
-    try { const r = await api('/api/presion/cargar', { json: { ids: [t.id] } }); toast(r.simulado ? 'Práctica: tarea armada (no se escribió en el 754).' : 'Tarea cargada en el 754.'); navegar(); }
-    catch (e) { toast(e.status === 409 && e.datos?.hay_resultados ? 'El 754 tiene resultados: cárguelo desde el banco para ver cuáles.' : e.message, true); ev.target.disabled = false; }
+    const uno = async (reemplazar = false) => { try { const r = await api('/api/presion/cargar', { json: { ids: [t.id], reemplazar } }); toast(r.simulado ? 'Práctica: tarea armada (no se escribió en el 754).' : reemplazar ? 'Tarea reemplazada en el 754.' : 'Tarea cargada en el 754.'); navegar(); }
+    catch (e) { if (e.status === 409 && e.datos?.ya_existe) dialogoReemplazar(e.message, () => uno(true)); else toast(e.status === 409 && e.datos?.hay_resultados ? 'El 754 tiene resultados: cárguelo desde el banco para ver cuáles.' : e.message, true); ev.target.disabled = false; } };
+    await uno();
   });
   $('#bAnular')?.addEventListener('click', () => dialogo('Anular el trabajo', '<label>Motivo</label><input type="text" name="motivo" maxlength="500" required>',
     { ok: 'Anular', alAceptar: async fd => { await api(`/api/presion/trabajos/${t.id}/anular`, { json: { motivo: fd.get('motivo') } }); navegar(); } }));
