@@ -508,14 +508,17 @@ public sealed class Fluke754 : IDisposable
             U("root", "defaultPres", "bar");
             // Mapa «loop» del 754: Disabled, Enabled 24V, Enabled 28V (leído con /api/mapa/loop el 2026-12-06).
             // 10-12-2026: con esta receta (mcDamping On) el 754 apagaba el LOOP al abrir la tarea, con 24 V y con 28 V. Una tarea de DPCTrack2 con
-            // «Fuente de alimentación de bucle 24 V» lo mantiene: difiere en mcDamping (Off) y en la plantilla de calibración. Ver PlantillaCal.
+            // «Fuente de alimentación de bucle 24 V» lo mantiene. La causa era la plantilla de calibración (ver «var pc» abajo); mcDamping queda Off como DPCTrack2.
             M("root", "loop", t.AlimentarLazo ? (t.VoltajeLazo == "28" ? "Enabled 28V" : "Enabled 24V") : "Disabled");
             M("root", "cError", "Normal");
             F("root", "tol", t.ToleranciaPct!.Value);
         });
         var pts = t.Puntos!;
         Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out _, out _, out _, $"CST{pts.Length}", pts, pts.Length));
-        var pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [1, 2, 2, 1, 2, 1];
+        // Plantilla de calibración (MEM3instrCalTemplate). Con lazo, la de DPCTrack2 con «Fuente de alimentación de bucle 24 V»: 1,0,0,1,8,1
+        // (átomo 1405 = 01 00 08 00 01 01 00 00 00 00). Con 1,2,2,1,2,1 (tarea de DPCTrack2 sin lazo) el 754 APAGA el LOOP al abrir la tarea,
+        // aunque el átomo 1401 diga «Enabled 24V»: probado en el 7096011 el 10-12-2026 (G1-PRUEBA-PLANTILLA lo mantiene).
+        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : t.AlimentarLazo ? [1, 0, 0, 1, 8, 1] : [1, 2, 2, 1, 2, 1];
         Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
         Chk("MEM3endTask", Dpc.MEM3endTask());
         return g;
