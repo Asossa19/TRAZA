@@ -21,6 +21,8 @@
     <!-- Banco Temperatura: el Excel y el informe de la prueba son los mismos de la Estación anterior y del portal TRAZA. -->
     <Compile Include="..\..\GestorCT\Comun\InformeExcel.cs" Link="Comun\InformeExcel.cs" />
     <None Include="..\..\GestorCT\Comun\informe.js;..\..\GestorCT\Comun\logo-coopelesca-electricidad.png" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Banco Presión (10-12-2026): el informe de la prueba es el mismo de Gestor CP (TRAZA). -->
+    <None Include="..\..\Traza\Presion\wwwroot\informe_cp.js" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

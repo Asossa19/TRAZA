@@ -178,7 +178,7 @@ app.MapPost("/api/temperatura/calibraciones/{id}/enviar", (string id) => Atender
 // Informe común con TRAZA: el mismo informe.js y el logo de GestorCT\Comun (se copian a «comun\» al compilar).
 app.MapGet("/comun/{archivo}", (HttpContext ctx, string archivo) =>
 {
-    string? tipo = archivo switch { "informe.js" => "text/javascript; charset=utf-8", "logo-coopelesca-electricidad.png" => "image/png", _ => null };
+    string? tipo = archivo switch { "informe.js" or "informe_cp.js" => "text/javascript; charset=utf-8", "logo-coopelesca-electricidad.png" => "image/png", _ => null };
     var ruta = Path.Combine(AppContext.BaseDirectory, "comun", archivo);
     if (tipo == null || !File.Exists(ruta)) return Results.NotFound();
     ctx.Response.Headers.CacheControl = "no-cache";
