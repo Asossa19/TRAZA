@@ -297,7 +297,8 @@ async function vTempRonda(v, id) {
     const t = new Date(e.inicio).getTime();
     if (e.tid && ['sin_enviar', 'pendiente', 'enviando'].includes(e.estado) && !(e.simulada && !practica) && t >= desde && t <= hasta) anotar(e.tid, 'sin_enviar', e.inicio);
   }
-  const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)));
+  // Ronda de una unidad: solo los tags de esa unidad (sin los comunes), el mismo criterio que TRAZA (RondaIncluyeTag) para contar y asignar la ronda.
+  const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)) && (!r.unidad_gen || t.unidad_gen === r.unidad_gen));
   const EST = { aprobada: ['aprobada', 'Aprobada'], por_aprobar: ['por_aprobar', 'Realizada · por aprobar'], sin_enviar: ['aviso', 'Realizada · sin enviar'], rechazada: ['rechazada', 'Rechazada · repetir'] };
   const ug = [...new Set(tags.map(t => t.unidad_gen || 'Comunes'))].sort();
   const hechos = tags.filter(t => ['aprobada', 'por_aprobar', 'sin_enviar'].includes(ult.get(t.tid)?.estado)).length, aprob = tags.filter(t => ult.get(t.tid)?.estado === 'aprobada').length;
@@ -311,7 +312,7 @@ async function vTempRonda(v, id) {
       <td style="text-align:right">${t.sensor_id && r.estado !== 'cerrada' ? `<button class="${!u || u === 'rechazada' ? 'primario' : ''}" onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`; }).join('')
       : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
   };
-  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Ronda ${esc(r.nombre)} · temperatura</h2><div class="sub">${esc(r.central)} · ${fDia(r.inicio)} al ${fDia(r.fin)} · ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · técnicos: ${r.tecnicos?.length ? esc(r.tecnicos.join(', ')) : 'todos'}</div></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Ronda ${esc(r.nombre)} · temperatura</h2><div class="sub">${esc(r.central)}${r.unidad_gen ? ' ' + esc(r.unidad_gen) : ''} · ${fDia(r.inicio)} al ${fDia(r.fin)} · ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · técnicos: ${r.tecnicos?.length ? esc(r.tecnicos.join(', ')) : 'todos'}</div></div>
       <div class="fila">${pestRonda('temperatura', r.id)}${chipRonda(r)}<a class="boton" href="#/pruebas">← Mis pruebas</a></div></div>
       ${r.estado === 'cerrada' ? '<div class="aviso info">Ronda cerrada: queda para consulta.</div>' : ''}
       <div class="barra-av"><span style="width:${tags.length ? Math.round(100 * hechos / tags.length) : 0}%"></span></div>

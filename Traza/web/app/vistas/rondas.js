@@ -154,9 +154,17 @@ async function detalle(id) {
 const pedido = r => ({ central: r.central, unidad_gen: r.unidad_gen || "", nombre: r.nombre, inicio: r.inicio, fin: r.fin, tipo: r.tipo, tecnicos: r.tecnicos, notas: r.notas, cerrada: !!r.cerrada, tags: r.tags });
 
 /* ---------- Formulario: nueva ronda o cambio ---------- */
+// 09-12-2026: nombre sugerido «CHOCO2 U2 II-2026» = central, unidad (si no es toda la central) y el consecutivo en romanos
+// de las rondas de esa central y unidad en el año de inicio (I, II, III…).
+const ROMANOS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+function nombreSugerido(c, ug, inicio) {
+  const a = (inicio || "").slice(0, 4) || String(anio);
+  const n = (datos?.rondas || []).filter(x => x.central === c && (x.unidad_gen || "") === (ug || "") && x.inicio.slice(0, 4) === a).length + 1;
+  return `${c}${ug ? " " + ug : ""} ${ROMANOS[n - 1] || n}-${a}`;
+}
 function formulario(r) {
   const nueva = !r, c0 = r?.central || central || datos.centrales[0] || "";
-  r ||= { central: c0, unidad_gen: "", nombre: `${c0} ${anio}-S${new Date().getMonth() < 6 ? 1 : 2}`, inicio: "", fin: "", tipo: "completa", tecnicos: [], notas: "", cerrada: 0, tags: [] };
+  r ||= { central: c0, unidad_gen: "", nombre: nombreSugerido(c0, "", ""), inicio: "", fin: "", tipo: "completa", tecnicos: [], notas: "", cerrada: 0, tags: [] };
   const { cuerpo, cerrar } = ventana(nueva ? "Nueva ronda" : "Editar ronda");
   const tecs = datos.tecnicos || [];
   cuerpo.innerHTML = `<form class="form-eq" style="border:0;padding:0;background:none" novalidate>
@@ -180,6 +188,15 @@ function formulario(r) {
   const f = $("form", cuerpo); let tipo = r.tipo;
   f.querySelectorAll("[data-tipo]").forEach(b => b.onclick = () => { tipo = b.dataset.tipo; f.querySelectorAll("[data-tipo]").forEach(x => x.classList.toggle("activo", x === b)); $("#f-tags", f).classList.toggle("oculto", tipo !== "puntual"); });
   f.querySelector("[data-cancelar]").onclick = cerrar;
+  // Ronda nueva: el nombre sugerido sigue a la central, la unidad y el año de inicio, mientras el usuario no lo cambie a mano.
+  if (nueva) {
+    let sugerido = r.nombre;
+    const resugerir = () => {
+      if (f.nombre.value.trim() !== sugerido) return;
+      sugerido = f.nombre.value = nombreSugerido(f.central.value, f.unidad_gen.value, f.inicio.value);
+    };
+    f.central.onchange = f.unidad_gen.onchange = f.inicio.onchange = resugerir;
+  }
   f.onsubmit = async ev => {
     ev.preventDefault();
     const fd = new FormData(f), e = $("#f-err", f), boton = f.querySelector("[type=submit]");
