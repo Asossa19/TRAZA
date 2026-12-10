@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!-- TRAZA Estación · Agente del Fluke 754 (banco de presión).
        Proceso aparte de 32 bits: dpclnk3.dll (Fluke) es x86 y la Estación es x64.
@@ -15,6 +15,10 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <Version>0.1.0</Version>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Comun\PuertosUsb.cs" Link="Comun\PuertosUsb.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <Content Remove="datos\**" />

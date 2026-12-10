@@ -345,11 +345,16 @@ async function vPreparar(v, tid) {
       <dt>Sensor instalado</dt><dd>${cfg.sensor ? esc([s.marca, s.modelo].filter(Boolean).join(' ') || 'Sensor n.º ' + s.id) + (s.serie ? ' · S/N ' + esc(s.serie) : ' · sin serie') : '—'}</dd>
       ${cfg.tipo === 'transmisor' ? `<dt>Rango de placa</dt><dd>${rangoTxt(s.rango_min, s.rango_max)} → 4-20 mA</dd>
         <dt>Tolerancia</dt><dd>${cfg.tolerancia_pct != null ? '± ' + cfg.tolerancia_pct + ' % del alcance' : '—'}</dd>
-        <dt>Puntos</dt><dd>${cfg.plantilla ? esc(cfg.plantilla.nombre) + ': ' + cfg.plantilla.puntos.map(x => +(x * 100).toFixed(1) + ' %').join(' → ') : '—'}</dd>`
+        <dt>Puntos</dt><dd>${cfg.plantilla ? esc(cfg.plantilla.nombre) + ': ' + cfg.plantilla.puntos.map(x => +(x * 100).toFixed(1) + ' %').join(' → ')
+          + (s.rango_min != null && s.rango_max != null ? `<div class="sub">${cfg.plantilla.puntos.map(x => +(s.rango_min + x * (s.rango_max - s.rango_min)).toFixed(3)).join(' → ')} bar</div>` : '') : '—'}</dd>`
       : `<dt>Disparo</dt><dd>${p.punto_disparo ?? '—'} bar ${p.sube === false ? '(al bajar)' : '(al subir)'} · ± ${p.tolerancia ?? '—'} bar · ${p.normal_cerrado ? 'NC' : 'NA'}</dd>
         <dt>Banda muerta</dt><dd>${p.banda_min ?? '—'} a ${p.banda_max ?? '—'} bar</dd>`}
       <dt>Fases</dt><dd>${cfg.fases.map(f => esc(FASE[f])).join(' y ')}${s.ajustable ? ' (sensor ajustable)' : ''}</dd>
-    </dl></div>
+    </dl>
+    ${YO?.tecnico !== false ? `<div class="fila" style="margin-top:10px">
+      ${cfg.sensor ? '<button type="button" id="bEdSensor">Editar datos del sensor…</button>' : ''}
+      <button type="button" id="bCamSensor">${cfg.sensor ? 'Cambiar sensor…' : 'Instalar sensor…'}</button>
+      ${cfg.tipo === 'transmisor' && cfg.sensor ? '<button type="button" id="bPuntos">Cambiar puntos…</button>' : ''}</div>` : ''}</div>
     <form id="fPrep" class="panel">
       <h3>1. Ronda</h3>
       ${candidatas.length ? candidatas.map((r, i) => `<label style="color:inherit;font-size:14px"><input type="radio" name="ronda" value="${r.id}" ${(rondaParam ? String(r.id) === rondaParam : i === 0) ? 'checked' : ''}> ${esc(rondaTxt(r))} <span class="sub">(${fDia(r.inicio)} al ${fDia(r.fin)})</span></label>`).join('') : '<div class="sub">El tag no está en ninguna de sus rondas en curso.</div>'}
@@ -370,6 +375,11 @@ async function vPreparar(v, tid) {
       <div class="msg-error" id="prepErr"></div>
       <div class="acciones"><button class="primario" ${cfg.listo ? '' : 'disabled'}>Crear trabajo</button></div>
     </form>`;
+  // 10-12-2026: el sensor y los puntos se ajustan aquí mismo (se guardan en TRAZA) y la vista se vuelve a cargar con la configuración nueva.
+  const recargar = () => navegar();
+  $('#bEdSensor')?.addEventListener('click', () => editarSensorCp(cfg, recargar).catch(e => toast(e.message, true)));
+  $('#bCamSensor')?.addEventListener('click', () => cambiarSensorCp(cfg, recargar).catch(e => toast(e.message, true)));
+  $('#bPuntos')?.addEventListener('click', () => puntosCp(cfg, recargar).catch(e => toast(e.message, true)));
   const f = $('#fPrep');
   f.querySelectorAll('input[name=ronda]').forEach(x => x.onchange = () => { $('#motivoFuera').hidden = f.ronda.value !== 'fuera'; });
   $('#sinObs').onclick = () => { f.obs.value = 'Sin observaciones'; };
@@ -783,7 +793,7 @@ async function vEquipos(v) {
   // 09-12-2026: «Listo» decía solo que el agente responde. Ahora se separa el agente (en marcha) del equipo (cable conectado o no).
   v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Fluke 754 (agente)</h2><button id="bIdent" ${ag.conectado && cable ? '' : 'disabled'}>Identificar el 754</button></div>
       ${ag.conectado ? `<dl class="datos"><dt>Agente</dt><dd>${esc(ag.url)} · ${e.ocupado ? chip('aviso', 'Ocupado: ' + e.operacion) : chip('info', 'En marcha')}</dd>
-        <dt>Puerto</dt><dd>${esc(e.puerto || '')} · ${cable ? chip('ok', 'Cable conectado') : chip('mal', 'Desconectado')}${cable ? '' : `<div class="sub">${esc(e.puerto)} no existe en esta PC: conecte el cable USB del 754.</div>`}</dd><dt>Librería</dt><dd>${e.dllExiste ? esc(e.dll) : '<span class="mal-txt">No se encontró dpclnk3.dll</span>'}</dd>
+        <dt>Puerto</dt><dd>${esc(e.puerto || '')} · ${cable ? chip('ok', 'Cable conectado') : chip('mal', 'Desconectado')}${cable ? '' : `<div class="sub">${e.puerto === 'auto' ? 'No se detectó el cable del 754' : esc(e.puerto) + ' no existe en esta PC'}: conecte el cable USB del 754.</div>`}</dd><dt>Librería</dt><dd>${e.dllExiste ? esc(e.dll) : '<span class="mal-txt">No se encontró dpclnk3.dll</span>'}</dd>
         <dt>Instrumento</dt><dd id="instr">${e.instrumento ? `${esc(e.instrumento.modelo)} · S/N ${esc(e.instrumento.serie)} · firmware ${esc(e.instrumento.firmware)}<div class="sub">Última identificación; para confirmar que está encendido, «Identificar el 754».</div>` : 'Todavía no identificado'}</dd>
         <dt>Última operación</dt><dd>${fFecha(e.ultimaOperacion)}</dd>${e.ultimoError ? `<dt>Último error</dt><dd class="mal-txt">${esc(e.ultimoError)}</dd>` : ''}</dl>`
       : `<div class="aviso mal">${esc(ag.error)}</div>`}

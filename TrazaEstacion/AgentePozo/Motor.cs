@@ -195,7 +195,10 @@ public sealed class TransporteSerie : ITransporte
     public TransporteSerie(Ajustes a)
     {
         term = a.Terminador switch { "CR" => "\r", "LF" => "\n", _ => "\r\n" };
-        sp = new SerialPort(a.Puerto, a.Baudios, Enum.Parse<Parity>(a.Paridad, true), a.BitsDatos, Enum.Parse<StopBits>(a.BitsParada, true))
+        // «auto» (paquete de las laptops, 09-12-2026): el COM del cable FTDI del pozo, buscado en el registro de Windows.
+        var com = TrazaEstacion.Comun.PuertosUsb.Resolver(a.Puerto, TrazaEstacion.Comun.PuertosUsb.Ftdi)
+                  ?? throw new InvalidOperationException("No se detectó el cable USB-serie (FTDI) del pozo (Puerto = auto): conéctelo, o elija el COM en «Comunicación y metrología…».");
+        sp = new SerialPort(com, a.Baudios, Enum.Parse<Parity>(a.Paridad, true), a.BitsDatos, Enum.Parse<StopBits>(a.BitsParada, true))
         {
             Handshake = Handshake.None, ReadTimeout = a.TimeoutMs, WriteTimeout = a.TimeoutMs, NewLine = "\r", Encoding = Encoding.ASCII
         };

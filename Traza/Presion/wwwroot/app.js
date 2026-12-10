@@ -212,7 +212,7 @@ async function tag(v, [tid]) {
         ${t.baja ? '<dt>Baja</dt><dd>' + chip('no_aplica', 'De baja en TRAZA') + '</dd>' : ''}
         ${!t.aplica ? `<dt>No se verifica</dt><dd>${esc(t.motivo_no_aplica)}</dd>` : ''}
       </dl>
-      ${YO.admin ? `<div class="acciones"><button id="bAlcance">${t.aplica ? 'Marcar «no se verifica»' : 'Volver a verificar'}</button>
+      ${YO.tecnico ? `<div class="acciones">${YO.admin ? `<button id="bAlcance">${t.aplica ? 'Marcar «no se verifica»' : 'Volver a verificar'}</button>` : ''}
         ${esTr ? `<button id="bPlantilla">Puntos de prueba</button>` : ''}</div>` : ''}</div>
       <div class="tarjeta"><h3>Sensor instalado</h3>${inst ? `<dl class="kv">
         <dt>Sensor</dt><dd><a href="#/sensor/${inst.sensor_id}">${esc(sensorTxt(inst.marca, inst.modelo, inst.serie))}</a> <span class="sub">#${inst.sensor_id}</span></dd>
