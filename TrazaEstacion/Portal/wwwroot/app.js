@@ -38,6 +38,10 @@ const EST_TAG_RONDA = { pendiente: ['info', 'Pendiente'], por_aprobar: ['por_apr
 const EST_TRAB = { preparado: ['info', 'Preparado'], cargado: ['cargado', 'En el 754'], cerrado: ['ok', 'Terminado'], anulado: ['anulado', 'Anulado'] };
 const chipTrab = t => chip(...(EST_TRAB[t.estado] || ['info', t.estado])) + (t.simulada ? ' ' + chip('sim', 'Práctica') : '');
 const TIPO = { transmisor: 'Transmisor 4-20 mA', presostato: 'Presostato' };
+// Patrones de Gestor CP: se muestran por su descripción (p. ej. «Patrón Alta Presión»), luego equipo, serie y rango.
+const TIPO_PATRON = { calibrador: 'Calibrador', modulo_presion: 'Módulo de presión', bomba: 'Bomba', manometro: 'Manómetro', otro: 'Otro' };
+const rangoPatron = x => x.rango_min != null && x.rango_max != null ? `${+x.rango_min} a ${+x.rango_max} ${esc(x.unidad || 'bar')}` : '—';
+const patronTxt = x => `<b>${esc(x.descripcion || TIPO_PATRON[x.tipo] || x.tipo)}</b> · ${esc([x.marca, x.modelo].filter(Boolean).join(' '))} · S/N ${esc(x.serie)} · ${rangoPatron(x)}`;
 const esMia = r => !r.tecnicos?.length || r.tecnicos.some(c => c.toLowerCase() === (YO?.cuenta || '').toLowerCase());
 // R3: el calendario (rondas) es uno solo para los dos bancos; las páginas de ronda y de tags tienen una pestaña por banco.
 const pestBanco = (actual, presion, temperatura) => `<div class="fila pest-banco">${[['presion', 'Presión', presion], ['temperatura', 'Temperatura', temperatura]]
@@ -369,7 +373,7 @@ async function vPreparar(v, tid) {
       <div class="fila" style="margin-top:6px"><input type="file" id="archFoto" accept="image/*" capture="environment" multiple hidden><button type="button" onclick="$('#archFoto').click()">Agregar foto…</button></div>
       <h3>3. Patrones</h3>
       ${activos.length ? activos.map(x => `<label style="color:inherit;font-size:14px"><input type="checkbox" name="pat" value="${x.id}" ${x.estado === 'vencido' ? 'data-vencido="1"' : ''} ${serie754 && x.serie === serie754 ? 'checked' : ''}>
-          ${esc(x.tipo)} ${esc([x.marca, x.modelo].filter(Boolean).join(' '))} · S/N ${esc(x.serie)} ${x.estado === 'vencido' ? chip('vencido', 'Vencido ' + (x.vence || '')) : x.estado === 'por_vencer' ? chip('por_vencer', 'Vence ' + x.vence) : ''}</label>`).join('')
+          ${patronTxt(x)} ${x.estado === 'vencido' ? chip('vencido', 'Vencido ' + fDia(x.vence)) : x.estado === 'por_vencer' ? chip('por_vencer', 'Vence ' + fDia(x.vence)) : ''}</label>`).join('')
         : '<div class="aviso">Gestor CP no tiene patrones registrados. Regístrelos (754, módulo 750P) para que la prueba quede trazable.</div>'}
       <h3>4. Modo</h3>
       <label style="color:inherit;font-size:14px"><input type="checkbox" name="simulada"> Práctica (simulada): no se escribe en el 754 y la prueba no se aprueba</label>
@@ -522,7 +526,7 @@ async function vTrabajo(v, id) {
       <dt>Tarea en el 754</dt><dd><code>${esc(t.nombreEn754)}</code>${t.cargado ? ` · cargada ${fFecha(t.cargado)}${t.serie754 ? ' en ' + esc(t.serie754) : ''}` : ' · todavía no se carga'}</dd>
       <dt>Ronda</dt><dd>${t.fueraRonda ? `Fuera de ronda: ${esc(t.motivoFueraRonda)}` : esc(t.ronda || '—')}</dd>
       <dt>Ficha</dt><dd>${esc(t.observaciones)}<div class="fotos" style="margin-top:6px">${t.fotos.map(f => `<a href="/api/presion/trabajos/${t.id}/fotos/${f.n}" target="_blank"><img src="/api/presion/trabajos/${t.id}/fotos/${f.n}" alt="Foto ${f.n}"></a>`).join('')}</div></dd>
-      <dt>Patrones</dt><dd>${(t.patronesInfo || []).map(p => `${esc(p.tipo)} S/N ${esc(p.serie)}`).join(' · ') || '—'}</dd>
+      <dt>Patrones</dt><dd>${(t.patronesInfo || []).map(p => `${esc(p.descripcion || TIPO_PATRON[p.tipo] || p.tipo)} (S/N ${esc(p.serie)})`).join(" · ") || "—"}</dd>
       <dt>Preparó</dt><dd>${esc(t.tecnicoNombre || t.tecnico || '')} · ${fFecha(t.creado)}</dd>
     </dl>
     ${t.estado === 'preparado' ? `<div class="aviso info">Falta cargar la tarea al 754. <button class="primario chico" id="bCargarUno">Cargar este trabajo</button></div>` : ''}
@@ -800,7 +804,7 @@ async function vEquipos(v) {
       : `<div class="aviso mal">${esc(ag.error)}</div>`}
       ${resp.length ? `<h3>Respaldos de la memoria del 754 (antes de cada carga)</h3><div class="sub">${resp.slice(0, 8).map(r => `<div><code>${esc(r.nombre)}</code></div>`).join('')}</div>` : ''}</div>
     <div class="panel"><h2>Patrones (Gestor CP)</h2>
-      ${pats.length ? `<table><thead><tr><th>Tipo</th><th>Equipo</th><th>Serie</th><th>Certificado</th><th>Vence</th><th>Estado</th></tr></thead><tbody>${pats.filter(x => x.activo === 1).map(x => `<tr><td>${esc(x.tipo)}</td><td>${esc([x.marca, x.modelo].filter(Boolean).join(' '))}</td><td>${esc(x.serie)}</td><td>${esc(x.certificado || '')}</td><td>${fDia(x.vence)}</td>
+      ${pats.length ? `<table><thead><tr><th>Patrón</th><th>Equipo</th><th>Serie</th><th>Rango</th><th>Certificado</th><th>Vence</th><th>Estado</th></tr></thead><tbody>${pats.filter(x => x.activo === 1).map(x => `<tr><td><b>${esc(x.descripcion || TIPO_PATRON[x.tipo] || x.tipo)}</b>${x.descripcion ? '<div class="sub">' + esc(TIPO_PATRON[x.tipo] || x.tipo) + '</div>' : ''}</td><td>${esc([x.marca, x.modelo].filter(Boolean).join(' '))}</td><td>${esc(x.serie)}</td><td>${rangoPatron(x)}</td><td>${esc(x.certificado || '')}</td><td>${fDia(x.vence)}</td>
         <td>${chip(x.estado === 'vigente' ? 'ok' : x.estado === 'por_vencer' ? 'aviso' : x.estado === 'vencido' ? 'mal' : 'info', x.estado)}</td></tr>`).join('')}</tbody></table>` : '<div class="vacio">Sin patrones registrados en Gestor CP.</div>'}</div>
     <div id="eqPozo"><div class="panel"><h2>Pozo Fluke 9143 (agente)</h2><div class="sub">Cargando…</div></div></div>
     <div class="panel"><div class="cabecera"><h2>Impresora de etiquetas</h2><button id="bEtqLibre">Etiqueta libre…</button></div>${et.lista && et.conectada === false ? `<div class="aviso">${esc(et.mensaje)} · ${esc(et.papel || '')}</div>` : et.lista ? `<div class="aviso ok">${esc(et.impresora)} conectada · ${esc(et.papel || '')} (${et.anchoMm} × ${et.altoMm} mm)</div>` : `<div class="aviso">${esc(et.impresora || 'M511')}: ${esc(et.mensaje || 'no disponible')}</div>`}</div>
