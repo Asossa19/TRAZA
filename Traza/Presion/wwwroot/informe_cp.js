@@ -152,7 +152,7 @@
         <div class="ict-bloque"><div class="ict-bloque-tit">Prueba</div><dl>${kv([
           ['Tipo', `${esc(TIPO[p.tipo] || p.tipo)}${p.n_puntos ? ` · ${p.n_puntos} puntos` : ''}`], ['Fase', esc(FASE[p.fase] || p.fase)],
           ['Ronda', ronda], ['Fecha', fecha(p.inicio)], ['Técnico', esc(p.tecnico_nombre || p.tecnico || '—')],
-          ['Captura', cfg.captura === 'automatica' ? 'Leída del 754' : 'Manual (lectura del 754)']])}</dl></div>
+          ['Captura', cfg.captura === 'automatica' || cfg.captura === '754' ? 'Leída del 754' : 'Manual (lectura del 754)']])}</dl></div>
         <div class="ict-bloque"><div class="ict-bloque-tit">Patrones y equipo</div><dl>${kv([
           ['Calibrador', `${esc([eq.fabricante, eq.modelo].filter(Boolean).join(' ') || '—')}${eq.serie ? ` · serie ${esc(eq.serie)}` : ''}`],
           ['Patrones', pats.length ? pats.map(x => `${esc(TIPO_PAT[x.tipo] || x.tipo || '')} ${esc([x.marca, x.modelo].filter(Boolean).join(' '))} · serie ${esc(x.serie || '—')}${x.certificado ? ` · cert. ${esc(x.certificado)}` : ''}${x.vence ? ` · vence ${dia(x.vence)}` : ''}`).join('<br>') : '<span class="ict-tenue">No se registraron</span>'],
