@@ -22,15 +22,15 @@ powershell -File TrazaEstacion\Agente754\iniciar.ps1            # agente del 754
 ## Páginas
 | Página | Para qué |
 |---|---|
-| **Inicio** | Mis rondas en curso (con el avance de presión), las próximas y las de otros técnicos. Avisos de pruebas sin enviar, pendientes o rechazadas. |
+| **Inicio** | Mis rondas en curso (con el avance de presión y de temperatura), las próximas y las de otros técnicos. Avisos de pruebas sin enviar, pendientes o rechazadas. |
 | **Ronda** | Tags de presión de la ronda, por unidad y con buscador, con su estado en ella (pendiente, enviada, aprobada, rechazada). «Preparar» abre la ficha. |
 | **Tags** | Cualquier tag de presión. Si no está en una de sus rondas en curso, la prueba queda **fuera de ronda** y pide el motivo. |
 | **Preparar** | Configuración que da Gestor CP (rango de placa, tolerancia, puntos, fases), ronda o fuera de ronda, **ficha** (observaciones y de 1 a 3 fotos, reducidas a 1600 px), patrones y modo práctica. Crea el **trabajo**. |
 | **Banco Presión** | Trabajos preparados (se marcan y se **cargan al 754**), los que están en el 754, la **lectura de resultados** del 754 y los terminados. |
 | **Trabajo** | Registrar el resultado: fase (as-found / as-left si el sensor es ajustable), resultado del 754 o captura manual, tabla de puntos con el cálculo en vivo, o disparo y reposición del presostato. |
-| **Mis pruebas** | Lo guardado en esta PC, con filtros por estado. |
+| **Mis pruebas** | Lo guardado en esta PC (los dos bancos), con filtros por banco y por estado. Desde R3b, la **revisión en TRAZA** (lo que decidió el ingeniero; «Rechazadas por el ingeniero» y «Repetir la prueba») y **Corregir…** para las de temperatura enviadas. |
 | **Prueba** | Revisión, observaciones, **Enviar a TRAZA**, reintentar, **Descartar** (con motivo) y **etiqueta**. |
-| **Equipos** | Agente del 754 (estado, identificar, respaldos), patrones de Gestor CP, impresora de etiquetas y conexión con TRAZA. |
+| **Equipos** | Agente del 754 (estado, identificar, respaldos), patrones de Gestor CP, **pozo 9143** (desde R3), impresora de etiquetas (con etiqueta libre) y conexión con TRAZA. |
 
 ## Flujo del banco Presión
 1. **Preparar** el tag: ficha y ronda. Se valida en TRAZA:
@@ -56,6 +56,104 @@ powershell -File TrazaEstacion\Agente754\iniciar.ps1            # agente del 754
 
 **Práctica (simulada):** no se escribe en el 754. Si el agente responde, arma las tareas solo en la PC para validar los datos. «Llenar con valores simulados» genera lecturas. TRAZA la recibe como *simulada*, y las simuladas no se aprueban salvo `PermitirAprobarSimuladas`.
 
+## Banco Temperatura (fase 5, desde R2 · 09-12-2026)
+El pozo Fluke 9143 lo maneja su agente (`..\AgentePozo`, 127.0.0.1:5092, proceso aparte). **La prueba la ejecuta el agente**: cambiar de página, cerrar el navegador o reiniciar el portal no la corta. Por eso puede correr a la vez que una prueba del banco Presión (cada instrumento tiene su puerto COM y su proceso).
+- **Páginas** (`wwwroot\temperatura.js`): `#/temperatura` (pozo, tag y sensor, configurar e iniciar, gráfica en vivo, gradas, mis rondas de temperatura), `#/temperatura/ronda/<id>`, `#/temperatura/tags` (incluye **prueba libre**: sensor sin tag) y `#/temperatura/preparar/<tid>`. En la barra superior, el punto «Pozo» y, durante una prueba, una franja visible en todas las páginas.
+- **Preparar** (`BancoTemperatura.Preparar`): las mismas reglas que la Estación anterior (`ServidorCT.ArmarTrabajo` y `ValidarFicha`): solo RTD con R0, hilos y clase; el sensor debe ser el instalado en el tag; fuera de ronda exige motivo; ficha obligatoria (revisión de vaina, cabezal y cable; observaciones; de 1 a 3 fotos; dimensiones y serie confirmadas; si el sensor se cambió). El portal entrega el trabajo al agente con las fotos en base64 y su huella.
+- **Gráfica en vivo**: canvas propio (sin librerías), alimentado por el stream del agente que el portal reenvía (`/api/pozo/stream`). Bloque, consigna, referencia CH1, sensor CH2 y el error CH2 − CH1 con la banda de tolerancia de la clase.
+- **Recolector**: cada 5 s (y al aviso «cerradas» del stream) mira la bandeja del agente. Cada prueba terminada se copia a «Mis pruebas» con **los mismos bytes y la misma huella**, y recién entonces se le confirma al agente (`/entregada`). Si el portal está apagado, la prueba espera en el agente.
+- Una prueba **detenida** o interrumpida con al menos un punto llega ya **descartada** (origen `detenida`, `error`…) y TRAZA recibe el aviso en `/ct/api/descartes`, con el mismo formato que la Estación anterior. Sin puntos registrados no se guarda nada (igual que antes).
+- **Envío** a `/ct/api/pruebas` («formato 2»). Queda «Enviada» solo si el acuse trae la misma huella, el mismo número de puntos y el mismo número de muestras.
+- **Informe**: el mismo `GestorCT\Comun\informe.js` de la Estación anterior y del portal TRAZA (se copia a `comun\` al compilar). El **Excel** es `GestorCT\Comun\InformeExcel.cs`.
+- **Puentes con lista blanca**: `/api/ct/…` (lecturas de Gestor CT y solo la escritura de datos del sensor e instalaciones) y `/api/pozo/…` (manejo del pozo). La página no puede entregar trabajos ni tocar la bandeja del agente directamente.
+- Probado el 09-12-2026 en desarrollo (portal 5083, agente simulado 5092, TRAZA 5070): ficha con foto → prueba de 3 puntos ida y vuelta → en «Mis pruebas» con la misma huella que en el agente → Excel e informe → enviada y acusada por TRAZA; prueba detenida → descartada con aviso recibido por TRAZA.
+
+## Lo común a los dos bancos (fase 5, R3 · 09-12-2026)
+El calendario es uno solo: las rondas de TRAZA son las mismas para presión y temperatura (mismo id). Cada banco cuenta sus tags (Gestor CP los de presión, Gestor CT los de temperatura). Las pruebas siguen separadas: cada una tiene su instrumento, su agente, su carpeta y su API en TRAZA.
+- **Inicio**: cada tarjeta de ronda tiene una barra por banco («Presión» → `#/ronda/<id>`, «Temperatura» → `#/temperatura/ronda/<id>`). Avisa si hay una prueba de temperatura en curso o un trabajo de temperatura preparado.
+- **Ronda y Tags**: pestañas «Presión / Temperatura» entre las dos vistas. En temperatura, el tag abre su ficha.
+- **Ficha del tag de temperatura** (`#/temperatura/tag/<tid>`, `wwwroot\catalogo.js`): sensor instalado, **Cambiar sensor…** (uno libre o uno nuevo), etiqueta, preparar, la última prueba (informe compacto), el historial de pruebas e instalaciones.
+- **Sensores** (menú, `#/sensores` y `#/sensores/<id>`): catálogo de Gestor CT agrupado por tipo, **Nuevo sensor…**, **Editar datos…**, etiqueta y prueba libre del sensor.
+- **Preparar temperatura** (igual que la Estación anterior): los datos técnicos del sensor se revisan y **se corrigen ahí mismo** (se guardan en TRAZA antes de entregar el trabajo; la serie válida queda fija); «¿Se cambió el sensor?» y **Es otro sensor (cambio)…**; en la prueba libre se elige un sensor libre o se registra uno nuevo. El borrador (con las fotos) queda en el navegador 7 días.
+- **Equipos**: sección del **pozo** (`wwwroot\pozo.js`): agente, equipo, canales, sesión; **Comunicación y metrología…** (puerto, adquisición, incertidumbre tipo B, límites de consigna; no se guarda con una prueba en curso); **Historial de sesiones…** con gráfica y las pruebas de cada sesión; exportar sesión CSV; nueva sesión. La impresora tiene **Etiqueta libre…**.
+- **Calibración del pozo** (`#/temperatura/calibracion`): patrón de la sonda CH1 (certificado en Gestor CT, comparación de coeficientes CVD contra el 9143), constantes del 9143 (solo lectura), asistente (Fluke completo, abreviado, práctica solo con simulador), avance en vivo con las acciones del operador, calibraciones guardadas, informe (`htmlCalibracion`) y **Enviar a TRAZA** (`BancoTemperatura.EnviarCalibracion`: el patrón lo evalúa el agente; queda enviada solo si el acuse trae la misma huella).
+- Puente `/api/ct/…`: R3 agrega la escritura de `patrones` (certificado de la sonda de referencia) y R3b `pruebas/<id>/corregir`.
+- **Revisión del ingeniero (R3b)**: «Mis pruebas», la página de cada prueba de temperatura y el Inicio consultan a TRAZA el estado de las pruebas enviadas (`pruebas?ids=…` de Gestor CP o Gestor CT según el banco): por aprobar, aprobada, rechazada (con el motivo y quién la revisó), Rev. N y «corrección por aprobar». Una rechazada sin otra prueba posterior del mismo tag queda como **Repetir la prueba** y el Inicio la avisa. Si TRAZA no responde, la columna dice «sin dato de TRAZA».
+- **Corregir una prueba de temperatura enviada (R3b)** (`#/temperatura/corregir/<id>`, `wwwroot\correccion.js`; igual que la Estación anterior): tag (toma el sensor instalado en ese tag), datos del sensor (también en el catálogo), ficha, fotos nuevas (las de la prueba no se quitan) y observaciones del informe, con motivo obligatorio. **No se mide de nuevo**: TRAZA guarda una revisión nueva; si ya estaba aprobada, la corrección espera al ingeniero. Si el tag correcto ya tiene una prueba en la ronda, se elige entre intercambiarlas o dejar las dos. El registro de esta PC no cambia. Va por el puente (`pruebas/<id>/corregir`). Presión no tiene corrección (Gestor CP no la ofrece).
+- Probado el 09-12-2026 en desarrollo: corrección de observaciones (Rev. 1) y de tag (Rev. 2) aplicadas en TRAZA; prueba rechazada en TRAZA → aviso en Inicio, filtro y «Repetir la prueba», sin «Corregir…»; el diálogo de conflicto (intercambiar / cerrar) se probó con una respuesta 409 simulada en la página.
+- Probado el 09-12-2026 en desarrollo: con una prueba de temperatura corriendo en el agente simulado, se preparó, registró (captura manual) y envió una práctica de presión en el mismo portal; la franja de temperatura se vio en todas las páginas. Preparar con corrección de un dato del sensor (llegó a TRAZA), registro del patrón, informe y envío de una calibración del pozo (TRAZA la recibió conforme, con la misma huella).
+
+## Migración de la Estación de temperatura anterior (fase 5, R4 · 09-12-2026)
+Las pruebas, sesiones y barridos de la Estación anterior (`GestorCT\Estacion`, 5081; sus datos en `Proyectos\GestorCT\Estacion\datos`) pasan al portal y al agente del pozo con un modo del propio portal (`MigracionTemperatura.cs`):
+
+```powershell
+TrazaEstacion.Portal.exe migrar-temperatura --origen <datos de la Estación anterior> --agente-datos <datos del agente del pozo> [--simulacro]
+```
+- **El origen solo se lee** (lectura compartida: la Estación anterior puede seguir corriendo). Se comprobó con un manifiesto SHA-256 de sus 36 archivos antes y después: idéntico, con las mismas fechas y tamaños.
+- **Primero verifica todo y no escribe nada si algo falla**: cada JSON de prueba tiene que tener la huella y los bytes de su índice. Las pruebas se copian con el mismo nombre a `datos\temperatura\<central>\<ronda>\`; cada copia (JSON y Excel) se escribe desde los mismos bytes leídos y se vuelve a verificar antes de darla por buena.
+- Cada prueba entra a `registro.json` del portal **con su estado** (recibida, descartada…), su acuse, su huella y su aviso de descarte: no se reenvía nada. `enviando` pasaría a `pendiente`.
+- Agente: `sesiones\`, `barridos\`, `calibraciones\` (archivos e índice, sumando lo que falte), `simulador.json` y `sensores.json` (solo si el agente no los tiene).
+- Para consulta: el índice anterior, sus respaldos y sus bitácoras quedan en `datos\temperatura\Estación anterior\`.
+- Se puede repetir: lo ya migrado con la misma huella se salta. Un archivo distinto con el mismo nombre detiene todo (las bitácoras solo avisan).
+- **El portal y el agente de destino tienen que estar detenidos** (guardan sus índices en memoria): si responden en su puerto, la migración se niega. Antes de escribir respalda `registro.json` (`registro.json.antes_migracion_<fecha>`).
+- Deja un informe con cada archivo (origen, destino, huella, acción) en `datos\temperatura\migracion\migracion_<fecha>.json`.
+- Probado el 09-12-2026 contra los datos reales, con destino de desarrollo: 5 pruebas (4 recibidas, cuyas huellas coinciden con las de TRAZA en producción, donde están aprobadas; y 1 descartada), 10 sesiones, 5 barridos. Repetida: todo «ya migrada». El portal muestra las 5 en «Mis pruebas» con informe, JSON y Excel con las mismas huellas, y un agente sobre los datos migrados lista las 10 sesiones con su CSV idéntico. No había calibraciones del pozo en la Estación anterior.
+- La migración real a producción es parte de R6 (corte), con la Estación anterior detenida para que no queden pruebas a medio camino.
+
+## Validación en paralelo (fase 5, R5 · 09-12-2026)
+Con `Traza:SoloLectura = true` el portal **solo lee** de TRAZA:
+- todo POST/PUT por los puentes (`/api/ct`, `/api/cp`, el envío de calibraciones del pozo) se responde con 403 «modo validación»;
+- no se envían pruebas ni avisos de descarte (quedan «pendientes» en el portal) y no se limpian archivos;
+- la franja de arriba dice «Modo validación: lee TRAZA, no envía ni cambia nada (TRAZA de producción)».
+
+Se corrió junto a la Estación actual, sin detener nada de producción:
+- **Portal 5084**: `Traza:Url = http://localhost:5080` (producción, con la cuenta de Windows), `Traza:SoloLectura = true`, `Agente754:Url = http://127.0.0.1:5999` (nunca el 5091), `Etiqueta:Impresora = NoExiste-validacion`. Datos en `Proyectos\TrazaEstacion\validacion-r5\portal`, migrados con R4 desde los datos reales.
+- **Agente del pozo 5094**: `Pozo:Simulado = true`, `Pozo:Puerto = COM99` (el COM6 es de la 5081). Datos en `validacion-r5\agente`.
+
+Resultado del 09-12-2026:
+- La guardia se probó primero contra el TRAZA de desarrollo (5070): PUT de sensor y POST de corregir dieron 403, y los GET pasaron. Después se apuntó a producción.
+- `/api/registro` de la 5081 y de la 5084 coinciden en las 5 pruebas (id, huella y estado). La lista de sesiones es idéntica.
+- «Mis pruebas» muestra la revisión real de TRAZA: 4 aprobadas (rev. 1, 1, 2 y 3) y 1 descartada. e08f385d y c70ad76b tienen hoy los tags intercambiados en TRAZA; el portal muestra el tag de la captura y, al lado, «corregida: ahora …». El índice anterior tampoco tenía ese cambio.
+- Inicio no muestra rondas en curso, que es lo correcto: la única ronda de CT, CHOCO2 2026-S2, está cerrada.
+- La ficha del tag (TG-002735) muestra la última prueba, el sensor instalado y el vencimiento leídos de producción. La calibración del pozo, Equipos y Sensores cargan sin errores. El único error en consola es el 503 del 754, que está apagado a propósito.
+- **Queda para R6:** probar con el pozo real (COM6) y con la impresora, porque mientras corra la 5081 no se toca su puerto.
+
+## Corte (fase 5, R6 · preparado el 09-12-2026, todavía sin hacer)
+El portal único (presión y temperatura) toma el puerto **5081**. El pozo pasa a su agente en **5092** (COM6, sin simulador). El agente del 754 sigue en 5091 con su tarea de siempre. La 5082 queda libre.
+
+Guiones en `Traza\produccion\`:
+
+| Guion | Qué hace |
+|---|---|
+| `corte_estacion.ps1` | Sin parámetros es un **simulacro**: revisa, compila aparte y verifica las huellas; no detiene nada ni toca los datos (su bitácora va a `%TEMP%`). Con `-Ejecutar` hace el corte (pide escribir CORTE). Con `-VueltaAtras` vuelve a lo anterior (pide escribir VOLVER). |
+| `arrancar_estacion_portal.ps1 -Que portal\|pozo` | Arranque oculto del portal (5081, datos en `Proyectos\TrazaEstacion\datos`) y del agente del pozo (5092, datos en `Proyectos\TrazaEstacion\agentepozo`, `Pozo__Simulado=false`). Mismo esquema de bitácora que los demás. |
+| `instalar_arranque_estacion.ps1 [-Quitar]` | Tareas `\TRAZA\` «TRAZA · Agente pozo 5092» y «TRAZA · Estación portal 5081». |
+| `detener.ps1 -Que estacion` | Detiene el portal 5081 y el agente del pozo; no toca el 754. |
+
+Qué hace `-Ejecutar`:
+1. **Se niega** si en la 5081 el pozo está conectado o hay barrido, calibración o trabajo, si en la 5082 hay trabajos de presión abiertos, o si el 5092 está ocupado.
+2. Compila el portal y el agente en una carpeta temporal, sin tocar lo que corre.
+3. Hace el simulacro de la migración. Si algo falla en estos tres pasos, no detiene nada.
+4. Deshabilita (no borra) las tareas «TRAZA · Estación 5081» y «TRAZA · Estación presión 5082» y detiene esos dos procesos. **No toca la 5080 ni la 5091.**
+5. Respalda el índice en `datos\corte\` y migra de verdad (R4).
+6. Instala y arranca las tareas nuevas.
+7. Verifica que el portal responde en 5081 con los dos bancos, que «Mis pruebas» tiene cada prueba anterior con su misma huella, y que el agente del pozo corre sin simulador.
+
+Si algo falla del paso 4 en adelante, **vuelve atrás solo**: detiene lo nuevo, rehabilita y arranca las tareas anteriores. Los datos de la Estación anterior solo se leen, y repetir el corte es seguro porque lo migrado se salta. Todo queda en `Proyectos\TrazaEstacion\datos\corte\corte_<fecha>.log`. El corte no abre el COM6: el pozo se conecta después desde Equipos.
+
+Probado el 09-12-2026:
+- Simulacro contra producción: los mismos 46 archivos en `Proyectos\TrazaEstacion` y los mismos PID en 5080, 5081, 5082 y 5091. Las 5 pruebas verificadas.
+- Detectó que el 5092 estaba ocupado por el agente de desarrollo.
+- La verificación del paso 7 se probó contra el portal de validación (5084), con un control negativo de huella alterada. Así apareció y se corrigió un error de PowerShell 5.1: `Invoke-RestMethod` entrega una lista JSON como un solo objeto.
+
+**Orden para hacerlo** (con aprobación, en un momento sin pruebas):
+1. Commit de R1–R6 en `presion`.
+2. Apagar el agente de desarrollo (5092) y el portal y agente de validación (5084 y 5094).
+3. **Justo antes del corte**, unir `presion` en `portal`, en `C:\Users\asossa\Documents\TRAZA`. La 5082 sirve `wwwroot` desde esa carpeta: si se une y no se corta, quedaría JavaScript nuevo sobre un servidor viejo.
+4. Desde `C:\Users\asossa\Documents\TRAZA`: `corte_estacion.ps1` (simulacro) y después `corte_estacion.ps1 -Ejecutar`.
+5. Primera prueba real: http://localhost:5081 → Equipos → conectar el pozo (*IDN?), revisar «Mis pruebas» y la revisión de TRAZA, e imprimir una etiqueta en la M511.
+6. Si se quiere, ya estable: push y quitar las tareas viejas.
+
 ## Fuera de ronda
 - En el portal: una prueba real necesita una ronda en curso asignada al técnico o, si no, **fuera de ronda con motivo**.
 - En Gestor CP (esquema v3, 07-12-2026) la regla también se valida al recibir:
@@ -70,6 +168,7 @@ powershell -File TrazaEstacion\Agente754\iniciar.ps1            # agente del 754
 | `presion\<central>\<ronda>\` · `presion\<central>\Fuera de ronda\` · `presion\Pruebas simuladas\` | JSON exacto enviado + Excel de cada prueba. |
 | `presion\trabajos.json` · `presion\trabajos\<id>\foto_N.jpg` | Trabajos y fotos de la ficha. |
 | `presion\ultima_lectura_754.json` | Última lectura de la memoria del 754. |
+| `temperatura\<central>\<ronda>\` · `temperatura\<central>\Fuera de ronda\` · `temperatura\Pruebas libres\` · `temperatura\Pruebas simuladas\` | JSON exacto recibido del agente del pozo (el mismo que se envía) + Excel. |
 
 Las pruebas recibidas o descartadas se borran a los 12 meses (`Traza:ConservarDias`). Las sin enviar y las pendientes nunca se borran.
 
@@ -85,6 +184,7 @@ Las pruebas recibidas o descartadas se borran a los 12 meses (`Traza:ConservarDi
 | `Traza:UsuarioDesarrollo` | Solo contra TRAZA en modo Desarrollo (5070). |
 | `Traza:ReintentoMin`, `Traza:ConservarDias` | Reintentos (2 min) y conservación (365 días). |
 | `Agente754:Url`, `Agente754:TimeoutS` | Agente del 754 y su tiempo máximo (600 s: bajar tareas tarda). |
+| `AgentePozo:Url`, `AgentePozo:TimeoutS` | Agente del pozo (`http://127.0.0.1:5092`, 30 s). |
 | `Datos` | Carpeta de datos. |
 | `Etiqueta:Impresora`, `Etiqueta:MaxCopias` | Brady M511 (mismo código que la Estación: `GestorCT\Estacion\Etiquetas.cs`). |
 
@@ -111,5 +211,10 @@ Los scripts están en `Traza\produccion\`: igual que TRAZA y la Estación de tem
 - Fase 0: lector de resultados de transmisor del 754 (`MEM3instrCalResult*`) para llenar los puntos solos.
 - Aviso de descarte a Gestor CP: hecho el 09-12-2026 (ver abajo).
 - Informe PDF de la prueba (fase 4): hecho y en producción el 09-12-2026.
-- Tareas programadas: los scripts están listos (ver «En producción»); falta registrarlas con `instalar_arranque_presion.ps1`.
-- Fase 5: banco Temperatura (agente del pozo) y el portal toma 5081.
+- Tareas programadas: registradas y en producción desde el 09-12-2026 (ver «En producción»).
+- Fase 5 (reescribir la Estación de temperatura en este portal): **R1 hecha el 09-12-2026**. El agente del pozo (`..\AgentePozo`, 127.0.0.1:5092) tiene el motor trasladado sin cambios y pasó la regresión contra la Estación anterior. **R2 hecha el 09-12-2026** (banco Temperatura, ver arriba). **R3 hecha el 09-12-2026** (lo común, ver arriba). Siguen R4 (migrar los datos locales), R5 (validación) y R6 (corte a 5081).
+- **R3b hecha el 09-12-2026**: revisión del ingeniero en «Mis pruebas» y corregir una prueba de temperatura enviada (ver «Lo común a los dos bancos»).
+- **R4 hecha el 09-12-2026**: migración de los datos de la Estación anterior (ver «Migración…»), probada con destino de desarrollo.
+- **R5 hecha el 09-12-2026**: validación en paralelo, solo lectura contra TRAZA de producción (ver «Validación en paralelo»).
+- **R6 preparada el 09-12-2026** (sin hacer): `corte_estacion.ps1` con simulacro, verificación y vuelta atrás (ver «Corte»). Falta la aprobación para el commit, unir la rama y cortar.
+- Observación de R2: el simulador del pozo no suma la resistencia de cable del sensor, y el motor sí la resta. Con un sensor con `r_cable_ohm` > 0 la práctica sale «no cumple». Es igual en la Estación anterior (motor sin cambios).

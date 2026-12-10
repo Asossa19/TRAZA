@@ -14,6 +14,9 @@ public sealed class ConfigTraza
     public int TimeoutS { get; set; } = 60;
     public int ReintentoMin { get; set; } = 2;
     public int ConservarDias { get; set; } = 365;
+    // R5 (validación en paralelo): el portal solo LEE de TRAZA. Nada de POST/PUT (correcciones, sensores, patrones), ni envíos de
+    // pruebas o descartes, ni limpieza de archivos viejos. Las pruebas que se hagan quedan en el portal como «pendientes».
+    public bool SoloLectura { get; set; }
 }
 public sealed class ConfigAgente
 {
@@ -33,6 +36,8 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
     public static readonly string Version = typeof(ClienteTraza).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
     public string Url => cfg.Url;
     public bool Desarrollo => !string.IsNullOrWhiteSpace(cfg.UsuarioDesarrollo);
+    public bool SoloLectura => cfg.SoloLectura;
+    const string AvisoSoloLectura = "Portal en modo validación (solo lectura): no se escribe nada en TRAZA.";
 
     HttpClient C()
     {
@@ -46,6 +51,8 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
     /* ruta relativa a TRAZA, por ejemplo "cp/api/yo". */
     public async Task<(int status, string tipo, byte[] cuerpo)> Reenviar(string metodo, string ruta, byte[]? cuerpo)
     {
+        if (cfg.SoloLectura && !string.Equals(metodo, "GET", StringComparison.OrdinalIgnoreCase))
+            return (403, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(new { error = AvisoSoloLectura, solo_lectura = true }));
         try
         {
             using var req = new HttpRequestMessage(new HttpMethod(metodo), ruta.TrimStart('/'));
@@ -71,7 +78,8 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
     /* Aviso de una prueba descartada (no enviada) al módulo de su banco. status 0 = sin conexión. */
     public async Task<(int status, string texto)> PublicarDescarte(string banco, byte[] json)
     {
-        var ruta = banco switch { "presion" => "cp/api/descartes", _ => throw new ArgumentException($"Banco desconocido: {banco}") };
+        if (cfg.SoloLectura) return (0, AvisoSoloLectura);
+        var ruta = banco switch { "presion" => "cp/api/descartes", "temperatura" => "ct/api/descartes", _ => throw new ArgumentException($"Banco desconocido: {banco}") };
         try
         {
             using var contenido = new ByteArrayContent(json); contenido.Headers.ContentType = new MediaTypeHeaderValue("application/json");
@@ -84,7 +92,8 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
     /* Envío de una prueba al módulo de su banco. status 0 = sin conexión. */
     public async Task<(int status, string texto)> PublicarPrueba(string banco, byte[] json)
     {
-        var ruta = banco switch { "presion" => "cp/api/pruebas", _ => throw new ArgumentException($"Banco desconocido: {banco}") };
+        if (cfg.SoloLectura) return (0, AvisoSoloLectura);
+        var ruta = banco switch { "presion" => "cp/api/pruebas", "temperatura" => "ct/api/pruebas", _ => throw new ArgumentException($"Banco desconocido: {banco}") };
         try
         {
             using var contenido = new ByteArrayContent(json); contenido.Headers.ContentType = new MediaTypeHeaderValue("application/json");
@@ -96,6 +105,49 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
 
     public static string MensajeDe(JsonElement j, string siNo) =>
         j.ValueKind == JsonValueKind.Object && j.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString()! : siNo;
+}
+
+public sealed class ConfigAgentePozo
+{
+    public string Url { get; set; } = "http://127.0.0.1:5092";
+    public int TimeoutS { get; set; } = 30;
+}
+
+/* Agente del pozo (Fluke 9143). Cada pedido lleva la cabecera X-Traza-Estacion: el agente rechaza los POST sin ella. */
+public sealed class ClienteAgentePozo(IHttpClientFactory http, ConfigAgentePozo cfg)
+{
+    public string Url => cfg.Url;
+    public HttpClient C() { var c = http.CreateClient("agentepozo"); c.DefaultRequestHeaders.Add("X-Traza-Estacion", "portal"); return c; }
+    string SinConexion(Exception e) => $"El agente del pozo no responde en {cfg.Url}. ¿Está iniciado (TrazaEstacion\\AgentePozo\\iniciar.ps1)? ({e.Message})";
+
+    public async Task<(int status, string tipo, byte[] cuerpo)> Reenviar(string metodo, string ruta, byte[]? cuerpo)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(new HttpMethod(metodo), ruta.TrimStart('/'));
+            if (cuerpo != null) { req.Content = new ByteArrayContent(cuerpo); req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json"); }
+            using var r = await C().SendAsync(req);
+            return ((int)r.StatusCode, r.Content.Headers.ContentType?.ToString() ?? "application/json", await r.Content.ReadAsByteArrayAsync());
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return (503, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(new { error = SinConexion(e), sin_conexion = true }));
+        }
+    }
+    public async Task<JsonElement> Pedir(string metodo, string ruta, object? cuerpo = null)
+    {
+        var (st, _, b) = await Reenviar(metodo, ruta, cuerpo == null ? null : JsonSerializer.SerializeToUtf8Bytes(cuerpo, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        JsonElement j = default;
+        try { if (b.Length > 0) j = JsonDocument.Parse(b).RootElement.Clone(); } catch (JsonException) { }
+        if (st != 200) throw new ErrorRemoto(st, ClienteTraza.MensajeDe(j, $"El agente del pozo respondió HTTP {st}."), j.ValueKind == JsonValueKind.Undefined ? null : j);
+        return j;
+    }
+    public async Task<byte[]> Bytes(string ruta)
+    {
+        var (st, _, b) = await Reenviar("GET", ruta, null);
+        if (st != 200) throw new ErrorRemoto(st, $"El agente del pozo respondió HTTP {st}.");
+        return b;
+    }
 }
 
 public sealed class ClienteAgente(IHttpClientFactory http, ConfigAgente cfg)

@@ -55,6 +55,11 @@ public sealed class EntradaRegistro
     public DateTime? Recibida { get; set; }
     public string? EstadoServidor { get; set; }
     public string? ResultadoServidor { get; set; }
+    // Banco Temperatura (pruebas del pozo, Gestor CT)
+    public bool Libre { get; set; }                          // sensor sin tag
+    public int NMuestras { get; set; }                       // el acuse de Gestor CT trae n_muestras: tiene que coincidir
+    public string? Terminacion { get; set; }                 // completa, detenida por el usuario o interrumpida: …
+    public string? OrigenDescarte { get; set; }              // tecnico, detenida o interrumpida
 }
 
 namespace TrazaEstacion.Portal
@@ -103,30 +108,48 @@ namespace TrazaEstacion.Portal
             return r.Length == 0 ? siVacio : r;
         }
         static string Limpio(string s) { var r = new string(s.Select(ch => char.IsLetterOrDigit(ch) || ch is '_' or '-' ? ch : '_').ToArray()); return r.Length > 60 ? r[..60] : r; }
-        public static string CarpetaDe(string banco, string? central, string? ronda, bool fueraRonda, bool simulada) =>
+        public static string CarpetaDe(string banco, string? central, string? ronda, bool fueraRonda, bool simulada, bool libre = false) =>
             banco + "/" + (simulada ? "Pruebas simuladas"
+                : libre ? "Pruebas libres"
                 : !fueraRonda && !string.IsNullOrWhiteSpace(ronda) ? Seg(central, "Sin central") + "/" + Seg(ronda, "Ronda")
                 : Seg(central, "Sin central") + "/Fuera de ronda");
 
-        /* Guarda una prueba nueva (bytes = JSON en snake_case, exactamente lo que se enviará) y la deja «sin enviar». */
-        public EntradaRegistro Guardar(EntradaRegistro e, byte[] bytes, Action<string, EntradaRegistro, byte[]>? excel)
+        /* Guarda una prueba nueva (bytes = JSON en snake_case, exactamente lo que se enviará) y la deja «sin enviar».
+           nombre: nombre base del archivo cuando ya viene armado (el agente del pozo usa el mismo de la Estación anterior). */
+        public EntradaRegistro Guardar(EntradaRegistro e, byte[] bytes, Action<string, EntradaRegistro, byte[]>? excel, string? nombre = null)
         {
             e.Hash = Convert.ToHexStringLower(SHA256.HashData(bytes)); e.Bytes = bytes.Length; e.Estado = "sin_enviar";
-            e.Archivo = CarpetaDe(e.Banco, e.Central, e.Ronda, e.FueraRonda, e.Simulada) + "/"
-                + $"{e.Inicio:yyyyMMdd_HHmmss}_{Limpio(e.Tag ?? "SIN_TAG")}_{e.Fase}_{e.Id[..8]}{(e.Simulada ? "_sim" : "")}";
+            e.Archivo = CarpetaDe(e.Banco, e.Central, e.Ronda, e.FueraRonda, e.Simulada, e.Libre) + "/"
+                + (nombre != null ? Seg(nombre, e.Id) : $"{e.Inicio:yyyyMMdd_HHmmss}_{Limpio(e.Tag ?? "SIN_TAG")}_{e.Fase}_{e.Id[..8]}{(e.Simulada ? "_sim" : "")}");
             var ruta = Path.Combine(datos, e.Archivo + ".json");
             Directory.CreateDirectory(Path.GetDirectoryName(ruta)!);
-            File.WriteAllBytes(ruta, bytes);
+            lock (lk)
+            {
+                if (Indice.Any(x => x.Id == e.Id)) throw new InvalidOperationException($"La prueba {e.Id} ya está en el registro de esta PC.");
+                File.WriteAllBytes(ruta, bytes);
+                Indice.Add(e); GuardarIndice();
+            }
             EscribirExcel(excel, e, bytes);
-            lock (lk) { Indice.Add(e); GuardarIndice(); }
             log.LogInformation("Prueba {id} guardada en {a} ({b} bytes, sha256 {h})", e.Id, e.Archivo, bytes.Length, e.Hash);
             return e;
         }
-        Action<string, EntradaRegistro, byte[]>? excelPorDefecto;
-        public void UsarExcel(Action<string, EntradaRegistro, byte[]> f) => excelPorDefecto = f;
+        /* Una prueba que no terminó completa (detenida o interrumpida) se guarda igual y queda descartada sola, con su motivo. */
+        public EntradaRegistro DescartarAutomatica(string id, string origen, string motivo)
+        {
+            lock (lk)
+            {
+                var e = Indice.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("No existe esa prueba en esta PC.");
+                e.Estado = "descartada"; e.Descartada = DateTime.Now; e.OrigenDescarte = origen; e.MotivoDescarte = motivo; e.DescarteAvisado = false;
+                GuardarIndice();
+                _ = Task.Run(() => AvisarDescarte(id));
+                return e;
+            }
+        }
+        readonly Dictionary<string, Action<string, EntradaRegistro, byte[]>> excelPorBanco = new();
+        public void UsarExcel(string banco, Action<string, EntradaRegistro, byte[]> f) => excelPorBanco[banco] = f;
         void EscribirExcel(Action<string, EntradaRegistro, byte[]>? f, EntradaRegistro e, byte[] bytes)
         {
-            f ??= excelPorDefecto; if (f == null) return;
+            f ??= excelPorBanco.GetValueOrDefault(e.Banco); if (f == null) return;
             try { f(Path.Combine(datos, e.Archivo + ".xlsx"), e, bytes); }
             catch (Exception ex) { log.LogError(ex, "No se pudo escribir el Excel de la prueba {id}", e.Id); }
         }
@@ -165,7 +188,7 @@ namespace TrazaEstacion.Portal
             {
                 var e = Indice.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("No existe esa prueba en esta PC.");
                 if (e.Estado is "recibida" or "enviando") throw new InvalidOperationException("La prueba ya llegó (o está llegando) a TRAZA: no se puede descartar.");
-                if (e.Estado != "descartada") { e.Estado = "descartada"; e.Descartada = DateTime.Now; e.MotivoDescarte = m; e.Error = null; e.DescarteAvisado = false; GuardarIndice(); }
+                if (e.Estado != "descartada") { e.Estado = "descartada"; e.Descartada = DateTime.Now; e.MotivoDescarte = m; e.OrigenDescarte = "tecnico"; e.Error = null; e.DescarteAvisado = false; GuardarIndice(); }
                 _ = Task.Run(() => AvisarDescarte(id));   // el aviso a TRAZA no demora al técnico; si falla, lo reintenta el ciclo de envíos
                 log.LogInformation("Prueba {id} descartada: {m}", id, m);
                 return e;
@@ -183,12 +206,12 @@ namespace TrazaEstacion.Portal
                 if (e == null || e.Estado != "descartada" || e.DescarteAvisado) return;
                 JsonNode? j = null;
                 try { j = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(datos, e.Archivo + ".json"))); } catch { }
-                var cuerpo = JsonSerializer.SerializeToUtf8Bytes(new
+                var cuerpo = e.Banco == "temperatura" ? AvisoDescarteCt(e, j) : JsonSerializer.SerializeToUtf8Bytes(new
                 {
                     id = e.Id, tid = e.Tid, tag = e.Tag, central = e.Central, sensor_id = (long?)j?["sensor_id"], sensor = e.Sensor,
                     estacion = Environment.MachineName, inicio = e.Inicio.ToString("o"), fin = e.Fin?.ToString("o"), descartada = (e.Descartada ?? DateTime.Now).ToString("o"),
                     tipo = e.Tipo, fase = e.Fase, resultado = e.Resultado, simulada = e.Simulada, n_puntos = e.NPuntos, error_max_pct = e.ErrorMaxPct,
-                    ronda_id = e.RondaId, motivo = e.MotivoDescarte, origen = "tecnico", hash = e.Hash,
+                    ronda_id = e.RondaId, motivo = e.MotivoDescarte, origen = e.OrigenDescarte ?? "tecnico", hash = e.Hash,
                 });
                 var (st, txt) = await traza.PublicarDescarte(e.Banco, cuerpo);
                 lock (lk)
@@ -206,6 +229,23 @@ namespace TrazaEstacion.Portal
             }
             catch (Exception x) { log.LogWarning("Aviso de descarte {id}: {m}", id, x.Message); }
             finally { envio.Release(); }
+        }
+
+        /* Aviso de descarte para Gestor CT (/ct/api/descartes): el mismo formato que mandaba la Estación de temperatura anterior. */
+        static byte[] AvisoDescarteCt(EntradaRegistro e, JsonNode? j)
+        {
+            double? errMax = null; int np = 0;
+            if (j?["puntos"] is JsonArray ps)
+                foreach (var p in ps) { np++; if (p?["error"] is JsonValue v && v.TryGetValue<double>(out var er)) errMax = Math.Max(errMax ?? 0, Math.Abs(er)); }
+            static string Iso(DateTime d) => new DateTimeOffset(d).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture);
+            return JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                id = e.Id, tid = e.Tid, sensor_id = (long?)j?["sensor_id"],
+                inicio = Iso(e.Inicio), fin = e.Fin is DateTime f ? Iso(f) : null, descartada = e.Descartada is DateTime d ? Iso(d) : null,
+                tipo = e.Tipo, resultado = e.Resultado, simulada = e.Simulada, n_puntos = np, error_max = errMax is double x ? Math.Round(x, 4) : (double?)null,
+                motivo = string.IsNullOrWhiteSpace(e.MotivoDescarte) ? "Sin motivo" : e.MotivoDescarte,
+                origen = e.OrigenDescarte ?? "tecnico", hash = e.Hash, estacion = Environment.MachineName
+            }, OpEnvio);
         }
 
         public async Task<EntradaRegistro> Enviar(string id, bool manual)
@@ -227,7 +267,9 @@ namespace TrazaEstacion.Portal
                     using var j = JsonDocument.Parse(txt); var a = j.RootElement;
                     var h = a.GetProperty("hash").GetString();
                     var np = a.TryGetProperty("n_puntos", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : 0;   // presostato: sin puntos (null)
-                    if (h == e.Hash && np == e.NPuntos)
+                    // Gestor CT además devuelve cuántas muestras guardó: tienen que ser las mismas que se enviaron.
+                    var nmOk = e.Banco != "temperatura" || (a.TryGetProperty("n_muestras", out var nm) && nm.ValueKind == JsonValueKind.Number && nm.GetInt32() == e.NMuestras);
+                    if (h == e.Hash && np == e.NPuntos && nmOk)
                     {
                         lock (lk)
                         {
@@ -256,6 +298,7 @@ namespace TrazaEstacion.Portal
         {
             lock (lk) { foreach (var e in Indice.Where(x => x.Estado == "enviando")) e.Estado = "pendiente"; if (Indice.Count > 0) GuardarIndice(); }
             var ultimaLimpieza = DateTime.MinValue;
+            if (cfg.SoloLectura) { log.LogWarning("Modo validación (solo lectura): no se envían pruebas ni avisos a TRAZA ni se limpian archivos."); return; }
             while (!ct.IsCancellationRequested)
             {
                 try

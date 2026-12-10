@@ -18,6 +18,9 @@
     <!-- Etiquetas Brady M511: el mismo código que la Estación de temperatura (cola de Windows, vista previa en PNG). -->
     <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
     <Compile Include="..\..\GestorCT\Estacion\Etiquetas.cs" Link="Comun\Etiquetas.cs" />
+    <!-- Banco Temperatura: el Excel y el informe de la prueba son los mismos de la Estación anterior y del portal TRAZA. -->
+    <Compile Include="..\..\GestorCT\Comun\InformeExcel.cs" Link="Comun\InformeExcel.cs" />
+    <None Include="..\..\GestorCT\Comun\informe.js;..\..\GestorCT\Comun\logo-coopelesca-electricidad.png" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
