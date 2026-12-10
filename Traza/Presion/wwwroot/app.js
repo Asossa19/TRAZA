@@ -189,7 +189,7 @@ async function tags(v, _, p) {
       <td>${esc(t.descripcion)}</td><td>${t.sensor_id ? esc(sensorTxt(t.sensor_marca, t.sensor_modelo, t.sensor_serie)) : '—'}</td>
       <td>${t.sensor_tipo === 'presostato' ? `Disparo ${fNum(t.punto_disparo, 2)} bar` : rangoTxt(t.rango_min, t.rango_max)}</td>
       <td class="num">${t.tolerancia_pct ?? t.exactitud_pct ?? '—'}${(t.tolerancia_pct ?? t.exactitud_pct) != null ? ' %' : ''}</td>
-      <td>${t.clase === 'transmisor' ? esc(t.plantilla || 'Por defecto') : '—'}</td><td>${chipEst(t.estado_cp)}</td></tr>`).join('')
+      <td>${t.clase === 'transmisor' ? esc(t.puntos_json ? 'Manual' : t.plantilla || 'Por defecto') : '—'}</td><td>${chipEst(t.estado_cp)}</td></tr>`).join('')
       || '<tr><td colspan="8" class="vacio">Ningún tag con estos filtros.</td></tr>'}</tbody></table>
     <p class="sub">Sin filtro de clase se muestran los transmisores en bar y los candidatos confirmados como presostato. Los candidatos se revisan en «Presostatos».</p>`;
   const f = $('#fTags'); f.querySelectorAll('select').forEach(s => s.onchange = () => filtrar('tags', f));
@@ -213,7 +213,7 @@ async function tag(v, [tid]) {
         ${!t.aplica ? `<dt>No se verifica</dt><dd>${esc(t.motivo_no_aplica)}</dd>` : ''}
       </dl>
       ${YO.admin ? `<div class="acciones"><button id="bAlcance">${t.aplica ? 'Marcar «no se verifica»' : 'Volver a verificar'}</button>
-        ${esTr ? `<button id="bPlantilla">Plantilla de puntos</button>` : ''}</div>` : ''}</div>
+        ${esTr ? `<button id="bPlantilla">Puntos de prueba</button>` : ''}</div>` : ''}</div>
       <div class="tarjeta"><h3>Sensor instalado</h3>${inst ? `<dl class="kv">
         <dt>Sensor</dt><dd><a href="#/sensor/${inst.sensor_id}">${esc(sensorTxt(inst.marca, inst.modelo, inst.serie))}</a> <span class="sub">#${inst.sensor_id}</span></dd>
         <dt>Tipo</dt><dd>${esc(inst.tipo)}</dd>${inst.tipo === 'transmisor' ? `<dt>Rango de placa</dt><dd>${rangoTxt(inst.rango_min, inst.rango_max)}</dd>` : ''}
@@ -224,7 +224,7 @@ async function tag(v, [tid]) {
         ${conf.listo ? '<div class="aviso ok">Listo para probar.</div>' : `<div class="aviso warn">Falta:<ul>${conf.faltan.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`}
         <dl class="kv"><dt>Tipo</dt><dd>${esc(conf.tipo)}</dd><dt>Fases</dt><dd>${conf.fases.map(x => FASE[x]).join(', ')}</dd>
         ${conf.tipo === 'transmisor' ? `<dt>Tolerancia</dt><dd>${conf.tolerancia_pct != null ? conf.tolerancia_pct + ' % del alcance' : '—'}</dd>
-          <dt>Puntos</dt><dd>${conf.plantilla ? `${esc(conf.plantilla.nombre)}: ${conf.plantilla.puntos.map(x => +(x * 100).toFixed(1)).join(' → ')} %` : '—'}</dd>`
+          <dt>Puntos</dt><dd>${conf.plantilla ? `${esc(conf.plantilla.nombre)}: ${conf.plantilla.puntos.map(x => +(x * 100).toFixed(1)).join(" → ")} %${conf.sensor?.rango_min != null && conf.sensor?.rango_max != null ? `<div class="sub">${conf.plantilla.puntos.map(x => +(conf.sensor.rango_min + x * (conf.sensor.rango_max - conf.sensor.rango_min)).toFixed(3)).join(" → ")} bar</div>` : ""}` : "—"}</dd>`
         : conf.presostato ? `<dt>Disparo</dt><dd>${fNum(conf.presostato.punto_disparo, 2)} bar ${conf.presostato.sube === false ? '(bajando)' : '(subiendo)'} ± ${conf.presostato.tolerancia ?? '—'}</dd>
           <dt>Banda muerta</dt><dd>${conf.presostato.banda_min ?? '—'} a ${conf.presostato.banda_max ?? '—'} bar</dd>` : ''}</dl></div>
     </div>
@@ -238,13 +238,67 @@ async function tag(v, [tid]) {
     ? dialogo('No se verifica', `<label class="obligatorio">Motivo<textarea name="m" rows="3" required></textarea></label>`, {
         alGuardar: async fd => { await api(`api/tags/${encodeURIComponent(tid)}/alcance`, { method: 'PUT', json: { aplica: false, motivo: fd.get('m') } }); navegar(); } })
     : api(`api/tags/${encodeURIComponent(tid)}/alcance`, { method: 'PUT', json: { aplica: true } }).then(navegar, x => toast(x.message, true)));
-  $('#bPlantilla')?.addEventListener('click', () => dialogo('Plantilla de puntos', `<label>Plantilla
-      ${sel('p', [['', 'La de por defecto'], ...plantillasL.filter(x => x.activo).map(x => [x.id, `${x.nombre} (${x.puntos.map(y => +(y * 100).toFixed(1)).join('-')} %)`])], t.plantilla_id)}</label>
-      <p class="sub">Cada sensor tiene capacidades distintas: elija la que corresponda a este tag.</p>`, {
-    alGuardar: async fd => { await api(`api/tags/${encodeURIComponent(tid)}/plantilla`, { method: 'PUT', json: { plantilla_id: numO(fd.get('p')) } }); navegar(); } }));
+  $('#bPlantilla')?.addEventListener('click', () => dialogoPuntos(t, plantillasL));
   $('#bInstalar')?.addEventListener('click', () => instalar(t, esTr ? 'transmisor' : 'presostato'));
   $('#bRetirar')?.addEventListener('click', () => dialogo('Retirar sensor', `<label class="obligatorio">Motivo<textarea name="m" rows="3" required></textarea></label>`, {
     ok: 'Retirar', alGuardar: async fd => { await api(`api/instalaciones/${inst.id}/retirar`, { json: { motivo: fd.get('m') } }); navegar(); } }));
+}
+
+/* Puntos de prueba del tag: una plantilla o puntos escritos a mano (en bar o en % del rango de placa).
+   Se guardan como fracciones del rango, igual que las plantillas: la Estación los usa sin cambios. */
+function dialogoPuntos(t, plantillasL) {
+  const hayRango = t.rango_min != null && t.rango_max != null && t.rango_max > t.rango_min;
+  const alc = hayRango ? t.rango_max - t.rango_min : null;
+  const actuales = t.puntos_json ? JSON.parse(t.puntos_json) : null;
+  // Si los puntos manuales suben y vuelven por los mismos, se muestra solo la subida con «volver bajando» marcado.
+  let subida = actuales, espejo = false;
+  if (actuales && actuales.length >= 3 && actuales.length % 2 === 1) {
+    const m = (actuales.length - 1) / 2, a = actuales.slice(0, m + 1);
+    if (a.every((x, i) => i === 0 || x > a[i - 1]) && actuales.slice(m).every((x, i) => Math.abs(x - a[m - i]) < 1e-9)) { subida = a; espejo = true; }
+  }
+  const unidadIni = hayRango ? 'bar' : 'pct';
+  const aTexto = (fr, u) => (fr || []).map(x => u === 'bar' ? +(t.rango_min + x * alc).toFixed(4) : +(x * 100).toFixed(2)).join(' ');
+  const f = dialogo("Puntos de prueba", `<div class="form" style="grid-template-columns:1fr">
+      <label>Puntos ${sel('p', [['', 'La plantilla por defecto'], ...plantillasL.filter(x => x.activo).map(x => [x.id, `${x.nombre} (${x.puntos.map(y => +(y * 100).toFixed(1)).join('-')} %)`]),
+        ['manual', 'Manual: escribir los puntos de este tag']], actuales ? 'manual' : t.plantilla_id)}</label>
+      <div id="pManual" style="display:contents">
+        <label>Unidad ${sel('u', [...(hayRango ? [['bar', `bar (rango de placa ${rangoTxt(t.rango_min, t.rango_max)})`]] : []), ['pct', '% del rango de placa']], unidadIni)}</label>
+        <label>Puntos, en el orden de la prueba<input name="v" autocomplete="off" placeholder="${hayRango ? 'Ejemplo: 0 10 20 30' : 'Ejemplo: 0 25 50 75 100'}" value="${esc(aTexto(subida, unidadIni))}"></label>
+        <label class="check"><input type="checkbox" name="espejo" ${!actuales || espejo ? 'checked' : ''}> Volver bajando por los mismos puntos</label>
+        <p class="sub">Sepárelos con espacios. Decimales con punto o coma (2,5). De 2 a 21 puntos en total, dentro del rango de placa.</p>
+        <div class="aviso" id="pVista"></div>
+      </div>
+      <p class="sub">Cada sensor tiene capacidades distintas: elija lo que corresponda a este tag.</p></div>`, {
+    alGuardar: async fd => {
+      if (fd.get('p') === 'manual') {
+        const r = calcular();
+        if (r.error) throw new Error(r.error);
+        await api(`api/tags/${encodeURIComponent(t.tid)}/plantilla`, { method: 'PUT', json: { puntos: r.fr } });
+      } else await api(`api/tags/${encodeURIComponent(t.tid)}/plantilla`, { method: 'PUT', json: { plantilla_id: numO(fd.get('p')) } });
+      toast('Puntos guardados.'); navegar();
+    } });
+  let unidad = unidadIni;
+  function calcular() {
+    const txt = f.v.value.trim();
+    if (!txt) return { error: 'Escriba los puntos.' };
+    const vals = txt.split(/[\s;→]+/).filter(Boolean).map(x => Number(x.replace(',', '.')));
+    if (vals.some(x => !isFinite(x))) return { error: 'Hay un valor que no es un número. Sepárelos con espacios.' };
+    let fr = vals.map(x => unidad === 'bar' ? (x - t.rango_min) / alc : x / 100).map(x => Math.abs(x) < 1e-9 ? 0 : Math.abs(x - 1) < 1e-9 ? 1 : x);
+    if (fr.some(x => x < 0 || x > 1)) return { error: `Hay puntos fuera del rango de placa (${unidad === 'bar' ? rangoTxt(t.rango_min, t.rango_max) : '0 a 100 %'}).` };
+    if (f.espejo.checked) fr = fr.concat(fr.slice(0, -1).reverse());
+    if (fr.length < 2 || fr.length > 21) return { error: `Quedan ${fr.length} puntos: tienen que ser de 2 a 21.` };
+    return { fr };
+  }
+  function vista() {
+    $("#pManual").style.display = f.p.value === "manual" ? "contents" : "none";
+    const r = calcular(), v = $("#pVista");
+    v.className = 'aviso' + (r.error ? ' warn' : ' ok');
+    v.textContent = r.error ? r.error : `${r.fr.length} puntos: ${r.fr.map(x => +(x * 100).toFixed(1)).join(' → ')} %` +
+      (hayRango ? ` · ${r.fr.map(x => +(t.rango_min + x * alc).toFixed(3)).join(' → ')} bar` : '');
+  }
+  f.u.onchange = () => { const r = calcular(); if (!r.error) { const fr = f.espejo.checked ? r.fr.slice(0, Math.floor(r.fr.length / 2) + 1) : r.fr; f.v.value = aTexto(fr, f.u.value); } unidad = f.u.value; vista(); };
+  f.p.onchange = f.v.oninput = f.espejo.onchange = vista;
+  vista();
 }
 
 async function instalar(t, tipo) {
