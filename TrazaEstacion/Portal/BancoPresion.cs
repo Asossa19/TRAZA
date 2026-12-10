@@ -45,7 +45,9 @@ public sealed class TrabajoPresion
     public bool Simulada { get; set; }
     public List<long> Patrones { get; set; } = [];
     public JsonElement? PatronesInfo { get; set; }
-    public string Clave754 { get; set; } = "";                  // lo que va después de «G1-» en el 754 (tag si cabe, si no el TG-)
+    public string Clave754 { get; set; } = "";                  // nombre de la tarea en el 754: el tag desde la unidad (sin central), acortado si no cabe
+    /// <summary>Nombre con que se cargó la tarea en el 754 (10-12-2026). Las cargadas antes no lo tienen y llevan «G1-».</summary>
+    public string? NombreCargado { get; set; }
     public string? Tecnico { get; set; }
     public string? TecnicoNombre { get; set; }
     public string Observaciones { get; set; } = "";
@@ -56,7 +58,7 @@ public sealed class TrabajoPresion
     public List<string> Pruebas { get; set; } = [];             // ids del registro local
     public DateTime? Cerrado { get; set; }
     public string? MotivoAnulado { get; set; }
-    public string NombreEn754 => "G1-" + Clave754;
+    public string NombreEn754 => NombreCargado ?? (Cargado != null ? "G1-" + Clave754 : Clave754);
 }
 
 public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteAgente agente, ILogger<BancoPresion> log)
@@ -95,8 +97,17 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
     static JsonElement P(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) ? v : default;
     static bool Ascii(string s) => s.All(ch => ch >= 0x21 && ch <= 0x7E);
 
-    // 10-12-2026: el nombre de la tarea en el 754 es «G1-» + hasta 29 caracteres. Antes, si el tag no cabía, se usaba el ID de TRAZA
+    // 10-12-2026: el nombre de la tarea en el 754 tiene hasta 32 caracteres. Antes, si el tag no cabía, se usaba el ID de TRAZA
     // (G1-TG-003107), que en el 754 no dice nada. Ahora se acorta el tag: sin tildes, palabras largas abreviadas y, si aún no cabe, cortado.
+    // 10-12-2026 (tarde): sin «G1-» y sin la central, empezando por la unidad (CHOCO2_U2_PRESION_X → U2_PRESION_X), para que se lea en la pantalla del 754.
+    static string DesdeUnidad(string tag, string? central)
+    {
+        var p = tag.Split('_');
+        int u = Array.FindIndex(p, x => System.Text.RegularExpressions.Regex.IsMatch(x, @"^U\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        if (u > 0 && u < p.Length - 1) return string.Join('_', p[u..]);
+        if (!string.IsNullOrWhiteSpace(central) && tag.StartsWith(central + "_", StringComparison.OrdinalIgnoreCase) && tag.Length > central.Length + 1) return tag[(central.Length + 1)..];
+        return tag;
+    }
     static readonly (string, string)[] Abreviaturas =
     {
         ("TEMPERATURA", "TEMP"), ("TRANSFORMADOR", "TRAFO"), ("DIFERENCIAL", "DIF"), ("HIDRAULICA", "HID"), ("HIDRAULICO", "HID"),
@@ -105,9 +116,10 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         ("REGULADOR", "REG"), ("ENFRIAMIENTO", "ENF"), ("LUBRICACION", "LUB"), ("NIVEL", "NIV"), ("CAUDAL", "CAU"),
     };
     // Si otro trabajo abierto (de otro tag) ya usa ese nombre acortado, se usa el ID de TRAZA para no repetir nombres en el 754.
-    string ClaveUnica(string tag, string tid)
+    string ClaveUnica(string tag, string tid, string? central)
     {
-        var c = tag.Length <= 29 && Ascii(tag) ? tag : ClaveCorta(tag);
+        var b = DesdeUnidad(tag, central);
+        var c = b.Length <= 32 && Ascii(b) ? b : ClaveCorta(b);
         if (c.Length == 0) return tid;
         lock (lk) return Trabajos.Any(x => x.Tid != tid && x.Estado is "preparado" or "cargado" && x.Clave754.Equals(c, StringComparison.OrdinalIgnoreCase)) ? tid : c;
     }
@@ -118,10 +130,10 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         s = new string(s.Where(ch => ch >= 0x21 && ch <= 0x7E).ToArray());
         foreach (var (largo, corto) in Abreviaturas)
         {
-            if (s.Length <= 29) break;
+            if (s.Length <= 32) break;
             s = System.Text.RegularExpressions.Regex.Replace(s, $@"(?<=^|[_\-]){largo}(?=$|[_\-])", corto);
         }
-        return s.Length <= 29 ? s : s[..29].TrimEnd('_', '-');
+        return s.Length <= 32 ? s : s[..32].TrimEnd('_', '-');
     }
     static string Iso(DateTime d) => new DateTimeOffset(d).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CI);
 
@@ -204,8 +216,8 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             Sensor = (string.Join(' ', new[] { S(sen, "marca"), S(sen, "modelo") }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } mm ? mm : $"Sensor n.º {L(sen, "id")}") + (serie != null ? " · " + serie : ""),
             Config = cfg, RondaId = d.FueraRonda ? null : d.RondaId, Ronda = rondaNombre, FueraRonda = d.FueraRonda, MotivoFueraRonda = d.FueraRonda ? motivo : null,
             Simulada = d.Simulada, Patrones = patrones, PatronesInfo = patInfo,
-            // El nombre de la tarea en el 754 tiene hasta 32 caracteres ASCII: «G1-» + el tag (acortado si no cabe; ver ClaveCorta).
-            Clave754 = ClaveUnica(tag, tid),
+            // El nombre de la tarea en el 754 tiene hasta 32 caracteres ASCII: el tag desde la unidad (acortado si no cabe; ver ClaveUnica).
+            Clave754 = ClaveUnica(tag, tid, S(cfg, "central")),
             Tecnico = S(yo, "cuenta"), TecnicoNombre = S(yo, "nombre"), Observaciones = obs,
         };
         var carpeta = Path.Combine(dir, "trabajos", t.Id);
@@ -279,6 +291,8 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         lock (lk) ts = ids.Select(id => Trabajos.FirstOrDefault(t => t.Id == id) ?? throw new KeyNotFoundException($"No existe el trabajo {id}.")).ToList();
         if (ts.FirstOrDefault(t => t.Estado != "preparado") is { } x) throw new InvalidOperationException($"{x.Tag}: el trabajo no está «preparado» ({x.Estado}).");
         if (ts.Select(t => t.Simulada).Distinct().Count() > 1) throw new InvalidOperationException("No mezcle trabajos simulados y reales en la misma carga.");
+        // 10-12-2026: nombre corto (sin «G1-» ni central). Los trabajos preparados antes se renombran al cargarlos.
+        foreach (var t in ts) { var c = ClaveUnica(t.Tag, t.Tid, t.Central); lock (lk) t.Clave754 = c; }
 
         if (ts[0].Simulada)
         {
@@ -288,14 +302,14 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             if (st == 200) armado = j;
             else if (st is 400) throw new ArgumentException("El agente rechazó las tareas: " + ClienteTraza.MensajeDe(j, "datos no válidos."));
             else aviso = ClienteTraza.MensajeDe(j, $"Agente HTTP {st}") + " (práctica: se continúa sin el 754).";
-            lock (lk) { foreach (var t in ts) { t.Estado = "cargado"; t.Cargado = DateTime.Now; t.Serie754 = "SIMULADO"; } Guardar(); }
+            lock (lk) { foreach (var t in ts) { t.Estado = "cargado"; t.Cargado = DateTime.Now; t.NombreCargado = t.Clave754; t.Serie754 = "SIMULADO"; } Guardar(); }
             return new { simulado = true, trabajos = ts.Select(t => t.Id), armado, aviso };
         }
 
         var r = await agente.Pedir("POST", "api/bajar", new { simular = false, aceptarBorrarResultados = d.AceptarBorrarResultados, reemplazar = d.Reemplazar, tareas = ts.Select(Tarea).ToList() });
         var serie754 = S(P(r, "instrumento"), "serie");
         var verificado = P(r, "verificado").ValueKind == JsonValueKind.True;
-        lock (lk) { foreach (var t in ts) { t.Estado = "cargado"; t.Cargado = DateTime.Now; t.Serie754 = serie754; t.Respaldo754 = S(r, "respaldo"); } Guardar(); }
+        lock (lk) { foreach (var t in ts) { t.Estado = "cargado"; t.Cargado = DateTime.Now; t.NombreCargado = t.Clave754; t.Serie754 = serie754; t.Respaldo754 = S(r, "respaldo"); } Guardar(); }
         log.LogWarning("Cargadas {n} tareas al 754 {s} (verificado: {v}; resultados borrados: {b})", ts.Count, serie754, verificado, L(r, "resultadosBorrados"));
         return new { simulado = false, trabajos = ts.Select(t => t.Id), bajada = r, verificado };
     }
@@ -508,3 +522,4 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         return (crit.Count == 0 ? "sin_veredicto" : crit.All(x => x) ? "cumple" : "no_cumple", null);
     }
 }
+public sealed record LimpiarDto(string? Serie, bool Tareas, string? Confirmacion);

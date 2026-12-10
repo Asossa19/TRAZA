@@ -893,7 +893,7 @@ async function vEquipos(v) {
   const [ag, et, pats, resp, coms] = await Promise.all([api('/api/754/estado'), api('/api/etiqueta/estado').catch(e => ({ lista: false, mensaje: e.message })), api('/api/cp/patrones').catch(() => []), api('/api/754/respaldos').catch(() => []), api('/api/puertos').catch(() => null)]);
   const e = ag.estado, cable = !coms || !e?.puerto || coms.includes(e.puerto);
   // 09-12-2026: «Listo» decía solo que el agente responde. Ahora se separa el agente (en marcha) del equipo (cable conectado o no).
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Fluke 754 (agente)</h2><button id="bIdent" ${ag.conectado && cable ? '' : 'disabled'}>Identificar el 754</button></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Fluke 754 (agente)</h2><div class="fila"><button id="bBorrar754" ${ag.conectado && cable && YO?.tecnico ? '' : 'disabled'}>Borrar pruebas del 754…</button><button id="bIdent" ${ag.conectado && cable ? '' : 'disabled'}>Identificar el 754</button></div></div>
       ${ag.conectado ? `<dl class="datos"><dt>Agente</dt><dd>${esc(ag.url)} · ${e.ocupado ? chip('aviso', 'Ocupado: ' + e.operacion) : chip('info', 'En marcha')}</dd>
         <dt>Puerto</dt><dd>${esc(e.puerto || '')} · ${cable ? chip('ok', 'Cable conectado') : chip('mal', 'Desconectado')}${cable ? '' : `<div class="sub">${e.puerto === 'auto' ? 'No se detectó el cable del 754' : esc(e.puerto) + ' no existe en esta PC'}: conecte el cable USB del 754.</div>`}</dd><dt>Librería</dt><dd>${e.dllExiste ? esc(e.dll) : '<span class="mal-txt">No se encontró dpclnk3.dll</span>'}</dd>
         <dt>Instrumento</dt><dd id="instr">${e.instrumento ? `${esc(e.instrumento.modelo)} · S/N ${esc(e.instrumento.serie)} · firmware ${esc(e.instrumento.firmware)}<div class="sub">Última identificación; para confirmar que está encendido, «Identificar el 754».</div>` : 'Todavía no identificado'}</dd>
@@ -909,6 +909,7 @@ async function vEquipos(v) {
       <dt>Esta PC</dt><dd>${esc(INFO.equipo)} · TRAZA Estación ${esc(INFO.version)}</dd><dt>Datos</dt><dd><code>${esc(INFO.datos)}</code></dd></dl></div>`;
   $('#bEtqLibre').onclick = () => etiquetaTexto('Etiqueta libre', '');
   conectarStream(); pintarEquipoPozo($('#eqPozo'));
+  $('#bBorrar754')?.addEventListener('click', borrar754);
   $('#bIdent')?.addEventListener('click', async ev => {
     ev.target.disabled = true;
     try { const i = await api('/api/754/identificar', { method: 'POST' }); $('#instr').textContent = `${i.modelo} · S/N ${i.serie} · firmware ${i.firmware}`; toast('754 identificado.'); }
@@ -932,3 +933,44 @@ async function vEquipos(v) {
   navegar();
   setInterval(refrescarEncabezado, 30000);
 })();
+
+/* ---------- Borrar pruebas del 754 (10-12-2026): al empezar o cerrar una ronda, para que no se mezclen con las guardadas ---------- */
+async function borrar754() {
+  toast('Leyendo el 754…');
+  let m;
+  try { m = await api('/api/presion/leer', { method: 'POST' }); } catch (e) { toast(e.message, true); return; }
+  const serie = m.instrumento?.serie, res = m.resultados || [], tareas = (m.tareas || []).filter(n => n && n !== 'Estrategias');
+  const sinReg = res.filter(r => !r.prueba);
+  const fila = r => `<tr><td>${esc(r.nombre || '—')}</td><td>${esc(r.fecha || '')}</td><td>${esc(r.tipo || '')}</td><td>${r.prueba ? chip('ok', 'Registrada') : chip('aviso', 'Sin registrar')}</td></tr>`;
+  dialogo(`Borrar pruebas del 754 · S/N ${serie}`, `
+    <div class="sub" style="margin-bottom:8px">Use esto al empezar o al cerrar una ronda, para que las pruebas nuevas no se mezclen con las que ya estaban guardadas en el 754.
+      Antes de borrar se guarda una copia completa de la memoria del 754 en esta PC.</div>
+    <h3>Resultados guardados en el 754: ${res.length}</h3>
+    ${res.length ? `<div class="tabla" style="max-height:220px;overflow:auto"><table><thead><tr><th>Prueba</th><th>Fecha</th><th>Tipo</th><th>En la Estación</th></tr></thead><tbody>${res.map(fila).join('')}</tbody></table></div>` : '<div class="vacio">No hay resultados guardados.</div>'}
+    ${sinReg.length ? `<div class="aviso mal" style="margin-top:8px"><b>${sinReg.length} resultado(s) no están registrados en la Estación.</b> Si son de esta ronda, regístrelos primero («Banco Presión» → «Leer los resultados del 754»); si se borran, solo quedan en la copia de la PC.</div>` : ''}
+    <h3 style="margin-top:12px">Tareas en el 754: ${tareas.length}</h3>
+    <div class="sub">${tareas.length ? tareas.map(esc).join(' · ') : 'Ninguna.'}</div>
+    <label style="flex-direction:row;align-items:center;gap:6px;margin-top:10px"><input type="checkbox" name="tareas"${tareas.length ? '' : ' disabled'}> Borrar también todas las tareas (quedan solo las estrategias de fábrica del 754)</label>`,
+    {
+      ok: 'Continuar…', ancho: '760px',
+      alAceptar: async fd => {
+        const conTareas = fd.get('tareas') === 'on';
+        if (!res.length && !conTareas) throw new Error('No hay resultados que borrar. Marque «Borrar también todas las tareas» si quiere vaciar el 754.');
+        setTimeout(() => dialogo('Confirmar el borrado del 754', `
+          <div class="aviso mal">Se borrará del 754 <b>S/N ${esc(serie)}</b>: <b>${res.length} resultado(s)</b>${conTareas ? ` y <b>${tareas.length} tarea(s)</b>` : ' (las tareas se conservan)'}.
+            En el 754 no se puede deshacer; queda la copia de la memoria en esta PC.</div>
+          ${sinReg.length ? `<div class="aviso mal">${sinReg.length} de esos resultados no están registrados en la Estación.</div>` : ''}
+          <label>Escriba <b>BORRAR</b> para confirmar<input name="conf" autocomplete="off" required></label>`,
+          {
+            ok: 'Borrar del 754',
+            alAceptar: async fd2 => {
+              if ((fd2.get('conf') || '').trim() !== 'BORRAR') throw new Error('Escriba BORRAR (en mayúsculas) para confirmar.');
+              const r = await api('/api/754/limpiar', { json: { serie, tareas: conTareas, confirmacion: 'BORRAR' } });
+              toast(r.verificado ? `754 ${serie}: se borraron ${r.resultadosBorrados} resultado(s)${conTareas ? ` y ${(r.quitar || []).length} tarea(s)` : ''}. Copia en ${r.respaldo}.`
+                : `El 754 se escribió, pero la verificación no cuadró: revise la memoria del 754. Copia en ${r.respaldo}.`, !r.verificado);
+              if (location.hash.startsWith('#/equipos')) navegar();
+            },
+          }), 0);
+      },
+    });
+}

@@ -197,6 +197,14 @@ app.MapGet("/api/puertos", () =>
 app.MapGet("/api/754/estado", async () => { var (st, j) = await agente.Llamar("GET", "api/estado"); return Results.Json(new { conectado = st == 200, url = cfgAgente.Url, estado = st == 200 ? j : (JsonElement?)null, error = st == 200 ? null : ClienteTraza.MensajeDe(j, $"HTTP {st}") }); });
 app.MapPost("/api/754/identificar", () => Atender(async () => await agente.Pedir("POST", "api/identificar")));
 app.MapGet("/api/754/respaldos", () => Atender(async () => await agente.Pedir("GET", "api/respaldos")));
+// 10-12-2026: borrar del 754 los resultados (y, si se pide, todas las tareas) al empezar o cerrar una ronda. Doble confirmación en la página;
+// aquí se exige además la palabra BORRAR y la serie del 754 que el técnico vio (el agente se niega si hay otro conectado). Antes se respalda la memoria.
+app.MapPost("/api/754/limpiar", (LimpiarDto d) => Atender(async () =>
+{
+    if (d.Confirmacion?.Trim() != "BORRAR") throw new ArgumentException("Escriba BORRAR para confirmar.");
+    if (string.IsNullOrWhiteSpace(d.Serie)) throw new ArgumentException("Falta la serie del 754.");
+    return await agente.Pedir("POST", "api/quitar", new { serie = d.Serie, todas = d.Tareas, nombres = Array.Empty<string>(), simular = false, aceptarBorrarResultados = true });
+}));
 
 /* ================= Banco Presión ================= */
 app.MapGet("/api/presion/trabajos", (bool? todos) => Results.Ok(banco.Lista(todos == true)));
