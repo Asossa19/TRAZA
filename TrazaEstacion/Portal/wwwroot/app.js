@@ -323,7 +323,7 @@ async function vTags(v) {
   const tipoDe = t => t.clase === 'transmisor' ? 'transmisor' : t.es_presostato === 1 ? 'presostato' : t.es_presostato === 0 ? 'no' : 'revisar';
   const celdaTipo = t => t.clase === 'transmisor' && !t.clase_manual ? 'Transmisor 4-20 mA' : `<select class="selTipo" data-tid="${esc(t.tid)}" style="max-width:190px">
       <option value="" ${t.es_presostato == null && !t.clase_manual ? 'selected' : ''}>¿Presostato? Sin revisar</option><option value="1" ${t.es_presostato === 1 ? 'selected' : ''}>Presostato</option><option value="t" ${t.clase_manual === 'transmisor' ? 'selected' : ''}>Transmisor 4-20 mA</option>
-      <option value="0" ${t.es_presostato === 0 ? 'selected' : ''}>No es presostato</option></select>`;
+      ${t.es_presostato === 0 ? '<option value="0" selected>No es presostato</option>' : ''}</select>`;   // 11-12-2026: el técnico elige presostato o transmisor; «No es presostato» solo se muestra si ya estaba así
   const fila = t => `<tr data-tid="${esc(t.tid)}"><td><b>${esc(t.tag)}</b><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
       <td>${esc(t.central || '')}${t.unidad_gen ? ' ' + esc(t.unidad_gen) : ''}</td><td>${celdaTipo(t)}</td><td>${esc(t.estado_cp)}</td>
       <td style="text-align:right">${tipoDe(t) === 'transmisor' || tipoDe(t) === 'presostato' ? `<button onclick="irA('#/preparar/${t.tid}')">Preparar</button>` : ''}</td></tr>`;
