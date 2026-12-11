@@ -276,6 +276,19 @@ GestorCT.ModuloCalibraciones.Mapear(app);
 // Gestor CP (/cp, verificaciones de presión): mismos roles que Verificaciones, desde la lista central.
 GestorCP.ModuloPresion.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
 GestorCP.ModuloPresion.Mapear(app);
+// «Buscar tags nuevos en el Historian» (11-12-2026): lee HISTORIAN03 y copia enseguida a CP y CT. Toda revisión que termina bien también copia.
+ActualizacionTags? actualizacion = null;
+if (revision != null && gobernador != null && store is AlmacenSqlServer stAct)
+{
+    var act = actualizacion = new ActualizacionTags(revision, gobernador, hcfg, stAct.Conexion) { Log = app.Logger };
+    if (app.Services.GetService<GestorCP.ModuloPresion.SincroTags>() is { } scp)
+        act.Copias.Add(("Gestor CP (presión)", async () => { await scp.Sincronizar(); return (scp.Estado.Ok, scp.Estado.Mensaje); }));
+    if (app.Services.GetService<GestorCT.SincroTags>() is { } sct)
+        act.Copias.Add(("Verificaciones (temperatura)", async () => { await sct.Sincronizar(); return (sct.Estado.Ok, sct.Estado.Mensaje); }));
+    revision.AlTerminarOk = act.AlTerminarRevision;
+    GestorCP.ModuloPresion.BuscarNuevos = (por, ct) => act.Pedir(por, ct);
+    GestorCP.ModuloPresion.EstadoBuscarNuevos = () => act.Actual;
+}
 // Rondas compartidas (fase 1b, 06-12-2026): el calendario de paros vive en la base de TRAZA (gestion.ronda). La primera vez se importan las
 // rondas que ya tenía Verificaciones (mismos ids); después CT y CP guardan solo una copia y la ronda_id de cada prueba.
 RondasCentrales? rondas = null;
@@ -585,6 +598,15 @@ cat.MapPost("/revision", async (HttpContext ctx) =>
     var por = Quien(ctx);
     _ = Task.Run(async () => { try { await revision.Ejecutar(por, CancellationToken.None); } catch (Exception e) { app.Logger.LogWarning("Revisión pedida por {p}: {m}", por, e.Message); } });
     return Results.Accepted();
+});
+// «Buscar tags nuevos en el Historian»: técnicos y administradores (también desde /cp y la Estación, por GestorCP.ModuloPresion).
+cat.MapGet("/buscar-nuevos", (HttpContext ctx) => NoTecnico(ctx) ?? (actualizacion == null ? SinCatalogo() : Results.Json(actualizacion.Actual, J)));
+cat.MapPost("/buscar-nuevos", async (HttpContext ctx) =>
+{
+    if (NoTecnico(ctx) is { } no) return no;
+    if (actualizacion == null) return SinCatalogo();
+    var error = await actualizacion.Pedir(Quien(ctx), ctx.RequestAborted);
+    return error != null ? Err(409, "failed_precondition", error) : Results.Json(actualizacion.Actual, J, statusCode: 202);
 });
 cat.MapGet("/alertas", (HttpContext ctx, string? estado, int? limite) =>
     NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", limite ?? 300))));

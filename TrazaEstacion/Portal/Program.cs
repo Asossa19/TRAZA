@@ -95,8 +95,8 @@ app.MapGet("/api/info", () => Results.Ok(new
     bancos = new[] { new { id = "presion", nombre = "Presión", instrumento = "Fluke 754" }, new { id = "temperatura", nombre = "Temperatura", instrumento = "Fluke 9143" } },
 }));
 // La página habla solo con esta PC; desde aquí se llama a Gestor CP con la cuenta de Windows. Solo estas rutas; las pruebas se envían desde «Mis pruebas».
-string[] lecturaCp = ["yo", "tablero", "rondas", "tags", "sensores", "plantillas", "patrones", "centrales", "pruebas", "sincronizacion"];
-string[] escrituraCp = ["sensores", "instalaciones"];
+string[] lecturaCp = ["yo", "tablero", "rondas", "tags", "sensores", "plantillas", "patrones", "centrales", "pruebas", "sincronizacion", "historian/buscar"];
+string[] escrituraCp = ["sensores", "instalaciones", "historian/buscar"];   // 11-12-2026: «Buscar tags nuevos en el Historian»
 async Task PuenteCp(HttpContext ctx, string ruta)
 {
     var lista = ctx.Request.Method == "GET" ? lecturaCp : escrituraCp;
