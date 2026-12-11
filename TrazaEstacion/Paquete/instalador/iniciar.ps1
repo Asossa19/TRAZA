@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $raiz = $PSScriptRoot
 
 # Configuración (clave=valor; # = comentario)
-$cfg = @{ TrazaUrl = 'http://10.20.20.96:5080'; PuertoPortal = '5081'; PuertoPozo = '5092'; Puerto754 = '5091'; PozoSimulado = 'false'; Puerto754Com = 'auto'; PuertoPozoCom = 'auto'; SoloLectura = 'false' }
+$cfg = @{ TrazaUrl = 'http://10.20.20.96:5080'; PuertoPortal = '5081'; PuertoPozo = '5092'; Puerto754 = '5091'; PozoSimulado = 'false'; Puerto754Com = 'auto'; PuertoPozoCom = 'auto'; SoloLectura = 'false'; EnvioSharePoint = 'auto'; CarpetaSharePoint = '' }
 $archivoCfg = Join-Path $raiz 'configuracion.txt'
 if (Test-Path $archivoCfg) {
     foreach ($l in Get-Content $archivoCfg -Encoding UTF8) {
@@ -31,6 +31,7 @@ $piezas = @(
                     Pozo__Datos = (Join-Path $datos 'agente-pozo') } }
     @{ Nombre = 'portal'; Puerto = [int]$cfg.PuertoPortal; Exe = 'TrazaEstacion.Portal.exe'
        Entorno = @{ Urls = "http://localhost:$($cfg.PuertoPortal)"; Traza__Url = $cfg.TrazaUrl; Traza__UsuarioDesarrollo = ''; Traza__SoloLectura = $cfg.SoloLectura
+                    Traza__EnvioSharePoint = $cfg.EnvioSharePoint; Traza__CarpetaSharePoint = $cfg.CarpetaSharePoint
                     Agente754__Url = "http://127.0.0.1:$($cfg.Puerto754)"; AgentePozo__Url = "http://127.0.0.1:$($cfg.PuertoPozo)"
                     Datos = (Join-Path $datos 'portal') } }
 )

@@ -906,7 +906,8 @@ async function vEquipos(v) {
     <div id="eqPozo"><div class="panel"><h2>Pozo Fluke 9143 (agente)</h2><div class="sub">Cargando…</div></div></div>
     <div class="panel"><div class="cabecera"><h2>Impresora de etiquetas</h2><button id="bEtqLibre">Etiqueta libre…</button></div>${et.lista && et.conectada === false ? `<div class="aviso">${esc(et.mensaje)} · ${esc(et.papel || '')}</div>` : et.lista ? `<div class="aviso ok">${esc(et.impresora)} conectada · ${esc(et.papel || '')} (${et.anchoMm} × ${et.altoMm} mm)</div>` : `<div class="aviso">${esc(et.impresora || 'M511')}: ${esc(et.mensaje || 'no disponible')}</div>`}</div>
     <div class="panel"><h2>TRAZA</h2><dl class="datos"><dt>Dirección</dt><dd>${esc(INFO.traza)}${INFO.desarrollo ? ' (desarrollo)' : ''}</dd><dt>Usuario</dt><dd>${esc(YO?.nombre || '')} (${esc(YO?.cuenta || '')}) · ${esc(YO?.rol || '')}</dd>
-      <dt>Esta PC</dt><dd>${esc(INFO.equipo)} · TRAZA Estación ${esc(INFO.version)}</dd><dt>Datos</dt><dd><code>${esc(INFO.datos)}</code></dd></dl></div>`;
+      <dt>Esta PC</dt><dd>${esc(INFO.equipo)} · TRAZA Estación ${esc(INFO.version)}</dd><dt>Datos</dt><dd><code>${esc(INFO.datos)}</code></dd>
+      <dt>SharePoint</dt><dd>${INFO.sharepoint?.disponible ? `<code>${esc(INFO.sharepoint.carpeta)}</code><div class="sub">Si TRAZA no responde por la red, las pruebas se envían por esta carpeta (OneDrive) y TRAZA las recibe desde allí.</div>` : INFO.sharepoint?.modo === 'nunca' ? 'Desactivado' : '<span class=mal-txt>No se encontró la carpeta TRAZA de «DIPE - Documentos» sincronizada con OneDrive.</span><div class=sub>Sin ella, si TRAZA no responde, las pruebas esperan en esta PC hasta que vuelva la conexión.</div>'}</dd></dl></div>`;
   $('#bEtqLibre').onclick = () => etiquetaTexto('Etiqueta libre', '');
   conectarStream(); pintarEquipoPozo($('#eqPozo'));
   $('#bBorrar754')?.addEventListener('click', borrar754);

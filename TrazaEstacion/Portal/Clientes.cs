@@ -17,6 +17,9 @@ public sealed class ConfigTraza
     // R5 (validación en paralelo): el portal solo LEE de TRAZA. Nada de POST/PUT (correcciones, sensores, patrones), ni envíos de
     // pruebas o descartes, ni limpieza de archivos viejos. Las pruebas que se hagan quedan en el portal como «pendientes».
     public bool SoloLectura { get; set; }
+    // 11-12-2026: envío por SharePoint cuando TRAZA no responde (BuzonSharePoint). auto = solo sin conexión; nunca = desactivado.
+    public string EnvioSharePoint { get; set; } = "auto";
+    public string CarpetaSharePoint { get; set; } = "";     // vacío = se busca ...\DIPE - Documentos\TRAZA\Envios en el perfil
 }
 public sealed class ConfigAgente
 {

@@ -182,6 +182,18 @@ Las dos cosas requieren autorización de TI.
 | `Historian:SaludPlazoHoras` | Horas sin cambios para que un analógico cuente como "sin actualizar" (24) |
 | `Historian:CacheMaxFilas` | Tope de la caché de gráficas, en filas (100 millones ≈ 3 GB). Al pasarlo se borran los tramos usados hace más tiempo |
 
+## Pruebas que llegan por SharePoint (importador, 11-12-2026)
+Las laptops que no llegan a TRAZA por la red dejan sus envíos en `DIPE - Documentos\TRAZA\Envios\<cuenta>\pendientes\` (ver `TrazaEstacion\Portal\LEEME.md`).
+`Importador.cs` (servicio en segundo plano) revisa esa carpeta sincronizada cada `IntervaloS` segundos y manda cada envío completo (huella verificada)
+a `/cp/api/pruebas`, `/ct/api/pruebas` o `…/descartes` de este mismo TRAZA, en nombre del técnico: el pedido va a localhost con una clave aleatoria
+que solo existe en la memoria del proceso (`X-Traza-Importador`) y la cuenta (`X-Traza-Cuenta`), que tiene que coincidir con el nombre de la carpeta.
+Se aplican las mismas validaciones, roles (el técnico tiene que tener rol técnico en el Gestor) e idempotencia (mismo id y huella = repetido).
+La respuesta queda en `<cuenta>\acuses\<clase>_<id>.acuse.json` y el envío pasa a `<cuenta>\procesados\`. Si TRAZA da 5xx o no responde, se reintenta en la vuelta siguiente.
+```json
+"Importador": { "Activo": true, "Carpeta": "C:\\Users\\asossa\\OneDrive - Coopelesca R. L\\DIPE - Documentos\\TRAZA\\Envios", "IntervaloS": 60 }
+```
+`UrlLocal` es opcional (por defecto, el puerto de `Urls` en localhost).
+
 ## Reglas de acceso (iguales a claude.ai)
 
 - `p3_config` solo la modifica el Owner.
