@@ -106,9 +106,22 @@ if ($pi.ExitCode -eq 0) { Bien 'Corriendo. Se abrió en el navegador.' } else { 
 
 # 6) ¿Llega a TRAZA? Cualquier respuesta HTTP (incluso «sin permiso») significa que el servidor se alcanza.
 Paso 'Conexión con TRAZA'
-$traza = 'http://10.20.20.96:5080'
-foreach ($l in Get-Content $cfgDestino -Encoding UTF8) { if ($l -match '^\s*TrazaUrl\s*=\s*(\S+)') { $traza = $Matches[1] } }
-try {
+$traza = 'http://10.20.20.96:5080'; $aislado = $true
+foreach ($l in Get-Content $cfgDestino -Encoding UTF8) {
+    if ($l -match '^\s*TrazaUrl\s*=\s*(\S+)') { $traza = $Matches[1] }
+    if ($l -match '^\s*Aislado\s*=\s*(\S*)') { $aislado = $Matches[1] -match '^(si|sí|true|1)$' }
+}
+if ($aislado) {
+    # 11-12-2026: modo aislado. No se conecta a TRAZA: se revisa que la carpeta de SharePoint (OneDrive) esté y tenga la copia de TRAZA.
+    $copia = Get-ChildItem $env:USERPROFILE -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'DIPE - Documentos\TRAZA\Catalogo\copia_traza.json.gz' } |
+             Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($copia) { Bien "Estación aislada: usa la copia de TRAZA del $((Get-Item $copia).LastWriteTime.ToString('dd/MM HH:mm')) y envía las pruebas por SharePoint." }
+    else {
+        Aviso 'Estación aislada, pero no se encontró «DIPE - Documentos\TRAZA\Catalogo» sincronizada en esta laptop.'
+        Aviso 'Abra SharePoint DIPE > Documentos y pulse «Sincronizar» (o «Agregar acceso directo a Mis archivos»); espere a que OneDrive termine.'
+    }
+}
+else { try {
     $r = Invoke-WebRequest "$traza/" -UseDefaultCredentials -UseBasicParsing -TimeoutSec 8
     Bien "TRAZA responde en $traza."
 } catch {
@@ -123,6 +136,6 @@ try {
             & (Join-Path $Destino 'cambiar_traza.ps1')
         }
     }
-}
+} }
 Write-Host ''
 Write-Host 'Instalación terminada.' -ForegroundColor Green

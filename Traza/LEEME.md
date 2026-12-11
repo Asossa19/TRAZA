@@ -194,6 +194,17 @@ La respuesta queda en `<cuenta>\acuses\<clase>_<id>.acuse.json` y el envío pasa
 ```
 `UrlLocal` es opcional (por defecto, el puerto de `Urls` en localhost). En producción va en `appsettings.Produccion.json`; `arrancar.ps1 -Ensayo` lo apaga.
 
+## Copia del catálogo para Estaciones aisladas (11-12-2026)
+Las laptops en modo aislado (`TrazaEstacion\Portal\LEEME.md`, «Modo aislado») no se conectan a TRAZA. `CopiaCatalogo.cs` arma cada
+`IntervaloMin` minutos (mínimo 10) una copia de todo lo que la Estación consulta, tal como TRAZA se lo respondería a un técnico
+(centrales, tags, rondas y su detalle, sensores, patrones, plantillas, configuración y puntos de cada tag; «yo» y «mis rondas» de cada
+técnico y administrador de `acceso.persona`), y la deja comprimida en `<Carpeta>\copia_traza.json.gz`. Las consultas van a este mismo TRAZA
+por localhost con la clave interna del importador, en nombre de cada persona: se aplican sus permisos.
+```json
+"Copia": { "Activo": true, "Carpeta": "C:\\Users\\asossa\\OneDrive - Coopelesca R. L\\DIPE - Documentos\\TRAZA\\Catalogo", "IntervaloMin": 60 },
+```
+En producción va en `appsettings.Produccion.json`; `arrancar.ps1 -Ensayo` la apaga (`Copia__Activo=false`).
+
 ## Reglas de acceso (iguales a claude.ai)
 
 - `p3_config` solo la modifica el Owner.
