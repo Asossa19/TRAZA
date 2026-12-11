@@ -591,7 +591,11 @@ public sealed class Fluke754 : IDisposable
         //    con 0,0 la tarea no tiene estrategia y el 754 usa sus 3 puntos por defecto (0-50-100 %). Antes iba fijo 1,2,2.
         //  - el quinto es el lazo: 8 = el 754 alimenta el lazo (DPCTrack2 con «Fuente de alimentación de bucle 24 V»); con 2 el 754
         //    APAGA el LOOP al abrir la tarea aunque el átomo 1401 diga «Enabled 24V» (G1-PRUEBA-PLANTILLA con 8 lo mantiene).
-        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [sTipo, sGrupo, sAtomo, 1, t.AlimentarLazo ? 8 : 2, 1];
+        // 11-12-2026: la tarea NO se enlaza a su estrategia propia (referencia 0,0). Con la referencia (1, grupo de la tarea, átomo)
+        // el 7096011 (fw 1.18) da «error 44» al abrir la tarea (U2_PRESION_SOHR); con 0,0 abre bien (U2_PRESION_SOHR y PRUEBA_SIN_SERIE).
+        // La estrategia se sigue guardando en el grupo (no molesta) para cuando se sepa cómo la enlaza DPCTrack2.
+        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [1, 0, 0, 1, t.AlimentarLazo ? 8 : 2, 1];
+        _ = (sTipo, sGrupo, sAtomo);
         log.LogInformation("Plantilla de calibración de {Tarea}: {P}", NombreTarea(t), string.Join(",", pc));
         Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
         Chk("MEM3endTask", Dpc.MEM3endTask());
