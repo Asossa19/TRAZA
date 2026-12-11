@@ -192,7 +192,7 @@ La respuesta queda en `<cuenta>\acuses\<clase>_<id>.acuse.json` y el envío pasa
 ```json
 "Importador": { "Activo": true, "Carpeta": "C:\\Users\\asossa\\OneDrive - Coopelesca R. L\\DIPE - Documentos\\TRAZA\\Envios", "IntervaloS": 60 }
 ```
-`UrlLocal` es opcional (por defecto, el puerto de `Urls` en localhost).
+`UrlLocal` es opcional (por defecto, el puerto de `Urls` en localhost). En producción va en `appsettings.Produccion.json`; `arrancar.ps1 -Ensayo` lo apaga.
 
 ## Reglas de acceso (iguales a claude.ai)
 
