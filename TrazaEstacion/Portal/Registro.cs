@@ -283,7 +283,7 @@ namespace TrazaEstacion.Portal
                     if (st == 0 && sp.Disponible && sp.Dejar(e.Banco, "prueba", e.Id, bytes, e.Hash) != null)
                     {
                         lock (lk) e.EnSharePoint = DateTime.Now;
-                        Marcar(e, "pendiente", $"Enviada por SharePoint el {DateTime.Now:dd/MM HH:mm} (TRAZA no respondía por la red). Queda «recibida» cuando TRAZA la registre.");
+                        Marcar(e, "pendiente", $"Enviada por SharePoint el {DateTime.Now:dd/MM HH:mm} ({(traza.Aislado ? "Estación aislada" : "TRAZA no respondía por la red")}). Queda «recibida» cuando TRAZA la registre.");
                         return e;
                     }
                 }

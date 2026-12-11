@@ -32,6 +32,7 @@ builder.Services.AddSingleton<ClienteTraza>();
 builder.Services.AddSingleton<ClienteAgente>();
 builder.Services.AddSingleton<ClienteAgentePozo>();
 builder.Services.AddSingleton<BuzonSharePoint>();
+builder.Services.AddSingleton<CopiaTraza>();   // 11-12-2026: modo aislado (Traza:Aislado)
 builder.Services.AddSingleton(sp => new Registro(datos, sp.GetRequiredService<ClienteTraza>(), cfgTraza, sp.GetRequiredService<BuzonSharePoint>(), sp.GetRequiredService<ILogger<Registro>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Registro>());
 builder.Services.AddSingleton<BancoPresion>();
@@ -90,6 +91,7 @@ app.MapGet("/api/info", () => Results.Ok(new
 {
     equipo = Environment.MachineName, version = ClienteTraza.Version, traza = cfgTraza.Url, desarrollo = traza.Desarrollo, soloLectura = traza.SoloLectura, agente754 = cfgAgente.Url, datos,
     agentePozo = cfgPozo.Url, sharepoint = app.Services.GetRequiredService<BuzonSharePoint>().Estado(),
+    aislado = traza.Aislado, copia = traza.Aislado ? app.Services.GetRequiredService<CopiaTraza>().Estado() : null,
     bancos = new[] { new { id = "presion", nombre = "Presión", instrumento = "Fluke 754" }, new { id = "temperatura", nombre = "Temperatura", instrumento = "Fluke 9143" } },
 }));
 // La página habla solo con esta PC; desde aquí se llama a Gestor CP con la cuenta de Windows. Solo estas rutas; las pruebas se envían desde «Mis pruebas».
@@ -288,7 +290,7 @@ app.MapPost("/api/etiqueta/imprimir", async (ImprimirEtiquetaDto? d) =>
     catch (Exception ex) { return Error("No se pudo imprimir la etiqueta: " + ex.Message); }
 });
 
-app.Logger.LogInformation("TRAZA Estación {v}: TRAZA en {t}{d}; agente del 754 en {a}; datos en {datos}", ClienteTraza.Version, cfgTraza.Url, traza.Desarrollo ? " (desarrollo)" : "", cfgAgente.Url, datos);
+app.Logger.LogInformation("TRAZA Estación {v}: TRAZA en {t}{d}; agente del 754 en {a}; datos en {datos}", ClienteTraza.Version, traza.Aislado ? "ninguna (Estación AISLADA: copia de SharePoint)" : cfgTraza.Url, traza.Desarrollo ? " (desarrollo)" : "", cfgAgente.Url, datos);
 app.Run();
 
 public sealed record ObservacionesDto(string? Observaciones, string? Motivo = null);

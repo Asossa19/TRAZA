@@ -171,6 +171,19 @@ La Estación lee ese acuse en su ciclo de reintentos y marca la prueba «recibid
 - La laptop necesita la biblioteca DIPE (o su carpeta TRAZA) sincronizada con OneDrive. «Equipos» → TRAZA → SharePoint muestra la carpeta encontrada.
 - Mientras espera el acuse, si la red con TRAZA vuelve, la prueba se manda también directo (mismo id y huella: TRAZA la toma como repetida). «Reintentar» en una rechazada la manda de nuevo desde cero.
 
+## Modo aislado (11-12-2026)
+Con `Traza:Aislado = true` (en el paquete de las laptops: `Aislado=si` en `configuracion.txt`, que es lo que trae por defecto) la Estación
+**no se conecta nunca a TRAZA**:
+- Las consultas (tags, rondas, «mis rondas», sensores, patrones, configuración y puntos de cada tag, «yo») se contestan con la copia que TRAZA
+  deja cada hora en `DIPE - Documentos\TRAZA\Catalogo\copia_traza.json.gz` (`Traza\CopiaCatalogo.cs` la arma; `CopiaTraza.cs` la lee). La carpeta
+  se deduce de la de Envios (`…\TRAZA\Envios` → `…\TRAZA\Catalogo`).
+- Las pruebas y los descartes salen siempre por `…\TRAZA\Envios\<cuenta>` y la Estación espera el acuse allí (sección anterior).
+- Los cambios en TRAZA (editar sensores, puntos de un tag, marcar presostatos, patrones, calibración del pozo) no se pueden hacer desde una
+  Estación aislada: responden 409 con el aviso. Se hacen en TRAZA o en la Estación de la PC de TRAZA.
+- La franja de arriba dice «Estación aislada» y la fecha de la copia; avisa si tiene más de un día. Equipos → TRAZA muestra el archivo.
+- Lo que no está en la copia (un tag o una ronda creados después) aparece en la siguiente copia (cada hora, cuando OneDrive sincroniza).
+- «yo» y «mis rondas» se buscan por la cuenta de Windows de la laptop: tiene que tener perfil de técnico (o administrador) en TRAZA.
+
 ## Carpetas (`datos\`)
 | Ruta | Contenido |
 |---|---|

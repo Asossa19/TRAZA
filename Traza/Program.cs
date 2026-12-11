@@ -190,6 +190,15 @@ if (impCfg.Activo && !string.IsNullOrWhiteSpace(impCfg.Carpeta))
     builder.Services.AddSingleton(sp => new ImportadorSharePoint(impCfg, urlLocal, sp.GetRequiredService<ILogger<ImportadorSharePoint>>()));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ImportadorSharePoint>());
 }
+// 11-12-2026: copia del catálogo para las Estaciones sin conexión (CopiaCatalogo.cs). Solo si «Copia:Activo» y hay carpeta.
+var copiaCfg = builder.Configuration.GetSection("Copia").Get<CopiaCfg>() ?? new CopiaCfg();
+if (copiaCfg.Activo && !string.IsNullOrWhiteSpace(copiaCfg.Carpeta))
+{
+    var urlCopia = System.Text.RegularExpressions.Regex.Replace((builder.Configuration["Urls"] ?? "http://localhost:5080").Split(';')[0], @"//(\*|\+|0\.0\.0\.0|\[::\])", "//localhost");
+    var accCopia = acceso;
+    List<string> Tecnicos() => accCopia?.Todos().Where(p => p.perfil is "tecnico" or "administrador").OrderBy(p => p.perfil == "tecnico" ? 0 : 1).Select(p => p.cuenta).ToList() ?? [];
+    builder.Services.AddHostedService(sp => new CopiaCatalogo(copiaCfg, urlCopia, Tecnicos, sp.GetRequiredService<ILogger<CopiaCatalogo>>()));
+}
 
 // Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
 CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null; RevisionSalud? revSalud = null; ServicioSeries? series = null; Seguimiento? seguimiento = null;
