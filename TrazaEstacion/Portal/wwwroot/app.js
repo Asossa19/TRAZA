@@ -27,8 +27,8 @@ async function buscarHistorian(b) {
   const fin = (msg, err) => { b.disabled = false; b.textContent = txt; toast(msg, err); clearTimeout(toast.h); toast.h = setTimeout(() => $('#toast').hidden = true, 12000); };
   try {
     let e = await api('/api/cp/historian/buscar', { method: 'POST' });
-    for (let i = 0; e.enCurso && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('/api/cp/historian/buscar'); }
-    if (e.enCurso) return fin('TRAZA sigue trabajando: vuelva a abrir la lista en un rato.', true);
+    for (let i = 0; (e.en_curso ?? e.enCurso) && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('/api/cp/historian/buscar'); }
+    if ((e.en_curso ?? e.enCurso)) return fin('TRAZA sigue trabajando: vuelva a abrir la lista en un rato.', true);
     fin((e.nuevos?.length ? 'Nuevos: ' + e.nuevos.join(', ') + '. ' : '') + e.mensaje, e.ok === false);
     if (b.isConnected) navegar();   // si sigue en la misma lista, se vuelve a dibujar con los tags nuevos
   } catch (x) { fin(x.message, true); }
