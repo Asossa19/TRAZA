@@ -596,7 +596,7 @@ public sealed class Fluke754 : IDisposable
         // 11-12-2026: la tarea NO se enlaza a su estrategia propia (referencia 0,0). Con la referencia (1, grupo de la tarea, átomo)
         // el 7096011 (fw 1.18) da «error 44» al abrir la tarea (U2_PRESION_SOHR); con 0,0 abre bien (U2_PRESION_SOHR y PRUEBA_SIN_SERIE).
         // Tampoco se guarda la estrategia en el grupo (ver arriba).
-        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [1, 0, 0, 1, t.AlimentarLazo ? 8 : 2, 1];
+        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [1, 0, 0, 1, t.AlimentarLazo ? 3 : 2, 1];   // 11-12-2026: con 8 el 754 da «error 44»; 3 es lo que pone DPCTrack2 (G1-PRUEBA-LOOP, G1-U2_PLANTILLA3)
         log.LogInformation("Plantilla de calibración de {Tarea}: {P}", NombreTarea(t), string.Join(",", pc));
         Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
         Chk("MEM3endTask", Dpc.MEM3endTask());
