@@ -28,8 +28,8 @@ async function buscarHistorian(b) {
   const fin = (msg, err) => { b.disabled = false; b.textContent = txt; toast(msg, err); clearTimeout(toast.h); toast.h = setTimeout(() => $('#toast').hidden = true, 12000); };
   try {
     let e = await api('api/historian/buscar', { method: 'POST' });
-    for (let i = 0; e.enCurso && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('api/historian/buscar'); }
-    if (e.enCurso) return fin('Sigue trabajando: vuelva a abrir la página en un rato.', true);
+    for (let i = 0; (e.en_curso ?? e.enCurso) && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('api/historian/buscar'); }
+    if ((e.en_curso ?? e.enCurso)) return fin('Sigue trabajando: vuelva a abrir la página en un rato.', true);
     fin((e.nuevos?.length ? 'Nuevos: ' + e.nuevos.join(', ') + '. ' : '') + e.mensaje, e.ok === false);
     navegar();
   } catch (x) { fin(x.message, true); }
