@@ -101,7 +101,7 @@ async Task PuenteCp(HttpContext ctx, string ruta)
 {
     var lista = ctx.Request.Method == "GET" ? lecturaCp : escrituraCp;
     // 10-12-2026: desde «Preparar» también se eligen los puntos de prueba del tag (plantilla o manuales).
-    var puntosTag = ctx.Request.Method == "PUT" && System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^tags/[A-Za-z0-9_.-]{1,64}/plantilla$");
+    var puntosTag = ctx.Request.Method == "PUT" && System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^tags/[A-Za-z0-9_.-]{1,64}/(plantilla|presostato)$");   // 11-12-2026: y el tipo de un tag sin unidad (presostato o transmisor)
     if (!puntosTag && !lista.Any(r => ruta == r || ruta.StartsWith(r + "/"))) { ctx.Response.StatusCode = 404; await ctx.Response.WriteAsJsonAsync(new { error = "Ruta no permitida." }); return; }
     byte[]? cuerpo = null;
     if (ctx.Request.Method != "GET") { using var ms = new MemoryStream(); await ctx.Request.Body.CopyToAsync(ms); cuerpo = ms.ToArray(); }

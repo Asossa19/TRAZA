@@ -221,12 +221,23 @@ public static class ModuloPresion
         g.MapPut("/api/tags/{tid}/presostato", (HttpContext ctx, string tid, PresostatoTagDto d) =>
         {
             var u = U(ctx); if (!u.Tecnico) return SoloTec(); // 10-12-2026: también los técnicos, desde la Estación (ven en campo qué hay instalado)
-            var clase = db.Q1<string>("SELECT clase FROM tags WHERE tid=@t", new { t = tid });
-            if (clase == null) return Err("No existe ese tag.", 404);
-            if (clase != "candidato") return Err("Solo los candidatos (tags sin unidad) se marcan como presostato; este tag es un transmisor en bar.");
-            if (d.EsPresostato != true && db.Q1<long?>("SELECT sensor_id FROM instalaciones WHERE tid=@t AND hasta IS NULL", new { t = tid }) != null)
-                return Err("El tag tiene un presostato instalado: primero retírelo.", 409);
-            db.X("UPDATE tags SET es_presostato=@e WHERE tid=@t", new { e = d.EsPresostato == null ? (long?)null : d.EsPresostato.Value ? 1 : 0, t = tid });
+            var fila = db.Q("SELECT clase, clase_manual FROM tags WHERE tid=@t", new { t = tid }).FirstOrDefault();
+            if (fila == null) return Err("No existe ese tag.", 404);
+            var clase = (string)fila["clase"]!; var manual = fila["clase_manual"] as string;
+            // 11-12-2026: un candidato (sin unidad en el Historian) también puede ser un transmisor 4-20 mA (CHOCO2_U2_PRESION_EQUILIBRADA):
+            // clase_manual = 'transmisor' y la sincronización con TRAZA lo respeta. Se deshace volviendo a «sin revisar», presostato o no.
+            if (clase != "candidato" && manual == null) return Err("Solo los candidatos (tags sin unidad) se marcan como presostato; este tag es un transmisor en bar.");
+            var instalado = db.Q1<long?>("SELECT sensor_id FROM instalaciones WHERE tid=@t AND hasta IS NULL", new { t = tid }) != null;
+            if (d.Transmisor == true)
+            {
+                if (instalado && manual == null) return Err("El tag tiene un presostato instalado: primero retírelo.", 409);
+                db.X("UPDATE tags SET clase='transmisor', clase_manual='transmisor', es_presostato=NULL WHERE tid=@t", new { t = tid });
+                db.Bitacora(u.Cuenta, "tag.presostato", tid, "es transmisor 4-20 mA (sin unidad en TRAZA)");
+                return Results.Json(db.TagsEstado(null, tid).FirstOrDefault());
+            }
+            if (instalado && (manual != null || d.EsPresostato != true))
+                return Err(manual != null ? "El tag tiene un transmisor instalado: primero retírelo." : "El tag tiene un presostato instalado: primero retírelo.", 409);
+            db.X("UPDATE tags SET clase='candidato', clase_manual=NULL, es_presostato=@e WHERE tid=@t", new { e = d.EsPresostato == null ? (long?)null : d.EsPresostato.Value ? 1 : 0, t = tid });
             db.Bitacora(u.Cuenta, "tag.presostato", tid, d.EsPresostato == null ? "sin revisar" : d.EsPresostato.Value ? "es presostato" : "no es presostato");
             return Results.Json(db.TagsEstado(null, tid).FirstOrDefault());
         });
@@ -626,7 +637,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public bool Tecnico => Admin || Rol == "tecnico";
     }
     public sealed record AlcanceDto(bool Aplica, string? Motivo);
-    public sealed record PresostatoTagDto(bool? EsPresostato);
+    public sealed record PresostatoTagDto(bool? EsPresostato, bool? Transmisor = null);
     public sealed record PlantillaTagDto(long? PlantillaId, List<double>? Puntos = null);
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
@@ -794,7 +805,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         }
 
         /* ---- Tags con su sensor instalado, su última prueba y su estado ---- */
-        const string SqlTags = @"SELECT t.tid, t.tag, t.nombre_propuesto, t.central, t.unidad_gen, t.descripcion, t.unidad, t.min_eu, t.max_eu, t.clase, t.es_presostato,
+        const string SqlTags = @"SELECT t.tid, t.tag, t.nombre_propuesto, t.central, t.unidad_gen, t.descripcion, t.unidad, t.min_eu, t.max_eu, t.clase, t.clase_manual, t.es_presostato,
               t.baja, t.en_fuente, t.aplica, t.motivo_no_aplica, t.plantilla_id, pl.nombre AS plantilla, t.puntos_json, t.sincronizado,
               i.id AS instalacion_id, s.id AS sensor_id, s.tipo AS sensor_tipo, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie,
               s.rango_min, s.rango_max, s.exactitud_pct, s.tolerancia_pct, s.ajustable, s.punto_disparo,
@@ -1132,7 +1143,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 var t = Ahora();
                 foreach (var (x, clase) in lista)
                     c.Execute(@"UPDATE tags SET tag=@Tag, nombre_propuesto=@NombrePropuesto, central=@Central, unidad_gen=@Ug, descripcion=@Descripcion, unidad=@Unidad,
-                        min_eu=@MinEu, max_eu=@MaxEu, clase=@clase, baja=@Baja, en_fuente=1, sincronizado=@t WHERE tid=@Id;
+                        min_eu=@MinEu, max_eu=@MaxEu, clase=COALESCE(clase_manual, @clase), baja=@Baja, en_fuente=1, sincronizado=@t WHERE tid=@Id;
                         INSERT INTO tags (tid, tag, nombre_propuesto, central, unidad_gen, descripcion, unidad, min_eu, max_eu, clase, baja, en_fuente, sincronizado)
                         SELECT @Id,@Tag,@NombrePropuesto,@Central,@Ug,@Descripcion,@Unidad,@MinEu,@MaxEu,@clase,@Baja,1,@t WHERE NOT EXISTS (SELECT 1 FROM tags WHERE tid=@Id)",
                         new { x.Id, x.Tag, x.NombrePropuesto, x.Central, Ug = string.IsNullOrWhiteSpace(x.UnidadGeneradora) ? null : x.UnidadGeneradora.Trim().ToUpperInvariant(),

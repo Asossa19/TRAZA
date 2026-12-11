@@ -269,7 +269,19 @@ public static class BaseCP
             }) Exec(c, t, sql);
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 8) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (8, ...) }
+        if (actual < 8)
+        {
+            // Clase puesta a mano (11-12-2026): un tag sin unidad en el Historian que en campo es un transmisor 4-20 mA.
+            // La sincronización con TRAZA no la cambia (clase = COALESCE(clase_manual, ...)).
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE dbo.tags ADD clase_manual nvarchar(20) NULL",
+                "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (8, N'Clase del tag puesta a mano (transmisor sin unidad)')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 9) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (9, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
