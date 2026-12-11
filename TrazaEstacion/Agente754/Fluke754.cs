@@ -587,7 +587,7 @@ public sealed class Fluke754 : IDisposable
         var huella = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(NombreTarea(t) + "|" + string.Join(";", pts.Select(p => p.ToString("R", System.Globalization.CultureInfo.InvariantCulture))))))[..6];
         // 11-12-2026: la estrategia propia dentro del grupo de la tarea hace que el 754 dé «error 44» y que DPCTrack2 falle con
         // «Mem3atomDir: argumento ilegal (123)». Solo se crea si se pide una plantilla explícita (diagnóstico); por defecto la tarea va como las de DPCTrack2.
-        if (t.PlantillaCal is { Length: 6 }) Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out _, out _, out _, "S" + huella, pts, pts.Length));
+        if (t.PlantillaCal is { Length: 6 } pe && (pe[1] != 0 || pe[2] != 0)) Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out _, out _, out _, "S" + huella, pts, pts.Length));
         // Plantilla de calibración (MEM3instrCalTemplate), 10-12-2026, según la traza de DPCTrack2 y pruebas en el 7096011:
         //  - los 3 primeros enteros son la referencia a la estrategia de puntos que devuelve MEM3strategyDefn (tipo, grupo, átomo);
         //    con 0,0 la tarea no tiene estrategia y el 754 usa sus 3 puntos por defecto (0-50-100 %). Antes iba fijo 1,2,2.
