@@ -207,7 +207,7 @@ async function tag(v, [tid]) {
       <div class="tarjeta"><h3>Tag</h3><dl class="kv">
         <dt>ID TRAZA</dt><dd class="mono">${esc(t.tid)}</dd><dt>Nombre propuesto</dt><dd>${esc(t.nombre_propuesto || '—')}</dd>
         <dt>Central</dt><dd>${esc(t.central)} ${esc(t.unidad_gen || '')}</dd><dt>Descripción</dt><dd>${esc(t.descripcion || '—')}</dd>
-        <dt>Clase</dt><dd>${esTr ? 'Transmisor (unidad bar en TRAZA)' : t.es_presostato === 1 ? 'Presostato (confirmado)' : 'Candidato a presostato'}</dd>
+        <dt>Clase</dt><dd>${esTr ? (t.clase_manual ? 'Transmisor 4-20 mA (puesto a mano: el tag no tiene unidad en TRAZA)' : 'Transmisor (unidad bar en TRAZA)') : t.es_presostato === 1 ? 'Presostato (confirmado)' : 'Candidato a presostato'}</dd>
         <dt>Rango en el Historian</dt><dd>${rangoTxt(t.min_eu, t.max_eu)} <span class="sub">(referencia; no se usa en la prueba)</span></dd>
         ${t.baja ? '<dt>Baja</dt><dd>' + chip('no_aplica', 'De baja en TRAZA') + '</dd>' : ''}
         ${!t.aplica ? `<dt>No se verifica</dt><dd>${esc(t.motivo_no_aplica)}</dd>` : ''}
@@ -331,12 +331,13 @@ async function presostatos(v, _, p) {
       <td>${esc(t.central)} ${esc(t.unidad_gen || '')}</td><td>${esc(t.descripcion)}</td><td>${chipEst(t.estado_cp)}</td>
       ${YO.admin ? `<td class="fila"><button data-t="${esc(t.tid)}" data-v="true" ${t.es_presostato === 1 ? 'disabled' : ''}>Sí</button>
         <button data-t="${esc(t.tid)}" data-v="false" ${t.es_presostato === 0 ? 'disabled' : ''}>No</button>
+        <button data-t="${esc(t.tid)}" data-v="tr" title="En campo es un transmisor 4-20 mA (11-12-2026)">Transmisor</button>
         ${t.es_presostato != null ? `<button data-t="${esc(t.tid)}" data-v="null" title="Volver a «sin revisar»">↺</button>` : ''}</td>` : ''}</tr>`).join('')
       || `<tr><td colspan="5" class="vacio">Nada que mostrar.</td></tr>`}</tbody></table>`;
   const f = $('#fPres'); f.querySelectorAll('select').forEach(s => s.onchange = () => filtrar('presostatos', f)); f.q.onchange = () => filtrar('presostatos', f);
   v.querySelectorAll('button[data-t]').forEach(b => b.onclick = async () => {
     b.disabled = true;
-    try { await api(`api/tags/${encodeURIComponent(b.dataset.t)}/presostato`, { method: 'PUT', json: { es_presostato: JSON.parse(b.dataset.v) } }); b.closest('tr').remove(); }
+    try { await api(`api/tags/${encodeURIComponent(b.dataset.t)}/presostato`, { method: 'PUT', json: b.dataset.v === 'tr' ? { transmisor: true } : { es_presostato: JSON.parse(b.dataset.v) } }); b.closest('tr').remove(); }
     catch (x) { toast(x.message, true); b.disabled = false; }
   });
 }
