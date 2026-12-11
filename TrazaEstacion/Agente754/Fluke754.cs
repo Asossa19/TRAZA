@@ -136,6 +136,8 @@ public sealed class Fluke754 : IDisposable
                 int g = t.Tipo == "presostato" ? ArmarPresostato(t) : ArmarTransmisor(t);
                 log.LogInformation("Armada {Nombre} ({Tipo}) en el grupo {G}", NombreTarea(t), t.Tipo, g);
             }
+            var presentes = (repetidas.Count > 0 ? antes.Tareas.Where(x => !repetidas.Contains(x.Nombre, StringComparer.OrdinalIgnoreCase)) : antes.Tareas).Select(x => x.Nombre).Concat(tareas.Select(NombreTarea));
+            var rellenos = Rellenar(presentes);
             Dpc.MEM3ngroups(1, out int n1);
             // MEM3groupDir no da el nombre de un grupo que todavía no se ha bajado (repite uno viejo): se usa el nombre armado.
             for (int g = n0; g < n1; g++)
@@ -143,6 +145,7 @@ public sealed class Fluke754 : IDisposable
                 // Después de MEM3dump, leer un grupo recién armado puede tumbar el proceso (ver arriba): con reemplazo solo se informa el nombre.
                 var gt = restaurada ? new GrupoTarea { Grupo = g } : LeerGrupoTarea(g);
                 if (g - n0 < tareas.Count) gt.Nombre = NombreTarea(tareas[g - n0]);
+                else if (g - n0 - tareas.Count < rellenos.Count) gt.Nombre = rellenos[g - n0 - tareas.Count];
                 r.TareasArmadas.Add(gt);
             }
             if (s.Simular)
@@ -208,10 +211,12 @@ public sealed class Fluke754 : IDisposable
 
             log.LogWarning("Limpiando el 754 {Serie}: se quitan {Tareas} (grupos {Grupos}); se borran {R} resultados (respaldo {Dir})",
                 id.Serie, string.Join(", ", nombres), string.Join(",", quitar.OrderBy(g => g)), antes.Resultados.Count, respaldo);
+            Rellenar(antes.Tareas.Where(t => !quitar.Contains(t.Grupo)).Select(t => t.Nombre));
+            Dpc.MEM3ngroups(1, out int nFinal); esperadas = nFinal;
             var validacion = BajarMemoria();
             var despues = LeerMemoria(SubirMemoria());
             var enEl754 = despues.Tareas.Select(t => t.Nombre).ToList();
-            bool ok = enEl754.Count == esperadas && despues.Resultados.Count == 0 && (q.Todas ? enEl754.Count <= 1 : !enEl754.Any(x => nombres.Contains(x, StringComparer.OrdinalIgnoreCase)));
+            bool ok = enEl754.Count == esperadas && despues.Resultados.Count == 0 && (q.Todas ? enEl754.All(x => x == "Estrategias" || x.StartsWith(PrefijoRelleno, StringComparison.OrdinalIgnoreCase)) : !enEl754.Any(x => nombres.Contains(x, StringComparer.OrdinalIgnoreCase)));
             return (object)new { simulado = false, respaldo, quitar = nombres, grupos = quitar.OrderBy(g => g), resultadosBorrados = antes.Resultados.Count, validacion, tareasEnEl754 = enEl754, verificado = ok };
         });
     }
@@ -498,6 +503,30 @@ public sealed class Fluke754 : IDisposable
     // ------------------------------------------------------------------ armado de tareas (receta de DPCTrack2, verificada byte a byte el 2026-12-04)
 
     // 10-12-2026: sin «G1-» (se cortaba en la pantalla del 754); el Portal ya manda el tag corto (desde la unidad).
+    /// <summary>
+    /// 11-12-2026: el 7096011 da «error 44» al abrir cualquier tarea cuando la memoria tiene pocas tareas (1 a 3 fallan; con 4 o más
+    /// abren todas, probado varias veces). Antes de cada bajada se completa hasta <see cref="MinTareas"/> con tareas de relleno «G1-RELLENO#».
+    /// </summary>
+    public const int MinTareas = 6;
+    public const string PrefijoRelleno = "G1-RELLENO";
+
+    List<string> Rellenar(IEnumerable<string> presentes)
+    {
+        var usados = new HashSet<string>(presentes, StringComparer.OrdinalIgnoreCase);
+        var armadas = new List<string>();
+        Dpc.MEM3ngroups(1, out int n);
+        for (int k = 1; n - 1 < MinTareas; k++)
+        {
+            var nombre = PrefijoRelleno + k;
+            if (usados.Contains(nombre)) continue;
+            ArmarTransmisor(new TareaSpec { Tipo = "transmisor", Tag = nombre, Serie = "", RangoMin = 0, RangoMax = 100, ToleranciaPct = 1, Puntos = [0f, 0.5f, 1f], AlimentarLazo = true });
+            armadas.Add(nombre); usados.Add(nombre);
+            Dpc.MEM3ngroups(1, out n);
+        }
+        if (armadas.Count > 0) log.LogInformation("Relleno: se agregan {Tareas} para que el 754 tenga {Min} tareas", string.Join(", ", armadas), MinTareas);
+        return armadas;
+    }
+
     static string NombreTarea(TareaSpec t) => t.Tag;
 
     static List<TareaSpec> Validar(SolicitudBajada s)
