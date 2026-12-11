@@ -335,7 +335,7 @@ async function vTempRonda(v, id) {
 /* ================= Tags de temperatura (cualquier tag; fuera de ronda pide motivo) ================= */
 async function vTempTags(v) {
   const centrales = await ct('centrales').catch(() => []);
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de temperatura (Gestor CT)</h2><div class="fila">${pestBanco('temperatura', '#/tags', '#/temperatura/tags')}<button id="bLibre">Prueba libre (sensor sin tag)…</button><a class="boton" href="#/temperatura">← Banco</a></div></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de temperatura (Gestor CT)</h2><div class="fila">${botonHistorian()}${pestBanco('temperatura', '#/tags', '#/temperatura/tags')}<button id="bLibre">Prueba libre (sensor sin tag)…</button><a class="boton" href="#/temperatura">← Banco</a></div></div>
     <div class="fila"><select id="tcCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central ?? c)}</option>`).join('')}</select>
     <input type="search" id="tcBuscar" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:360px"></div>
     <div class="sub" style="margin-top:6px">Si el tag no está en una de sus rondas en curso, la prueba queda «fuera de ronda» y pide el motivo.</div></div>

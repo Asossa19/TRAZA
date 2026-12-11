@@ -28,6 +28,9 @@ public static class ModuloPresion
 
     /* Rol de quien hace el pedido según la lista central de TRAZA (owner, admin, tecnico o sin_acceso). null = solo owners. */
     public static Func<HttpContext, string?>? RolCentral { get; set; }
+    /* «Buscar tags nuevos en el Historian» (11-12-2026): lo pone TRAZA (ActualizacionTags). Pedir devuelve null si arrancó, o el motivo. */
+    public static Func<string, CancellationToken, Task<string?>>? BuscarNuevos { get; set; }
+    public static Func<object>? EstadoBuscarNuevos { get; set; }
     /* false si falta GestorCP:ConexionSql: TRAZA arranca igual, sin el módulo. */
     public static bool Activo { get; private set; }
 
@@ -178,6 +181,19 @@ public static class ModuloPresion
 
         /* ================= Tags ================= */
         g.MapGet("/api/sincronizacion", () => Results.Json(sincro.Estado));
+        // «Buscar tags nuevos en el Historian»: lee HISTORIAN03 (si no se leyó hace poco) y copia aquí enseguida. Técnicos también (Estación).
+        g.MapGet("/api/historian/buscar", (HttpContext ctx) => !U(ctx).Tecnico ? SoloTec()
+            : EstadoBuscarNuevos == null ? Err("La lectura de HISTORIAN03 no está disponible en esta instalación.", 503) : Results.Json(EstadoBuscarNuevos()));
+        g.MapPost("/api/historian/buscar", async (HttpContext ctx) =>
+        {
+            var u = U(ctx); if (!u.Tecnico) return SoloTec();
+            if (BuscarNuevos == null || EstadoBuscarNuevos == null) return Err("La lectura de HISTORIAN03 no está disponible en esta instalación.", 503);
+            var desde = ctx.Request.Headers.ContainsKey("X-Traza-Estacion") ? " desde la Estación" : " desde /cp";
+            var error = await BuscarNuevos($"{u.Nombre} ({u.Cuenta}){desde}", ctx.RequestAborted);
+            if (error != null) return Err(error, 409);
+            db.Bitacora(u.Cuenta, "tags.buscar_historian", "", "Pidió buscar tags nuevos en el Historian" + desde);
+            return Results.Json(EstadoBuscarNuevos(), statusCode: 202);
+        });
         g.MapPost("/api/tags/sincronizar", async (HttpContext ctx) =>
         {
             if (!U(ctx).Admin) return SoloAdmin();

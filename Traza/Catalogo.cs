@@ -209,6 +209,8 @@ public sealed class RevisionCatalogo
     public const string Tarea = "revision_configuracion";
     readonly string cs; readonly Gobernador gob;
     public ILogger? Log { get; set; }
+    /* 11-12-2026: al terminar bien, copia enseguida los tags a los gestores de verificación (ActualizacionTags). */
+    public Func<Task>? AlTerminarOk { get; set; }
     readonly SemaphoreSlim una = new(1, 1);
     public RevisionCatalogo(string conexionGestor, Gobernador g, ILogger? l) { cs = conexionGestor; gob = g; Log = l; }
     public bool EnCurso => una.CurrentCount == 0;
@@ -262,8 +264,12 @@ public sealed class RevisionCatalogo
     public async Task<ResultadoRevision> Ejecutar(string por, CancellationToken ct)
     {
         if (!await una.WaitAsync(0, ct)) throw new InvalidOperationException("Ya hay una revisión en curso.");
-        try { return await EjecutarUna(por, ct); }
+        ResultadoRevision r;
+        try { r = await EjecutarUna(por, ct); }
         finally { una.Release(); }
+        if (AlTerminarOk is { } f)
+            try { await f(); } catch (Exception e) { Log?.LogWarning("Copia a los gestores tras la revisión: {m}", e.Message); }
+        return r;
     }
 
     async Task<ResultadoRevision> EjecutarUna(string por, CancellationToken ct)

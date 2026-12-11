@@ -22,6 +22,20 @@ function toast(msg, err = false) {
 const fFecha = iso => iso ? new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
 const fDia = iso => { if (!iso) return '—'; const d = iso.length === 10 ? new Date(iso + 'T12:00:00') : new Date(iso); return d.toLocaleDateString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
 const fNum = (v, d = 3) => v == null || !isFinite(v) ? '—' : Number(v).toFixed(d);
+/* «Buscar tags nuevos en el Historian» (11-12-2026): lee HISTORIAN03 (si no se leyó hace menos de 10 min) y copia aquí enseguida. */
+async function buscarHistorian(b) {
+  const txt = b.textContent; b.disabled = true;
+  const fin = (msg, err) => { b.disabled = false; b.textContent = txt; toast(msg, err); clearTimeout(toast.h); toast.h = setTimeout(() => $('#toast').hidden = true, 12000); };
+  try {
+    let e = await api('api/historian/buscar', { method: 'POST' });
+    for (let i = 0; e.enCurso && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('api/historian/buscar'); }
+    if (e.enCurso) return fin('Sigue trabajando: vuelva a abrir la página en un rato.', true);
+    fin((e.nuevos?.length ? 'Nuevos: ' + e.nuevos.join(', ') + '. ' : '') + e.mensaje, e.ok === false);
+    navegar();
+  } catch (x) { fin(x.message, true); }
+}
+const botonHistorian = () => YO.tecnico ? '<button id="bHist" title="Lee la configuración de HISTORIAN03 y trae los tags nuevos (como máximo una lectura cada 10 min)">Buscar tags nuevos en el Historian</button>' : '';
+document.addEventListener('click', ev => { const b = ev.target.closest?.('#bHist'); if (b && !b.disabled) buscarHistorian(b); });
 const fSig = (v, d = 3) => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + Number(v).toFixed(d);
 const fPct = v => v == null ? '—' : `${+(v * 100).toFixed(2)} %`;
 const fdObj = fd => Object.fromEntries([...fd.entries()].map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
@@ -98,7 +112,7 @@ async function inicio(v) {
   const d = await api('api/tablero'); const e = d.por_estado || {};
   const kpi = (n, t, h, cls = '') => `<a class="kpi ${cls}" href="${h}"><b>${n ?? 0}</b><span>${esc(t)}</span></a>`;
   v.innerHTML = `<div class="cabecera"><h2>Verificaciones de presión</h2>
-      ${YO.admin ? '<button id="bSinc">Sincronizar con TRAZA</button>' : ''}</div>
+      ${botonHistorian()}${YO.admin ? '<button id="bSinc">Sincronizar con TRAZA</button>' : ''}</div>
     <div class="aviso ${d.sincronizacion.ok ? '' : 'warn'}">${esc(d.sincronizacion.mensaje)}${d.sincronizacion.ultima_ok ? ` · ${fFecha(d.sincronizacion.ultima_ok)}` : ''}</div>
     <div class="kpis">
       ${kpi(d.transmisores, 'Transmisores en bar', '#/tags?clase=transmisor')}
@@ -176,7 +190,7 @@ async function tags(v, _, p) {
   const [lista, centrales] = await Promise.all([
     api('api/tags?' + new URLSearchParams(Object.entries({ central: p.central || '', clase: p.clase || '', estado: p.estado || '', q: p.q || '' }))),
     api('api/centrales')]);
-  v.innerHTML = `<div class="cabecera"><h2>Tags de presión</h2><span class="sub">${lista.length} tags</span></div>
+  v.innerHTML = `<div class="cabecera"><h2>Tags de presión</h2><span class="sub">${lista.length} tags</span>${botonHistorian()}</div>
     <form class="filtros" id="fTags" onsubmit="event.preventDefault()">
       ${sel('central', [['', 'Todas las centrales'], ...centrales.map(c => [c.central, c.central])], p.central)}
       ${sel('clase', [['', 'Transmisores y presostatos'], ['transmisor', 'Transmisores (bar)'], ['presostato', 'Presostatos'], ['candidato', 'Candidatos']], p.clase)}

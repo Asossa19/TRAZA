@@ -19,6 +19,21 @@ function toast(msg, err = false) {
   const t = $('#toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.hidden = false;
   clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, err ? 8000 : 3500);
 }
+/* «Buscar tags nuevos en el Historian» (11-12-2026): TRAZA lee HISTORIAN03 (como máximo una vez cada 10 min) y copia enseguida
+   los tags a presión (Gestor CP) y temperatura (Gestor CT). Al terminar se vuelve a dibujar la vista. */
+const botonHistorian = () => '<button class="bHist" title="TRAZA lee la configuración de HISTORIAN03 y trae los tags nuevos (como máximo una lectura cada 10 min)">Buscar tags nuevos en el Historian</button>';
+async function buscarHistorian(b) {
+  const txt = b.textContent; b.disabled = true;
+  const fin = (msg, err) => { b.disabled = false; b.textContent = txt; toast(msg, err); clearTimeout(toast.h); toast.h = setTimeout(() => $('#toast').hidden = true, 12000); };
+  try {
+    let e = await api('/api/cp/historian/buscar', { method: 'POST' });
+    for (let i = 0; e.enCurso && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('/api/cp/historian/buscar'); }
+    if (e.enCurso) return fin('TRAZA sigue trabajando: vuelva a abrir la lista en un rato.', true);
+    fin((e.nuevos?.length ? 'Nuevos: ' + e.nuevos.join(', ') + '. ' : '') + e.mensaje, e.ok === false);
+    if (b.isConnected) navegar();   // si sigue en la misma lista, se vuelve a dibujar con los tags nuevos
+  } catch (x) { fin(x.message, true); }
+}
+document.addEventListener('click', ev => { const b = ev.target.closest?.('.bHist'); if (b && !b.disabled) buscarHistorian(b); });
 const fFecha = iso => iso ? new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
 const fDia = iso => { if (!iso) return '—'; const d = iso.length === 10 ? new Date(iso + 'T12:00:00') : new Date(iso); return d.toLocaleDateString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
 const fNum = (v, d = 3) => v == null || !isFinite(v) ? '—' : Number(v).toFixed(d);
@@ -310,7 +325,7 @@ async function vRonda(v, id) {
 /* ================= Tags (cualquier tag de presión) ================= */
 async function vTags(v) {
   const centrales = await api('/api/cp/centrales');
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2>${pestBanco('presion', '#/tags', '#/temperatura/tags')}</div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2><div class="fila">${botonHistorian()}${pestBanco('presion', '#/tags', '#/temperatura/tags')}</div></div>
     <div class="fila"><select id="tCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select>
     <select id="tTipo" style="max-width:220px"><option value="">Todos los tipos</option><option value="transmisor">Transmisores 4-20 mA</option><option value="presostato">Presostatos</option>
       <option value="revisar">Por revisar (¿presostato?)</option><option value="no">No son presostatos</option></select>
