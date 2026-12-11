@@ -92,12 +92,12 @@ public sealed class ImportadorSharePoint(ImportadorCfg cfg, string urlLocal, ILo
         string? id = (string?)m?["id"], banco = (string?)m?["banco"], clase = (string?)m?["clase"], cuenta = (string?)m?["cuenta"], hash = (string?)m?["hash"], archivo = (string?)m?["archivo"];
         if (m == null || id == null || banco == null || clase == null || cuenta == null || hash == null || archivo == null || archivo.Contains('/') || archivo.Contains('\\'))
             return await Cerrar(dirTec, rutaMeta, null, id ?? Path.GetFileName(rutaMeta), clase ?? "?", 400, Error("El aviso del envío (.meta.json) está incompleto."));
+        var rutaCuerpo = Path.Combine(Path.GetDirectoryName(rutaMeta)!, archivo);   // también se mueve si se rechaza aquí
         var corta = cuenta.Contains('\\') ? cuenta[(cuenta.LastIndexOf('\\') + 1)..] : cuenta;
         if (!corta.Equals(carpetaCuenta, StringComparison.OrdinalIgnoreCase))
-            return await Cerrar(dirTec, rutaMeta, null, id, clase, 403, Error($"El envío dice ser de «{cuenta}», pero está en la carpeta de «{carpetaCuenta}»."));
+            return await Cerrar(dirTec, rutaMeta, rutaCuerpo, id, clase, 403, Error($"El envío dice ser de «{cuenta}», pero está en la carpeta de «{carpetaCuenta}»."));
         if (!Rutas.TryGetValue((banco, clase), out var ruta))
-            return await Cerrar(dirTec, rutaMeta, null, id, clase, 400, Error($"Tipo de envío desconocido: {banco}/{clase}."));
-        var rutaCuerpo = Path.Combine(Path.GetDirectoryName(rutaMeta)!, archivo);
+            return await Cerrar(dirTec, rutaMeta, rutaCuerpo, id, clase, 400, Error($"Tipo de envío desconocido: {banco}/{clase}."));
         byte[] cuerpo;
         try { cuerpo = await File.ReadAllBytesAsync(rutaCuerpo); }
         catch (FileNotFoundException) { return false; }              // el .json todavía no bajó de SharePoint
