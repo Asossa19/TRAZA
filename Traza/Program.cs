@@ -471,9 +471,11 @@ app.MapGet("/salud", () => Results.Text("ok"));
 
 /* ---- API de solo lectura para otras aplicaciones (p. ej. Gestor CT) ----
    Cada tag tiene un ID estable (TG-000123) que no cambia aunque cambie el nombre. Ver ids_tag en Store. */
+// 11-12-2026: además de las fichas, los tags que solo están en el Historian (altas nuevas), para que lleguen a CP, CT y la Estación.
+List<TagApi> TagsV1(string? tid) => store is AlmacenSqlServer sv1 ? store.TagsApi(tid).Concat(sv1.TagsSoloHistorian(tid)).ToList() : store.TagsApi(tid);
 app.MapGet("/api/v1/tags", (string? central, string? unidad, string? q, bool? incluirBajas) =>
 {
-    var r = store.TagsApi(null).Where(t => (incluirBajas ?? false) || !t.Baja);
+    var r = TagsV1(null).Where(t => (incluirBajas ?? false) || !t.Baja);
     if (!string.IsNullOrWhiteSpace(central)) r = r.Where(t => string.Equals(t.Central, central, StringComparison.OrdinalIgnoreCase));
     if (!string.IsNullOrWhiteSpace(unidad)) r = r.Where(t => string.Equals(t.Unidad, unidad.Trim(), StringComparison.OrdinalIgnoreCase));
     if (!string.IsNullOrWhiteSpace(q)) r = r.Where(t => (t.Tag + " " + t.NombrePropuesto + " " + t.Descripcion).Contains(q, StringComparison.OrdinalIgnoreCase));
@@ -482,7 +484,7 @@ app.MapGet("/api/v1/tags", (string? central, string? unidad, string? q, bool? in
 });
 app.MapGet("/api/v1/tags/{tid}", (string tid) =>
 {
-    var t = store.TagsApi(tid).FirstOrDefault();
+    var t = TagsV1(tid).FirstOrDefault();
     return t == null ? Err(404, "not_found", "No existe un tag con ese ID.") : Results.Json(t, J);
 });
 /* Calendario de rondas (paros de unidad): una ronda junta temperatura y presión. Solo lectura; se edita desde los módulos. */

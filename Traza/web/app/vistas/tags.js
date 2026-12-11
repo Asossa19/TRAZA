@@ -36,10 +36,12 @@ export default {
           <select class="campo" id="t-salud" aria-label="Salud">${[["", "Toda salud"], ["problema", "Con problema"], ["calidad_mala", "Calidad mala"], ["sin_actualizar", "Sin actualizar"], ["sin_dato", "Sin dato"], ["ok", "Bien"], ["excepcion", "Con excepción"], ["excluido", "No se revisan"]]
             .map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select>
           <button class="boton" id="t-limpiar" type="button">Limpiar</button>
+          <button class="boton" id="t-hist" type="button" style="display:none" title="Lee la configuración de HISTORIAN03 y lleva los tags nuevos a TRAZA, temperatura, presión y la Estación (como máximo una lectura cada 10 min)">Buscar tags nuevos en el Historian</button>
           <span class="paginador"><span class="suave" id="t-cuenta"></span>
             <button class="boton-icono borde" id="t-ant" type="button" aria-label="Página anterior">‹</button><span class="tenue" id="t-pag"></span>
             <button class="boton-icono borde" id="t-sig" type="button" aria-label="Página siguiente">›</button></span>
         </div>
+        <div id="t-hist-msg" hidden></div>
         <div id="t-lista"><div class="cargando">Cargando tags…</div></div>
       </div>`;
     for (const k of ["estado", "clasif", "salud"]) $("#t-" + k, raiz).value = f[k];
@@ -55,6 +57,8 @@ export default {
       $("#t-central", raiz).value = f.central;
     }).catch(() => { });
     cargarTotales();
+    // 11-12-2026: «Buscar tags nuevos en el Historian» (técnicos y administradores: si el estado responde, se muestra el botón).
+    api("/api/catalogo/buscar-nuevos").then(e => { const b = $("#t-hist", raiz); if (!b) return; b.style.display = ""; b.onclick = () => buscarHistorian(b); if (e?.enCurso) seguirHistorian(b); }).catch(() => { });
     // Estados de verificación: llegan aparte (si Verificaciones no responde, la lista sale igual, sin esa columna llena).
     api("/api/calibraciones/tags").then(r => { cal = r || {}; cargar(false); }).catch(() => { cal = cal || {}; });
     await cargar();
@@ -112,4 +116,28 @@ async function cargar(desdeArriba = true) {
     cont.querySelectorAll(".paginador-pie [data-ir]").forEach(b => b.onclick = () => { pagina = +b.dataset.ir; cargar(); });
     if (desdeArriba) raiz.scrollIntoView({ block: "start" });
   } catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
+}
+
+/* «Buscar tags nuevos en el Historian» (11-12-2026): TRAZA lee HISTORIAN03 (si no se leyó hace menos de 10 min) y copia enseguida
+   los tags a Verificaciones de temperatura, de presión y a la Estación. Aquí se muestra el avance y el resultado. */
+async function buscarHistorian(b) {
+  b.disabled = true;
+  try { await api("/api/catalogo/buscar-nuevos", { metodo: "POST" }); await seguirHistorian(b); }
+  catch (e) { mensajeHistorian(e.message, true); b.disabled = false; }
+}
+async function seguirHistorian(b) {
+  const txt = "Buscar tags nuevos en el Historian"; b.disabled = true;
+  try {
+    let e = await api("/api/catalogo/buscar-nuevos");
+    for (let i = 0; e?.enCurso && i < 200; i++) { b.textContent = e.paso || "Buscando…"; await new Promise(r => setTimeout(r, 3000)); if (!b.isConnected) return; e = await api("/api/catalogo/buscar-nuevos"); }
+    if (e?.enCurso) mensajeHistorian("TRAZA sigue trabajando: vuelva a abrir la lista en un rato.", true);
+    else if (e) { mensajeHistorian((e.nuevos?.length ? "Tags nuevos: " + e.nuevos.join(", ") + ". " : "") + e.mensaje, e.ok === false); cargarTotales(); cargar(); }
+  } catch (x) { mensajeHistorian(x.message, true); }
+  b.disabled = false; b.textContent = txt;
+}
+function mensajeHistorian(texto, error) {
+  const m = $("#t-hist-msg", raiz); if (!m) return;
+  m.hidden = false; m.className = "aviso";
+  m.style.cssText = error ? "" : "background:var(--bien-suave);color:inherit";
+  m.textContent = texto;
 }
