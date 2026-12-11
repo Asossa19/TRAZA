@@ -45,6 +45,13 @@ public class Ajustes
     public double IncertReferenciaC { get; set; } = 0.05;   // U (k=2) del termómetro de referencia, según su certificado
     public double RCableOhm { get; set; } = 0;              // resistencia de cable sin compensar en CH2 (PT100 a 3 hilos), se resta de SENS2
     public double CriterioSensorC { get; set; } = 0.02;     // banda ± del error CH2−CH1 para considerar estabilizado el sensor
+    // 11-12-2026: corrección propia del 9143 en la entrada del sensor (CH2), mientras no se calibre: se resta de SENS2 en TODAS las pruebas,
+    // además de la R de cable de cada sensor. Solo se aplica si el 9143 conectado es el de esa serie. Se configura en appsettings (Pozo:…).
+    public double CorreccionCh2Ohm { get; set; } = 0;       // Ω a restar (0 = sin corrección)
+    public string CorreccionCh2Serie { get; set; } = "";    // serie del 9143 al que corresponde (la del *IDN?)
+    public double CorreccionCh2IncertC { get; set; } = 0;   // U (k=2) de la corrección, en °C: se suma al presupuesto de cada punto
+    public string CorreccionCh2Origen { get; set; } = "";   // de dónde sale (para el informe)
+    public string CorreccionCh2Fecha { get; set; } = "";    // desde cuándo vale (yyyy-MM-dd)
     // Seguridad
     public double ConsignaMinC { get; set; } = 30;
     public double ConsignaMaxC { get; set; } = 200;
@@ -63,6 +70,8 @@ public class Ajustes
         if (IncertReferenciaC < 0 || IncertReferenciaC > 5) throw new ArgumentException("Incertidumbre de la referencia inválida (0–5 °C).");
         if (RCableOhm < 0 || RCableOhm > 20) throw new ArgumentException("Resistencia de cable inválida (0–20 Ω).");
         if (CriterioSensorC < 0.001 || CriterioSensorC > 5) throw new ArgumentException("Criterio de estabilidad del sensor inválido (0,001–5 °C).");
+        if (CorreccionCh2Ohm < 0 || CorreccionCh2Ohm > 5) throw new ArgumentException("Corrección de la entrada del sensor del 9143 inválida (0–5 Ω).");
+        if (CorreccionCh2IncertC < 0 || CorreccionCh2IncertC > 2) throw new ArgumentException("Incertidumbre de la corrección del 9143 inválida (0–2 °C).");
         if (TimeoutMs < 200 || TimeoutMs > 10000) throw new ArgumentException("Timeout fuera de rango (200–10000 ms).");
     }
 }
@@ -120,7 +129,7 @@ public record EstadisticaSensor(
     int N, double MediaRef, double MediaUut, double MediaR, double Error, double DesvEst, double IncertA, double PicoPico,
     double URef, double UResolucion, double UCombinada, double UExpandida, double K,
     double TolAA, double TolA, double TolB, double TolC, string Clase,
-    double RCable = 0, bool ErrorEstable = false, double PpErrorReciente = double.NaN);
+    double RCable = 0, bool ErrorEstable = false, double PpErrorReciente = double.NaN, double CorreccionEquipoOhm = 0, double UCorreccion = 0);
 
 public record Estadistica(
     int N, double VentanaS, double Media, double DesvEst, double IncertA, double Min, double Max, double PicoPico,
@@ -478,6 +487,11 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
     // El sensor bajo prueba es el del trabajo elegido en el servidor (tag + sensor instalado, o sensor libre).
     // Sin trabajo se usa el perfil genérico local solo para monitorear; no se puede iniciar una prueba.
     public PerfilSensor SensorActivo => trabajo?.Perfil ?? sensores.Perfiles.First(p => p.Id == sensores.Activo);
+    /* Corrección del 9143 que vale para el equipo conectado (0 si no hay, o si la configurada es de otra serie). */
+    public static double CorreccionPara(Ajustes a, string idnEquipo) =>
+        a.CorreccionCh2Ohm > 0 && a.CorreccionCh2Serie.Length > 0 && string.Equals(idnEquipo.Split(',').ElementAtOrDefault(2)?.Trim(), a.CorreccionCh2Serie.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? a.CorreccionCh2Ohm : 0;
+    public double CorreccionEquipoOhm => CorreccionPara(aj, idn);
     Trabajo? trabajo;
     public Trabajo? TrabajoActual => trabajo;
     public void FijarTrabajo(Trabajo? t)
@@ -719,7 +733,9 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
                     // PT100 a 3 hilos: se resta la resistencia del cable no compensado y se recalcula la temperatura (IEC 60751).
                     // Pt1000: el 9143 convierte como PT_A385 de 100 Ω, así que siempre se recalcula desde la resistencia.
                     var sen = SensorActivo;
-                    var uutCorr = (sen.RCableOhm > 0 || sen.R0 != 100) && !double.IsNaN(rUut) ? Math.Round(Pt100.T(rUut - sen.RCableOhm, sen.R0), 3) : uut;
+                    // 11-12-2026: más la corrección propia del 9143 (CorreccionEquipoOhm), si corresponde a este equipo.
+                    var restar = sen.RCableOhm + CorreccionEquipoOhm;
+                    var uutCorr = (restar > 0 || sen.R0 != 100) && !double.IsNaN(rUut) ? Math.Round(Pt100.T(rUut - restar, sen.R0), 3) : uut;
                     var m = new Muestra(Math.Round((ahora - inicioSesion).TotalSeconds, 2), ahora, temp, sp, calor, est, sal, rf, uutCorr, rUut, uut);
                     lock (lk) { buf.Add(m); if (buf.Count > MaxMuestras) buf.RemoveRange(0, buf.Count - MaxMuestras); }
                     GuardarMuestra(m);
@@ -885,14 +901,15 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         var rs = p.Where(x => !double.IsNaN(x.RUut)).ToList();
         var uRef = aj.IncertReferenciaC / 2;                        // certificado de la referencia, k = 2
         var uRes = 2 * (0.001 / (2 * Math.Sqrt(3)));                // resolución de 0,001 °C en ambos canales
-        var uc = Math.Sqrt(Sq(double.IsNaN(uA) ? 0 : uA) + uRef * uRef + uRes * uRes);
+        var corrEq = CorreccionEquipoOhm; var uCorr = corrEq > 0 ? aj.CorreccionCh2IncertC / 2 : 0;   // corrección del 9143, k = 2
+        var uc = Math.Sqrt(Sq(double.IsNaN(uA) ? 0 : uA) + uRef * uRef + uRes * uRes + uCorr * uCorr);
         var at = Math.Abs(tRef);
         double aa = 0.1 + 0.0017 * at, a = 0.15 + 0.002 * at, b = 0.3 + 0.005 * at, c = 0.6 + 0.01 * at;
         var ae = Math.Abs(e);
         var est = 1.0 + 0.015 * at;   // clase «Estándar» de Coopelesca (interna, menos exigente que C)
         var clase = ae <= aa ? "AA" : ae <= a ? "A" : ae <= b ? "B" : ae <= c ? "C" : ae <= est ? "Estándar" : "Fuera de clase";
         return new EstadisticaSensor(n, tRef, p.Average(x => x.Uut), rs.Count > 0 ? rs.Average(x => x.RUut) : double.NaN, e, s, uA,
-            dif.Max() - dif.Min(), uRef, uRes, uc, aj.FactorK * uc, aj.FactorK, aa, a, b, c, clase, SensorActivo.RCableOhm);
+            dif.Max() - dif.Min(), uRef, uRes, uc, aj.FactorK * uc, aj.FactorK, aa, a, b, c, clase, SensorActivo.RCableOhm, CorreccionEquipoOhm: corrEq, UCorreccion: uCorr);
     }
     static double Sq(double x) => x * x;
 
@@ -1178,6 +1195,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
     {
         var sb = new StringBuilder();
         sb.AppendLine($"# Equipo;{idn}");
+        if (CorreccionEquipoOhm > 0) sb.AppendLine($"# Corrección del 9143 en CH2 (ohm);{CorreccionEquipoOhm.ToString(CI)};U k=2 (°C);{aj.CorreccionCh2IncertC.ToString(CI)};Desde;{aj.CorreccionCh2Fecha};Origen;{aj.CorreccionCh2Origen.Replace(';', ',')}");
         if (barrido.Sensor is { } s)
             sb.AppendLine($"# Sensor;{s.Nombre.Replace(';', ',')};Serie;{s.Serie.Replace(';', ',')};Tipo;Pt{s.R0:0};Hilos;{s.Hilos};R cable (ohm);{s.RCableOhm.ToString(CI)};Clase objetivo;{s.ClaseObjetivo}");
         sb.AppendLine($"# Exactitud equipo (°C);{aj.ExactitudEquipoC.ToString(CI)};Resolución (°C);{aj.ResolucionC.ToString(CI)};k;{aj.FactorK.ToString(CI)};Criterio estabilidad (°C p-p);{aj.CriterioEstabilidadC.ToString(CI)};Tiempo estable (s);{aj.TiempoEstableS.ToString(CI)}");
@@ -1203,7 +1221,7 @@ public sealed partial class Pozo(Ajustes ajustesIniciales) : BackgroundService
         lock (lk) { ult = buf.Count > 0 ? buf[^1] : null; n = buf.Count; }
         return new
         {
-            conectado = tr != null, idn, simulado = aj.Simulado, ajustes = aj, ultima = ult, muestras = n,
+            conectado = tr != null, idn, simulado = aj.Simulado, ajustes = aj, ultima = ult, muestras = n, correccionCh2Ohm = CorreccionEquipoOhm,
             inicioSesion, archivoSesion, corteSoft = double.IsNaN(corteSoft) ? (double?)null : corteSoft,
             corteHard = double.IsNaN(corteHard) ? (double?)null : corteHard, ultimoError, barrido,
             canales = new { proceso, ch1Conv, ch1Serie, ch2Conv, ch1R0 = Nn(ch1R0), ch1Alfa = Nn(ch1Alfa), ch1Delta = Nn(ch1Delta), ch1Beta = Nn(ch1Beta), refAvisos },
