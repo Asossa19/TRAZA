@@ -31,7 +31,8 @@ builder.Services.AddSingleton(cfgPozo);
 builder.Services.AddSingleton<ClienteTraza>();
 builder.Services.AddSingleton<ClienteAgente>();
 builder.Services.AddSingleton<ClienteAgentePozo>();
-builder.Services.AddSingleton(sp => new Registro(datos, sp.GetRequiredService<ClienteTraza>(), cfgTraza, sp.GetRequiredService<ILogger<Registro>>()));
+builder.Services.AddSingleton<BuzonSharePoint>();
+builder.Services.AddSingleton(sp => new Registro(datos, sp.GetRequiredService<ClienteTraza>(), cfgTraza, sp.GetRequiredService<BuzonSharePoint>(), sp.GetRequiredService<ILogger<Registro>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Registro>());
 builder.Services.AddSingleton<BancoPresion>();
 builder.Services.AddSingleton<BancoTemperatura>();
@@ -88,7 +89,7 @@ async Task<IResult> Atender(Func<Task<object?>> f)
 app.MapGet("/api/info", () => Results.Ok(new
 {
     equipo = Environment.MachineName, version = ClienteTraza.Version, traza = cfgTraza.Url, desarrollo = traza.Desarrollo, soloLectura = traza.SoloLectura, agente754 = cfgAgente.Url, datos,
-    agentePozo = cfgPozo.Url,
+    agentePozo = cfgPozo.Url, sharepoint = app.Services.GetRequiredService<BuzonSharePoint>().Estado(),
     bancos = new[] { new { id = "presion", nombre = "Presión", instrumento = "Fluke 754" }, new { id = "temperatura", nombre = "Temperatura", instrumento = "Fluke 9143" } },
 }));
 // La página habla solo con esta PC; desde aquí se llama a Gestor CP con la cuenta de Windows. Solo estas rutas; las pruebas se envían desde «Mis pruebas».

@@ -26,5 +26,7 @@ Qué necesita
 Dónde queda
 - Programa y datos: %LOCALAPPDATA%\TrazaEstacion (app\, datos\, configuracion.txt).
 - La dirección de TRAZA está en configuracion.txt (TrazaUrl). Registros: datos\registro.
+- Sin conexión con TRAZA, las pruebas se envían por SharePoint: hace falta la biblioteca «DIPE - Documentos» (o su carpeta TRAZA)
+  sincronizada con OneDrive en la laptop. En la Estación, Equipos → TRAZA → SharePoint muestra la carpeta que encontró.
 - Los puertos COM del 754 y del pozo se detectan solos («auto»). Si hiciera falta, el COM del pozo
   se puede elegir en Banco Temperatura > Conectar.

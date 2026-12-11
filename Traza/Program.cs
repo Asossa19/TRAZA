@@ -181,6 +181,15 @@ var acceso = store is AlmacenSqlServer stAcc ? new Acceso(stAcc.Conexion, cfg.Ow
 GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Verificaciones (Gestor CT)
 GestorCP.ModuloPresion.Registrar(builder, dev);                // Gestor CP (/cp): verificaciones de presión, base propia GestorCP
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
+// 11-12-2026: pruebas de las laptops que llegan por SharePoint (Importador.cs). Solo si «Importador:Activo» y hay carpeta.
+var impCfg = builder.Configuration.GetSection("Importador").Get<ImportadorCfg>() ?? new ImportadorCfg();
+if (impCfg.Activo && !string.IsNullOrWhiteSpace(impCfg.Carpeta))
+{
+    var urlLocal = !string.IsNullOrWhiteSpace(impCfg.UrlLocal) ? impCfg.UrlLocal
+        : System.Text.RegularExpressions.Regex.Replace((builder.Configuration["Urls"] ?? "http://localhost:5080").Split(';')[0], @"//(\*|\+|0\.0\.0\.0|\[::\])", "//localhost");
+    builder.Services.AddSingleton(sp => new ImportadorSharePoint(impCfg, urlLocal, sp.GetRequiredService<ILogger<ImportadorSharePoint>>()));
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ImportadorSharePoint>());
+}
 
 // Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
 CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null; RevisionSalud? revSalud = null; ServicioSeries? series = null; Seguimiento? seguimiento = null;
@@ -222,7 +231,10 @@ if (!dev) { app.UseAuthentication(); app.UseAuthorization(); }
 app.Use(async (ctx, next) =>
 {
     string? cuenta;
-    if (dev)
+    // 11-12-2026: envío que llega por SharePoint (ImportadorSharePoint, desde esta misma PC con su clave interna): en nombre del técnico.
+    var importada = ImportadorSharePoint.CuentaImportada(ctx);
+    if (importada != null) cuenta = importada;
+    else if (dev)
     {
         // Modo desarrollo: solo desde esta misma PC. ?usuario=xxx permite probar como otra persona.
         var ip = ctx.Connection.RemoteIpAddress;
@@ -243,7 +255,7 @@ app.Use(async (ctx, next) =>
     var usuario = users.Get(cuenta ?? "");
     ctx.Items["u"] = usuario;
     // Perfil de la persona según la lista central (y el grupo de AD, si está configurado). Lo usan el portal, el Taller y Calibraciones.
-    ctx.Items["perfil"] = acceso?.De(dev ? null : ctx.User, usuario.Cuenta, usuario.Nombre, usuario.Correo) ?? PerfilAnterior(usuario);
+    ctx.Items["perfil"] = acceso?.De(dev || importada != null ? null : ctx.User, usuario.Cuenta, usuario.Nombre, usuario.Correo) ?? PerfilAnterior(usuario);
     await next();
 });
 

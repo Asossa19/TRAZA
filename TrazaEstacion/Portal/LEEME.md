@@ -161,6 +161,16 @@ Probado el 09-12-2026:
   - una ronda explícita debe ser de la central e incluir el tag;
   - sin ronda, si el tag no cae en ninguna ronda ese día, la prueba real se rechaza.
 
+## Envío por SharePoint (11-12-2026)
+Si TRAZA no responde por la red (laptops en las centrales), la Estación deja cada envío en la carpeta del técnico en SharePoint, sincronizada con OneDrive:
+`DIPE - Documentos\TRAZA\Envios\<cuenta>\pendientes\<banco>_<clase>_<id>.json` (el JSON sellado, sin cambios) y `….meta.json` (quién, qué y la huella; se escribe al final).
+En la PC de TRAZA, el importador (`Traza\Importador.cs`) los registra por la misma ruta que un envío directo y deja la respuesta en `…\<cuenta>\acuses\`.
+La Estación lee ese acuse en su ciclo de reintentos y marca la prueba «recibida» (huella, puntos y muestras verificados como siempre) o «rechazada».
+- `Traza:EnvioSharePoint` = `auto` (por defecto: solo cuando TRAZA no responde) o `nunca`.
+- `Traza:CarpetaSharePoint` = ruta de `TRAZA\Envios`; vacío = se busca `<perfil>\*\DIPE - Documentos\TRAZA\Envios` (biblioteca sincronizada o acceso directo «OneDrive - Coopelesca R. L»).
+- La laptop necesita la biblioteca DIPE (o su carpeta TRAZA) sincronizada con OneDrive. «Equipos» → TRAZA → SharePoint muestra la carpeta encontrada.
+- Mientras espera el acuse, si la red con TRAZA vuelve, la prueba se manda también directo (mismo id y huella: TRAZA la toma como repetida). «Reintentar» en una rechazada la manda de nuevo desde cero.
+
 ## Carpetas (`datos\`)
 | Ruta | Contenido |
 |---|---|

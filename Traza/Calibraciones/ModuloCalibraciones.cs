@@ -204,7 +204,9 @@ var JS = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.Sna
 app.UseWhen(c => c.Request.Path.StartsWithSegments(Prefijo), rama => rama.Use(async (ctx, next) =>
 {
     string? cuenta;
-    if (dev)
+    var importada = ImportadorSharePoint.CuentaImportada(ctx);   // 11-12-2026: envío por SharePoint, en nombre del técnico
+    if (importada != null) cuenta = importada;
+    else if (dev)
     {
         // Modo desarrollo: solo desde esta PC. La Estación manda X-Usuario-Dev; en el navegador, ?usuario=xxx fija la cookie.
         var ip = ctx.Connection.RemoteIpAddress;
