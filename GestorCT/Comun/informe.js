@@ -193,9 +193,11 @@
           ['Pozo', `${esc([eq.fabricante, eq.modelo].filter(Boolean).join(' ') || '—')}${eq.serie ? ` · serie ${esc(eq.serie)}` : ''}`],
           ['Referencia', esc(eq.sonda_ref || '—') + (eq.coef_ref && num(eq.coef_ref.r0) !== null ? `<div class="ict-tenue">R0 ${f(eq.coef_ref.r0, 4)} Ω · α ${esc(eq.coef_ref.alfa)}</div>` : '')],
           ['U referencia', num(eq.incert_ref_k2_c) !== null ? `±${f(eq.incert_ref_k2_c, 3)} °C (k = 2)` : ''],
+          ['Corrección del pozo', eq.correccion_ch2 && num(eq.correccion_ch2.ohm) ? `−${f(eq.correccion_ch2.ohm, 2)} Ω en la lectura del sensor (CH2)${num(eq.correccion_ch2.incert_k2_c) ? ` · U ±${f(eq.correccion_ch2.incert_k2_c, 2)} °C` : ''}` : ''],
           ['Estación', `${esc(pq.estacion || '')}${pq.version_estacion ? ' · v' + esc(pq.version_estacion) : ''}`]])}</dl></div>
       </div></section>
       ${(eq.avisos_ref || []).length ? `<div class="ict-nota-ref"><b>Nota sobre la referencia (CH1):</b> ${eq.avisos_ref.map(esc).join(' ')}</div>` : ''}
+      ${eq.correccion_ch2 && num(eq.correccion_ch2.ohm) ? `<div class="ict-nota-ref"><b>Corrección del pozo:</b> a la lectura del sensor (CH2) del 9143 se le restaron ${f(eq.correccion_ch2.ohm, 2)} Ω antes de calcular su temperatura${eq.correccion_ch2.desde ? ' (vigente desde ' + esc(eq.correccion_ch2.desde) + ')' : ''}: el 9143 aún no está calibrado. ${esc(eq.correccion_ch2.origen || '')}.</div>` : ''}
       ${r ? `<section><h3>Resumen de resultados</h3><div class="ict-resumen">
         <div><span>Error máximo</span><b>±${f(r.max)} °C</b></div>
         <div><span>Error medio</span><b>${fs(r.media)} °C</b></div>

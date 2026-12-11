@@ -57,7 +57,9 @@ public static class Documento
                 incert_ref_k2_c = pc.Ajustes.IncertReferenciaC, simulado = pc.Simulado,
                 // Coeficientes de la referencia en el 9143 y avisos de su revisión (van al informe).
                 coef_ref = b.CoefReferencia is { } cr ? new { r0 = cr[0], alfa = cr[1], delta = cr[2], beta = cr[3] } : null,
-                avisos_ref = b.AvisosReferencia.Count > 0 ? b.AvisosReferencia : null
+                avisos_ref = b.AvisosReferencia.Count > 0 ? b.AvisosReferencia : null,
+                // 11-12-2026: corrección propia del 9143 en la entrada del sensor (ya restada de t_sen; r_sen de cada muestra queda crudo, como lo midió el equipo).
+                correccion_ch2 = Pozo.CorreccionPara(pc.Ajustes, pc.Idn) is var cc && cc > 0 ? new { ohm = cc, incert_k2_c = pc.Ajustes.CorreccionCh2IncertC, desde = pc.Ajustes.CorreccionCh2Fecha, origen = pc.Ajustes.CorreccionCh2Origen } : null
             },
             config = new
             {

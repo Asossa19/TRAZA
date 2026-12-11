@@ -162,7 +162,7 @@ async function vTemperatura(v) {
     const t = POZO.est.trabajo, b = POZO.est.barrido;
     $('#tTrabajo').innerHTML = `<h3 style="margin-top:0">1. Tag y sensor</h3>` + (t ? `
       <dl class="datos"><dt>${t.libre ? 'Prueba libre' : 'Tag'}</dt><dd>${t.libre ? 'Sensor sin tag' : `<b>${esc(t.tag)}</b> · ${esc(t.tid)}<div class="sub">${esc(t.central || '')} · ${esc(t.descripcion || '')}</div>`}</dd>
-        <dt>Sensor</dt><dd>${esc(t.perfil.nombre)}${t.perfil.serie ? ' · S/N ' + esc(t.perfil.serie) : ' · sin serie'}<div class="sub">Pt${t.perfil.r0} · ${t.perfil.hilos} hilos · clase ${esc(t.perfil.claseObjetivo)}${t.perfil.rCableOhm ? ` · cable ${t.perfil.rCableOhm} Ω` : ''}</div></dd>
+        <dt>Sensor</dt><dd>${esc(t.perfil.nombre)}${t.perfil.serie ? ' · S/N ' + esc(t.perfil.serie) : ' · sin serie'}<div class="sub">Pt${t.perfil.r0} · ${t.perfil.hilos} hilos · clase ${esc(t.perfil.claseObjetivo)}${t.perfil.rCableOhm ? ` · cable ${t.perfil.rCableOhm} Ω` : ''}${POZO.est.correccionCh2Ohm > 0 ? ` · corrección del 9143 −${nf(POZO.est.correccionCh2Ohm, 2)} Ω` : ''}</div></dd>
         <dt>Momento</dt><dd>${esc(MOMENTO[t.momento || ''])}</dd>
         <dt>Ronda</dt><dd>${t.libre ? '—' : t.fueraRonda ? 'Fuera de ronda: ' + esc(t.motivoFueraRonda) : esc(t.ronda || '—')}</dd>
         <dt>Ficha</dt><dd>${esc(t.ficha?.observaciones || '')}<div class="fotos" style="margin-top:6px">${(t.ficha?.fotos || []).map(f => `<a href="/api/pozo/trabajo/fotos/${f.n}" target="_blank"><img src="/api/pozo/trabajo/fotos/${f.n}" alt="Foto ${f.n}"></a>`).join('')}</div></dd></dl>
@@ -576,7 +576,7 @@ async function vPruebaTemp(v, d) {
 }
 function cargarInformeCt() {
   if (window.GestorCTInforme) return Promise.resolve();
-  return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = '/comun/informe.js'; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el informe (comun/informe.js).')); document.head.appendChild(s); });
+  return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = '/comun/informe.js?v=28'; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el informe (comun/informe.js).')); document.head.appendChild(s); });
 }
 
 /* ================= Registro en el router y arranque ================= */
