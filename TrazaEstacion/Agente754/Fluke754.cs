@@ -585,7 +585,9 @@ public sealed class Fluke754 : IDisposable
         // (con «CST11» enlazó la de otra tarea, grupo 3) aunque sus puntos sean otros. Con un nombre por tarea y puntos, la estrategia
         // queda dentro del grupo de la tarea y FiltrarVolcado puede correr la referencia al reemplazar.
         var huella = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(NombreTarea(t) + "|" + string.Join(";", pts.Select(p => p.ToString("R", System.Globalization.CultureInfo.InvariantCulture))))))[..6];
-        Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out int sTipo, out int sGrupo, out int sAtomo, "S" + huella, pts, pts.Length));
+        // 11-12-2026: la estrategia propia dentro del grupo de la tarea hace que el 754 dé «error 44» y que DPCTrack2 falle con
+        // «Mem3atomDir: argumento ilegal (123)». Solo se crea si se pide una plantilla explícita (diagnóstico); por defecto la tarea va como las de DPCTrack2.
+        if (t.PlantillaCal is { Length: 6 }) Chk("MEM3strategyDefn", Dpc.MEM3strategyDefn(out _, out _, out _, "S" + huella, pts, pts.Length));
         // Plantilla de calibración (MEM3instrCalTemplate), 10-12-2026, según la traza de DPCTrack2 y pruebas en el 7096011:
         //  - los 3 primeros enteros son la referencia a la estrategia de puntos que devuelve MEM3strategyDefn (tipo, grupo, átomo);
         //    con 0,0 la tarea no tiene estrategia y el 754 usa sus 3 puntos por defecto (0-50-100 %). Antes iba fijo 1,2,2.
@@ -593,9 +595,8 @@ public sealed class Fluke754 : IDisposable
         //    APAGA el LOOP al abrir la tarea aunque el átomo 1401 diga «Enabled 24V» (G1-PRUEBA-PLANTILLA con 8 lo mantiene).
         // 11-12-2026: la tarea NO se enlaza a su estrategia propia (referencia 0,0). Con la referencia (1, grupo de la tarea, átomo)
         // el 7096011 (fw 1.18) da «error 44» al abrir la tarea (U2_PRESION_SOHR); con 0,0 abre bien (U2_PRESION_SOHR y PRUEBA_SIN_SERIE).
-        // La estrategia se sigue guardando en el grupo (no molesta) para cuando se sepa cómo la enlaza DPCTrack2.
+        // Tampoco se guarda la estrategia en el grupo (ver arriba).
         int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [1, 0, 0, 1, t.AlimentarLazo ? 8 : 2, 1];
-        _ = (sTipo, sGrupo, sAtomo);
         log.LogInformation("Plantilla de calibración de {Tarea}: {P}", NombreTarea(t), string.Join(",", pc));
         Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
         Chk("MEM3endTask", Dpc.MEM3endTask());
