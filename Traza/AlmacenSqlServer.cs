@@ -502,6 +502,30 @@ public sealed class AlmacenSqlServer : IAlmacen
         return r;
     }
 
+    /* 11-12-2026: los tags que solo están en el Historian (sin ficha: altas posteriores a la importación de las fichas), armados con la
+       versión vigente del catálogo (unidad, rango y descripción del Historian) y la clasificación (central y unidad generadora).
+       Los usa solo la API v1 (así llegan a los gestores de verificación); TagsApi sigue siendo la de las fichas. */
+    public List<TagApi> TagsSoloHistorian(string? tid)
+    {
+        using var c = Open();
+        using var k = Cmd(c, null, @"SELECT t.tid, h.nombre, h.estado, v.atributos, cl.central, cl.unidad
+            FROM catalogo.tag t JOIN catalogo.tag_historian h ON h.num = t.num
+            LEFT JOIN catalogo.tag_version v ON v.num = t.num AND v.hasta IS NULL
+            LEFT JOIN catalogo.clasificacion cl ON cl.num = t.num
+            WHERE t.col IS NULL AND t.tid IS NOT NULL AND h.sistema = 0" + (tid != null ? " AND t.tid = @t" : "") + " ORDER BY t.num");
+        if (tid != null) k.Parameters.Add("@t", SqlDbType.VarChar, 12).Value = tid;
+        var r = new List<TagApi>(); using var rd = k.ExecuteReader();
+        while (rd.Read())
+        {
+            var a = rd.IsDBNull(3) ? null : JsonNode.Parse(rd.GetString(3)) as JsonObject;
+            string? S(string n) => a?[n] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;
+            r.Add(new TagApi(rd.GetString(0), rd.GetString(1), null, rd.IsDBNull(4) ? null : rd.GetString(4), S("Description"),
+                S("Unit")?.Replace("�C", "°C"), S("MinEU"), S("MaxEU"), null, null, rd.GetString(2) != "vigente", "historian",
+                rd.IsDBNull(5) ? null : rd.GetString(5)));
+        }
+        return r;
+    }
+
     /* Lecturas en instantánea: el número de secuencia y los documentos salen del mismo momento. */
     public (long seq, List<DocRow> docs) List(string col)
     {
