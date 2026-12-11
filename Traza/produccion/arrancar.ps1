@@ -23,6 +23,7 @@ if ($Ensayo) {
     $env:Gestor__ConexionSql = 'Server=localhost;Database=GestorTags_ensayo;Integrated Security=true;TrustServerCertificate=true;Encrypt=false'
     $env:GestorCT__ConexionSql = 'Server=localhost;Database=GestorCT_ensayo;Integrated Security=true;TrustServerCertificate=true;Encrypt=false'
     $env:Gestor__Historian__Activo = 'false'
+    $env:Importador__Activo = 'false'   # 11-12-2026: el ensayo no recoge los envíos de SharePoint (son de producción)
     $env:Gestor__Respaldos = "$e\respaldos"; $env:GestorCT__Respaldos = "$e\ct_respaldos"; $env:GestorCT__Reportes = "$e\ct_reportes"
     $env:GestorCT__GestorTags__Url = 'http://localhost:5079'; $env:Gestor__Calibraciones = 'http://localhost:5079/ct'
 }
