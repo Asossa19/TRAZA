@@ -357,6 +357,8 @@ public sealed class Fluke754 : IDisposable
                     int nuevoGe = ge - quitar.Count(q => q < ge);
                     if (nuevoGe != ge) l = l[..12] + nuevoGe.ToString("x4") + l[16..];
                 }
+                // 11-12-2026: el byte 2 es el grupo de la propia tarea (de ahí toma el rango el 754); se pone el que tendrá después de quitar.
+                if (l.Substring(0, 2) == "01" && g > 0) l = l[..4] + (g - quitar.Count(q => q < g)).ToString("x2") + l[6..];
             }
             plantilla = l.StartsWith("atom ", StringComparison.Ordinal) && l.Contains(" alias 1405 ", StringComparison.Ordinal);
             if (g < 0 || !quitar.Contains(g)) salida.Append(l).Append("\r\n");
@@ -507,7 +509,7 @@ public sealed class Fluke754 : IDisposable
     /// 11-12-2026: el 7096011 da «error 44» al abrir cualquier tarea cuando la memoria tiene pocas tareas (1 a 3 fallan; con 4 o más
     /// abren todas, probado varias veces). Antes de cada bajada se completa hasta <see cref="MinTareas"/> con tareas de relleno «G1-RELLENO#».
     /// </summary>
-    public const int MinTareas = 6;
+    public const int MinTareas = 0;   // 11-12-2026 (tarde): ya no hace falta, la causa del error 44 era la plantilla (ver ArmarTransmisor); 0 = sin rellenos.
     public const string PrefijoRelleno = "G1-RELLENO";
 
     List<string> Rellenar(IEnumerable<string> presentes)
@@ -626,7 +628,7 @@ public sealed class Fluke754 : IDisposable
         // 11-12-2026: la tarea NO se enlaza a su estrategia propia (referencia 0,0). Con la referencia (1, grupo de la tarea, átomo)
         // el 7096011 (fw 1.18) da «error 44» al abrir la tarea (U2_PRESION_SOHR); con 0,0 abre bien (U2_PRESION_SOHR y PRUEBA_SIN_SERIE).
         // Tampoco se guarda la estrategia en el grupo (ver arriba).
-        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [sTipo, sGrupo, sAtomo, 1, 4, 1];   // 11-12-2026, según DPCTrack2 (G1-PRUEBA-6PTS): el quinto entero es el tipo de estrategia, 4 = la propia de la tarea (enlazada), 3 = la del 754 (3 puntos). Con 8 el 754 da «error 44».
+        int[] pc = t.PlantillaCal is { Length: 6 } p6 ? p6 : [sTipo, sGrupo, sAtomo, 1, g, 1];   // 11-12-2026 (tarde): el quinto entero es el GRUPO DE LA TAREA, de donde el 754 toma el rango (DPCTrack2: tarea en el grupo 4 → 4, en el 8 → 8). Con 4 fijo todas las tareas mostraban el rango del grupo 4 (160 bar) y, con menos de 4 tareas, «error 44»; con 8, «error 44» si no había grupo 8.
         log.LogInformation("Plantilla de calibración de {Tarea}: {P}", NombreTarea(t), string.Join(",", pc));
         Chk("MEM3instrCalTemplate", Dpc.MEM3instrCalTemplate(out _, out _, out _, pc[0], pc[1], pc[2], pc[3], pc[4], pc[5], 0f, 0f, 0f, NombreTarea(t), t.Serie ?? ""));
         Chk("MEM3endTask", Dpc.MEM3endTask());
