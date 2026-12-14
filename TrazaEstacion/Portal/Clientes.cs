@@ -17,11 +17,6 @@ public sealed class ConfigTraza
     // R5 (validación en paralelo): el portal solo LEE de TRAZA. Nada de POST/PUT (correcciones, sensores, patrones), ni envíos de
     // pruebas o descartes, ni limpieza de archivos viejos. Las pruebas que se hagan quedan en el portal como «pendientes».
     public bool SoloLectura { get; set; }
-    // 11-12-2026: envío por SharePoint cuando TRAZA no responde (BuzonSharePoint). auto = solo sin conexión; nunca = desactivado.
-    public string EnvioSharePoint { get; set; } = "auto";
-    public string CarpetaSharePoint { get; set; } = "";     // vacío = se busca ...\DIPE - Documentos\TRAZA\Envios en el perfil
-    // 11-12-2026: modo aislado. La Estación no se conecta nunca a TRAZA: lee la copia de SharePoint (CopiaTraza) y envía por SharePoint.
-    public bool Aislado { get; set; }
 }
 public sealed class ConfigAgente
 {
@@ -36,15 +31,12 @@ public sealed class ErrorRemoto(int status, string mensaje, JsonElement? cuerpo 
     public JsonElement? Cuerpo { get; } = cuerpo;
 }
 
-public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg, CopiaTraza copia)
+public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
 {
     public static readonly string Version = typeof(ClienteTraza).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
     public string Url => cfg.Url;
     public bool Desarrollo => !string.IsNullOrWhiteSpace(cfg.UsuarioDesarrollo);
     public bool SoloLectura => cfg.SoloLectura;
-    public bool Aislado => cfg.Aislado;
-    const string AvisoAislado = "Estación aislada: no se conecta a TRAZA. Este cambio se hace en TRAZA (o en una Estación conectada).";
-    const string AvisoAisladoEnvio = "Estación aislada: va por SharePoint.";
     const string AvisoSoloLectura = "Portal en modo validación (solo lectura): no se escribe nada en TRAZA.";
 
     HttpClient C()
@@ -59,13 +51,6 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg, Copia
     /* ruta relativa a TRAZA, por ejemplo "cp/api/yo". */
     public async Task<(int status, string tipo, byte[] cuerpo)> Reenviar(string metodo, string ruta, byte[]? cuerpo)
     {
-        if (cfg.Aislado)
-        {
-            if (!string.Equals(metodo, "GET", StringComparison.OrdinalIgnoreCase))
-                return (409, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(new { error = AvisoAislado, aislado = true }));
-            var (st, b) = copia.Responder(ruta);
-            return (st, "application/json; charset=utf-8", b);
-        }
         if (cfg.SoloLectura && !string.Equals(metodo, "GET", StringComparison.OrdinalIgnoreCase))
             return (403, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(new { error = AvisoSoloLectura, solo_lectura = true }));
         try
@@ -94,7 +79,6 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg, Copia
     public async Task<(int status, string texto)> PublicarDescarte(string banco, byte[] json)
     {
         if (cfg.SoloLectura) return (0, AvisoSoloLectura);
-        if (cfg.Aislado) return (0, AvisoAisladoEnvio);   // status 0: el registro lo deja en SharePoint
         var ruta = banco switch { "presion" => "cp/api/descartes", "temperatura" => "ct/api/descartes", _ => throw new ArgumentException($"Banco desconocido: {banco}") };
         try
         {
@@ -109,7 +93,6 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg, Copia
     public async Task<(int status, string texto)> PublicarPrueba(string banco, byte[] json)
     {
         if (cfg.SoloLectura) return (0, AvisoSoloLectura);
-        if (cfg.Aislado) return (0, AvisoAisladoEnvio);   // status 0: el registro lo deja en SharePoint
         var ruta = banco switch { "presion" => "cp/api/pruebas", "temperatura" => "ct/api/pruebas", _ => throw new ArgumentException($"Banco desconocido: {banco}") };
         try
         {

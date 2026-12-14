@@ -60,12 +60,11 @@ public sealed class EntradaRegistro
     public int NMuestras { get; set; }                       // el acuse de Gestor CT trae n_muestras: tiene que coincidir
     public string? Terminacion { get; set; }                 // completa, detenida por el usuario o interrumpida: …
     public string? OrigenDescarte { get; set; }              // tecnico, detenida o interrumpida
-    public DateTime? EnSharePoint { get; set; }              // 11-12-2026: se dejó en SharePoint (TRAZA no respondía); se espera el acuse allí
 }
 
 namespace TrazaEstacion.Portal
 {
-    public sealed class Registro(string datos, ClienteTraza traza, ConfigTraza cfg, BuzonSharePoint sp, ILogger<Registro> log) : BackgroundService
+    public sealed class Registro(string datos, ClienteTraza traza, ConfigTraza cfg, ILogger<Registro> log) : BackgroundService
     {
         readonly object lk = new();
         readonly SemaphoreSlim envio = new(1, 1);
@@ -215,9 +214,6 @@ namespace TrazaEstacion.Portal
                     ronda_id = e.RondaId, motivo = e.MotivoDescarte, origen = e.OrigenDescarte ?? "tecnico", hash = e.Hash,
                 });
                 var (st, txt) = await traza.PublicarDescarte(e.Banco, cuerpo);
-                // 11-12-2026: sin conexión con TRAZA, el aviso se deja en SharePoint (el importador de TRAZA lo registra).
-                if (st == 0 && sp.Disponible && sp.Dejar(e.Banco, "descarte", e.Id, cuerpo, Convert.ToHexStringLower(SHA256.HashData(cuerpo))) != null)
-                { lock (lk) { e.DescarteAvisado = true; e.ErrorAviso = null; GuardarIndice(); } return; }
                 lock (lk)
                 {
                     if (st == 200) { e.DescarteAvisado = true; e.ErrorAviso = null; log.LogInformation("Descarte {id} avisado a TRAZA", id); }
@@ -263,30 +259,9 @@ namespace TrazaEstacion.Portal
                 var bytes = await File.ReadAllBytesAsync(Path.Combine(datos, e.Archivo + ".json"));
                 if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != e.Hash)
                 { Marcar(e, "rechazada", "El archivo local de la prueba se modificó después de guardarse (la huella no coincide). No se envía."); return e; }
-                // Reintento manual de una rechazada: se vuelve a enviar desde cero (por la red o, si no hay, otra vez por SharePoint).
-                if (manual && e.Estado == "rechazada") lock (lk) e.EnSharePoint = null;
-                int st; string txt;
-                if (e.EnSharePoint != null)
-                {
-                    // Ya está en SharePoint: vale el acuse que deja el importador de TRAZA. Si todavía no está y la red volvió, se manda
-                    // también directo (mismo id y misma huella: TRAZA la toma como repetida, no la duplica).
-                    if (sp.LeerAcuse("prueba", e.Id) is (int s, string t)) (st, txt) = (s, t);
-                    else { (st, txt) = await traza.PublicarPrueba(e.Banco, bytes); if (st == 0) return e; }
-                    lock (lk) { e.Intentos++; e.UltimoIntento = DateTime.Now; }
-                }
-                else
-                {
-                    Marcar(e, "enviando", null);
-                    lock (lk) { e.Intentos++; e.UltimoIntento = DateTime.Now; }
-                    (st, txt) = await traza.PublicarPrueba(e.Banco, bytes);
-                    // 11-12-2026: sin conexión con TRAZA, la prueba se deja en SharePoint y TRAZA la recibe desde allí (acuse en unos minutos).
-                    if (st == 0 && sp.Disponible && sp.Dejar(e.Banco, "prueba", e.Id, bytes, e.Hash) != null)
-                    {
-                        lock (lk) e.EnSharePoint = DateTime.Now;
-                        Marcar(e, "pendiente", $"Enviada por SharePoint el {DateTime.Now:dd/MM HH:mm} ({(traza.Aislado ? "Estación aislada" : "TRAZA no respondía por la red")}). Queda «recibida» cuando TRAZA la registre.");
-                        return e;
-                    }
-                }
+                Marcar(e, "enviando", null);
+                lock (lk) { e.Intentos++; e.UltimoIntento = DateTime.Now; }
+                var (st, txt) = await traza.PublicarPrueba(e.Banco, bytes);
                 if (st == 200)
                 {
                     using var j = JsonDocument.Parse(txt); var a = j.RootElement;
@@ -313,8 +288,6 @@ namespace TrazaEstacion.Portal
                     Marcar(e, "rechazada", $"TRAZA rechazó la prueba (HTTP {st}): {msg}");
                 }
                 else Marcar(e, "pendiente", st == 0 ? txt : $"TRAZA respondió HTTP {st}. Se reintentará.");
-                // Un acuse de SharePoint que no la dejó «recibida» ya se usó: el próximo intento vuelve a enviarla (red o SharePoint).
-                if (e.EnSharePoint != null && e.Estado != "recibida") lock (lk) { e.EnSharePoint = null; GuardarIndice(); }
                 return e;
             }
             finally { envio.Release(); }
@@ -331,10 +304,9 @@ namespace TrazaEstacion.Portal
                 try
                 {
                     List<string> pend; lock (lk) pend = Indice.Where(x => x.Estado == "pendiente").Select(x => x.Id).ToList();
-                    // Cada prueba por separado: una con el archivo dañado o borrado no frena a las demás (ni la lectura de acuses de SharePoint).
-                    foreach (var id in pend) { if (ct.IsCancellationRequested) break; try { await Enviar(id, manual: false); } catch (Exception ex) { log.LogWarning("Reintento de la prueba {id}: {m}", id, ex.Message); } }
+                    foreach (var id in pend) { if (ct.IsCancellationRequested) break; await Enviar(id, manual: false); }
                     List<string> avisos; lock (lk) avisos = Indice.Where(x => x.Estado == "descartada" && !x.DescarteAvisado).Select(x => x.Id).ToList();
-                    foreach (var id in avisos) { if (ct.IsCancellationRequested) break; try { await AvisarDescarte(id); } catch (Exception ex) { log.LogWarning("Aviso de descarte {id}: {m}", id, ex.Message); } }
+                    foreach (var id in avisos) { if (ct.IsCancellationRequested) break; await AvisarDescarte(id); }
                     if (DateTime.Now - ultimaLimpieza > TimeSpan.FromHours(24)) { Limpiar(); ultimaLimpieza = DateTime.Now; }
                 }
                 catch (Exception e) { log.LogWarning("Reintento de envíos: {m}", e.Message); }

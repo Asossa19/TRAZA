@@ -88,9 +88,7 @@ public static class ModuloPresion
         app.UseWhen(c => c.Request.Path.StartsWithSegments(Prefijo), rama => rama.Use(async (ctx, next) =>
         {
             string? cuenta;
-            var importada = ImportadorSharePoint.CuentaImportada(ctx);   // 11-12-2026: envío por SharePoint, en nombre del técnico
-            if (importada != null) cuenta = importada;
-            else if (dev)
+            if (dev)
             {
                 var ip = ctx.Connection.RemoteIpAddress;
                 if (ip == null || !IPAddress.IsLoopback(ip)) { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Modo desarrollo: solo desde esta PC."); return; }

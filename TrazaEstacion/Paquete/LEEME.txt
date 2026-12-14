@@ -19,16 +19,12 @@ Uso diario
 
 Qué necesita
 - Windows 10 u 11 de 64 bits. No hace falta instalar .NET ni DPCTrack2: todo va incluido.
-- La biblioteca «DIPE - Documentos» de SharePoint sincronizada con OneDrive en la laptop (botón «Sincronizar»).
-  La Estación trabaja AISLADA: no se conecta a TRAZA. Toma tags, rondas y sensores de la copia que TRAZA deja cada hora
-  en DIPE - Documentos\TRAZA\Catalogo, y envía las pruebas a DIPE - Documentos\TRAZA\Envios\<su cuenta>. TRAZA las recibe desde allí.
-  Sin internet, las pruebas esperan en la laptop y OneDrive las sube cuando vuelve la conexión.
+- Estar en la red de Coopelesca (cable, Wi-Fi corporativa o VPN) para enviar las pruebas a TRAZA.
+  Sin red, las pruebas se guardan en la laptop y se envían solas cuando TRAZA vuelve a responder.
 - Su cuenta de Windows debe tener perfil de técnico en TRAZA.
 
 Dónde queda
 - Programa y datos: %LOCALAPPDATA%\TrazaEstacion (app\, datos\, configuracion.txt).
-- configuracion.txt: Aislado=si (normal). Con Aislado=no se conecta a TrazaUrl. Registros: datos\registro.
-- Sin conexión con TRAZA, las pruebas se envían por SharePoint: hace falta la biblioteca «DIPE - Documentos» (o su carpeta TRAZA)
-  sincronizada con OneDrive en la laptop. En la Estación, Equipos → TRAZA → SharePoint muestra la carpeta que encontró.
+- La dirección de TRAZA está en configuracion.txt (TrazaUrl). Registros: datos\registro.
 - Los puertos COM del 754 y del pozo se detectan solos («auto»). Si hiciera falta, el COM del pozo
   se puede elegir en Banco Temperatura > Conectar.
