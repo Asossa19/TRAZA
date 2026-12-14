@@ -1,6 +1,5 @@
 // Gestor de Tags · contrato común de la base de datos.
-// Hay dos implementaciones con el mismo comportamiento: AlmacenSqlite (archivo, la original) y AlmacenSqlServer
-// (etapa 1 de la arquitectura nueva). Se elige con Gestor:Motor. Ninguna se conecta a HISTORIAN03.
+// Implementación: AlmacenSqlServer (el archivo SQLite original se dejó de soportar el 14-12-2026). No se conecta a HISTORIAN03.
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -29,7 +28,7 @@ public interface IAlmacen
 public sealed record DocRow(string Id, long Seq, string Data);
 
 /* UnidadGeneradora (28-11-2026): U1, U2 o COM (comunes de la central), de la clasificación del catálogo (catalogo.clasificacion.unidad).
-   "Unidad" sigue siendo la unidad de ingeniería (°C). Solo la entrega el motor SQL Server; con SQLite queda vacía. */
+   "Unidad" sigue siendo la unidad de ingeniería (°C). */
 public sealed record TagApi(string Id, string Tag, string? NombrePropuesto, string? Central, string? Descripcion, string? Unidad,
     string? MinEU, string? MaxEU, string? Estado, string[]? Ruta, bool Baja, string Coleccion, string? UnidadGeneradora = null);
 
@@ -51,7 +50,7 @@ public sealed class Contenido
         (Tablas.Count > 0 ? ", catálogo vivo: " + string.Join(", ", Tablas.Select(t => $"{t.Nombre} {t.Filas.Count}")) : "");
 }
 
-/* Reglas de los tags compartidas por los dos motores, para que la API v1 responda exactamente igual. */
+/* Reglas de los tags de la API v1. */
 public static class ReglasTag
 {
     public const string FormatoId = "TG-{0:D6}";
@@ -79,14 +78,14 @@ public static class ReglasTag
 
 public static class Fecha
 {
-    /* Las fechas de SQLite son texto (ISO "o" o "aaaa-mm-dd hh:mm:ss", siempre en UTC). */
+    /* Fechas como texto (ISO "o" o "aaaa-mm-dd hh:mm:ss", siempre en UTC), como en los respaldos portátiles. */
     public static DateTime? Leer(string? s) =>
         DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : null;
     public static string Texto(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
 }
 
 /* Archivo de respaldo portátil (JSON, comprimido si termina en .gz). No depende de la versión de SQL Server:
-   sirve para mudar la base de la PC a la instancia de TI, o de SQLite a SQL Server. */
+   sirve para mudar la base de la PC a la instancia de TI. */
 public static class Respaldo
 {
     public const string Formato = "gestor-tags-respaldo";

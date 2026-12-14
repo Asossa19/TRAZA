@@ -6,14 +6,13 @@
 >   - en el portal se abre desde el área **Calibraciones**.
 > - Configuración en la sección **`GestorCT`** del `appsettings.json` de TRAZA. Conserva su propia base (`GestorCT`), sus usuarios y roles (owner, admin, tecnico), sus respaldos y su archivo de informes.
 >   - Los tags se sincronizan desde la API v1 del mismo TRAZA (`GestorCT:GestorTags:Url`).
-> - Comandos con `Traza.exe` (o `dotnet run --` en `Traza\`): `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
+> - Comandos con `Traza.exe` (o `dotnet run --` en `Traza\`): `ct-exportar` y `ct-importar-respaldo` (`ct-migrar-sqlserver` y `ct-verificar` se quitaron el 14-12-2026, junto con SQLite).
 > - **Estación:** su `GestorCT:Url` apunta a TRAZA más `/ct`, por ejemplo `http://localhost:5070/ct` en desarrollo.
 > - **Verificado el 24-11-2026:** se capturaron las 854 respuestas GET con `pruebas\capturar_api.ps1`, del Gestor CT original (5092) y del módulo (5070/ct), las dos sobre `GestorCT_prueba`. Las 853 comparables salieron iguales.
 > - El resto de este documento describe el Gestor CT tal como era. Donde dice 5082 o `iniciar.ps1`, hoy es TRAZA.
 
-Aplicación web con **base de datos propia**, según `GestorCT:Motor`:
-- SQL Server Express, base `GestorCT`: **la del servidor real desde el 24-11-2026** (ver *Base en SQL Server*);
-- el archivo SQLite original `datos\gestorct.db`.
+Aplicación web con **base de datos propia en SQL Server**, base `GestorCT` (desde el 24-11-2026; ver *Base en SQL Server*).
+- **Solo SQL Server desde el 14-12-2026.** Se quitó el motor SQLite (`GestorCT:Motor`, `GestorCT:BaseDatos`, `ct-migrar-sqlserver` y `ct-verificar`).
 
 Guarda los sensores, sus instalaciones en los tags, las pruebas (puntos y muestras), las rondas, los usuarios y una bitácora. La visión general está en `..\LEEME.md`.
 
@@ -75,16 +74,13 @@ Todas las respuestas usan **snake_case**.
   - **Unidad** (`unidad_gen`): vacía = toda la central; `U1`, `U2`… o `COM` = solo los tags de esa unidad (en el avance, el informe y la asignación de pruebas).
   - Una ronda con pruebas en cualquiera de los dos módulos no se elimina: se cierra. Al cerrarla queda quién y cuándo (`cerrada_por`, `cerrada_en`); el informe general firma con eso.
   - Al editar una ronda puntual desde aquí se conservan los tags de presión que tenga.
-  - Sin SQL Server en TRAZA (motor SQLite), el módulo trabaja como antes, con sus propias rondas.
 
 ## Configuración (`appsettings.json`, sección `GestorCT`)
 
 | Clave | Para qué |
 |---|---|
 | `Autenticacion` | `Windows` (normal) o `Desarrollo` (usuario fijo, solo localhost; la Estación puede mandar `X-Usuario-Dev`) |
-| `Motor` | `SqlServer` (el Gestor real, desde el 24-11-2026) o `SQLite` (el archivo original, congelado ese día) |
-| `ConexionSql` | Cadena de conexión de SQL Server (con `Motor = SqlServer`): `Server=localhost;Database=GestorCT;Integrated Security=true;TrustServerCertificate=true;Encrypt=false`. Rechaza servidores del Historian y la base del Gestor de Tags |
-| `BaseDatos` | Archivo SQLite (con `Motor = SQLite`, o como origen de `migrar-sqlserver`) |
+| `ConexionSql` | Cadena de conexión de SQL Server: `Server=localhost;Database=GestorCT;Integrated Security=true;TrustServerCertificate=true;Encrypt=false`. Rechaza servidores del Historian y la base del Gestor de Tags |
 | `Respaldos`, `RespaldosConservar` | Carpeta y cantidad de respaldos diarios que se conservan (30). Ver *Respaldos* |
 | `Reportes` | Carpeta del archivo de informes (`datos/reportes`). Ver *Archivo de informes* |
 | `NavegadorPdf` | Ruta de `msedge.exe` o `chrome.exe` para generar los PDF. Vacío = se busca Edge y luego Chrome. Ver *PDF de los informes* |
@@ -137,10 +133,8 @@ Si una prueba cambia de ronda (la ronda se movió o se renombró), sus archivos 
 
 - **Automáticos**, en `datos\respaldos\`, cada vez que el último tiene 24 h o más.
   - Se revisa al iniciar y cada 30 min, según la hora real del archivo, así que funciona aunque la PC pase la noche en reposo. Desde el 24-11-2026. Antes se esperaban 24 h seguidas, que el reposo no contaba, y por eso no hubo respaldos del 20 al 24-11-2026. Es el mismo arreglo que el del Gestor de Tags.
-  - Formato según el motor:
-    - con SQLite: `gestorct_AAAAMMDD_HHMM.db`, una copia consistente hecha con `VACUUM INTO`;
-    - con SQL Server: `gestorct_AAAAMMDD_HHMM.json.gz`, un respaldo portátil con las 16 tablas, incluidas las fotos y los cuerpos de las pruebas. Pesa unos 0,6 MB con los datos de hoy y se restaura con `importar-respaldo` en cualquier SQL Server 2017 o posterior.
-  - Se conservan los `RespaldosConservar` (30) más recientes, contando los dos formatos.
+  - Formato: `gestorct_AAAAMMDD_HHMM.json.gz`, un respaldo portátil con las 16 tablas, incluidas las fotos y los cuerpos de las pruebas. Pesa unos 0,6 MB con los datos de hoy y se restaura con `importar-respaldo` en cualquier SQL Server 2017 o posterior.
+  - Se conservan los `RespaldosConservar` (30) más recientes.
 
 ## Base en SQL Server
 
@@ -151,7 +145,7 @@ La aplicación crea sola la base la primera vez y aplica las migraciones pendien
 
 Cada sistema tiene **su propia base**: `GestorCT` y `GestorCT_prueba` para el Gestor CT, `GestorTags` para el Gestor de Tags. El Gestor CT se niega a usar una base cuyo nombre empiece con `GestorTags` y cualquier servidor con "HISTORIAN" en el nombre.
 
-**Esquema (`dbo`).** Las mismas 16 tablas, columnas y orden de columnas que el archivo SQLite. Así la API responde **byte por byte igual** con los dos motores. Las decisiones:
+**Esquema (`dbo`).** Las mismas 16 tablas, columnas y orden de columnas que el archivo SQLite original. Así la API respondió **byte por byte igual** al pasar a SQL Server. Las decisiones:
 
 | Tema | En SQLite | En SQL Server | Por qué |
 |---|---|---|---|
@@ -164,26 +158,24 @@ Cada sistema tiene **su propia base**: `GestorCT` y `GestorCT_prueba` para el Ge
 | Muestras | `WITHOUT ROWID` | Clave agrupada `(prueba_id, i)` con compresión de página | Entran por carga masiva (`SqlBulkCopy`) en la misma transacción de la prueba |
 | Blobs | `BLOB` | `varbinary(max)` | — |
 
-**Consultas.** Son las mismas en los dos motores. Las que eran propias de SQLite se cambiaron así:
+**Consultas.** Las que eran propias de SQLite se cambiaron así (desde el 14-12-2026 solo queda la forma de SQL Server):
 - `INSERT OR IGNORE` se cambió por `INSERT … SELECT … WHERE NOT EXISTS`;
 - `ON CONFLICT … DO UPDATE` se cambió por `UPDATE` seguido de `INSERT … WHERE NOT EXISTS`;
-- estas cuatro cambian según el motor (`Db.Lim`, `Db.Insertar`, `Db.Nocase`):
+- estas cuatro cambiaban según el motor (hoy `Db.Lim` y `Db.Insertar` solo arman la de SQL Server):
   - `LIMIT n` / `OFFSET 0 ROWS FETCH NEXT n ROWS ONLY`;
   - `last_insert_rowid()` / `SCOPE_IDENTITY()`;
   - `||` / `+`;
   - `COLLATE NOCASE` / la intercalación de la columna.
 
 SQL Server no guarda NaN ni infinito. Por eso:
-- en los dos motores, un NaN o un infinito que llegue en puntos, descartes o tags queda como NULL (SQLite ya guardaba NaN como NULL);
+- un NaN o un infinito que llegue en puntos, descartes o tags queda como NULL;
 - sensores y patrones rechazan esos valores.
 
 **Comandos** (`dotnet run -- <comando>` o el ejecutable publicado; no levantan la web):
 
 | Comando | Qué hace |
 |---|---|
-| `migrar-sqlserver [--desde <archivo.db>] [--reemplazar]` | Copia el archivo SQLite a la base de `ConexionSql` y verifica, tabla por tabla, la cantidad de filas, una huella SHA-256 del contenido y los contadores de identidad. El archivo SQLite se abre **en solo lectura** |
-| `verificar [--desde <archivo.db>]` | Repite la comparación sin escribir nada |
-| `exportar <archivo.json.gz>` | Respaldo portátil de la base configurada (`Motor`) |
+| `exportar <archivo.json.gz>` | Respaldo portátil de la base de `ConexionSql` |
 | `importar-respaldo <archivo> [--reemplazar]` | Carga un respaldo portátil en la base de `ConexionSql` y lo verifica. Sirve para mudar la base a la instancia de TI |
 
 Sin `--reemplazar`, ninguna carga escribe en una base que ya tenga datos.
@@ -220,7 +212,7 @@ powershell -ExecutionPolicy Bypass -File pruebas\capturar_api.ps1 -Comparar dato
    - La sincronización trajo 261 tags.
 5. Se comparó la API (`datos\api_despues_sqlserver_20261124`): **842 de 843 respuestas iguales**. Solo cambia la versión del servidor (1.0.0 → 1.1.0). La Estación (5081) siguió conectada: su consulta de cada minuto ya llega a `GestorCT`.
 
-Para el procedimiento en otra instancia, repetir los mismos pasos. `datos\gestorct.db` quedó intacto, pero ya no se actualiza. Para volver atrás, se pone `Motor = SQLite`, pero se pierde lo que se haya escrito en SQL Server desde el cambio.
+Para el procedimiento en otra instancia, repetir los mismos pasos. `datos\gestorct.db` quedó intacto y no se volvió a usar. El 14-12-2026 TRAZA dejó de soportar SQLite: ya no hay vuelta atrás a ese motor.
 
 **Base de prueba:** `GestorCT_prueba` tiene hoy una copia de los datos reales al 24-11-2026. `iniciar.ps1 -Desarrollo` la usa sola.
 
@@ -234,7 +226,7 @@ Los PDF los genera el servidor con el navegador del equipo en modo sin ventana (
 ## Pasar al servidor de la empresa
 
 Se hace igual que con el Gestor de Tags: IIS con el *ASP.NET Core Hosting Bundle 10*, **Autenticación de Windows habilitada y anónima deshabilitada**, grupo de aplicaciones *AlwaysRunning*, permiso de modificación sobre `datos\` y HTTPS.
-- Con `Motor = SqlServer`, la identidad del grupo de aplicaciones necesita además un login en la instancia de TI con `db_owner` sobre `GestorCT`, porque las migraciones crean tablas.
+- La identidad del grupo de aplicaciones necesita además un login en la instancia de TI con `db_owner` sobre `GestorCT`, porque las migraciones crean tablas.
 - La base se muda con `exportar` + `importar-respaldo`.
 - **PDF:** Windows Server no trae Microsoft Edge. Hay que instalarlo (o Chrome) en el servidor, o indicar su ruta en `NavegadorPdf`. Sin él, los informes quedan solo en HTML.
 

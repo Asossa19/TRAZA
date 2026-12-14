@@ -85,7 +85,7 @@
 >   - **Verificado** contra TRAZA antes de T6 (commit `7c1559f`, en el puerto 5071, misma base): las 37 rutas comparadas responden igual byte a byte. Solo cambió `app/traza.js`, a propósito.
 > - **Gestor CT verificado:** 854 respuestas GET capturadas del original (5092) y del módulo (5070/ct) sobre `GestorCT_prueba`; las 853 comparables, iguales.
 > - El `GrupoPermitido` de TRAZA no se aplica en `/ct`: los técnicos entran ahí desde la Estación con los roles del módulo.
-> - Comandos del módulo: `ct-exportar`, `ct-importar-respaldo`, `ct-migrar-sqlserver` y `ct-verificar`.
+> - Comandos del módulo: `ct-exportar` y `ct-importar-respaldo` (`ct-migrar-sqlserver` y `ct-verificar` se quitaron el 14-12-2026, junto con SQLite).
 > - `Gestor:Calibraciones` (lectura de calibraciones para la ficha y las gráficas) apunta a `…/ct`. La Estación de la rama apunta a `http://localhost:5070/ct`.
 >
 > **Usuarios centrales y barra superior (25-11-2026, publicado en producción a las 08:40; registro en `..\docs\PASO_A_PRODUCCION.md`).**
@@ -114,9 +114,8 @@
 
 Gestor de Tags con base de datos propia. **Desde el 17-11-2026 esta es la única versión:** la de claude.ai quedó retirada y ya no se importa nada de allá.
 
-- **Base propia**, que se elige con `Gestor:Motor`. La conexión a la base propia rechaza cualquier servidor cuyo nombre contenga "HISTORIAN". Puede ser:
-  - SQL Server Express, base `GestorTags`: **la que usa el Gestor real desde el 23-11-2026** (etapa 1 de la arquitectura nueva, ver *Base en SQL Server* más abajo);
-  - un archivo SQLite, `datos\gestor.db`: la original, que quedó congelada en el estado del 23-11-2026.
+- **Base propia en SQL Server**, base `GestorTags` (desde el 23-11-2026; etapa 1 de la arquitectura nueva, ver *Base en SQL Server* más abajo). La conexión rechaza cualquier servidor cuyo nombre contenga "HISTORIAN".
+  - **Solo SQL Server desde el 14-12-2026.** Se quitó el motor SQLite (`Gestor:Motor`, `Gestor:BaseDatos` y el comando `migrar-sqlserver`).
 - **Desde la etapa 2 lee HISTORIAN03, solo con SELECT de configuración**, una vez al día y a través del gobernador de consultas (ver *Catálogo vivo* más abajo). Nunca escribe en el Historian.
 - La página es `reportes\Reporte_Situacion_Actual_Tags.html` sin cambios. El servidor le agrega `web\claude-local.js`, que ofrece la misma interfaz que claude.ai: base de datos, usuario y avisos en tiempo real.
 - Cada persona entra con su **cuenta de Windows**. No hay contraseñas nuevas.
@@ -139,9 +138,9 @@ Cómo funciona:
 
 - .NET 10 (SDK para compilar; en el servidor alcanza el *ASP.NET Core Runtime 10*).
 - Paquetes NuGet:
-  - `Microsoft.Data.Sqlite` y `Microsoft.AspNetCore.Authentication.Negotiate`, versión 10.0.15, sin vulnerabilidades conocidas al 12-11-2026;
+  - `Microsoft.AspNetCore.Authentication.Negotiate`, versión 10.0.15, sin vulnerabilidades conocidas al 12-11-2026 (`Microsoft.Data.Sqlite` se quitó el 14-12-2026);
   - `Microsoft.Data.SqlClient` 7.1.2, agregado el 20-11-2026 para SQL Server.
-- Para el motor SQL Server: SQL Server 2017 o posterior. En esta PC hay un **SQL Server 2022 Express** (instancia predeterminada `localhost`).
+- SQL Server 2017 o posterior. En esta PC hay un **SQL Server 2022 Express** (instancia predeterminada `localhost`).
 
 ## Uso en esta PC
 
@@ -164,9 +163,7 @@ Las dos cosas requieren autorización de TI.
 |---|---|
 | `Autenticacion` | `Windows` (normal) o `Desarrollo` (usuario fijo, solo localhost) |
 | `Pagina` | Ruta del HTML del reporte |
-| `Motor` | `SQLite` (archivo, la original) o `SqlServer` |
-| `BaseDatos` | Archivo SQLite (con `Motor = SQLite`, o como origen de `migrar-sqlserver`) |
-| `ConexionSql` | Cadena de conexión de SQL Server (con `Motor = SqlServer`). Ejemplo: `Server=localhost;Database=GestorTags;Integrated Security=true;TrustServerCertificate=true;Encrypt=false` |
+| `ConexionSql` | Cadena de conexión de SQL Server. Ejemplo: `Server=localhost;Database=GestorTags;Integrated Security=true;TrustServerCertificate=true;Encrypt=false` |
 | `Respaldos` | Carpeta de respaldos |
 | `RespaldosConservar` | Cuántos respaldos diarios se guardan (14) |
 | `Owners` | Cuentas de Windows con rol Owner. Los perfiles (Administrador, Técnico) se asignan en Administración › Usuarios y permisos |
@@ -193,10 +190,8 @@ Las dos cosas requieren autorización de TI.
 - **Automáticos:** en `datos\respaldos\`, cada vez que el último respaldo tiene 24 h o más.
   - Se revisa al iniciar y cada 30 min, según la hora real del archivo. Así funciona aunque la PC pase la noche en reposo. Desde el 23-11-2026; antes se esperaban 24 h seguidas, que el reposo no contaba, y no hubo respaldos del 20 al 22 de noviembre.
   - Los archivos con fecha futura (reloj adelantado) no cuentan como último respaldo.
-  - Formato según el motor:
-    - con SQLite: `gestor_AAAAMMDD_HHMM.db`, una copia consistente hecha con `VACUUM INTO`;
-    - con SQL Server: `gestor_AAAAMMDD_HHMM.json.gz`, un respaldo portátil de unos 400 KB. Se restaura con `importar-respaldo` en cualquier SQL Server 2017 o posterior.
-  - Se conservan los `RespaldosConservar` (14) más recientes, contando los dos formatos.
+  - Formato: `gestor_AAAAMMDD_HHMM.json.gz`, un respaldo portátil. Se restaura con `importar-respaldo` en cualquier SQL Server 2017 o posterior.
+  - Se conservan los `RespaldosConservar` (14) más recientes.
 - **Manual:** el Owner puede descargar `http://localhost:5080/api/respaldo` (JSON con todo).
 - La tabla `cambios` registra cada escritura: quién, cuándo, qué documento y de qué tipo.
 
@@ -232,13 +227,12 @@ La aplicación crea sola la base la primera vez. La base nueva:
 | `ingesta` | `corrida`, `foto` (etapa 2) | Cada revisión y la foto cruda de la configuración (90 días) |
 | `series` | (vacío) | Se llena en las etapas 4 y 5 |
 
-Las rutas e IDs se comparan exacto (intercalación binaria), igual que en SQLite. La API v1 responde byte por byte igual con los dos motores.
+Las rutas e IDs se comparan exacto (intercalación binaria), igual que en el archivo SQLite original: al pasar a SQL Server la API v1 respondió byte por byte igual.
 
 **Comandos** (se ejecutan con `dotnet run --` o con el ejecutable publicado; no levantan la web):
 
 | Comando | Qué hace |
 |---|---|
-| `migrar-sqlserver [--desde <archivo.db>] [--reemplazar]` | Copia el archivo SQLite a la base de `ConexionSql` y luego verifica cantidades, contenido, bitácora, IDs y API v1. El archivo SQLite se abre en solo lectura y no se modifica |
 | `exportar <archivo.json.gz>` | Respaldo portátil de la base configurada |
 | `importar-respaldo <archivo> [--reemplazar]` | Carga un respaldo portátil en SQL Server y lo verifica. Sirve para mudar la base de la PC a la instancia de TI |
 
@@ -251,17 +245,17 @@ Sin `--reemplazar`, ninguna carga escribe en una base que ya tenga datos.
 4. Se puso `Motor = SqlServer` y se inició el Gestor.
 5. Se comparó la API: `/api/v1/tags` con sus filtros, un tag, `/api/respaldo` y `/api/yo` responden igual que antes. Solo cambia `generado`, que es la hora del pedido. El Gestor CT sincronizó sus 261 tags sin problemas.
 
-`datos\gestor.db` quedó intacto, pero ya no se actualiza. Si hubiera que volver atrás, se pone `Motor = SQLite`, pero se pierde lo que se haya escrito en SQL Server desde el cambio.
+`datos\gestor.db` quedó intacto y no se volvió a usar. El 14-12-2026 TRAZA dejó de soportar SQLite: ya no hay vuelta atrás a ese motor.
 
 **Base de prueba:** `GestorTags_prueba` es una copia del 20-11-2026 que ya tiene escrituras de prueba. `iniciar.ps1 -Desarrollo` la usa sola. A mano:
 
 ```powershell
-$env:Gestor__Motor='SqlServer'; $env:Gestor__ConexionSql='Server=localhost;Database=GestorTags_prueba;Integrated Security=true;TrustServerCertificate=true;Encrypt=false'
+$env:Gestor__ConexionSql='Server=localhost;Database=GestorTags_prueba;Integrated Security=true;TrustServerCertificate=true;Encrypt=false'
 ```
 
 ## Catálogo vivo (etapa 2 de la arquitectura nueva)
 
-Solo funciona con `Motor = SqlServer`. La página es **http://localhost:5080/catalogo**, y solo entran los administradores: el Owner y las cuentas de `p3_config/admins`.
+La página es **http://localhost:5080/catalogo**, y solo entran los administradores: el Owner y las cuentas de `p3_config/admins`.
 
 **En el Gestor real desde el 23-11-2026, 10:13.**
 - La línea base corrió sola al minuto de iniciar, con la VPN conectada. Hizo 9 consultas, la más lenta de 711 ms, y dio las mismas cifras que la prueba.
@@ -549,7 +543,7 @@ La lista de lo que hay que pedir a TI está en [FICHA_TECNICA_TI.md](FICHA_TECNI
 
 ## ID estable de cada tag y API para otras aplicaciones
 
-- Cada tag tiene un **ID estable** de la forma `TG-000123`. Se guarda en una tabla separada de los datos del tag: `catalogo.tag` en SQL Server (`ids_tag` en SQLite).
+- Cada tag tiene un **ID estable** de la forma `TG-000123`. Se guarda en una tabla separada de los datos del tag: `catalogo.tag` (era `ids_tag` en el archivo SQLite original).
   - Se asigna automáticamente, al iniciar y cuando se crea un tag nuevo.
   - **No cambia** aunque el tag se renombre.
   - **Nunca se reutiliza.** Si el tag se elimina, su ID queda reservado como baja.

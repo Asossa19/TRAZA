@@ -1,5 +1,5 @@
 // Gestor de Tags · base en SQL Server (Express en la PC, o la instancia de TI más adelante).
-// Etapa 1 de la arquitectura: guarda lo mismo que AlmacenSqlite y responde igual. Esquemas:
+// Etapa 1 de la arquitectura: guarda lo mismo que el archivo SQLite original (ya no soportado) y responde igual. Esquemas:
 //   gestion   documentos de la página (docs), bitácora (cambios) y usuarios
 //   catalogo  ID estable de cada tag (tag: TG-000123)
 //   operacion versión del esquema

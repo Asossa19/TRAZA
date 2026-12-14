@@ -1,15 +1,16 @@
 // Gestor CT · base en SQL Server (Express en la PC; la instancia de TI más adelante, ficha #500001123).
 // - Base propia "GestorCT" (pruebas: "GestorCT_prueba"). Nunca la base del Gestor de Tags ni un servidor del Historian: Preparar() los rechaza.
 // - Migraciones versionadas en dbo.version_esquema: cada versión se aplica una sola vez.
-// - Mismas tablas, columnas y orden de columnas que el archivo SQLite, para que la API responda igual con los dos motores:
+// - Mismas tablas, columnas y orden de columnas que el archivo SQLite original (motor que se dejó de soportar el 14-12-2026),
+//   para que la API respondiera igual al pasar a SQL Server:
 //     · los enteros son bigint (como INTEGER de SQLite) y los decimales float (como REAL); los 0/1 siguen siendo números, no bit;
 //     · las fechas siguen como texto ISO-8601 (AAAA-MM-DD o AAAA-MM-DDTHH:MM:SS.fffZ) con intercalación binaria: se comparan y
 //       ordenan igual que en SQLite, y la API las devuelve tal cual;
 //     · claves, códigos y fechas usan Latin1_General_100_BIN2 (exacto, como SQLite); los textos libres, la intercalación de la base
 //       (Modern_Spanish_CI_AS), que también reemplaza a COLLATE NOCASE en fabricante/serie de sensores y patrones.
 // - Solo T-SQL compatible con SQL Server 2017 (nivel de compatibilidad 140), para poder mudarla a cualquier instancia.
-// - Traspaso: lee el archivo SQLite en solo lectura, lo carga con SqlBulkCopy (conserva los id) y verifica tabla por tabla
-//   cantidad de filas y una huella SHA-256 del contenido. El mismo formato sirve de respaldo portátil (.json.gz).
+// - Traspaso: respaldo portátil (.json.gz); al cargarlo usa SqlBulkCopy (conserva los id) y verifica tabla por tabla
+//   cantidad de filas y una huella SHA-256 del contenido.
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
@@ -19,7 +20,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
-using Microsoft.Data.Sqlite;
 
 namespace GestorCT
 {
@@ -322,21 +322,6 @@ namespace GestorCT
         public static readonly EsquemaVolcado CT = new(Formato, "Gestor CT", "gestorct", BaseSqlServer.Tablas, BaseSqlServer.ConIdentidad);
 
         /* ---- Lectura ---- */
-        // El archivo SQLite se abre en SOLO LECTURA: no se modifica (tampoco su WAL).
-        public static Volcado LeerSqlite(string archivo)
-        {
-            if (!File.Exists(archivo)) throw new FileNotFoundException("No existe la base SQLite: " + archivo);
-            var cs = new SqliteConnectionStringBuilder { DataSource = archivo, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Private }.ToString();
-            using var c = new SqliteConnection(cs); c.Open();
-            using var t = c.BeginTransaction(deferred: true);   // una sola foto de todas las tablas
-            var hay = new HashSet<string>(StringComparer.Ordinal);
-            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT name FROM sqlite_master WHERE type='table'"; using var rd = k.ExecuteReader(); while (rd.Read()) hay.Add(rd.GetString(0)); }
-            var v = new Volcado { Motor = "SQLite", Origen = archivo, Generado = Db.Ahora() };
-            foreach (var tabla in BaseSqlServer.Tablas)
-                if (hay.Contains(tabla)) Leer(c, t, $"SELECT * FROM \"{tabla}\"", tabla, v);
-                else v.Tablas.Add(new TablaVolcado(tabla, []));
-            return v;
-        }
         // Lectura en instantánea (todas las tablas del mismo momento). Con "columnasDe" se leen solo esas columnas (para comparar).
         public static Volcado LeerSqlServer(string cs, Volcado? columnasDe = null, EsquemaVolcado? e = null)
         {
@@ -413,7 +398,7 @@ namespace GestorCT
             t.Commit();
             return avisos;
         }
-        // Valor del volcado (SQLite o JSON) → tipo de la columna de destino.
+        // Valor del volcado (JSON) → tipo de la columna de destino.
         static object Convertir(object? v, Type tipo)
         {
             if (v is null or DBNull) return DBNull.Value;

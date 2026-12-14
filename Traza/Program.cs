@@ -1,7 +1,7 @@
 // Gestor de Tags · servidor interno (reemplaza los servicios de claude.ai: base de datos, usuario y avisos en tiempo real).
-// - Base de datos propia, según Gestor:Motor: "SQLite" (archivo Gestor:BaseDatos, la original) o "SqlServer"
-//   (Gestor:ConexionSql, etapa 1 de la arquitectura nueva). La base propia nunca está en HISTORIAN03.
-// - Etapa 2 (solo con SqlServer): catálogo vivo. Lee la configuración de HISTORIAN03 una vez al día, SOLO con SELECT
+// - Base de datos propia en SQL Server (Gestor:ConexionSql). La base propia nunca está en HISTORIAN03. El archivo SQLite original
+//   se pasó a SQL Server el 23-11-2026 y desde el 14-12-2026 TRAZA ya no lo soporta.
+// - Etapa 2: catálogo vivo. Lee la configuración de HISTORIAN03 una vez al día, SOLO con SELECT
 //   y siempre a través del gobernador (Historian.cs). Página /catalogo para administradores.
 // - Etapa 3: salud de los datos (Salud.cs). Lee Live por lotes una vez por noche (aprobado el 23-11-2026), con excepciones por tag.
 // - Etapa 4: gráficas (Graficas.cs, /graficas). Historia a demanda ≤ 8 tags y ≤ 24 h con caché; tiempo real: una consulta a Live cada 5 s compartida.
@@ -18,21 +18,18 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Authentication.Negotiate;
-using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
 var cfg = builder.Configuration.GetSection("Gestor").Get<Config>() ?? new Config();
 var root = builder.Environment.ContentRootPath;
 string Abs(string p) => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(root, p));
 
-bool EsSqlServer() => string.Equals(cfg.Motor, "SqlServer", StringComparison.OrdinalIgnoreCase);
-IAlmacen AbrirAlmacen() => EsSqlServer() ? new AlmacenSqlServer(cfg.ConexionSql) : new AlmacenSqlite(Abs(cfg.BaseDatos));
-// Etapa 2: lectura de HISTORIAN03 (solo con Motor = SqlServer). Todo pasa por el gobernador.
+AlmacenSqlServer AbrirAlmacen() => new AlmacenSqlServer(cfg.ConexionSql);
+// Etapa 2: lectura de HISTORIAN03. Todo pasa por el gobernador.
 var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg>() ?? new HistorianCfg();
 
 /* ---- Comandos (no levantan la web) ----
    importar <carpeta> [--reemplazar]                      carpeta exportada de claude.ai → base configurada
-   migrar-sqlserver [--desde <archivo.db>] [--reemplazar]  SQLite (solo lectura) → SQL Server, y verifica que la API responda igual
    exportar <archivo.json[.gz]>                           respaldo portátil de la base configurada
    importar-respaldo <archivo> [--reemplazar]             carga un respaldo portátil en SQL Server (mudanza a otra instancia)
    revisar-catalogo [--simulacion <carpeta>]              una revisión de configuración de HISTORIAN03, ahora (o contra una foto simulada)
@@ -41,10 +38,10 @@ var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg
    exportar-vivo <carpeta>                                guarda Live de todos los tags del catálogo (por lotes) como JSON (calibración y simulaciones) */
 /* copiar-seguimiento                                    copia de la lista de seguimiento, ahora (días que falten)
    procesar-cola                                         procesa los pedidos de rangos largos, ahora */
-/* TRAZA T6: comandos del módulo Verificaciones (ct-exportar, ct-importar-respaldo, ct-migrar-sqlserver, ct-verificar). */
-if (GestorCT.ModuloCalibraciones.EsComando(args)) { GestorCT.ModuloCalibraciones.Comando(args, builder.Configuration, Abs); return; }
+/* TRAZA T6: comandos del módulo Verificaciones (ct-exportar, ct-importar-respaldo). */
+if (GestorCT.ModuloCalibraciones.EsComando(args)) { GestorCT.ModuloCalibraciones.Comando(args, builder.Configuration); return; }
 if (GestorCP.ModuloPresion.EsComando(args)) { GestorCP.ModuloPresion.Comando(args, builder.Configuration); return; }   // cp-exportar, cp-importar-respaldo
-if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto" or "revisar-salud" or "exportar-vivo"
+if (args.Length > 0 && args[0] is "importar" or "exportar" or "importar-respaldo" or "revisar-catalogo" or "exportar-foto" or "revisar-salud" or "exportar-vivo"
     or "copiar-seguimiento" or "procesar-cola")
 {
     string? Arg(string nombre) { var i = Array.IndexOf(args, nombre); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
@@ -55,7 +52,6 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
         {
             case "revisar-catalogo":
                 {
-                    if (!EsSqlServer()) { Console.WriteLine("El catálogo vivo necesita Gestor:Motor = SqlServer."); return; }
                     if (Arg("--simulacion") is { } sim) hcfg.Simulacion = sim;
                     var st = new AlmacenSqlServer(cfg.ConexionSql); var datos = new CatalogoDatos(st.Conexion);
                     var gob = new Gobernador(hcfg, root) { Bitacora = datos.RegistrarConsulta };
@@ -67,7 +63,6 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
                 }
             case "revisar-salud":
                 {
-                    if (!EsSqlServer()) { Console.WriteLine("La salud de los datos necesita Gestor:Motor = SqlServer."); return; }
                     if (Arg("--simulacion") is { } sim) hcfg.Simulacion = sim;
                     var st = new AlmacenSqlServer(cfg.ConexionSql); var datos = new CatalogoDatos(st.Conexion);
                     var gob = new Gobernador(hcfg, root) { Bitacora = datos.RegistrarConsulta };
@@ -79,7 +74,6 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
                 }
             case "copiar-seguimiento" or "procesar-cola":
                 {
-                    if (!EsSqlServer()) { Console.WriteLine("Necesita Gestor:Motor = SqlServer."); return; }
                     var st = new AlmacenSqlServer(cfg.ConexionSql); var datos = new CatalogoDatos(st.Conexion);
                     var gob = new Gobernador(hcfg, root) { Bitacora = r => { datos.RegistrarConsulta(r); Console.WriteLine($"  {r.Plantilla} · {r.Detalle}: {r.Resultado}, {r.Filas} filas, {r.DuracionMs} ms {r.Error}"); } };
                     var seg = new Seguimiento(st.Conexion, gob, new ServicioSeries(st.Conexion, gob));
@@ -89,7 +83,6 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
             case "exportar-vivo":
                 {
                     if (args.Length < 2) { Console.WriteLine("Uso: exportar-vivo <carpeta>"); return; }
-                    if (!EsSqlServer()) { Console.WriteLine("Necesita Gestor:Motor = SqlServer (los lotes salen del catálogo)."); return; }
                     var dir = Path.GetFullPath(args[1]); Directory.CreateDirectory(dir);
                     var st = new AlmacenSqlServer(cfg.ConexionSql); var datos = new CatalogoDatos(st.Conexion);
                     var gob = new Gobernador(hcfg, root) { Bitacora = r => { datos.RegistrarConsulta(r); Console.WriteLine($"  {r.Plantilla} {r.Detalle}: {r.Resultado}, {r.Filas} filas, {r.DuracionMs} ms {r.Error}"); } };
@@ -108,8 +101,8 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
                 {
                     if (args.Length < 2) { Console.WriteLine("Uso: exportar-foto <carpeta>"); return; }
                     var dir = Path.GetFullPath(args[1]); Directory.CreateDirectory(dir);
-                    CatalogoDatos? datos = EsSqlServer() ? new CatalogoDatos(new AlmacenSqlServer(cfg.ConexionSql).Conexion) : null;
-                    var gob = new Gobernador(hcfg, root) { Bitacora = r => { datos?.RegistrarConsulta(r); Console.WriteLine($"  {r.Plantilla}: {r.Resultado}, {r.Filas} filas, {r.DuracionMs} ms {r.Error}"); } };
+                    var datos = new CatalogoDatos(new AlmacenSqlServer(cfg.ConexionSql).Conexion);
+                    var gob = new Gobernador(hcfg, root) { Bitacora = r => { datos.RegistrarConsulta(r); Console.WriteLine($"  {r.Plantilla}: {r.Resultado}, {r.Filas} filas, {r.DuracionMs} ms {r.Error}"); } };
                     Console.WriteLine($"Foto de {gob.Origen} → {dir}");
                     foreach (var p in Plantillas.Foto.Append("historia_tags"))
                     {
@@ -130,31 +123,18 @@ if (args.Length > 0 && args[0] is "importar" or "migrar-sqlserver" or "exportar"
                 {
                     if (args.Length < 2) { Console.WriteLine("Uso: exportar <archivo.json[.gz]>"); return; }
                     var st = AbrirAlmacen(); var c = st.Leer(); var f = Path.GetFullPath(args[1]);
-                    Respaldo.Escribir(c, f, EsSqlServer() ? "SqlServer" : "SQLite");
+                    Respaldo.Escribir(c, f, "SqlServer");
                     Console.WriteLine($"Exportado de {st.Descripcion}: {c.Resumen()} → {f}");
                     break;
                 }
             case "importar-respaldo":
                 {
                     if (args.Length < 2) { Console.WriteLine("Uso: importar-respaldo <archivo> [--reemplazar]"); return; }
-                    if (!EsSqlServer()) { Console.WriteLine("importar-respaldo carga en SQL Server: configure Gestor:Motor = SqlServer y Gestor:ConexionSql."); return; }
                     var c = Respaldo.Leer(Path.GetFullPath(args[1]));
                     var st = new AlmacenSqlServer(cfg.ConexionSql);
                     st.Cargar(c, reemplazar);
                     Console.WriteLine($"Cargado en {st.Descripcion}: {c.Resumen()}");
                     var ok = Verificacion.Comparar(c, st.Leer(), Respaldo.Volcado(c.Docs.Select(d => (d.Col, d.Id, d.Data))), st.DumpJson(), null, null);
-                    if (!ok) Environment.ExitCode = 1;
-                    break;
-                }
-            case "migrar-sqlserver":
-                {
-                    var origen = new AlmacenSqlite(Abs(Arg("--desde") ?? cfg.BaseDatos), soloLectura: true);
-                    var destino = new AlmacenSqlServer(cfg.ConexionSql);
-                    var c = origen.Leer();
-                    Console.WriteLine($"Origen  {origen.Descripcion}: {c.Resumen()}");
-                    destino.Cargar(c, reemplazar);
-                    Console.WriteLine($"Destino {destino.Descripcion}: cargado.");
-                    var ok = Verificacion.Comparar(c, destino.Leer(), origen.DumpJson(), destino.DumpJson(), origen.TagsApi(null), destino.TagsApi(null));
                     if (!ok) Environment.ExitCode = 1;
                     break;
                 }
@@ -176,36 +156,29 @@ if (!dev)
 }
 builder.Services.AddSingleton<IAlmacen>(store);
 builder.Services.AddSingleton<Hub>();
-// Lista central de usuarios y perfiles (Nucleo/Acceso.cs). Con SQLite no existe: se usa la lista anterior de administradores.
-var acceso = store is AlmacenSqlServer stAcc ? new Acceso(stAcc.Conexion, cfg.Owners, builder.Configuration.GetSection("Acceso").Get<AccesoCfg>() ?? new AccesoCfg()) : null;
+// Lista central de usuarios y perfiles (Nucleo/Acceso.cs).
+var acceso = new Acceso(store.Conexion, cfg.Owners, builder.Configuration.GetSection("Acceso").Get<AccesoCfg>() ?? new AccesoCfg());
 GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Verificaciones (Gestor CT)
 GestorCP.ModuloPresion.Registrar(builder, dev);                // Gestor CP (/cp): verificaciones de presión, base propia GestorCP
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
-// Etapa 2: catálogo vivo (solo con SQL Server). El gobernador es el único que habla con HISTORIAN03.
-CatalogoDatos? catDatos = null; Gobernador? gobernador = null; RevisionCatalogo? revision = null; RevisionSalud? revSalud = null; ServicioSeries? series = null; Seguimiento? seguimiento = null;
-if (store is AlmacenSqlServer sqlStore)
-{
-    catDatos = new CatalogoDatos(sqlStore.Conexion);
-    gobernador = new Gobernador(hcfg, root) { Bitacora = catDatos.RegistrarConsulta };
-    revision = new RevisionCatalogo(sqlStore.Conexion, gobernador, null);
-    revSalud = new RevisionSalud(sqlStore.Conexion, gobernador, hcfg);   // etapa 3
-    series = new ServicioSeries(sqlStore.Conexion, gobernador);          // etapa 4
-    seguimiento = new Seguimiento(sqlStore.Conexion, gobernador, series);  // etapa 5
-    var seg5 = seguimiento;
-    builder.Services.AddHostedService(sp => new TareasCatalogo(revision, revSalud, series, seg5, gobernador, hcfg, sp.GetRequiredService<ILogger<TareasCatalogo>>()));
-    var datosBitacora = catDatos;
-    builder.Services.AddSingleton(sp => new LectorVivo(gobernador, hcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<LectorVivo>>()));
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<LectorVivo>());
-    // Medición de carga y salud de HISTORIAN03 (26-11-2026): sondeo de los tags de sistema una vez por minuto.
-    var csMedicion = sqlStore.Conexion;
-    builder.Services.AddSingleton(sp => new SaludHistorian(csMedicion, gobernador, hcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<SaludHistorian>>()));
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<SaludHistorian>());
-    // Piloto de réplica casi en tiempo real (26-11-2026, docs\DISENO_PILOTO_REPLICA_CUBU.md). Apagada salvo «Replica:Activo = true».
-    var rcfg = builder.Configuration.GetSection("Replica").Get<ReplicaCfg>() ?? new ReplicaCfg();
-    builder.Services.AddSingleton(sp => new Replica(csMedicion, gobernador, hcfg, rcfg, datosBitacora.RegistrarConsulta, sp.GetRequiredService<ILogger<Replica>>()));
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<Replica>());
-}
+// Etapa 2: catálogo vivo. El gobernador es el único que habla con HISTORIAN03.
+var catDatos = new CatalogoDatos(store.Conexion);
+var gobernador = new Gobernador(hcfg, root) { Bitacora = catDatos.RegistrarConsulta };
+var revision = new RevisionCatalogo(store.Conexion, gobernador, null);
+var revSalud = new RevisionSalud(store.Conexion, gobernador, hcfg);   // etapa 3
+var series = new ServicioSeries(store.Conexion, gobernador);          // etapa 4
+var seguimiento = new Seguimiento(store.Conexion, gobernador, series);  // etapa 5
+builder.Services.AddHostedService(sp => new TareasCatalogo(revision, revSalud, series, seguimiento, gobernador, hcfg, sp.GetRequiredService<ILogger<TareasCatalogo>>()));
+builder.Services.AddSingleton(sp => new LectorVivo(gobernador, hcfg, catDatos.RegistrarConsulta, sp.GetRequiredService<ILogger<LectorVivo>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LectorVivo>());
+// Medición de carga y salud de HISTORIAN03 (26-11-2026): sondeo de los tags de sistema una vez por minuto.
+builder.Services.AddSingleton(sp => new SaludHistorian(store.Conexion, gobernador, hcfg, catDatos.RegistrarConsulta, sp.GetRequiredService<ILogger<SaludHistorian>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SaludHistorian>());
+// Piloto de réplica casi en tiempo real (26-11-2026, docs\DISENO_PILOTO_REPLICA_CUBU.md). Apagada salvo «Replica:Activo = true».
+var rcfg = builder.Configuration.GetSection("Replica").Get<ReplicaCfg>() ?? new ReplicaCfg();
+builder.Services.AddSingleton(sp => new Replica(store.Conexion, gobernador, hcfg, rcfg, catDatos.RegistrarConsulta, sp.GetRequiredService<ILogger<Replica>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Replica>());
 
 var app = builder.Build();
 var hub = app.Services.GetRequiredService<Hub>();
@@ -243,48 +216,40 @@ app.Use(async (ctx, next) =>
     var usuario = users.Get(cuenta ?? "");
     ctx.Items["u"] = usuario;
     // Perfil de la persona según la lista central (y el grupo de AD, si está configurado). Lo usan el portal, el Taller y Calibraciones.
-    ctx.Items["perfil"] = acceso?.De(dev ? null : ctx.User, usuario.Cuenta, usuario.Nombre, usuario.Correo) ?? PerfilAnterior(usuario);
+    ctx.Items["perfil"] = acceso.De(dev ? null : ctx.User, usuario.Cuenta, usuario.Nombre, usuario.Correo);
     await next();
 });
 
 // TRAZA T6: módulo Verificaciones (el servidor del Gestor CT) bajo /ct, con su propia base. Desde el 25-11-2026 su rol sale de la
 // lista central: owner, admin (administrador), tecnico o sin_acceso (cualquier otra cuenta).
 GestorCT.ModuloCalibraciones.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
-if (acceso != null) acceso.AlCambiar = (c, n, e, nivel) => GestorCT.ModuloCalibraciones.Sincronizar(c, n, e, GestorCT.ModuloCalibraciones.RolDeNivel(nivel, false));
+acceso.AlCambiar = (c, n, e, nivel) => GestorCT.ModuloCalibraciones.Sincronizar(c, n, e, GestorCT.ModuloCalibraciones.RolDeNivel(nivel, false));
 GestorCT.ModuloCalibraciones.Mapear(app);
 // Gestor CP (/cp, verificaciones de presión): mismos roles que Verificaciones, desde la lista central.
 GestorCP.ModuloPresion.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
 GestorCP.ModuloPresion.Mapear(app);
 // «Buscar tags nuevos en el Historian» (11-12-2026): lee HISTORIAN03 y copia enseguida a CP y CT. Toda revisión que termina bien también copia.
-ActualizacionTags? actualizacion = null;
-if (revision != null && gobernador != null && store is AlmacenSqlServer stAct)
-{
-    var act = actualizacion = new ActualizacionTags(revision, gobernador, hcfg, stAct.Conexion) { Log = app.Logger };
-    if (app.Services.GetService<GestorCP.ModuloPresion.SincroTags>() is { } scp)
-        act.Copias.Add(("Gestor CP (presión)", async () => { await scp.Sincronizar(); return (scp.Estado.Ok, scp.Estado.Mensaje); }));
-    if (app.Services.GetService<GestorCT.SincroTags>() is { } sct)
-        act.Copias.Add(("Verificaciones (temperatura)", async () => { await sct.Sincronizar(); return (sct.Estado.Ok, sct.Estado.Mensaje); }));
-    revision.AlTerminarOk = act.AlTerminarRevision;
-    GestorCP.ModuloPresion.BuscarNuevos = (por, ct) => act.Pedir(por, ct);
-    GestorCP.ModuloPresion.EstadoBuscarNuevos = () => act.Actual;
-}
+var actualizacion = new ActualizacionTags(revision, gobernador, hcfg, store.Conexion) { Log = app.Logger };
+if (app.Services.GetService<GestorCP.ModuloPresion.SincroTags>() is { } scp)
+    actualizacion.Copias.Add(("Gestor CP (presión)", async () => { await scp.Sincronizar(); return (scp.Estado.Ok, scp.Estado.Mensaje); }));
+if (app.Services.GetService<GestorCT.SincroTags>() is { } sct)
+    actualizacion.Copias.Add(("Verificaciones (temperatura)", async () => { await sct.Sincronizar(); return (sct.Estado.Ok, sct.Estado.Mensaje); }));
+revision.AlTerminarOk = actualizacion.AlTerminarRevision;
+GestorCP.ModuloPresion.BuscarNuevos = (por, ct) => actualizacion.Pedir(por, ct);
+GestorCP.ModuloPresion.EstadoBuscarNuevos = () => actualizacion.Actual;
 // Rondas compartidas (fase 1b, 06-12-2026): el calendario de paros vive en la base de TRAZA (gestion.ronda). La primera vez se importan las
 // rondas que ya tenía Verificaciones (mismos ids); después CT y CP guardan solo una copia y la ronda_id de cada prueba.
-RondasCentrales? rondas = null;
-if (store is AlmacenSqlServer stRon)
+var rondas = new RondasCentrales(store.Conexion,
+    () => store.TagsApi(null).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().Central), app.Logger);
+try
 {
-    rondas = new RondasCentrales(stRon.Conexion,
-        () => store.TagsApi(null).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().Central), app.Logger);
-    try
-    {
-        var imp = GestorCT.ModuloCalibraciones.RondasParaImportar();
-        app.Logger.LogInformation("Rondas: {m}", rondas.Importar("GestorCT", imp.rondas, imp.tags));
-        GestorCT.ModuloCalibraciones.ConectarRondas(rondas);
-    }
-    catch (Exception e) { app.Logger.LogError(e, "Rondas: Verificaciones no quedó conectado al calendario central."); }
-    try { GestorCP.ModuloPresion.ConectarRondas(rondas); }
-    catch (Exception e) { app.Logger.LogError(e, "Rondas: Gestor CP no quedó conectado al calendario central."); }
+    var imp = GestorCT.ModuloCalibraciones.RondasParaImportar();
+    app.Logger.LogInformation("Rondas: {m}", rondas.Importar("GestorCT", imp.rondas, imp.tags));
+    GestorCT.ModuloCalibraciones.ConectarRondas(rondas);
 }
+catch (Exception e) { app.Logger.LogError(e, "Rondas: Verificaciones no quedó conectado al calendario central."); }
+try { GestorCP.ModuloPresion.ConectarRondas(rondas); }
+catch (Exception e) { app.Logger.LogError(e, "Rondas: Gestor CP no quedó conectado al calendario central."); }
 
 Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
 Perfil P(HttpContext c) => (Perfil)c.Items["perfil"]!;
@@ -366,7 +331,6 @@ app.MapPost("/api/perfiles", async (HttpContext ctx) =>
    guarda: se arma con los administradores de la lista central (más quien hace el pedido, si es administrador por un grupo de AD). */
 string? AdminsTaller(HttpContext ctx)
 {
-    if (acceso == null) return null;
     var correos = acceso.CorreosAdministradores(cfg.DominioCorreo);
     if (P(ctx).Admin && !correos.Contains(U(ctx).Correo)) correos.Add(U(ctx).Correo);
     return JsonSerializer.Serialize(new { emails = correos.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToArray(), uids = Array.Empty<string>(), origen = "TRAZA: Administración › Usuarios y permisos" });
@@ -394,7 +358,7 @@ async Task<IResult> Write(HttpContext ctx, string path, string id, string op)
 {
     var u = U(ctx); path = Paths.Me(path, u);
     if (!Paths.ValidCol(path) || !Paths.ValidId(id)) return Err(400, "invalid_argument", "Ruta no válida.");
-    if (path == "p3_config" && id == "admins" && acceso != null)
+    if (path == "p3_config" && id == "admins")
         return Err(409, "failed_precondition", "Los administradores se definen en TRAZA: Administración › Usuarios y permisos.");
     if (!Rules.CanWrite(u, path)) return Err(403, "invalid_argument", path.StartsWith("p3_config") ? "Solo el Owner puede modificar esta configuración." : "Sin permiso de escritura.");
     JsonObject? body = null;
@@ -451,7 +415,7 @@ app.MapGet("/salud", () => Results.Text("ok"));
 /* ---- API de solo lectura para otras aplicaciones (p. ej. Gestor CT) ----
    Cada tag tiene un ID estable (TG-000123) que no cambia aunque cambie el nombre. Ver ids_tag en Store. */
 // 11-12-2026: además de las fichas, los tags que solo están en el Historian (altas nuevas), para que lleguen a CP, CT y la Estación.
-List<TagApi> TagsV1(string? tid) => store is AlmacenSqlServer sv1 ? store.TagsApi(tid).Concat(sv1.TagsSoloHistorian(tid)).ToList() : store.TagsApi(tid);
+List<TagApi> TagsV1(string? tid) => store.TagsApi(tid).Concat(store.TagsSoloHistorian(tid)).ToList();
 app.MapGet("/api/v1/tags", (string? central, string? unidad, string? q, bool? incluirBajas) =>
 {
     var r = TagsV1(null).Where(t => (incluirBajas ?? false) || !t.Baja);
@@ -469,19 +433,17 @@ app.MapGet("/api/v1/tags/{tid}", (string tid) =>
 /* Calendario de rondas (paros de unidad): una ronda junta temperatura y presión. Solo lectura; se edita desde los módulos. */
 app.MapGet("/api/v1/rondas", (string? central, bool? cerradas) =>
 {
-    if (rondas == null) return SinCatalogo();
     var r = rondas.Lista(string.IsNullOrWhiteSpace(central) ? null : central.Trim()).Where(x => cerradas == true || (string?)x["estado"] != "cerrada").ToList();
     return Results.Json(new { version = 1, generado = DateTime.UtcNow.ToString("o"), total = r.Count, rondas = r }, J);
 });
 app.MapGet("/api/v1/rondas/{id:long}", (long id) =>
 {
-    if (rondas == null) return SinCatalogo();
     var r = rondas.Una(id);
     if (r == null) return Err(404, "not_found", "No existe esa ronda.");
     r["avance"] = rondas.Avance(id);
     return Results.Json(r, J);
 });
-app.MapGet("/api/v1/rondas/{id:long}/cambios", (long id) => rondas == null ? SinCatalogo() : Results.Json(rondas.Cambios(id, 200), J));
+app.MapGet("/api/v1/rondas/{id:long}/cambios", (long id) => Results.Json(rondas.Cambios(id, 200), J));
 
 /* ---- Calendario de rondas en el portal (área «Calendario de rondas»): técnicos y administradores lo ven; solo administradores lo cambian ---- */
 var JR = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true };
@@ -489,14 +451,13 @@ IResult? NoTecnico(HttpContext ctx) => P(ctx).Tecnico ? null : Err(403, "permiss
 app.MapGet("/api/rondas", (HttpContext ctx, int? anio, string? central) =>
 {
     if (NoTecnico(ctx) is { } no) return no;
-    if (rondas == null) return SinCatalogo();
     var a = anio ?? DateTime.Today.Year;
     var lista = rondas.Lista(string.IsNullOrWhiteSpace(central) ? null : central.Trim())
         .Where(r => string.CompareOrdinal((string)r["fin"]!, $"{a - 1}-12-01") >= 0 && string.CompareOrdinal((string)r["inicio"]!, $"{a + 1}-01-31") <= 0).ToList();
     foreach (var r in lista) r["avance"] = rondas.Avance((long)r["id"]!);
     var centrales = store.TagsApi(null).Where(t => !t.Baja && !string.IsNullOrWhiteSpace(t.Central)).Select(t => t.Central!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
     object? tecnicos = null;
-    if (P(ctx).Admin && acceso != null && acceso.Lista()["personas"] is JsonArray personas)
+    if (P(ctx).Admin && acceso.Lista()["personas"] is JsonArray personas)
         tecnicos = personas.OfType<JsonObject>().Where(p => (string?)p["perfil"] is "tecnico" or "administrador" || (string?)p["perfil_grupo"] is "tecnico" or "administrador")
             .Select(p => new { cuenta = (string?)p["cuenta"], nombre = (string?)p["nombre"] ?? (string?)p["cuenta"] }).ToList();
     return Results.Json(new { anio = a, rondas = lista, centrales, tecnicos, puede_editar = P(ctx).Admin }, JR);
@@ -504,7 +465,6 @@ app.MapGet("/api/rondas", (HttpContext ctx, int? anio, string? central) =>
 async Task<IResult> GuardarRonda(HttpContext ctx, long? id)
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (rondas == null) return SinCatalogo();
     RondaPedido? d;
     try { d = await JsonSerializer.DeserializeAsync<RondaPedido>(ctx.Request.Body, JR); } catch (JsonException) { d = null; }
     if (d == null) return Err(400, "invalid_argument", "Cuerpo no válido.");
@@ -519,37 +479,25 @@ app.MapPut("/api/rondas/{id:long}", (HttpContext ctx, long id) => GuardarRonda(c
 app.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (rondas == null) return SinCatalogo();
     var (err, st) = rondas.Eliminar(id, U(ctx).Cuenta);
     return err != null ? Err(st, st == 404 ? "not_found" : "conflict", err) : Results.NoContent();
 });
-app.MapGet("/api/rondas/{id:long}/cambios", (HttpContext ctx, long id) => NoTecnico(ctx) ?? (rondas == null ? SinCatalogo() : Results.Json(rondas.Cambios(id, 200), JR)));
+app.MapGet("/api/rondas/{id:long}/cambios", (HttpContext ctx, long id) => NoTecnico(ctx) ?? Results.Json(rondas.Cambios(id, 200), JR));
 
 /* ---- Etapa 2: catálogo vivo (solo administradores: el Owner y los de p3_config/admins) ---- */
-/* Sin lista central (motor SQLite): administrador = Owner o la lista anterior p3_config/admins. */
-Perfil PerfilAnterior(Usuario u)
-{
-    if (u.Owner) return new Perfil(u.Cuenta, "administrador", true, "owner");
-    var (_, d) = store.Get("p3_config", "admins");
-    if (d == null || JsonNode.Parse(d.Data) is not JsonObject o) return new Perfil(u.Cuenta, "ninguno", false, "dominio");
-    bool En(string k, string v) => (o[k] as JsonArray)?.Any(x => x is JsonValue jv && jv.TryGetValue<string>(out var s) && string.Equals(s, v, StringComparison.OrdinalIgnoreCase)) == true;
-    return En("uids", u.Uid) || En("emails", u.Correo) ? new Perfil(u.Cuenta, "administrador", false, "lista") : new Perfil(u.Cuenta, "ninguno", false, "dominio");
-}
 string Quien(HttpContext ctx) { var u = U(ctx); return $"{u.Nombre} ({u.Cuenta})"; }
 IResult? NoAdmin(HttpContext ctx) => P(ctx).Admin ? null : Err(403, "permission_denied", "Solo administradores.");
-IResult SinCatalogo() => Err(503, "unavailable", "El catálogo vivo necesita Gestor:Motor = SqlServer.");
 async Task<JsonObject?> Cuerpo(HttpContext ctx) { try { return await JsonNode.ParseAsync(ctx.Request.Body) as JsonObject; } catch { return null; } }
 
 // TRAZA T2: la página /catalogo se retiró; su contenido está en el portal (Tags, Cambios y alertas, Administración).
 app.MapGet("/catalogo", () => Results.Redirect("/#/tags"));
 var cat = app.MapGroup("/api/catalogo");
-cat.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Estado(revision!, revSalud!, gobernador!, hcfg))));
+cat.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(catDatos.Estado(revision, revSalud, gobernador, hcfg)));
 cat.MapPost("/salud", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (revSalud == null || gobernador == null) return SinCatalogo();
     if (!hcfg.Activo) return Err(409, "failed_precondition", "La lectura de HISTORIAN03 está desactivada (Gestor:Historian:Activo).");
-    if (revSalud.EnCurso || revision!.EnCurso) return Err(409, "failed_precondition", "Ya hay una revisión en curso.");
+    if (revSalud.EnCurso || revision.EnCurso) return Err(409, "failed_precondition", "Ya hay una revisión en curso.");
     if (gobernador.PausaHasta is { } h) return Err(409, "failed_precondition", $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} ({Gobernador.FallasParaPausa} fallas seguidas).");
     if (!await RevisionCatalogo.Responde(hcfg, gobernador, ctx.RequestAborted)) return Err(503, "unavailable", "HISTORIAN03 no responde. ¿Está conectada la VPN?");
     var por = Quien(ctx);
@@ -559,7 +507,6 @@ cat.MapPost("/salud", async (HttpContext ctx) =>
 cat.MapPut("/tags/{tid}/excepcion", async (HttpContext ctx, string tid) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (catDatos == null) return SinCatalogo();
     var b = await Cuerpo(ctx); if (b == null) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
     string V(string k) => (b[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : "";
     int? plazo = (b["plazoHoras"] as JsonValue)?.TryGetValue<int>(out var n) == true ? n : int.TryParse(V("plazoHoras"), out var m) ? m : null;
@@ -567,11 +514,10 @@ cat.MapPut("/tags/{tid}/excepcion", async (HttpContext ctx, string tid) =>
     return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
 });
 cat.MapDelete("/tags/{tid}/excepcion", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : catDatos.QuitarExcepcion(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene excepción.")));
+    NoAdmin(ctx) ?? (catDatos.QuitarExcepcion(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene excepción.")));
 cat.MapPost("/revision", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (revision == null || gobernador == null) return SinCatalogo();
     if (!hcfg.Activo) return Err(409, "failed_precondition", "La lectura de HISTORIAN03 está desactivada (Gestor:Historian:Activo).");
     if (revision.EnCurso) return Err(409, "failed_precondition", "Ya hay una revisión en curso.");
     if (gobernador.PausaHasta is { } h) return Err(409, "failed_precondition", $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} ({Gobernador.FallasParaPausa} fallas seguidas).");
@@ -581,20 +527,18 @@ cat.MapPost("/revision", async (HttpContext ctx) =>
     return Results.Accepted();
 });
 // «Buscar tags nuevos en el Historian»: técnicos y administradores (también desde /cp y la Estación, por GestorCP.ModuloPresion).
-cat.MapGet("/buscar-nuevos", (HttpContext ctx) => NoTecnico(ctx) ?? (actualizacion == null ? SinCatalogo() : Results.Json(actualizacion.Actual, J)));
+cat.MapGet("/buscar-nuevos", (HttpContext ctx) => NoTecnico(ctx) ?? Results.Json(actualizacion.Actual, J));
 cat.MapPost("/buscar-nuevos", async (HttpContext ctx) =>
 {
     if (NoTecnico(ctx) is { } no) return no;
-    if (actualizacion == null) return SinCatalogo();
     var error = await actualizacion.Pedir(Quien(ctx), ctx.RequestAborted);
     return error != null ? Err(409, "failed_precondition", error) : Results.Json(actualizacion.Actual, J, statusCode: 202);
 });
 cat.MapGet("/alertas", (HttpContext ctx, string? estado, int? limite) =>
-    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", limite ?? 300))));
+    NoAdmin(ctx) ?? Results.Json(catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", limite ?? 300)));
 cat.MapPost("/alertas/revisar", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (catDatos == null) return SinCatalogo();
     var b = await Cuerpo(ctx);
     var comentario = (b?["comentario"] as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : "";
     if (comentario.Length < 3) return Err(400, "invalid_argument", "El comentario es obligatorio.");
@@ -603,130 +547,120 @@ cat.MapPost("/alertas/revisar", async (HttpContext ctx) =>
     return Results.Json(new { revisadas = catDatos.Revisar(ids, comentario.Length > 2000 ? comentario[..2000] : comentario, Quien(ctx)) });
 });
 cat.MapGet("/tags", (HttpContext ctx, string? q, string? central, string? estado, string? clasif, string? salud, string? topic, int? pagina, int? porPagina) =>
-    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Tags(q, central, estado, clasif, salud, topic, pagina ?? 0, porPagina ?? 100))));
+    NoAdmin(ctx) ?? Results.Json(catDatos.Tags(q, central, estado, clasif, salud, topic, pagina ?? 0, porPagina ?? 100)));
 cat.MapGet("/tags/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : catDatos.Tag(tid) is { } t ? Results.Json(t) : Err(404, "not_found", "No existe un tag con ese ID.")));
+    NoAdmin(ctx) ?? (catDatos.Tag(tid) is { } t ? Results.Json(t) : Err(404, "not_found", "No existe un tag con ese ID.")));
 cat.MapPut("/tags/{tid}/clasificacion", async (HttpContext ctx, string tid) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (catDatos == null) return SinCatalogo();
     var b = await Cuerpo(ctx); if (b == null) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
     string? V(string k) => (b[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
     var error = catDatos.Clasificar(tid, V("central"), V("unidad"), V("sistema"), V("equipo"), Quien(ctx));
     return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
 });
 cat.MapDelete("/tags/{tid}/clasificacion", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : catDatos.QuitarManual(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene corrección manual.")));
+    NoAdmin(ctx) ?? (catDatos.QuitarManual(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene corrección manual.")));
 cat.MapPost("/fusionar", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (catDatos == null) return SinCatalogo();
     var b = await Cuerpo(ctx);
     string V(string k) => (b?[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : "";
     if (V("comentario").Length < 3) return Err(400, "invalid_argument", "El comentario es obligatorio.");
     var error = catDatos.Fusionar(V("baja").ToUpperInvariant(), V("alta").ToUpperInvariant(), V("comentario"), Quien(ctx));
     return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
 });
-var saludHist = app.Services.GetService<SaludHistorian>();
-var replica = app.Services.GetService<Replica>();
-if (series != null && replica != null) series.CoberturaReplica = replica.Cobertura;
+var saludHist = app.Services.GetRequiredService<SaludHistorian>();
+var replica = app.Services.GetRequiredService<Replica>();
+series.CoberturaReplica = replica.Cobertura;
 var rep = app.MapGroup("/api/replica");
-rep.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? (replica == null ? SinCatalogo() : Results.Json(replica.Estado())));
-rep.MapPost("/pausar", (HttpContext ctx) => !P(ctx).Owner ? Err(403, "permission_denied", "Solo el Owner.") : replica == null ? SinCatalogo()
-    : replica.Pausar(true, Quien(ctx)) is { } e1 ? Err(400, "invalid_argument", e1) : Results.Json(new { ok = true }));
-rep.MapPost("/reanudar", (HttpContext ctx) => !P(ctx).Owner ? Err(403, "permission_denied", "Solo el Owner.") : replica == null ? SinCatalogo()
-    : replica.Pausar(false, Quien(ctx)) is { } e2 ? Err(400, "invalid_argument", e2) : Results.Json(new { ok = true }));
-rep.MapPost("/verificar", (HttpContext ctx) => { if (!P(ctx).Owner) return Err(403, "permission_denied", "Solo el Owner."); if (replica == null) return SinCatalogo(); replica.VerificarAhora(); return Results.Json(new { ok = true }); });
-rep.MapPost("/tag/{num:int}/reintentar", (HttpContext ctx, int num) => NoAdmin(ctx) ?? (replica == null ? SinCatalogo()
-    : replica.Reintentar(num) is { } e3 ? Err(400, "invalid_argument", e3) : Results.Json(new { ok = true })));
-cat.MapGet("/carga", (HttpContext ctx, int? horas) => NoAdmin(ctx) ?? (saludHist == null ? SinCatalogo() : Results.Json(saludHist.Indicadores(horas ?? 24))));
-cat.MapGet("/consultas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Consultas(limite ?? 100))));
-cat.MapGet("/corridas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Corridas(limite ?? 30))));
-cat.MapGet("/listas", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Listas())));
+rep.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(replica.Estado()));
+rep.MapPost("/pausar", (HttpContext ctx) => !P(ctx).Owner ? Err(403, "permission_denied", "Solo el Owner.") : replica.Pausar(true, Quien(ctx)) is { } e1 ? Err(400, "invalid_argument", e1) : Results.Json(new { ok = true }));
+rep.MapPost("/reanudar", (HttpContext ctx) => !P(ctx).Owner ? Err(403, "permission_denied", "Solo el Owner.") : replica.Pausar(false, Quien(ctx)) is { } e2 ? Err(400, "invalid_argument", e2) : Results.Json(new { ok = true }));
+rep.MapPost("/verificar", (HttpContext ctx) => { if (!P(ctx).Owner) return Err(403, "permission_denied", "Solo el Owner."); replica.VerificarAhora(); return Results.Json(new { ok = true }); });
+rep.MapPost("/tag/{num:int}/reintentar", (HttpContext ctx, int num) => NoAdmin(ctx) ?? (replica.Reintentar(num) is { } e3 ? Err(400, "invalid_argument", e3) : Results.Json(new { ok = true })));
+cat.MapGet("/carga", (HttpContext ctx, int? horas) => NoAdmin(ctx) ?? Results.Json(saludHist.Indicadores(horas ?? 24)));
+cat.MapGet("/consultas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? Results.Json(catDatos.Consultas(limite ?? 100)));
+cat.MapGet("/corridas", (HttpContext ctx, int? limite) => NoAdmin(ctx) ?? Results.Json(catDatos.Corridas(limite ?? 30)));
+cat.MapGet("/listas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(catDatos.Listas()));
 
 /* ---- Etapa 4: gráficas (solo administradores) ---- */
-var lector = series != null ? app.Services.GetRequiredService<LectorVivo>() : null;
-List<InfoTag> Tids(string? tids, int maximo) => series!.Info((tids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(maximo));
+var lector = app.Services.GetRequiredService<LectorVivo>();
+List<InfoTag> Tids(string? tids, int maximo) => series.Info((tids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(maximo));
 /* ---- TRAZA T1: datos del portal y Situación (solo administradores) ---- */
-var situacion = store is AlmacenSqlServer stSit ? new Situacion(stSit.Conexion) : null;
+var situacion = new Situacion(store.Conexion);
 // Quién entra y qué puede ver: cualquier cuenta del dominio (el portal muestra las áreas de su perfil).
 app.MapGet("/api/portal", (HttpContext ctx) =>
 {
     var u = U(ctx); var p = P(ctx);
     return Results.Json(new { nombre = u.Nombre, cuenta = u.Cuenta, correo = u.Correo, uid = u.Uid, owner = u.Owner, owners = cfg.Owners, dominio = cfg.DominioCorreo,
         perfil = p.Nivel, origen = p.Origen, admin = p.Admin, tecnico = p.Tecnico, version = Version,
-        calibraciones = cfg.Calibraciones, catalogoVivo = catDatos != null }, JW);
+        calibraciones = cfg.Calibraciones, catalogoVivo = true }, JW);
 });
 /* ---- Usuarios y permisos (lista central) ---- */
-app.MapGet("/api/acceso", (HttpContext ctx) => NoAdmin(ctx) ?? (acceso == null ? SinCatalogo() : Results.Content(acceso.Lista().ToJsonString(), "application/json; charset=utf-8")));
+app.MapGet("/api/acceso", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Content(acceso.Lista().ToJsonString(), "application/json; charset=utf-8"));
 app.MapPut("/api/acceso/{cuenta}", async (HttpContext ctx, string cuenta) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (acceso == null) return SinCatalogo();
     var b = await Cuerpo(ctx);
     string? V(string k) => (b?[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
     var error = acceso.Cambiar(cuenta, V("perfil") ?? "", P(ctx), Quien(ctx), V("nombre"));
     return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
 });
-if (acceso != null)
-    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+{
+    try
     {
-        try
+        // Carga inicial (una vez): administradores anteriores, personas del Taller y usuarios del Gestor CT con su rol.
+        static string Nivel(string rol) => rol switch { "owner" or "admin" => "administrador", "tecnico" => "tecnico", _ => "ninguno" };
+        var deCt = GestorCT.ModuloCalibraciones.Usuarios().Select(x => (x.cuenta, x.nombre, x.correo, Nivel(x.rol), "Gestor CT (rol " + x.rol + ")"));
+        var n = acceso.Sembrar(deCt, cfg.DominioCorreo);
+        if (n > 0) app.Logger.LogInformation("Usuarios: carga inicial de la lista central con {n} personas.", n);
+        // Verificaciones queda al día con la lista central (su tabla de usuarios la usan sus listas de técnicos y su historial).
+        var central = acceso.Todos().ToDictionary(x => x.cuenta);
+        foreach (var ct in GestorCT.ModuloCalibraciones.Usuarios())
         {
-            // Carga inicial (una vez): administradores anteriores, personas del Taller y usuarios del Gestor CT con su rol.
-            static string Nivel(string rol) => rol switch { "owner" or "admin" => "administrador", "tecnico" => "tecnico", _ => "ninguno" };
-            var deCt = GestorCT.ModuloCalibraciones.Usuarios().Select(x => (x.cuenta, x.nombre, x.correo, Nivel(x.rol), "Gestor CT (rol " + x.rol + ")"));
-            var n = acceso.Sembrar(deCt, cfg.DominioCorreo);
-            if (n > 0) app.Logger.LogInformation("Usuarios: carga inicial de la lista central con {n} personas.", n);
-            // Verificaciones queda al día con la lista central (su tabla de usuarios la usan sus listas de técnicos y su historial).
-            var central = acceso.Todos().ToDictionary(x => x.cuenta);
-            foreach (var ct in GestorCT.ModuloCalibraciones.Usuarios())
-            {
-                var c = Acceso.Corta(ct.cuenta);
-                var quiere = GestorCT.ModuloCalibraciones.RolDeNivel(central.TryGetValue(c, out var x) ? x.perfil : "ninguno", acceso.EsOwner(c));
-                if (quiere != ct.rol) GestorCT.ModuloCalibraciones.Sincronizar(c, null, null, quiere);
-            }
-            foreach (var x in central.Values.Where(x => x.perfil != "ninguno"))
-                GestorCT.ModuloCalibraciones.Sincronizar(x.cuenta, x.nombre, x.correo, GestorCT.ModuloCalibraciones.RolDeNivel(x.perfil, acceso.EsOwner(x.cuenta)));
+            var c = Acceso.Corta(ct.cuenta);
+            var quiere = GestorCT.ModuloCalibraciones.RolDeNivel(central.TryGetValue(c, out var x) ? x.perfil : "ninguno", acceso.EsOwner(c));
+            if (quiere != ct.rol) GestorCT.ModuloCalibraciones.Sincronizar(c, null, null, quiere);
         }
-        catch (Exception e) { app.Logger.LogWarning("Usuarios: no se pudo preparar la lista central: {m}", e.Message); }
-    }));
+        foreach (var x in central.Values.Where(x => x.perfil != "ninguno"))
+            GestorCT.ModuloCalibraciones.Sincronizar(x.cuenta, x.nombre, x.correo, GestorCT.ModuloCalibraciones.RolDeNivel(x.perfil, acceso.EsOwner(x.cuenta)));
+    }
+    catch (Exception e) { app.Logger.LogWarning("Usuarios: no se pudo preparar la lista central: {m}", e.Message); }
+}));
 var sit = app.MapGroup("/api/situacion");
 sit.MapGet("", (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (situacion == null) return SinCatalogo();
     try { situacion.EvaluarSiHaceFalta("al abrir Situación"); } catch (Exception e) { app.Logger.LogWarning("Situación: {m}", e.Message); }
     return Results.Json(situacion.Resumen());
 });
 sit.MapGet("/reglas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(Situacion.ListaReglas()));
 sit.MapGet("/hallazgos", (HttpContext ctx, string? regla, string? gravedad, string? grupo, string? central, string? q, int? pagina, int? porPagina) =>
-    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Hallazgos(N(regla), N(gravedad), N(grupo), N(central), N(q), pagina ?? 0, porPagina ?? 100))));
+    NoAdmin(ctx) ?? Results.Json(situacion.Hallazgos(N(regla), N(gravedad), N(grupo), N(central), N(q), pagina ?? 0, porPagina ?? 100)));
 sit.MapGet("/tag/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.DeTag(tid))));
+    NoAdmin(ctx) ?? Results.Json(situacion.DeTag(tid)));
 sit.MapGet("/buscar", (HttpContext ctx, string? q, int? max, string? central, int? desde, bool? lista) =>
-    NoAdmin(ctx) ?? (situacion == null ? SinCatalogo() : Results.Json(situacion.Buscar(q ?? "", max ?? 12, N(central), desde ?? 0, lista ?? false))));
+    NoAdmin(ctx) ?? Results.Json(situacion.Buscar(q ?? "", max ?? 12, N(central), desde ?? 0, lista ?? false)));
 sit.MapPost("/evaluar", (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (situacion == null) return SinCatalogo();
     return Results.Json(situacion.Evaluar(Quien(ctx)));
 });
 static string? N(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
 /* ---- TRAZA T3: Arquitectura (equipos y sensores cargados a mano) y verificaciones del Gestor CT (solo lectura) ---- */
-var arquitectura = store is AlmacenSqlServer stArq ? new Arquitectura(stArq.Conexion) : null;
+var arquitectura = new Arquitectura(store.Conexion);
 var calibraciones = new Calibraciones(cfg.Calibraciones);
 var arq = app.MapGroup("/api/arquitectura");
-arq.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : Results.Json(arquitectura.Mapa())));
-arq.MapGet("/topic/{clave:int}/tags", (HttpContext ctx, int clave) => NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : Results.Json(arquitectura.TagsDeTopic(clave))));
-arq.MapGet("/equipos/{id:int}/tags", (HttpContext ctx, int id) => NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : Results.Json(arquitectura.TagsDeEquipo(id))));
+arq.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(arquitectura.Mapa()));
+arq.MapGet("/topic/{clave:int}/tags", (HttpContext ctx, int clave) => NoAdmin(ctx) ?? Results.Json(arquitectura.TagsDeTopic(clave)));
+arq.MapGet("/equipos/{id:int}/tags", (HttpContext ctx, int id) => NoAdmin(ctx) ?? Results.Json(arquitectura.TagsDeEquipo(id)));
 arq.MapGet("/camino/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : arquitectura.Camino(tid) is { } o ? Results.Json(o) : Err(404, "not_found", "No existe un tag con ese ID.")));
+    NoAdmin(ctx) ?? (arquitectura.Camino(tid) is { } o ? Results.Json(o) : Err(404, "not_found", "No existe un tag con ese ID.")));
 arq.MapPost("/equipos", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (arquitectura == null) return SinCatalogo();
     if (await Cuerpo(ctx) is not { } b) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
     var (id, error) = arquitectura.Crear(b, Quien(ctx));
     return error == null ? Results.Json(new { id }) : Err(400, "invalid_argument", error);
@@ -734,22 +668,20 @@ arq.MapPost("/equipos", async (HttpContext ctx) =>
 arq.MapPut("/equipos/{id:int}", async (HttpContext ctx, int id) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (arquitectura == null) return SinCatalogo();
     if (await Cuerpo(ctx) is not { } b) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
     return arquitectura.Modificar(id, b, Quien(ctx)) is { } error ? Err(400, "invalid_argument", error) : Results.NoContent();
 });
 arq.MapDelete("/equipos/{id:int}", (HttpContext ctx, int id) =>
-    NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : arquitectura.Borrar(id) is { } error ? Err(400, "invalid_argument", error) : Results.NoContent()));
+    NoAdmin(ctx) ?? (arquitectura.Borrar(id) is { } error ? Err(400, "invalid_argument", error) : Results.NoContent()));
 arq.MapPut("/equipos/{id:int}/tags", async (HttpContext ctx, int id) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (arquitectura == null) return SinCatalogo();
     var tids = ((await Cuerpo(ctx))?["tids"] as JsonArray)?.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : "").ToList() ?? new();
     var (n, error) = arquitectura.Asignar(id, tids, Quien(ctx));
     return error == null ? Results.Json(new { asignados = n }) : Err(400, "invalid_argument", error);
 });
 arq.MapDelete("/tags/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (arquitectura == null ? SinCatalogo() : arquitectura.Quitar(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene equipo asignado.")));
+    NoAdmin(ctx) ?? (arquitectura.Quitar(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no tiene equipo asignado.")));
 
 async Task<IResult> DesdeCT(HttpContext ctx, Func<CancellationToken, Task<JsonObject?>> leer, string noExiste)
 {
@@ -766,21 +698,19 @@ calApi.MapGet("/tags", async (HttpContext ctx) =>
 });
 calApi.MapGet("/tag/{tid}", (HttpContext ctx, string tid) => DesdeCT(ctx, ct => calibraciones.Tag(tid, ct), "El Gestor CT no lleva ese tag."));
 calApi.MapGet("/prueba/{id}", (HttpContext ctx, string id) => DesdeCT(ctx, ct => calibraciones.Prueba(id, ct), "El Gestor CT no tiene esa prueba."));
-if (situacion != null)
-    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
-    {
-        try { if (situacion.EvaluarSiHaceFalta("al iniciar") is { } r) app.Logger.LogInformation("Situación evaluada: {r}", r.ToJsonString()); }
-        catch (Exception e) { app.Logger.LogWarning("Situación al iniciar: {m}", e.Message); }
-    }));
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+{
+    try { if (situacion.EvaluarSiHaceFalta("al iniciar") is { } r) app.Logger.LogInformation("Situación evaluada: {r}", r.ToJsonString()); }
+    catch (Exception e) { app.Logger.LogWarning("Situación al iniciar: {m}", e.Message); }
+}));
 
 // TRAZA T4: la página /graficas se retiró; las gráficas son un área del portal. Los enlaces viejos (?tids=…&rango=…) siguen sirviendo.
 app.MapGet("/graficas", (HttpContext ctx) => Results.Redirect("/#/graficas" + ctx.Request.QueryString.Value));
 // T4: marcas sobre la línea de tiempo: cambios de configuración, alertas y pruebas de verificación (Gestor CT) de los tags en el rango.
-var marcas = store is AlmacenSqlServer stMar ? new Marcas(stMar.Conexion) : null;
+var marcas = new Marcas(store.Conexion);
 app.MapGet("/api/graficas/marcas", async (HttpContext ctx, string? tids, long? desde, long? hasta) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (marcas == null || series == null) return SinCatalogo();
     var tags = Tids(tids, ServicioSeries.MaxTags).Select(x => x.Tid).ToList();
     if (tags.Count == 0 || desde == null || hasta == null || hasta <= desde) return Err(400, "invalid_argument", "Indique los tags y el rango.");
     DateTime d = DateTime.UnixEpoch.AddMilliseconds(desde.Value), h = DateTime.UnixEpoch.AddMilliseconds(hasta.Value);
@@ -803,7 +733,6 @@ var gra = app.MapGroup("/api/graficas");
 gra.MapGet("/serie", async (HttpContext ctx, string? tids, long? desde, long? hasta) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (series == null) return SinCatalogo();
     var tags = Tids(tids, ServicioSeries.MaxTags);
     if (tags.Count == 0) return Err(400, "invalid_argument", "Indique entre 1 y 8 tags (TG-).");
     var h = hasta is { } hm ? DateTime.UnixEpoch.AddMilliseconds(hm) : DateTime.UtcNow;
@@ -823,7 +752,6 @@ gra.MapGet("/serie", async (HttpContext ctx, string? tids, long? desde, long? ha
 gra.MapPost("/pedido", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (seguimiento == null) return SinCatalogo();
     var b = await Cuerpo(ctx);
     long L(string k) => (b?[k] as JsonValue)?.TryGetValue<long>(out var v) == true ? v : 0;
     var tidsP = (b?["tids"] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : "";
@@ -831,25 +759,23 @@ gra.MapPost("/pedido", async (HttpContext ctx) =>
     if (error != null) return Err(400, "invalid_argument", error);
     // Al momento (26-11-2026): si ya se está procesando la cola, el pedido entra en esa misma corrida.
     var alMomento = seguimiento.ProcesarAhora(app.Lifetime.ApplicationStopping);
-    return Results.Json(new { id, repetido, alMomento, pausaHasta = gobernador?.PausaHasta is { } ph ? ph.ToLocalTime().ToString("HH:mm") : null });
+    return Results.Json(new { id, repetido, alMomento, pausaHasta = gobernador.PausaHasta is { } ph ? ph.ToLocalTime().ToString("HH:mm") : null });
 });
-gra.MapGet("/pedidos", (HttpContext ctx) => NoAdmin(ctx) ?? (seguimiento == null ? SinCatalogo() : Results.Json(seguimiento.Pedidos(30))));
+gra.MapGet("/pedidos", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(seguimiento.Pedidos(30)));
 var segApi = app.MapGroup("/api/seguimiento");
-segApi.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? (seguimiento == null ? SinCatalogo() : Results.Json(seguimiento.Lista())));
+segApi.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(seguimiento.Lista()));
 segApi.MapPut("/{tid}", async (HttpContext ctx, string tid) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (seguimiento == null) return SinCatalogo();
     var b = await Cuerpo(ctx);
     var error = seguimiento.Agregar(tid, (b?["motivo"] as JsonValue)?.TryGetValue<string>(out var m) == true ? m : null, Quien(ctx));
     return error == null ? Results.NoContent() : Err(400, "invalid_argument", error);
 });
 segApi.MapDelete("/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (seguimiento == null ? SinCatalogo() : seguimiento.Quitar(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no está en la lista.")));
+    NoAdmin(ctx) ?? (seguimiento.Quitar(tid) ? Results.NoContent() : Err(404, "not_found", "Ese tag no está en la lista.")));
 segApi.MapPost("/copiar", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (seguimiento == null || gobernador == null) return SinCatalogo();
     if (!hcfg.Activo) return Err(409, "failed_precondition", "La lectura de HISTORIAN03 está desactivada.");
     if (seguimiento.EnCurso) return Err(409, "failed_precondition", "Ya hay una copia en curso.");
     if (!await RevisionCatalogo.Responde(hcfg, gobernador, ctx.RequestAborted)) return Err(503, "unavailable", "HISTORIAN03 no responde. ¿Está conectada la VPN?");
@@ -860,18 +786,16 @@ segApi.MapPost("/copiar", async (HttpContext ctx) =>
 gra.MapGet("/vivo", (HttpContext ctx, string? tids, string? cliente, long? desde) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (series == null || lector == null) return SinCatalogo();
     if (cliente == null || !Regex.IsMatch(cliente, "^[A-Za-z0-9-]{8,64}$")) return Err(400, "invalid_argument", "Falta el identificador de la pestaña.");
     return Results.Json(lector.Pedir(cliente, Tids(tids, ServicioSeries.MaxTags), desde ?? 0, Quien(ctx)));
 });
-gra.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? (lector == null ? SinCatalogo() : Results.Json(lector.Estado())));
+gra.MapGet("/estado", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(lector.Estado()));
 
 /* ---- Etapa 6: vistas guardadas (administradores) ---- */
-gra.MapGet("/vistas", (HttpContext ctx) => NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : Results.Json(catDatos.Vistas())));
+gra.MapGet("/vistas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(catDatos.Vistas()));
 gra.MapPost("/vistas", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
-    if (catDatos == null) return SinCatalogo();
     var b = await Cuerpo(ctx); if (b == null) return Err(400, "invalid_argument", "Se esperaba un objeto JSON.");
     string S(string k) => (b[k] as JsonValue)?.TryGetValue<string>(out var s) == true ? s : "";
     long? L(string k) => (b[k] as JsonValue)?.TryGetValue<long>(out var v) == true ? v : null;
@@ -881,7 +805,7 @@ gra.MapPost("/vistas", async (HttpContext ctx) =>
     return error == null ? Results.Json(new { id }) : Err(400, "invalid_argument", error);
 });
 gra.MapDelete("/vistas/{id:int}", (HttpContext ctx, int id) =>
-    NoAdmin(ctx) ?? (catDatos == null ? SinCatalogo() : catDatos.BorrarVista(id) ? Results.NoContent() : Err(404, "not_found", "No existe esa vista.")));
+    NoAdmin(ctx) ?? (catDatos.BorrarVista(id) ? Results.NoContent() : Err(404, "not_found", "No existe esa vista.")));
 
 /* ---- Etapa 6: rutas nuevas de la API v1 para otras aplicaciones (misma autenticación de Windows que /api/v1/tags).
    Solo leen la base del Gestor: ninguna consulta HISTORIAN03 por su cuenta. ---- */
@@ -889,11 +813,10 @@ DateTime? FechaParam(string? s) => long.TryParse(s, out var ms) ? DateTime.UnixE
     : DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
 string Iso(long ms) => Fecha.Texto(DateTime.UnixEpoch.AddMilliseconds(ms));
 app.MapGet("/api/v1/tags/{tid}/versiones", (string tid) =>
-    catDatos == null ? SinCatalogo() : catDatos.Versiones(tid.ToUpperInvariant()) is { } v
+    catDatos.Versiones(tid.ToUpperInvariant()) is { } v
         ? Results.Json(new JsonObject { ["version"] = 1, ["tid"] = tid.ToUpperInvariant(), ["versiones"] = v }) : Err(404, "not_found", "No existe un tag con ese ID."));
 app.MapGet("/api/v1/tags/{tid}/serie", (string tid, string? desde, string? hasta) =>
 {
-    if (series == null) return SinCatalogo();
     var info = series.Info(new[] { tid }); if (info.Count == 0) return Err(404, "not_found", "No existe un tag con ese ID.");
     var h = FechaParam(hasta) ?? DateTime.UtcNow; var d = FechaParam(desde) ?? h.AddHours(-24);
     if (h <= d || h - d > TimeSpan.FromDays(366)) return Err(400, "invalid_argument", "El rango debe ser positivo y de 1 año como máximo.");
@@ -913,9 +836,8 @@ app.MapGet("/api/v1/tags/{tid}/serie", (string tid, string? desde, string? hasta
 });
 app.MapGet("/api/v1/tags/{tid}/vivo", (string tid) =>
 {
-    if (series == null || catDatos == null) return SinCatalogo();
     var info = series.Info(new[] { tid }); if (info.Count == 0) return Err(404, "not_found", "No existe un tag con ese ID.");
-    if (lector?.Ultimo(info[0].Num) is { } u)
+    if (lector.Ultimo(info[0].Num) is { } u)
         return Results.Json(new JsonObject { ["version"] = 1, ["tid"] = info[0].Tid, ["fuente"] = "tiempo_real", ["fecha"] = Iso(u.t), ["valor"] = u.v, ["calidadBuena"] = u.buena });
     var s = catDatos.UltimoSalud(info[0].Num);
     return Results.Json(new JsonObject
@@ -926,19 +848,17 @@ app.MapGet("/api/v1/tags/{tid}/vivo", (string tid) =>
 });
 app.MapGet("/api/v1/cambios", (string? desde) =>
 {
-    if (catDatos == null) return SinCatalogo();
     var d = FechaParam(desde) ?? DateTime.UtcNow.AddDays(-7);
     return Results.Json(new JsonObject { ["version"] = 1, ["desde"] = Fecha.Texto(d), ["cambios"] = catDatos.Cambios(d, 1000) });
 });
 app.MapGet("/api/v1/alertas", (string? estado) =>
-    catDatos == null ? SinCatalogo() : Results.Json(new JsonObject { ["version"] = 1, ["alertas"] = catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", 500) }));
+    Results.Json(new JsonObject { ["version"] = 1, ["alertas"] = catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", 500) }));
 
-if (revision != null) revision.Log = app.Logger;
-if (revSalud != null) revSalud.Log = app.Logger;
-if (seguimiento != null) seguimiento.Log = app.Logger;
+revision.Log = app.Logger;
+revSalud.Log = app.Logger;
+seguimiento.Log = app.Logger;
 app.Logger.LogInformation("TRAZA · base {db} · autenticación {a}", store.Descripcion, dev ? "DESARROLLO (solo esta PC)" : "Windows");
-if (gobernador != null)
-    app.Logger.LogInformation("Catálogo vivo: Historian {h}{a} · revisión diaria cada 24 h (se revisa cada {m} min)", gobernador.Origen, hcfg.Activo ? "" : " (DESACTIVADO)", hcfg.RevisarCadaMin);
+app.Logger.LogInformation("Catálogo vivo: Historian {h}{a} · revisión diaria cada 24 h (se revisa cada {m} min)", gobernador.Origen, hcfg.Activo ? "" : " (DESACTIVADO)", hcfg.RevisarCadaMin);
 app.Run();
 
 /* ======================================================================== */
@@ -947,9 +867,7 @@ public sealed class Config
     public string Autenticacion { get; set; } = "Windows";
     public string UsuarioDesarrollo { get; set; } = "";
     public string Pagina { get; set; } = "web/taller/Reporte_Situacion_Actual_Tags.html";
-    public string Motor { get; set; } = "SQLite";            // "SQLite" o "SqlServer"
-    public string BaseDatos { get; set; } = "datos/gestor.db";  // archivo SQLite (Motor = SQLite)
-    public string ConexionSql { get; set; } = "";              // cadena de conexión (Motor = SqlServer)
+    public string ConexionSql { get; set; } = "";              // cadena de conexión de SQL Server
     public string Respaldos { get; set; } = "datos/respaldos";
     public int RespaldosConservar { get; set; } = 14;
     public string DominioCorreo { get; set; } = "coopelesca.co.cr";
@@ -1012,184 +930,6 @@ public static class Rules
     }
 }
 
-/* Base SQLite: docs (estado actual) y cambios (bitácora de cada escritura, también da el orden "seq").
-   Con soloLectura = true no crea tablas ni escribe nada: se usa como origen de la migración a SQL Server. */
-public sealed class AlmacenSqlite : IAlmacen
-{
-    readonly string cs; readonly SemaphoreSlim wlock = new(1, 1);
-    public string Descripcion { get; }
-    public AlmacenSqlite(string file, bool soloLectura = false)
-    {
-        Descripcion = "SQLite " + file + (soloLectura ? " (solo lectura)" : "");
-        if (soloLectura)
-        {
-            if (!File.Exists(file)) throw new FileNotFoundException("No existe la base SQLite: " + file);
-            cs = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Private }.ToString();
-            return;
-        }
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        cs = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Private }.ToString();
-        using var c = Open();
-        Exec(c, "PRAGMA journal_mode=WAL;");
-        Exec(c, @"CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, by TEXT, PRIMARY KEY (col, id));
-                  CREATE TABLE IF NOT EXISTS cambios (seq INTEGER PRIMARY KEY AUTOINCREMENT, col TEXT NOT NULL, id TEXT NOT NULL, tipo TEXT NOT NULL, at TEXT NOT NULL, by TEXT);
-                  CREATE TABLE IF NOT EXISTS usuarios (uid TEXT PRIMARY KEY, cuenta TEXT NOT NULL, correo TEXT, nombre TEXT, primera TEXT, ultima TEXT);
-                  CREATE TABLE IF NOT EXISTS ids_tag (num INTEGER PRIMARY KEY, tid TEXT NOT NULL UNIQUE, col TEXT NOT NULL, doc TEXT NOT NULL, asignado TEXT NOT NULL, UNIQUE (col, doc));");
-        AsignarIds();
-    }
-
-    /* ID estable de cada tag. Vive en su propia tabla: ninguna importación ni edición lo borra, y un número
-       nunca se reutiliza (si el tag se elimina, el ID queda reservado y la API lo muestra como baja). */
-    const string EsTag = "json_type(data,'$.tag')='text' AND json_type(data,'$.central')='text'";
-    public int AsignarIds()
-    {
-        using var c = Open(); using var t = c.BeginTransaction();
-        var n = AsignarIds(c, t, null, null); t.Commit(); return n;
-    }
-    static int AsignarIds(SqliteConnection c, SqliteTransaction t, string? col, string? id)
-    {
-        using var k = c.CreateCommand(); k.Transaction = t;
-        k.CommandText = $@"INSERT INTO ids_tag (num, tid, col, doc, asignado)
-            SELECT b.n + ROW_NUMBER() OVER (ORDER BY d.col, d.id), printf('TG-%06d', b.n + ROW_NUMBER() OVER (ORDER BY d.col, d.id)), d.col, d.id, $a
-            FROM docs d, (SELECT IFNULL(MAX(num),0) AS n FROM ids_tag) b
-            WHERE d.col LIKE 'p3\_%' ESCAPE '\' AND {EsTag}
-              AND NOT EXISTS (SELECT 1 FROM ids_tag i WHERE i.col=d.col AND i.doc=d.id)
-              {(col != null ? "AND d.col=$c AND d.id=$i" : "")}";
-        k.Parameters.AddWithValue("$a", DateTime.UtcNow.ToString("o"));
-        if (col != null) { k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); }
-        return k.ExecuteNonQuery();
-    }
-
-    public List<TagApi> TagsApi(string? tid)
-    {
-        using var c = Open(); using var k = c.CreateCommand();
-        k.CommandText = "SELECT i.tid, i.col, i.doc, d.data FROM ids_tag i LEFT JOIN docs d ON d.col=i.col AND d.id=i.doc" + (tid != null ? " WHERE i.tid=$t" : "") + " ORDER BY i.num";
-        if (tid != null) k.Parameters.AddWithValue("$t", tid);
-        var r = new List<TagApi>(); using var rd = k.ExecuteReader();
-        while (rd.Read()) r.Add(ReglasTag.Construir(rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.IsDBNull(3) ? null : rd.GetString(3)));
-        return r;
-    }
-
-    public Contenido Leer()
-    {
-        var r = new Contenido();
-        using var c = Open(); using var t = c.BeginTransaction(deferred: true);   // una sola instantánea de todo el archivo
-        string? S(SqliteDataReader rd, int i) => rd.IsDBNull(i) ? null : rd.GetString(i);
-        DateTime F(SqliteDataReader rd, int i) => Fecha.Leer(S(rd, i)) ?? DateTime.UnixEpoch;
-        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT col, id, seq, at, by, data FROM docs ORDER BY col, id"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Docs.Add(new FilaDoc(rd.GetString(0), rd.GetString(1), rd.GetInt64(2), F(rd, 3), S(rd, 4), rd.GetString(5))); }
-        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT seq, col, id, tipo, at, by FROM cambios ORDER BY seq"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Cambios.Add(new FilaCambio(rd.GetInt64(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), F(rd, 4), S(rd, 5))); }
-        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT uid, cuenta, correo, nombre, primera, ultima FROM usuarios ORDER BY uid"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Usuarios.Add(new FilaUsuario(rd.GetString(0), rd.GetString(1), S(rd, 2), S(rd, 3), Fecha.Leer(S(rd, 4)), Fecha.Leer(S(rd, 5)))); }
-        using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT num, tid, col, doc, asignado FROM ids_tag ORDER BY num"; using var rd = k.ExecuteReader(); while (rd.Read()) r.Tags.Add(new FilaTag(rd.GetInt32(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), F(rd, 4))); }
-        return r;
-    }
-    public void Cargar(Contenido c, bool reemplazar) => throw new NotSupportedException("La carga de respaldos portátiles es solo para SQL Server.");
-    public string? Respaldar(string dir)
-    {
-        var f = Path.Combine(dir, $"gestor_{DateTime.Now:yyyyMMdd_HHmm}.db");
-        if (File.Exists(f)) return null;
-        Backup(f); return f;
-    }
-    SqliteConnection Open() { var c = new SqliteConnection(cs); c.Open(); Exec(c, "PRAGMA busy_timeout=5000;"); return c; }
-    static void Exec(SqliteConnection c, string sql) { using var k = c.CreateCommand(); k.CommandText = sql; k.ExecuteNonQuery(); }
-    static long MaxSeq(SqliteConnection c, SqliteTransaction? t = null) { using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "SELECT IFNULL(MAX(seq),0) FROM cambios"; return (long)k.ExecuteScalar()!; }
-
-    public (long seq, List<DocRow> docs) List(string col)
-    {
-        using var c = Open(); using var t = c.BeginTransaction(deferred: true);
-        var seq = MaxSeq(c, t); var r = new List<DocRow>();
-        using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "SELECT id, seq, data FROM docs WHERE col=$c"; k.Parameters.AddWithValue("$c", col);
-        using var rd = k.ExecuteReader(); while (rd.Read()) r.Add(new DocRow(rd.GetString(0), rd.GetInt64(1), rd.GetString(2)));
-        return (seq, r);
-    }
-    public (long seq, DocRow? doc) Get(string col, string id)
-    {
-        using var c = Open(); using var t = c.BeginTransaction(deferred: true);
-        var seq = MaxSeq(c, t);
-        using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "SELECT id, seq, data FROM docs WHERE col=$c AND id=$i"; k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id);
-        using var rd = k.ExecuteReader(); return (seq, rd.Read() ? new DocRow(rd.GetString(0), rd.GetInt64(1), rd.GetString(2)) : null);
-    }
-
-    /* Devuelve el aviso a publicar (null si no había nada que borrar o si update no encontró el documento). */
-    public async Task<(long seq, string json)?> Write(string col, string id, string op, JsonObject? body, string by)
-    {
-        await wlock.WaitAsync();
-        try
-        {
-            using var c = Open(); using var t = c.BeginTransaction();
-            string? prev = null;
-            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT data FROM docs WHERE col=$c AND id=$i"; k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); prev = k.ExecuteScalar() as string; }
-            if (op == "delete" && prev == null) return null;
-            if (op == "update" && prev == null) return null;
-            string? data = null;
-            if (op == "set") data = body!.ToJsonString();
-            else if (op == "update") { var o = (JsonNode.Parse(prev!) as JsonObject) ?? new JsonObject(); foreach (var kv in body!.ToList()) { body.Remove(kv.Key); o[kv.Key] = kv.Value; } data = o.ToJsonString(); }
-            var at = DateTime.UtcNow.ToString("o"); var tipo = op == "delete" ? "removed" : prev == null ? "added" : "modified";
-            long seq;
-            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "INSERT INTO cambios (col,id,tipo,at,by) VALUES ($c,$i,$t,$a,$b); SELECT last_insert_rowid();"; k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); k.Parameters.AddWithValue("$t", tipo); k.Parameters.AddWithValue("$a", at); k.Parameters.AddWithValue("$b", by); seq = (long)k.ExecuteScalar()!; }
-            using (var k = c.CreateCommand())
-            {
-                k.Transaction = t;
-                if (op == "delete") { k.CommandText = "DELETE FROM docs WHERE col=$c AND id=$i"; }
-                else { k.CommandText = "INSERT INTO docs (col,id,data,seq,at,by) VALUES ($c,$i,$d,$s,$a,$b) ON CONFLICT(col,id) DO UPDATE SET data=$d, seq=$s, at=$a, by=$b"; k.Parameters.AddWithValue("$d", data); k.Parameters.AddWithValue("$s", seq); k.Parameters.AddWithValue("$a", at); k.Parameters.AddWithValue("$b", by); }
-                k.Parameters.AddWithValue("$c", col); k.Parameters.AddWithValue("$i", id); k.ExecuteNonQuery();
-            }
-            if (op != "delete") AsignarIds(c, t, col, id);   // un tag nuevo recibe su ID en la misma transacción
-            t.Commit();
-            var json = "{\"seq\":" + seq + ",\"col\":" + JsonSerializer.Serialize(col) + ",\"id\":" + JsonSerializer.Serialize(id) + ",\"type\":\"" + tipo + "\"" + (data != null ? ",\"data\":" + data : "") + "}";
-            return (seq, json);
-        }
-        finally { wlock.Release(); }
-    }
-
-    public void TouchUser(Usuario u)
-    {
-        using var c = Open(); using var k = c.CreateCommand();
-        var now = DateTime.UtcNow.ToString("o");
-        k.CommandText = "INSERT INTO usuarios (uid,cuenta,correo,nombre,primera,ultima) VALUES ($u,$c,$e,$n,$t,$t) ON CONFLICT(uid) DO UPDATE SET cuenta=$c, correo=$e, nombre=$n, ultima=$t";
-        k.Parameters.AddWithValue("$u", u.Uid); k.Parameters.AddWithValue("$c", u.Cuenta); k.Parameters.AddWithValue("$e", u.Correo); k.Parameters.AddWithValue("$n", u.Nombre); k.Parameters.AddWithValue("$t", now);
-        k.ExecuteNonQuery();
-    }
-    public string? UserName(string uid) { using var c = Open(); using var k = c.CreateCommand(); k.CommandText = "SELECT nombre FROM usuarios WHERE uid=$u"; k.Parameters.AddWithValue("$u", uid); return k.ExecuteScalar() as string; }
-
-    /* Importa una carpeta exportada: <carpeta>/<ruta de colección>/<id>.json (contenido = datos del documento,
-       o un objeto { data: {...} } como lo guarda la exportación de claude.ai). */
-    public int Import(string dir, bool replace)
-    {
-        if (!Directory.Exists(dir)) throw new DirectoryNotFoundException(dir);
-        using var c = Open(); using var t = c.BeginTransaction();
-        long count; using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "SELECT COUNT(*) FROM docs"; count = (long)k.ExecuteScalar()!; }
-        if (count > 0 && !replace) throw new InvalidOperationException($"La base ya tiene {count} documentos. Use --reemplazar para borrarlos e importar.");
-        if (replace) { using var k = c.CreateCommand(); k.Transaction = t; k.CommandText = "DELETE FROM docs; INSERT INTO cambios (col,id,tipo,at,by) VALUES ('*','*','reemplazo',datetime('now'),'importar');"; k.ExecuteNonQuery(); }
-        int n = 0;
-        foreach (var f in Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories))
-        {
-            var name = Path.GetFileName(f); if (name.StartsWith('.')) continue;
-            var rel = Path.GetRelativePath(dir, Path.GetDirectoryName(f)!).Replace('\\', '/');
-            var id = Path.GetFileNameWithoutExtension(f).Replace('@', '~');   // la exportación de claude.ai escribe "~" como "@" en el nombre del archivo
-            if (!Paths.ValidCol(rel) || !Paths.ValidId(id)) { Console.WriteLine("  omitido (ruta no válida): " + f); continue; }
-            var node = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonObject;
-            if (node == null) { Console.WriteLine("  omitido (no es objeto JSON): " + f); continue; }
-            var data = node["data"] is JsonObject d && (node.ContainsKey("version") || node.ContainsKey("id")) ? d : node;
-            var at = DateTime.UtcNow.ToString("o"); long seq;
-            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "INSERT INTO cambios (col,id,tipo,at,by) VALUES ($c,$i,'importado',$a,'importar'); SELECT last_insert_rowid();"; k.Parameters.AddWithValue("$c", rel); k.Parameters.AddWithValue("$i", id); k.Parameters.AddWithValue("$a", at); seq = (long)k.ExecuteScalar()!; }
-            using (var k = c.CreateCommand()) { k.Transaction = t; k.CommandText = "INSERT INTO docs (col,id,data,seq,at,by) VALUES ($c,$i,$d,$s,$a,'importar') ON CONFLICT(col,id) DO UPDATE SET data=$d, seq=$s, at=$a, by='importar'"; k.Parameters.AddWithValue("$c", rel); k.Parameters.AddWithValue("$i", id); k.Parameters.AddWithValue("$d", data.ToJsonString()); k.Parameters.AddWithValue("$s", seq); k.Parameters.AddWithValue("$a", at); k.ExecuteNonQuery(); }
-            n++;
-        }
-        t.Commit(); return n;
-    }
-
-    public string DumpJson()
-    {
-        using var c = Open(); using var k = c.CreateCommand(); k.CommandText = "SELECT col, id, data FROM docs ORDER BY col, id";
-        using var rd = k.ExecuteReader();
-        IEnumerable<(string, string, string)> Filas() { while (rd.Read()) yield return (rd.GetString(0), rd.GetString(1), rd.GetString(2)); }
-        return Respaldo.Volcado(Filas());
-    }
-
-    /* Copia consistente del archivo (VACUUM INTO): sirve para respaldo y para mover a otro servidor. */
-    public void Backup(string file) { using var c = Open(); using var k = c.CreateCommand(); k.CommandText = "VACUUM INTO $f"; k.Parameters.AddWithValue("$f", file); k.ExecuteNonQuery(); }
-}
-
 /* Reparte los avisos de cambios a las páginas abiertas; los documentos privados solo a su dueño. */
 public sealed class Hub
 {
@@ -1207,8 +947,7 @@ public sealed class Respaldos : BackgroundService
     static readonly TimeSpan Cada = TimeSpan.FromHours(24), Revisar = TimeSpan.FromMinutes(30);
     readonly IAlmacen store; readonly string dir; readonly int keep; readonly ILogger log;
     public Respaldos(IAlmacen s, string d, int k, ILogger<Respaldos> l) { store = s; dir = d; keep = Math.Max(1, k); log = l; }
-    // SQLite: gestor_*.db · SQL Server: gestor_*.json.gz (portátil). Cuentan los dos: es "el último respaldo", sea del formato que sea.
-    IEnumerable<FileInfo> Archivos() => new DirectoryInfo(dir).GetFiles("gestor_*").Where(x => x.Name.EndsWith(".db") || x.Name.EndsWith(".json.gz"));
+    IEnumerable<FileInfo> Archivos() => new DirectoryInfo(dir).GetFiles("gestor_*.json.gz");   // respaldo portátil
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var primero = true;

@@ -11,7 +11,6 @@ Set-Location $PSScriptRoot
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 if ($Desarrollo) {
     $env:Gestor__Autenticacion = 'Desarrollo'
-    $env:Gestor__BaseDatos = 'datos/prueba.db'
     Write-Host 'Modo DESARROLLO · usuario fijo · solo desde esta PC'
 }
 Write-Host 'TRAZA · http://localhost:5070  (Ctrl+C para detener)'

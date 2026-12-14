@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!-- TRAZA · portal de las señales de automatización de generación de Coopelesca (antes: Gestor de Tags).
-       Base propia: SQL Server (Gestor:Motor = SqlServer) o el archivo SQLite original (carpeta "datos").
+       Base propia: SQL Server (Gestor:ConexionSql).
        Lee HISTORIAN03 solo con SELECT, a través del gobernador (Historian.cs). Diseño: ..\docs\DISENO_TRAZA.md -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -15,7 +15,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.15" />
     <!-- Etapa 6: poder correr como servicio de Windows en el servidor (sin efecto en consola o IIS). -->
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
