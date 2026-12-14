@@ -1,6 +1,6 @@
 # TRAZA Estación · portal (fase 3)
 
-Página local del técnico en **http://localhost:5082** (solo esta PC). Es la fase 3 del plan de verificación de presión (2026-12-04): «TRAZA Estación» = portal + agentes.
+Página local del técnico en **http://localhost:5081** (solo esta PC; hasta el corte R6 del 09-12 estuvo en la 5082). Es la fase 3 del plan de verificación de presión (2026-12-04): «TRAZA Estación» = portal + agentes.
 
 - **Común:** rondas, tags, ficha con fotos, bandeja de envío con huella SHA-256 (*Mis pruebas*), etiquetas Brady M511 y *Equipos*.
 - **Banco Presión:** el Fluke 754, a través de su agente (`..\Agente754`, http://127.0.0.1:5091, proceso x86 aparte).
