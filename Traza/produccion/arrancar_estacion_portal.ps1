@@ -16,10 +16,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $pieza = @{
     portal = @{ Puerto = 5081; Exe = 'TrazaEstacion.Portal.exe';
-                Datos = 'C:\Users\asossa\Documents\Proyectos\TrazaEstacion\datos'; Variable = 'Datos'
+                Datos = 'C:\Users\asossa\Documents\TRAZA_datos\estacion\datos'; Variable = 'Datos'
                 Entorno = @{ Urls = 'http://localhost:5081'; AgentePozo__Url = 'http://127.0.0.1:5092'; Agente754__Url = 'http://127.0.0.1:5091' } }
     pozo   = @{ Puerto = 5092; Exe = 'TrazaEstacion.AgentePozo.exe';
-                Datos = 'C:\Users\asossa\Documents\Proyectos\TrazaEstacion\agentepozo'; Variable = 'Pozo__Datos'
+                Datos = 'C:\Users\asossa\Documents\TRAZA_datos\estacion\agentepozo'; Variable = 'Pozo__Datos'
                 # El appsettings del agente arranca SIMULADO (desarrollo): en producción se fija aquí el pozo real.
                 Entorno = @{ Urls = 'http://127.0.0.1:5092'; Pozo__Simulado = 'false'; Pozo__Puerto = 'COM6' } }
 }[$Que]

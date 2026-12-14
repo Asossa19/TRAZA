@@ -16,9 +16,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $pieza = @{
     portal = @{ Puerto = 5082; Exe = 'TrazaEstacion.Portal.exe';
-                Datos = 'C:\Users\asossa\Documents\Proyectos\TrazaEstacion\datos'; Variable = 'Datos' }
+                Datos = 'C:\Users\asossa\Documents\TRAZA_datos\estacion\datos'; Variable = 'Datos' }
     agente = @{ Puerto = 5091; Exe = 'TrazaEstacion.Agente754.exe';
-                Datos = 'C:\Users\asossa\Documents\Proyectos\TrazaEstacion\agente754'; Variable = 'Agente754__Datos' }
+                Datos = 'C:\Users\asossa\Documents\TRAZA_datos\estacion\agente754'; Variable = 'Agente754__Datos' }
 }[$Que]
 if (-not $Datos) { $Datos = $pieza.Datos }
 if (Get-NetTCPConnection -State Listen -LocalPort $pieza.Puerto -ErrorAction SilentlyContinue) {

@@ -767,3 +767,15 @@ Antes, `arrancar_estacion_portal.ps1` y `arrancar_estacion_presion.ps1` compilab
 Editar `Documents\TRAZA` ya no afecta a la Estación hasta que se publique.
 
 **Vuelta atrás de una pieza:** detenerla, renombrar `publicar\<pieza>` a `<pieza>_mala` y `<pieza>_anterior` a `<pieza>`, y arrancarla con su tarea.
+
+## Publicación · los datos de producción pasan a `Documents\TRAZA_datos` · 14-12-2026, 13:10–13:12 (con la aprobación del responsable)
+
+| Paso | Qué se hizo |
+|---|---|
+| 1 | Sin prueba en curso se detuvieron TRAZA 5080 (PID 56532), la Estación 5081, el agente pozo 5092 y el agente 754 5091 |
+| 2 | Se copiaron con robocopy, comprobando la cantidad de archivos: respaldos de tags, calibraciones y presión, informes de calibraciones, y los datos de la Estación y de los dos agentes → `Documents\TRAZA_datos\{tags,calibraciones,presion,estacion}` (ver su `LEEME.md`) |
+| 3 | Rutas nuevas en `appsettings.Produccion.json` (publicado y en git) y en `arrancar_estacion_portal.ps1` y `arrancar_estacion_presion.ps1` |
+| 4 | Arranque con las tareas: **TRAZA PID 46648**, **Estación 51276**, **agente 754 52428**, **agente pozo 58172**. Verificación: `/`, `/cp/api/yo`, `/ct/api/rondas` y `/api/v1/tags` responden 200; los tres respaldos ven el último (12:25, «hace 0.8 h»); la Estación muestra el registro y los trabajos anteriores desde la carpeta nueva |
+| 5 | Las carpetas viejas de `Proyectos` quedaron renombradas con `.movido-20261214`; no se borró nada |
+
+**Vuelta atrás:** detener las cuatro piezas, quitar el sufijo de las carpetas de `Proyectos`, volver a las rutas anteriores (commit anterior a este) y arrancar con las tareas.
