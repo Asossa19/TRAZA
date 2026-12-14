@@ -1,0 +1,8 @@
+-- 27 · Live de las fallas de presión de bomba del LPU (SOHL) de CHDJ U1 y U2, con las bombas ON, para decidir la polaridad.
+SELECT TOP 20 TagName, DateTime, Value, Quality, QualityDetail
+FROM Live
+WHERE TagName IN (
+  'CHDJ_U1_SOHL_BOMBA1_FALLA_PRESION','CHDJ_U1_SOHL_BOMBA2_FALLA_PRESION',
+  'CHDJ_U2_SOHL_BOMBA1_FALLA_PRESION','CHDJ_U2_SOHL_BOMBA2_FALLA_PRESION',
+  'CHDJ_U1_SOHL_BOMBA1_ON','CHDJ_U1_SOHL_BOMBA2_ON','CHDJ_U2_SOHL_BOMBA1_ON','CHDJ_U2_SOHL_BOMBA2_ON')
+ORDER BY TagName;

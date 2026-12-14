@@ -1,0 +1,7 @@
+﻿"TagName","DateTime","Value","Quality","QualityDetail","OPCQuality","wwTimeZone"
+"CHAZ_S1_ALARM_L_POSIC_DISTRIBIDOR","20/11/2026 03:07:12 a.m.","0","0","44","192","Coordinated Universal Time"
+"CHAZ_S1_ALARM_H_VELOCIDAD","20/11/2026 03:07:12 a.m.","0","0","44","192","Coordinated Universal Time"
+"CHAZ_S1_CONT_PARO_AVERIA_OTRA_CENTRAL","20/11/2026 03:07:12 a.m.","0","0","44","192","Coordinated Universal Time"
+"CHAZ_S1_ALARM_H_CGG_RH_TEMP_METAL","24/11/2026 02:21:30 p.m.","1","0","192","192","Coordinated Universal Time"
+"CUBU_U1_CEG_TEMP_ACEITE","25/11/2026 10:35:45 p.m.","46.0999984741211","0","192","192","Coordinated Universal Time"
+"CHAZ_S1_CONT_MAQ_SINC","25/11/2026 10:35:52 p.m.","2095323","0","192","192","Coordinated Universal Time"
