@@ -748,3 +748,22 @@ Empieza la línea base de dos semanas (M5 de `docs\PLAN_MEDICION_HISTORIAN.md`):
 **Vuelta atrás:**
 - Estación de presión: `detener.ps1 -Que presion` y `instalar_arranque_presion.ps1 -Quitar`.
 - TRAZA: volver a publicar el commit `04ab140` y arrancar con la tarea. La tabla `descartes` no estorba al código anterior; si hiciera falta, restaurar el `.bak` de arriba.
+
+## Publicación · la Estación y sus agentes corren lo publicado, no el código · 14-12-2026, 13:03–13:05 (con la aprobación del responsable)
+
+Antes, `arrancar_estacion_portal.ps1` y `arrancar_estacion_presion.ps1` compilaban `Documents\TRAZA` en cada arranque: cualquier cambio a medias en el código llegaba a producción con el siguiente reinicio. Ahora corren una copia publicada, igual que TRAZA.
+
+| Paso | Qué se hizo |
+|---|---|
+| 1 | `publicar_estacion.ps1` (nuevo) publica en Release `portal`, `pozo` y `agente` en `TrazaEstacion\publicar\<pieza>_nuevo`, con un `VERSION.txt` (commit y hora). No detiene nada |
+| 2 | Los dos scripts de arranque ya no compilan. Si hay `<pieza>_nuevo` lo ponen en uso y dejan la anterior en `<pieza>_anterior`. Arrancan `publicar\<pieza>\*.exe`; `arranques.log` anota la versión |
+| 3 | Sin prueba en curso (pozo sin barrido, 754 libre) se reiniciaron las tres piezas con sus tareas: **Estación 5081 PID 55572**, **agente 754 5091 PID 54228**, **agente pozo 5092 PID 39076**, todas desde `TrazaEstacion\publicar\`, commit `e0fa1b8` |
+| 4 | Verificación: `/api/info` (TRAZA 5080, no desarrollo), `/api/cp/yo`, `/api/ct/yo` y `/comun/informe.js` responden 200; `app.js?v=28`; el pozo está en COM6, no simulado (se conecta desde la pantalla, como antes); el 754 está en COM3, con la DLL encontrada y libre |
+
+**Desde ahora, para poner en la Estación un cambio ya probado y con commit:**
+1. `powershell -ExecutionPolicy Bypass -File Traza\produccion\publicar_estacion.ps1` (o `-Que portal|pozo|agente`). No corta nada.
+2. Sin pruebas corriendo: detener la pieza y arrancarla con su tarea (`TRAZA · Estación portal 5081`, `TRAZA · Agente pozo 5092`, `TRAZA · Agente 754 5091`).
+
+Editar `Documents\TRAZA` ya no afecta a la Estación hasta que se publique.
+
+**Vuelta atrás de una pieza:** detenerla, renombrar `publicar\<pieza>` a `<pieza>_mala` y `<pieza>_anterior` a `<pieza>`, y arrancarla con su tarea.

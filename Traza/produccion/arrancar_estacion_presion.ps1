@@ -3,8 +3,9 @@
 #   -Que agente  -> el agente del Fluke 754 en http://127.0.0.1:5091 (32 bits, usa dpclnk3.dll de DPCTrack2)
 # Lo usan las tareas programadas «TRAZA · Estación presión 5082» y «TRAZA · Agente 754 5091» (instalar_arranque.ps1 -Presion);
 # también sirve a mano. Si el puerto ya está ocupado no hace nada: nunca interrumpe una prueba.
-# Igual que arrancar_estacion.ps1 (temperatura): compila la rama, arranca el .exe oculto y deja registro en <datos>\registro
-# (consola.log, compilacion.log y arranques.log con hora, PID y código de salida de cada arranque y cada final).
+# Desde 2026-12-14 NO compila: corre la versión PUBLICADA (publicar_estacion.ps1 -> TrazaEstacion\publicar\<pieza>); si hay una
+# <pieza>_nuevo la pone en uso al arrancar (la anterior queda en <pieza>_anterior). Arranca el .exe oculto y deja registro en
+# <datos>\registro (consola.log y arranques.log con hora, PID, versión y código de salida de cada arranque y cada final).
 # Los datos viven FUERA del repositorio (pruebas sin enviar, Excel, respaldos de la memoria del 754).
 # Detener: detener.ps1 -Que presion (nunca durante una prueba). Reiniciar: Start-ScheduledTask.
 # Uso:  powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File Traza\produccion\arrancar_estacion_presion.ps1 -Que portal|agente [-Datos <carpeta>]
@@ -14,9 +15,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $pieza = @{
-    portal = @{ Puerto = 5082; Proyecto = 'TrazaEstacion\Portal'; Csproj = 'TrazaEstacion.Portal.csproj'; Exe = 'bin\Debug\net10.0\TrazaEstacion.Portal.exe';
+    portal = @{ Puerto = 5082; Exe = 'TrazaEstacion.Portal.exe';
                 Datos = 'C:\Users\asossa\Documents\Proyectos\TrazaEstacion\datos'; Variable = 'Datos' }
-    agente = @{ Puerto = 5091; Proyecto = 'TrazaEstacion\Agente754'; Csproj = 'TrazaEstacion.Agente754.csproj'; Exe = 'bin\Debug\net10.0\win-x86\TrazaEstacion.Agente754.exe';
+    agente = @{ Puerto = 5091; Exe = 'TrazaEstacion.Agente754.exe';
                 Datos = 'C:\Users\asossa\Documents\Proyectos\TrazaEstacion\agente754'; Variable = 'Agente754__Datos' }
 }[$Que]
 if (-not $Datos) { $Datos = $pieza.Datos }
@@ -24,7 +25,7 @@ if (Get-NetTCPConnection -State Listen -LocalPort $pieza.Puerto -ErrorAction Sil
     Write-Host "El puerto $($pieza.Puerto) ya está ocupado ($Que ya corre): no se hace nada."
     exit
 }
-$proyecto = (Resolve-Path (Join-Path $PSScriptRoot "..\..\$($pieza.Proyecto)")).Path
+$publicado = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..\TrazaEstacion')).Path "publicar\$Que"
 New-Item -ItemType Directory -Force $Datos | Out-Null
 $registro = Join-Path $Datos 'registro'; New-Item -ItemType Directory -Force $registro | Out-Null
 $arranques = Join-Path $registro 'arranques.log'
@@ -35,17 +36,24 @@ if ($Que -eq 'agente' -and -not (Test-Path 'C:\Program Files (x86)\dotnet\shared
     Anotar 'NO ARRANCÓ: falta ASP.NET Core 10 de 32 bits (x86)'; exit 1
 }
 
-# 1) Compilar: siempre corre la versión de la rama de esta carpeta.
+# 1) Versión publicada: si publicar_estacion.ps1 dejó una nueva, se pone en uso ahora; la que estaba queda en <pieza>_anterior.
 $log = Join-Path $registro 'consola.log'
 if (Test-Path $log) { Move-Item $log (Join-Path $registro 'consola_anterior.log') -Force }
-& dotnet build (Join-Path $proyecto $pieza.Csproj) -c Debug --nologo -v q *> (Join-Path $registro 'compilacion.log')
-if ($LASTEXITCODE -ne 0) { Anotar "NO ARRANCÓ: la compilación falló (ver compilacion.log)"; exit 1 }
+$nuevo = "${publicado}_nuevo"; $anterior = "${publicado}_anterior"
+if (Test-Path $nuevo) {
+    if (Test-Path $anterior) { Remove-Item $anterior -Recurse -Force }
+    if (Test-Path $publicado) { Rename-Item $publicado (Split-Path $anterior -Leaf) }
+    Rename-Item $nuevo (Split-Path $publicado -Leaf)
+}
+$exe = Join-Path $publicado $pieza.Exe
+if (-not (Test-Path $exe)) { Anotar "NO ARRANCÓ: no hay versión publicada en $publicado (ejecute publicar_estacion.ps1 -Que $Que)"; exit 1 }
+$version = Get-Content (Join-Path $publicado 'VERSION.txt') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -First 1
 
-# 2) Arrancar el ejecutable oculto. Directorio de trabajo = el del proyecto (raíz de contenido: wwwroot y appsettings), como «dotnet run».
-$p = Start-Process -FilePath (Join-Path $proyecto $pieza.Exe) -WorkingDirectory $proyecto -WindowStyle Hidden -PassThru `
+# 2) Arrancar el ejecutable oculto. Directorio de trabajo = la carpeta publicada (raíz de contenido: wwwroot y appsettings).
+$p = Start-Process -FilePath $exe -WorkingDirectory $publicado -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError (Join-Path $registro 'consola_errores.log')
 $null = $p.Handle   # sin esto, PowerShell 5.1 no guarda el código de salida de un proceso de Start-Process -PassThru
-Anotar "arrancó · PID $($p.Id)"
+Anotar "arrancó · PID $($p.Id) · $version"
 
 # 3) Esperar a que termine y dejar constancia de cuándo y con qué código.
 $p.WaitForExit()
