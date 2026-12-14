@@ -1,21 +1,46 @@
-/* Gestor CT · misma paleta que la Estación (MonitorPozo) y modo oscuro automático. */
+/* Verificaciones de temperatura (/ct) y de presión (/cp): MISMO sistema de diseño que el portal TRAZA (web/app/traza.css),
+   desde el 14-12-2026. Tinta azul petróleo, acento verde azulado y tintes de Coopelesca; tema claro y oscuro con las
+   mismas variables. Los nombres de variable de antes (--fondo, --superficie, --acento-bg, --ok, --warn, --err…) se
+   conservan como alias de las variables de TRAZA para no tocar las páginas. */
 :root {
-  --fondo: #f4f5f7; --superficie: #ffffff; --superficie2: #f8f9fb; --borde: #dfe2e7; --texto: #16191d; --texto2: #555b65; --tenue: #8a9099;
-  --acento: #1f6fd1; --acento-bg: #e7f0fc; --ok: #16834a; --ok-bg: #e5f5ec; --warn: #a86400; --warn-bg: #fdf1dc; --err: #c0322f; --err-bg: #fce9e8;
-  --sim: #7c3aed; --sim-bg: #efe7ff;
-  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; color-scheme: light;
+  --fuente: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --radio: 8px; --radio-g: 12px;
+  --lienzo: #f3f6f6; --panel: #ffffff; --panel-2: #f8fafa; --linea: #dfe6e6; --linea-f: #c6d1d1;
+  --tinta: #13262b; --tinta-2: #4b5f64; --tinta-3: #7d8e92;
+  --acento-t: #00766f; --acento-f: #005a55; --acento-suave: #e1f2ef; --acento-tinta: #00544f;
+  --critica: #c4263b; --critica-suave: #fbe7ea; --alta: #d0661a; --alta-suave: #fcefe3;
+  --bien: #1d8a4f; --bien-suave: #e2f3e9; --taller: #6d5aa8; --taller-suave: #eeeaf8;
+  --sombra: 0 10px 30px rgba(10, 30, 35, .16), 0 2px 6px rgba(10, 30, 35, .08);
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --fondo: #121417; --superficie: #1b1e23; --superficie2: #20242a; --borde: #2e333b; --texto: #e8eaed; --texto2: #b3b8c0; --tenue: #7d838c;
-    --acento: #5b9cf0; --acento-bg: #1c2a3e; --ok: #4cc283; --ok-bg: #17301f; --warn: #f0a940; --warn-bg: #33270f; --err: #f07470; --err-bg: #3a1a19;
-    --sim: #a78bfa; --sim-bg: #2a1d47; color-scheme: dark;
+    --lienzo: #0d1517; --panel: #141f22; --panel-2: #182528; --linea: #24353a; --linea-f: #33494f;
+    --tinta: #e3ecec; --tinta-2: #a9bbbe; --tinta-3: #7a8f93;
+    --acento-t: #3cc3b1; --acento-f: #6fd8c9; --acento-suave: #12312f; --acento-tinta: #7fe0d2;
+    --critica: #ff6b7d; --critica-suave: #3a161c; --alta: #ff9a4d; --alta-suave: #3a2414;
+    --bien: #5fd08d; --bien-suave: #12301f; --taller: #b3a1f2; --taller-suave: #251f3c;
+    --sombra: 0 10px 30px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .35);
+    color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-    --fondo: #121417; --superficie: #1b1e23; --superficie2: #20242a; --borde: #2e333b; --texto: #e8eaed; --texto2: #b3b8c0; --tenue: #7d838c;
-    --acento: #5b9cf0; --acento-bg: #1c2a3e; --ok: #4cc283; --ok-bg: #17301f; --warn: #f0a940; --warn-bg: #33270f; --err: #f07470; --err-bg: #3a1a19;
-    --sim: #a78bfa; --sim-bg: #2a1d47; color-scheme: dark;
+  --lienzo: #0d1517; --panel: #141f22; --panel-2: #182528; --linea: #24353a; --linea-f: #33494f;
+  --tinta: #e3ecec; --tinta-2: #a9bbbe; --tinta-3: #7a8f93;
+  --acento-t: #3cc3b1; --acento-f: #6fd8c9; --acento-suave: #12312f; --acento-tinta: #7fe0d2;
+  --critica: #ff6b7d; --critica-suave: #3a161c; --alta: #ff9a4d; --alta-suave: #3a2414;
+  --bien: #5fd08d; --bien-suave: #12301f; --taller: #b3a1f2; --taller-suave: #251f3c;
+  --sombra: 0 10px 30px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}
+/* Alias: los nombres que usan las páginas de Verificaciones, apuntando a la paleta de TRAZA. */
+:root {
+  --fondo: var(--lienzo); --superficie: var(--panel); --superficie2: var(--panel-2); --borde: var(--linea);
+  --texto: var(--tinta); --texto2: var(--tinta-2); --tenue: var(--tinta-3);
+  --acento: var(--acento-t); --acento-bg: var(--acento-suave);
+  --ok: var(--bien); --ok-bg: var(--bien-suave); --warn: var(--alta); --warn-bg: var(--alta-suave); --err: var(--critica); --err-bg: var(--critica-suave);
+  --sim: var(--taller); --sim-bg: var(--taller-suave);
 }
 /* Dentro de TRAZA: la barra superior del portal ya muestra dónde se está y quién entra. */
 .embebido .marca .logo, .embebido .marca h1, .embebido #yo { display: none !important; }
@@ -260,3 +285,81 @@ details.aviso .tabla-env { background: var(--superficie); color: var(--texto); b
 /* Requiere recalibración (02-12-2026): KPI con enlace a la lista de esos tags, y número en rojo en «Por central» */
 a.kpi { text-decoration: none; color: inherit; cursor: pointer; } a.kpi:hover { filter: brightness(1.08); }
 .num-err { color: var(--err); font-weight: 600; }
+
+/* ======================================================================================================================
+   Diseño TRAZA (14-12-2026): componentes con el mismo aspecto que el portal (web/app/traza.css). Va al final para ganar
+   sobre las reglas de arriba sin cambiar las páginas.
+   ====================================================================================================================== */
+body { font: 14px/1.5 var(--fuente); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+h2 { font-size: 16px; font-weight: 600; letter-spacing: -.005em; }
+/* Títulos de tarjeta como en el portal: sin mayúsculas, en la tinta principal. */
+h3 { font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--tinta); margin: 0 0 12px; }
+
+/* Barra de secciones: dentro de TRAZA, pestañas como los selectores del portal y el estado de la sincronización a la derecha. */
+.barra { background: var(--lienzo); border-bottom: 1px solid var(--linea); padding: 10px 28px; gap: 12px; }
+.embebido .barra { flex-wrap: nowrap; }
+.embebido .marca { order: 2; margin: 0 0 0 auto; min-width: 0; }
+.embebido .marca .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--tinta-3); }
+nav.menu { gap: 0; border: 1px solid var(--linea-f); border-radius: var(--radio); overflow: hidden; background: var(--panel); flex-wrap: nowrap; }
+nav.menu a { padding: 6px 14px; border-radius: 0; color: var(--tinta-2); font-weight: 400; font-size: 13px; white-space: nowrap; }
+nav.menu a + a { border-left: 1px solid var(--linea); }
+nav.menu a:hover { background: var(--panel-2); color: var(--tinta); }
+nav.menu a[aria-current="page"] { background: var(--acento-suave); color: var(--acento-tinta); font-weight: 600; }
+.logo { background: var(--acento); color: #fff; border-radius: var(--radio); }
+
+/* Contenido: mismos márgenes que el portal y a todo el ancho dentro de TRAZA. */
+main { padding: 22px 28px 48px; gap: 16px; }
+.embebido main { max-width: none; }
+
+/* Botones y campos */
+button { border: 1px solid var(--linea-f); background: var(--panel); border-radius: var(--radio); padding: 6px 12px; font-size: 13px; }
+button:hover { border-color: var(--acento); color: var(--acento-tinta); }
+button.primario { background: var(--acento); border-color: var(--acento); color: #fff; }
+button.primario:hover { background: var(--acento-f); border-color: var(--acento-f); color: #fff; }
+button.ok { background: var(--bien); border-color: var(--bien); color: #fff; }
+button.ok:hover { filter: brightness(1.08); color: #fff; }
+button.peligro { color: var(--critica); }
+button.peligro:hover { border-color: var(--critica); color: var(--critica); }
+input, select, textarea { border: 1px solid var(--linea-f); background: var(--panel); border-radius: var(--radio); padding: 6px 10px; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave); }
+label { font-size: 12px; color: var(--tinta-2); }
+
+/* Tarjetas e indicadores: etiqueta arriba y número grande abajo, con la franja de color a la izquierda. */
+.tarjeta { border-radius: var(--radio-g); padding: 16px 18px; }
+.rejilla { gap: 16px; }
+.kpis { gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.kpi { position: relative; overflow: hidden; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px;
+  border-radius: var(--radio-g); padding: 14px 16px 14px 18px; border: 1px solid var(--linea); background: var(--panel); }
+.kpi::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--k, transparent); }
+.kpi.ok { --k: var(--bien); } .kpi.warn { --k: var(--alta); } .kpi.err { --k: var(--critica); } .kpi.info { --k: var(--acento); }
+.kpi.ok, .kpi.warn, .kpi.err, .kpi.info { border-left-color: var(--linea); }
+.kpi b { font-size: 26px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
+.kpi span { font-size: 12px; color: var(--tinta-2); line-height: 1.35; }
+a.kpi:hover { filter: none; border-color: var(--linea-f); }
+
+/* Tablas: encabezados sin mayúsculas, como el portal. */
+table { font-size: 13px; }
+th, td { padding: 7px 8px; border-bottom: 1px solid var(--linea); }
+th { font-size: 11.5px; text-transform: none; letter-spacing: 0; color: var(--tinta-3); font-weight: 500; border-bottom-color: var(--linea-f); }
+tr.clic:hover td { background: var(--panel-2); }
+
+/* Chips */
+.chip { font-size: 11.5px; line-height: 20px; padding: 0 8px; border-radius: 10px; }
+
+/* Avisos, diálogos y notificación */
+.aviso { border-radius: var(--radio); padding: 10px 14px; }
+dialog.modal { border: 1px solid var(--linea); border-radius: var(--radio-g); box-shadow: var(--sombra); padding: 18px 20px; }
+dialog.modal::backdrop { background: rgba(8, 20, 24, .45); }
+.form fieldset, .lista-check, .correo-adj, .correo-campos { border-color: var(--linea); border-radius: var(--radio); }
+#toast { border-radius: var(--radio); background: var(--panel); color: var(--tinta); border: 1px solid var(--linea-f); box-shadow: var(--sombra); }
+#toast.err { border-color: var(--critica); background: var(--panel); color: var(--critica); }
+
+/* Píldora «Informe general / Ver informe» y barras de avance con el acento de TRAZA */
+.btn-informe { border-color: var(--acento); background: var(--acento-suave); color: var(--acento-tinta); }
+.btn-informe:hover { background: var(--acento); color: #fff; box-shadow: none; }
+.barra-avance { background: var(--panel-2); border-color: var(--linea); }
+.cal { border-radius: var(--radio); }
+.informe-ct { border-radius: var(--radio-g); }
+@media (max-width: 700px) { main { padding: 14px 16px 40px; } .barra { padding: 10px 16px; } .embebido .barra { flex-wrap: wrap; } }

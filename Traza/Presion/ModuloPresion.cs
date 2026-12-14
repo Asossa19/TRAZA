@@ -606,7 +606,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             var u = U(ctx); if (!u.Admin) return SoloAdmin();
             if (d.Decision is not ("aprobada" or "rechazada")) return Err("Decisión no válida (aprobada o rechazada).");
             var obs = (d.Observaciones ?? "").Trim();
-            if (d.Decision == "rechazada" && obs.Length < 3) return Err("Indique por qué se rechaza la prueba.");
+            // 14-12-2026: el comentario del ingeniero es obligatorio también para aprobar.
+            if (obs.Length < 3) return Err(d.Decision == "rechazada" ? "Indique por qué se rechaza la prueba." : "Escriba un comentario para aprobar la prueba.");
             var estado = db.Q1<string>("SELECT estado FROM pruebas WHERE id=@id", new { id });
             if (estado == null) return Err("No existe esa prueba.", 404);
             if (estado == "simulada" && !cfg.PermitirAprobarSimuladas) return Err("Las pruebas simuladas no se aprueban.", 409);
@@ -614,6 +615,25 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             db.X("UPDATE pruebas SET estado=@e, revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND estado IN ('recibida','simulada')",
                 new { e = d.Decision, r = u.Cuenta, t = Db.Ahora(), o = obs.Length == 0 ? null : Corta(obs, 2000), id });
             db.Bitacora(u.Cuenta, "prueba." + (d.Decision == "aprobada" ? "aprobar" : "rechazar"), id, obs);
+            return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+        });
+        /* Observaciones del ingeniero (14-12-2026): el administrador las agrega o cambia en cualquier estado, también después de
+           aprobar o rechazar. Solo cambia ese texto: lo medido, el estado y las notas del técnico no se tocan. Cada cambio queda en
+           la bitácora con el texto anterior y el nuevo. Una prueba rechazada no puede quedar sin motivo. */
+        g.MapPut("/api/pruebas/{id}/observaciones", (HttpContext ctx, string id, ObservacionesDto d) =>
+        {
+            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            var obs = (d.Observaciones ?? "").Trim();
+            if (obs.Length > 2000) return Err("Las observaciones admiten hasta 2000 caracteres.");
+            var p = db.Q("SELECT estado, observaciones FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
+            if (p == null) return Err("No existe esa prueba.", 404);
+            if ((string?)p["estado"] == "rechazada" && obs.Length < 3) return Err("Una prueba rechazada debe conservar el motivo en las observaciones.");
+            var antes = (string?)p["observaciones"] ?? "";
+            if (antes != obs)
+            {
+                db.X("UPDATE pruebas SET observaciones=@o WHERE id=@id", new { o = obs.Length == 0 ? null : obs, id });
+                db.Bitacora(u.Cuenta, "prueba.observaciones", id, $"antes: «{antes}» · ahora: «{obs}»");
+            }
             return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
         });
 
@@ -656,6 +676,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
+    public sealed record ObservacionesDto(string? Observaciones);
 
     static string? T(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > max ? s[..max] : s; }
     static bool Fin(params double?[] v) => v.All(x => x is null || double.IsFinite(x.Value));

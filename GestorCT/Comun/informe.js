@@ -148,7 +148,8 @@
     const kv = filas => filas.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
     const revision = ex.estado === 'aprobada' || ex.estado === 'rechazada'
       ? `<b>${ex.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'}</b> por ${esc(ex.revisor || '—')} el ${fecha(ex.revisada)}.${ex.observaciones_ingeniero ? `<div class="ict-obs">${esc(ex.observaciones_ingeniero)}</div>` : ''}`
-      : pq.simulada ? 'Prueba simulada: sin revisión del ingeniero.' : ex.estado === 'descartada' ? 'Descartada por el técnico: no se envió al servidor.' : 'Pendiente de revisión por el ingeniero.';
+      : (pq.simulada ? 'Prueba simulada: sin revisión del ingeniero.' : ex.estado === 'descartada' ? 'Descartada por el técnico: no se envió al servidor.' : 'Pendiente de revisión por el ingeniero.')
+        + (ex.observaciones_ingeniero ? `<div class="ict-obs">${esc(ex.observaciones_ingeniero)}</div>` : '');   // 14-12-2026: el ingeniero puede anotar antes de revisar
     // Prueba corregida después de enviada (tag, clase u observaciones): revisión N, con su motivo. Lo medido no cambia.
     const k = ex.rev > 0 ? ex.correccion : null;
     const notaRev = ex.rev > 0 ? `<div class="ict-obs"><b>Revisión ${ex.rev}</b> (sustituye a la revisión ${ex.rev - 1})${k ? `: corregida el ${fecha(k.revisada || k.solicitada)}${k.revisor_nombre || k.revisor ? ', aprobada por ' + esc(k.revisor_nombre || k.revisor) : ''}. Motivo: ${esc(k.motivo)}` : ''}. Las mediciones son las originales.</div>` : '';

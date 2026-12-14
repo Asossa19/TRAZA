@@ -173,6 +173,26 @@ namespace GestorCT
             File.Move(f, Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(f)}.rev{rev}{Path.GetExtension(f)}"), true);
             log.LogInformation("Informe sustituido por una corrección: {f} (rev {r})", Path.GetFileName(f), rev);
         }
+        /* Cambiaron las observaciones del ingeniero de una prueba aprobada (14-12-2026): su informe y su PDF archivados pasan a
+           <carpeta>\Sustituidos\<nombre>.obsAAAAMMDD_HHMMSS.html/.pdf (no se borran) y la reconciliación los vuelve a generar con
+           el texto nuevo. El JSON archivado (lo que envió la Estación, con su huella) no se toca. */
+        public async Task ObservacionesCambiadas(string id)
+        {
+            await uno.WaitAsync();
+            try
+            {
+                if (Directory.Exists(raiz))
+                    foreach (var f in Directory.EnumerateFiles(raiz, "*_" + id + ".*", SearchOption.AllDirectories).ToList())
+                        if (ArchivoPrueba.Match(Path.GetFileName(f)) is { Success: true } m && m.Groups[1].Value == id && m.Groups[2].Value is "html" or "pdf")
+                        {
+                            var dir = Path.Combine(Path.GetDirectoryName(f)!, "Sustituidos"); Directory.CreateDirectory(dir);
+                            File.Move(f, Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(f)}.obs{DateTime.Now:yyyyMMdd_HHmmss}{Path.GetExtension(f)}"));
+                            log.LogInformation("Informe sustituido por un cambio de observaciones: {f}", Path.GetFileName(f));
+                        }
+            }
+            finally { uno.Release(); }
+            Avisar();
+        }
         /* Paquete con las correcciones aplicadas: el cuerpo original (lo medido) con el tag, sensor, clase, tolerancias, veredicto y
            observaciones de la revisión actual. El JSON archivado sigue siendo el original (su huella es la del acuse). */
         string PaqueteActual(Dictionary<string, object?> p, byte[] crudo)

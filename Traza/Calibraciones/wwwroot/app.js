@@ -1,6 +1,7 @@
 /* Gestor CT · Gestor de Verificaciones de Temperatura · página del servidor central.
    Vistas: Inicio (tablero), Tags, Sensores, Pruebas, Calendario y Usuarios (admins), Informe imprimible. */
 'use strict';
+const SIN_OBS = 'Aprobado sin observaciones.';   // texto por defecto al aprobar una prueba sin comentarios (14-12-2026)
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let YO = null;
@@ -772,21 +773,42 @@ async function prueba(v, [id]) {
   if (fr) fr.onsubmit = async e => {
     e.preventDefault();
     const decision = e.submitter.value, obs = fr.observaciones.value.trim();
-    if (decision === 'aprobar' && !confirm('¿Aprobar esta prueba? Una vez aprobada no se puede modificar.')) return;
-    try { await api(`api/pruebas/${id}/revisar`, { json: { decision, observaciones: obs } }); toast(decision === 'aprobar' ? 'Prueba aprobada.' : 'Prueba rechazada.'); navegar(); }
+    if (decision === 'guardar') {
+      try { await api(`api/pruebas/${id}/observaciones`, { method: 'PUT', json: { observaciones: obs } }); toast('Observaciones guardadas.'); navegar(); }
+      catch (er) { toast(er.message, true); }
+      return;
+    }
+    // 14-12-2026: para aprobar, el comentario del ingeniero es obligatorio: se abre el cuadro con lo ya escrito.
+    if (decision === 'aprobar') {
+      // Si no hay nada escrito, trae «Aprobado sin observaciones.» (se puede cambiar); el botón lo vuelve a poner.
+      const fa = dialogo('Aprobar la prueba', `<label class="obligatorio">Comentario del ingeniero<textarea name="o" rows="6" minlength="3" maxlength="2000" required>${esc(obs || SIN_OBS)}</textarea></label>
+        <p class="sub">Obligatorio para aprobar. Aparece en el informe, en «Revisión del ingeniero». Al aprobar, lo medido ya no se puede modificar (el comentario sí). <button type="button" id="bSinObs">${SIN_OBS}</button></p>`,
+        { ok: 'Aprobar', ancho: '640px', alGuardar: async fd => { await api(`api/pruebas/${id}/revisar`, { json: { decision: 'aprobar', observaciones: fd.get('o') } }); toast('Prueba aprobada.'); navegar(); } });
+      fa.querySelector('#bSinObs').onclick = () => { fa.o.value = SIN_OBS; fa.o.focus(); };
+      return;
+    }
+    if (obs.length < 3) { toast('Indique el motivo del rechazo en las observaciones.', true); fr.observaciones.focus(); return; }
+    try { await api(`api/pruebas/${id}/revisar`, { json: { decision, observaciones: obs } }); toast('Prueba rechazada.'); navegar(); }
     catch (er) { toast(er.message, true); }
   };
+  const bo = $('#btnObs');
+  if (bo) bo.onclick = () => dialogo('Observaciones del ingeniero',
+    `<label>Observaciones<textarea name="o" rows="8" maxlength="2000">${esc(p.observaciones || '')}</textarea></label>
+     <p class="sub">Aparecen en el informe, en «Revisión del ingeniero». No cambian lo medido ni el resultado; el cambio queda en la bitácora.${p.estado === 'aprobada' ? ' El informe archivado de la ronda se vuelve a generar y el anterior queda en «Sustituidos».' : ''}</p>`,
+    { ancho: '640px', alGuardar: async fd => { await api(`api/pruebas/${id}/observaciones`, { method: 'PUT', json: { observaciones: fd.get('o') } }); toast('Observaciones guardadas.'); navegar(); } });
   const ba = $('#btnAsociar'); if (ba) ba.onclick = () => asociar(p);
 }
 function revisionHtml(p) {
+  // 14-12-2026: el administrador agrega o cambia las observaciones en cualquier estado (botón «Editar observaciones»).
+  const bObs = YO.admin ? `<div class="acciones no-imprimir"><button type="button" id="btnObs">${p.observaciones ? 'Editar observaciones' : 'Agregar observaciones'}</button></div>` : '';
   if (p.estado === 'aprobada' || p.estado === 'rechazada')
-    return `<div class="aviso ${p.estado === 'aprobada' ? 'ok' : 'err'}"><b>${EST_PR[p.estado]}</b> por ${esc(p.revisor_nombre || p.revisor)} el ${fFecha(p.revisada)}.${p.observaciones ? `<div>${esc(p.observaciones)}</div>` : ''}</div>`;
-  if (p.estado === 'simulada' && !YO.aprobar_simuladas) return '<div class="sub">Las pruebas simuladas no se revisan.</div>';
+    return `<div class="aviso ${p.estado === 'aprobada' ? 'ok' : 'err'}"><b>${EST_PR[p.estado]}</b> por ${esc(p.revisor_nombre || p.revisor)} el ${fFecha(p.revisada)}.${p.observaciones ? `<div style="white-space:pre-wrap">${esc(p.observaciones)}</div>` : ''}</div>${bObs}`;
+  if (p.estado === 'simulada' && !YO.aprobar_simuladas) return '<div class="sub">Las pruebas simuladas no se revisan.</div>' + bObs;
   const avisoSim = p.estado === 'simulada' ? '<div class="aviso info" style="margin-bottom:8px"><b>Modo práctica:</b> la configuración permite aprobar pruebas simuladas (<span class="mono">PermitirAprobarSimuladas</span>). Si se aprueba, cuenta para el vencimiento del tag como una prueba real.</div>' : '';
   const libre = avisoSim + (!p.tid ? `<div class="aviso warn" style="margin-bottom:8px">Prueba libre: todavía no está asociada a un tag. ${YO.tecnico ? '<button type="button" id="btnAsociar">Asociar a un tag</button>' : ''}</div>` : '');
   if (!YO.admin) return libre + '<div class="sub">Pendiente de aprobación por un administrador.</div>';
-  return `${libre}<form id="fRev"><label>Observaciones (obligatorias para rechazar)<textarea name="observaciones" maxlength="2000"></textarea></label>
-    <div class="acciones"><button value="rechazar" class="peligro">Rechazar</button><button value="aprobar" class="ok">Aprobar</button></div></form>`;
+  return `${libre}<form id="fRev"><label>Observaciones del ingeniero (obligatorias para aprobar y para rechazar)<textarea name="observaciones" maxlength="2000" rows="5">${esc(p.observaciones || '')}</textarea></label>
+    <div class="acciones"><button value="guardar" title="Guarda el texto sin aprobar ni rechazar; aparece en el informe">Guardar observaciones</button><button value="rechazar" class="peligro">Rechazar</button><button value="aprobar" class="ok">Aprobar</button></div></form>`;
 }
 async function asociar(p) {
   const centrales = await api('api/centrales');

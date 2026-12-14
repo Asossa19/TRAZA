@@ -1,6 +1,7 @@
 /* Gestor CP · Gestor de Verificaciones de Presión · página del módulo /cp de TRAZA.
    Vistas: Inicio, Tags (y ficha del tag), Presostatos (mapeo de candidatos), Sensores, Pruebas (y detalle), Plantillas y Patrones. */
 'use strict';
+const SIN_OBS = 'Aprobado sin observaciones.';   // texto por defecto al aprobar una prueba sin comentarios (14-12-2026)
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let YO = null;
@@ -475,9 +476,10 @@ async function prueba(v, [id]) {
       <dt>Técnico</dt><dd>${esc(p.tecnico_nombre || p.tecnico)} · ${esc(p.estacion || '')}</dd>
       <dt>Patrones</dt><dd>${(d.patrones || []).map(x => `${esc(TIPO_PAT[x.tipo] || x.tipo)} ${esc(x.serie)} (vence ${fDia(x.vence)})`).join('<br>') || '—'}</dd>
       <dt>Huella SHA-256</dt><dd class="mono" style="word-break:break-all">${esc(p.hash)}</dd>
-      ${p.revisor ? `<dt>Revisión</dt><dd>${esc(p.revisor_nombre || p.revisor)} · ${fFecha(p.revisada)}${p.observaciones ? `<br>${esc(p.observaciones)}` : ''}</dd>` : ''}
+      ${p.revisor ? `<dt>Revisión</dt><dd>${esc(p.revisor_nombre || p.revisor)} · ${fFecha(p.revisada)}</dd>` : ''}
+      ${p.observaciones || YO.admin ? `<dt>Observaciones del ingeniero</dt><dd style="white-space:pre-wrap">${p.observaciones ? esc(p.observaciones) : '<span class="sub">Sin observaciones.</span>'}</dd>` : ''}
       ${d.notas ? `<dt>Notas</dt><dd>${esc(d.notas)}</dd>` : ''}</dl>
-      ${revisable ? '<div class="acciones"><button class="ok" id="bAprobar">Aprobar</button><button class="peligro" id="bRechazar">Rechazar</button></div>' : ''}
+      ${YO.admin ? `<div class="acciones">${revisable ? '<button class="ok" id="bAprobar">Aprobar</button><button class="peligro" id="bRechazar">Rechazar</button>' : ''}<button id="bObs">${p.observaciones ? 'Editar observaciones' : 'Agregar observaciones'}</button></div>` : ''}
       ${YO.admin ? `<p class="sub"><a href="api/pruebas/${p.id}/original">Descargar el envío original (JSON)</a></p>` : ''}</div>
     ${d.ficha ? `<div class="tarjeta"><h3>Ficha</h3><p>${esc(d.ficha.observaciones || 'Sin observaciones.')}</p>
       <div class="fila">${(d.fotos || []).map(f => `<a href="api/pruebas/${p.id}/fotos/${f.n}" target="_blank"><img src="api/pruebas/${p.id}/fotos/${f.n}" alt="Foto ${f.n}" style="max-height:120px"></a>`).join('')}</div></div>` : ''}</div>
@@ -497,8 +499,20 @@ async function prueba(v, [id]) {
     <div class="tarjeta"><h3>Envíos</h3><table><thead><tr><th>Recibido</th><th>Cuenta</th><th class="num">Bytes</th><th>Resultado</th></tr></thead><tbody>
       ${d.envios.map(e => `<tr><td>${fFecha(e.recibido)}</td><td>${esc(e.cuenta)}</td><td class="num">${e.bytes}</td><td>${esc(e.resultado)}</td></tr>`).join('')}</tbody></table></div>`;
   const revisar = (decision, obs) => api(`api/pruebas/${p.id}/revisar`, { json: { decision, observaciones: obs } }).then(() => { toast(decision === 'aprobada' ? 'Prueba aprobada.' : 'Prueba rechazada.'); navegar(); });
-  $('#bAprobar')?.addEventListener('click', () => dialogo('Aprobar la prueba', `<label>Observaciones (opcional)<textarea name="o" rows="3"></textarea></label>`, { ok: 'Aprobar', alGuardar: fd => revisar('aprobada', fd.get('o')) }));
-  $('#bRechazar')?.addEventListener('click', () => dialogo('Rechazar la prueba', `<label class="obligatorio">Motivo<textarea name="o" rows="3" required></textarea></label>`, { ok: 'Rechazar', alGuardar: fd => revisar('rechazada', fd.get('o')) }));
+  // Al aprobar o rechazar, el cuadro trae las observaciones ya escritas para no perderlas.
+  const obsPrev = esc(p.observaciones || '');
+  // 14-12-2026: para aprobar, el comentario del ingeniero es obligatorio (sale en el informe, en «Revisión del ingeniero»).
+  // Si no hay nada escrito, el cuadro trae «Aprobado sin observaciones.» (se puede cambiar); el botón lo vuelve a poner.
+  $('#bAprobar')?.addEventListener('click', () => {
+    const f = dialogo('Aprobar la prueba', `<label class="obligatorio">Comentario del ingeniero<textarea name="o" rows="6" minlength="3" maxlength="2000" required>${obsPrev || SIN_OBS}</textarea></label>
+      <p class="sub">Obligatorio para aprobar. Aparece en el informe, en «Revisión del ingeniero». <button type="button" id="bSinObs">${SIN_OBS}</button></p>`,
+      { ok: 'Aprobar', ancho: '640px', alGuardar: fd => revisar('aprobada', fd.get('o')) });
+    f.querySelector('#bSinObs').onclick = () => { f.o.value = SIN_OBS; f.o.focus(); };
+  });
+  $('#bRechazar')?.addEventListener('click', () => dialogo('Rechazar la prueba', `<label class="obligatorio">Motivo<textarea name="o" rows="5" required>${obsPrev}</textarea></label>`, { ok: 'Rechazar', alGuardar: fd => revisar('rechazada', fd.get('o')) }));
+  $('#bObs')?.addEventListener('click', () => dialogo('Observaciones del ingeniero',
+    `<label>Observaciones<textarea name="o" rows="8" maxlength="2000">${obsPrev}</textarea></label><p class="sub">Aparecen en el informe, en «Revisión del ingeniero». No cambian lo medido ni el resultado; el cambio queda en la bitácora.</p>`,
+    { ok: 'Guardar', ancho: '640px', alGuardar: async fd => { await api(`api/pruebas/${p.id}/observaciones`, { method: 'PUT', json: { observaciones: fd.get('o') } }); toast('Observaciones guardadas.'); navegar(); } }));
 }
 
 /* ================= Plantillas ================= */

@@ -621,7 +621,8 @@ g.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto d
     var est = d.Decision switch { "aprobar" => "aprobada", "rechazar" => "rechazada", _ => null };
     if (est == null) return Err("Decisión no válida (aprobar o rechazar).");
     var obs = (d.Observaciones ?? "").Trim();
-    if (est == "rechazada" && obs.Length < 3) return Err("Indique el motivo del rechazo en las observaciones.");
+    // 14-12-2026: el comentario del ingeniero es obligatorio también para aprobar.
+    if (obs.Length < 3) return Err(est == "rechazada" ? "Indique el motivo del rechazo en las observaciones." : "Escriba un comentario para aprobar la prueba.");
     // Las simuladas solo se revisan si la configuración lo permite (PermitirAprobarSimuladas: para practicar sin el pozo real).
     var n = db.X("UPDATE pruebas SET estado=@e, revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND (estado='recibida' OR (estado='simulada' AND @sim=1))",
         new { e = est, r = u.Cuenta, t = Db.Ahora(), o = obs, id, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });
@@ -629,6 +630,27 @@ g.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto d
         : "La prueba no existe, es simulada o ya fue revisada (una prueba revisada no se modifica).", 409);
     db.Bitacora(u.Cuenta, "prueba." + est, id, obs);
     if (est == "aprobada") archivero.Avisar();   // solo las aprobadas se guardan en la carpeta de su ronda
+    return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+});
+/* Observaciones del ingeniero (14-12-2026): el administrador las agrega o cambia en cualquier estado, también después de aprobar
+   o rechazar. Solo cambia ese texto: lo medido, el estado, la revisión (rev) y las observaciones del técnico no se tocan. Cada
+   cambio queda en la bitácora con el texto anterior y el nuevo. Si la prueba ya está aprobada, el informe archivado pasa a
+   «Sustituidos» y se vuelve a generar con el texto nuevo. Una prueba rechazada no puede quedar sin motivo. */
+g.MapPut("/api/pruebas/{id}/observaciones", async Task<IResult> (HttpContext ctx, string id, ObservacionesDto d) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    var obs = (d.Observaciones ?? "").Trim();
+    if (obs.Length > 2000) return Err("Las observaciones admiten hasta 2000 caracteres.");
+    var p = db.Q("SELECT estado, observaciones FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
+    if (p == null) return Err("No existe esa prueba.", 404);
+    if ((string?)p["estado"] == "rechazada" && obs.Length < 3) return Err("Una prueba rechazada debe conservar el motivo en las observaciones.");
+    var antes = (string?)p["observaciones"] ?? "";
+    if (antes != obs)
+    {
+        db.X("UPDATE pruebas SET observaciones=@o WHERE id=@id", new { o = obs, id });
+        db.Bitacora(u.Cuenta, "prueba.observaciones", id, $"antes: «{antes}» · ahora: «{obs}»");
+        if ((string?)p["estado"] == "aprobada") await archivero.ObservacionesCambiadas(id);
+    }
     return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 // Prueba libre (sensor sin tag): asociarla después a un tag. Queda como "prueba previa a la instalación".
@@ -969,6 +991,7 @@ namespace GestorCT
     public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
+    public sealed record ObservacionesDto(string? Observaciones);
     public sealed record AsociarDto(string? Tid, bool Instalar);
     // Corrección de una prueba: solo lo que cambia (null = igual). Conflicto: "intercambiar" o "dejar", si el tag nuevo ya tiene prueba en la ronda.
     public sealed record CorregirDto(string? Tid, string? Clase, string? Notas, string? Motivo, string? Conflicto,

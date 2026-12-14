@@ -111,7 +111,7 @@
     borrador: 'Informe preliminar de la Estación: la prueba todavía no se revisa en TRAZA.' };
   const revisionTxt = p => p.estado === 'aprobada' || p.estado === 'rechazada'
     ? `<b>${p.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'}</b> por ${esc(p.revisor_nombre || p.revisor || '—')} el ${fecha(p.revisada)}.${p.observaciones ? `<div class="ict-obs">${esc(p.observaciones)}</div>` : ''}`
-    : ESTADO[p.estado] || esc(p.estado);
+    : (ESTADO[p.estado] || esc(p.estado)) + (p.observaciones ? `<div class="ict-obs">${esc(p.observaciones)}</div>` : '');
   const encabezado = (titulo, meta, ex) => `<header class="ict-cab2">
       ${ex.logo ? `<img class="ict-logo" src="${ex.logo}" alt="Coopelesca Electricidad">` : '<b>COOPELESCA</b>'}
       <div class="ict-doc"><div class="ict-doc-tipo">${titulo}</div><div class="ict-doc-emisor">Generación · Unidad de Automatización</div><div class="ict-doc-meta">${meta}</div></div>
@@ -329,5 +329,5 @@
     Promise.all([...w.document.images].map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))).then(ir);
   }
 
-  window.GestorCPInforme = { prueba, ronda, graficaError, graficaCurva, graficaPresostato, estilos, imprimir, version: '1.1' };
+  window.GestorCPInforme = { prueba, ronda, graficaError, graficaCurva, graficaPresostato, estilos, imprimir, version: '1.2' };
 })();
