@@ -448,7 +448,7 @@ function tablaPruebas(lista, conTag) {
       || `<tr><td colspan="8" class="vacio">Sin pruebas.</td></tr>`}</tbody></table>`;
 }
 async function pruebas(v, _, p) {
-  const lista = await api('api/pruebas?' + new URLSearchParams({ estado: p.estado || '', tipo: p.tipo || '', simuladas: p.simuladas || '' }));
+  const lista = await api('api/pruebas?' + new URLSearchParams(Object.entries({ estado: p.estado, tipo: p.tipo, simuladas: p.simuladas }).filter(([, x]) => x)));
   v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2><span class="sub">${lista.length}</span></div>
     <form class="filtros" id="fPr" onsubmit="event.preventDefault()">
       ${sel('estado', [['', 'Todas'], ['recibida', 'Por aprobar'], ['aprobada', 'Aprobadas'], ['rechazada', 'Rechazadas'], ['simulada', 'Simuladas']], p.estado)}
