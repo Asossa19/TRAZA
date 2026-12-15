@@ -9,7 +9,7 @@
   poner(q.get("tema")); if (q.get("embebido") === "1") h.classList.add("embebido");
   addEventListener("message", e => { if (e.origin === location.origin && e.data && e.data.gestor && e.data.tipo === "tema") poner(e.data.tema); });
 })();</script>
-<link rel="stylesheet" href="estilos.css?v=2">
+<link rel="stylesheet" href="estilos.css?v=3">
 </head>
 <body>
 <header class="barra">
@@ -22,6 +22,7 @@
   </div>
   <nav class="menu" id="menu" aria-label="Secciones">
     <a href="#/">Inicio</a>
+    <a href="#/rondas">Rondas</a>
     <a href="#/tags">Tags</a>
     <a href="#/presostatos">Presostatos</a>
     <a href="#/sensores">Sensores</a>
@@ -34,6 +35,7 @@
 <main id="vista" aria-live="polite"><div class="vacio">Cargando…</div></main>
 <dialog class="modal" id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="app.js?v=15"></script>
+<script src="rondas_historial.js?v=2"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

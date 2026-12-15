@@ -68,7 +68,7 @@ const chipRes = r => r ? chip(r, RES[r] || r) : '';
 const sensorTxt = (marca, modelo, serie) => [marca, modelo].filter(Boolean).join(' ') + (serie ? ` · S/N ${serie}` : '') || '—';
 const EST_RONDA = { programada: ['info', 'Programada'], en_curso: ['por_vencer', 'En curso'], atrasada: ['vencido', 'Atrasada'], cerrada: ['cumple', 'Cerrada'] };
 const chipRonda = r => chip(...(EST_RONDA[r.estado] || ['info', r.estado]));
-const rondaTxt = r => `${r.central}${r.unidad_gen ? ' ' + r.unidad_gen : ''} · ${r.nombre}`;
+const rondaTxt = r => r.nombre.toUpperCase().startsWith(r.central.toUpperCase()) ? r.nombre : `${r.central} · ${r.nombre}`;
 const rangoTxt = (a, b) => a == null || b == null ? '—' : `${+a}–${+b} bar`;
 
 /* ---------- Diálogo genérico ---------- */
@@ -88,7 +88,7 @@ function dialogo(titulo, cuerpo, { ok = 'Guardar', alGuardar, ancho } = {}) {
 }
 
 /* ---------- Enrutador ---------- */
-const RUTAS = { '': inicio, tags, tag, presostatos, sensores, sensor, pruebas, prueba, plantillas, patrones, ronda };
+const RUTAS = { '': inicio, rondas, tags, tag, presostatos, sensores, sensor, pruebas, prueba, plantillas, patrones, ronda };
 async function navegar() {
   const [ruta, qs] = (location.hash.replace(/^#\/?/, '') || '').split('?');
   const [nombre, ...resto] = ruta.split('/');
@@ -160,16 +160,26 @@ async function inicio(v) {
   });
 }
 
+/* ================= Rondas (historial por central, año, ronda y unidad; vista común con temperatura) ================= */
+async function rondas(v, _, p) {
+  await HistorialRondas.vista(v, p, {
+    api, esc, fDia, fFecha, chip, chipRes, ruta: 'rondas', magnitud: 'presión', verSimuladas: YO.aprobar_simuladas,
+    chipRonda, porAprobar: x => x.estado === 'recibida' || (YO.aprobar_simuladas && x.estado === 'simulada'),
+    tablaPruebas: ps => tablaPruebas(ps, true),
+    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Ficha de la ronda e informe general (solo pruebas aprobadas)">Abrir</a>`,
+  });
+}
+
 /* ================= Ronda (del calendario central; aquí solo se ve el avance de presión) ================= */
 const EST_TR = { pendiente: ['info', 'Pendiente'], por_aprobar: ['por_vencer', 'Por aprobar'], aprobada: ['cumple', 'Aprobada'], rechazada: ['vencido', 'Rechazada'] };
 async function ronda(v, [id]) {
   const d = await api('api/rondas/' + id); const r = d.ronda;
-  v.innerHTML = `${volver('#/', 'Inicio')}
+  v.innerHTML = `${volver('#/rondas', 'Rondas')}
     <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}
       <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener">Informe general</a><a class="btn-informe" href="api/rondas/${r.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
     <p class="sub">El informe general incluye solo las pruebas aprobadas${YO.admin ? '; lo firma el administrador que lo descarga' : ''}.</p>
     <div class="tarjeta"><dl class="kv">
-      <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${r.unidad_gen ? 'unidad ' + esc(r.unidad_gen) : 'toda la central'}</dd>
+      <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${esc(HistorialRondas.unidadesTxt(r.unidad_gen))}</dd>
       <dt>Técnicos</dt><dd>${esc((r.tecnicos || []).join(', ') || '—')}</dd>${r.notas ? `<dt>Notas</dt><dd>${esc(r.notas)}</dd>` : ''}
       <dt>Presión</dt><dd>${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados · ${r.n_por_aprobar} pruebas por aprobar</dd>
       ${r.cerrada_por ? `<dt>Cerrada</dt><dd>${esc(r.cerrada_por)} · ${fFecha(r.cerrada_en)}</dd>` : ''}</dl>
@@ -449,9 +459,18 @@ function tablaPruebas(lista, conTag) {
       || `<tr><td colspan="8" class="vacio">Sin pruebas.</td></tr>`}</tbody></table>`;
 }
 async function pruebas(v, _, p) {
-  const lista = await api('api/pruebas?' + new URLSearchParams(Object.entries({ estado: p.estado, tipo: p.tipo, simuladas: p.simuladas }).filter(([, x]) => x)));
-  v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2><span class="sub">${lista.length}</span></div>
+  const [todas, rondasL] = await Promise.all([
+    api('api/pruebas?' + new URLSearchParams(Object.entries({ estado: p.estado, tipo: p.tipo, simuladas: p.simuladas, central: p.central, ronda_id: p.ronda_id, limite: '2000' }).filter(([, x]) => x))),
+    api('api/rondas?cerradas=true').catch(() => [])]);
+  // 14-12-2026: filtros por central, unidad y ronda; el historial agrupado por ronda y unidad está en la pestaña Rondas.
+  const lista = todas.filter(x => !p.unidad || (p.unidad === 'sin' ? !x.tag_unidad : x.tag_unidad === p.unidad));
+  const centralesP = [...new Set([...rondasL.map(r => r.central), ...todas.map(x => x.central)].filter(Boolean))].sort();
+  const unidades = [...new Set(todas.map(x => x.tag_unidad).filter(Boolean))].sort((a, b) => (a === 'COM') - (b === 'COM') || a.localeCompare(b));
+  v.innerHTML = `<div class="cabecera"><h2>Pruebas</h2><span class="sub">${lista.length} · el historial por ronda y unidad está en <a href="#/rondas">Rondas</a></span></div>
     <form class="filtros" id="fPr" onsubmit="event.preventDefault()">
+      ${sel('central', [['', 'Todas las centrales'], ...centralesP.map(c => [c, c])], p.central)}
+      ${sel('unidad', [['', 'Todas las unidades'], ...unidades.map(u => [u, HistorialRondas.NOMBRE_U(u)]), ['sin', 'Sin unidad / libres']], p.unidad)}
+      ${sel('ronda_id', [['', 'Todas las rondas'], ['0', 'Fuera de ronda'], ...rondasL.filter(r => !p.central || r.central === p.central).map(r => [String(r.id), r.nombre])], p.ronda_id)}
       ${sel('estado', [['', 'Todas'], ['recibida', 'Por aprobar'], ['aprobada', 'Aprobadas'], ['rechazada', 'Rechazadas'], ['simulada', 'Simuladas']], p.estado)}
       ${sel('tipo', [['', 'Transmisores y presostatos'], ['transmisor', 'Transmisores'], ['presostato', 'Presostatos']], p.tipo)}
       <label class="check"><input type="checkbox" name="simuladas" value="true" ${p.simuladas ? 'checked' : ''}> Incluir simuladas</label></form>

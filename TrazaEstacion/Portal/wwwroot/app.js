@@ -41,7 +41,7 @@ const fSig = (v, d = 3) => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : ''
 const num = v => { if (v === '' || v == null) return null; const n = Number(String(v).replace(',', '.')); return isFinite(n) ? n : NaN; };
 const chip = (clase, txt) => `<span class="chip ${esc(clase)}">${esc(txt)}</span>`;
 const rangoTxt = (a, b) => a == null || b == null ? '—' : `${+a} a ${+b} bar`;
-const rondaTxt = r => `${r.central}${r.unidad_gen ? ' ' + r.unidad_gen : ''} · ${r.nombre}`;
+const rondaTxt = r => r.nombre.toUpperCase().startsWith(String(r.central).toUpperCase()) ? r.nombre : `${r.central} · ${r.nombre}`;
 const FASE = { verificacion: 'Verificación', as_found: 'As-found (como se encontró)', as_left: 'As-left (como se dejó)' };
 const RES = { cumple: ['cumple', 'Cumple'], no_cumple: ['no_cumple', 'No cumple'], sin_veredicto: ['info', 'Sin veredicto'] };
 const chipRes = r => r ? chip(...(RES[r] || ['info', r])) : '';

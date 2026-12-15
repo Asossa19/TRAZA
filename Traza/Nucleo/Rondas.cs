@@ -20,8 +20,10 @@ public sealed class RondaPedido
     {
         Central = Central?.Trim();
         if (string.IsNullOrWhiteSpace(Central)) return "Falta la central.";
-        UnidadGen = string.IsNullOrWhiteSpace(UnidadGen) ? null : UnidadGen.Trim().ToUpperInvariant();
-        if (UnidadGen != null && !Regex.IsMatch(UnidadGen, @"^(U\d{1,2}|COM)$")) return "Unidad no válida (U1, U2… o COM; vacía = toda la central).";
+        // 14-12-2026: una ronda abarca una o varias unidades («U1», «U1,U2», «U2,COM»); vacía = toda la central (también los tags sin unidad).
+        var us = Unidades(UnidadGen);
+        if (us.Any(u => !Regex.IsMatch(u, @"^(U\d{1,2}|COM)$"))) return "Unidad no válida (U1, U2… o COM; vacía = toda la central).";
+        UnidadGen = us.Count == 0 ? null : string.Join(",", us);
         Tipo = string.IsNullOrWhiteSpace(Tipo) ? "completa" : Tipo.Trim().ToLowerInvariant();
         if (Tipo is not ("completa" or "puntual")) return "Tipo de ronda no válido (completa o puntual).";
         Tags = Tipo == "puntual" ? (Tags ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() : [];
@@ -35,6 +37,16 @@ public sealed class RondaPedido
         Notas = string.IsNullOrWhiteSpace(Notas) ? null : Notas.Trim().Length > 2000 ? Notas.Trim()[..2000] : Notas.Trim();
         return null;
     }
+    /* Unidades de una ronda, sin repetir y en orden (U1, U2… y COM al final); vacía = toda la central. */
+    public static List<string> Unidades(string? valor) => (valor ?? "").Split(new[] { ',', ';', ' ', '+' }, StringSplitOptions.RemoveEmptyEntries)
+        .Select(x => x.Trim().ToUpperInvariant()).Distinct()
+        .OrderBy(x => x == "COM" ? 999 : int.TryParse(x.TrimStart('U'), out var n) ? n : 500).ThenBy(x => x, StringComparer.Ordinal).ToList();
+    /* ¿Dos rondas comparten alguna unidad? Una de toda la central las abarca todas. */
+    public static bool Comparten(string? a, string? b) { var x = Unidades(a); var y = Unidades(b); return x.Count == 0 || y.Count == 0 || x.Intersect(y).Any(); }
+    /* ¿Un tag de esa unidad entra en la ronda? Mismo criterio que SqlIncluyeUnidad. */
+    public static bool Incluye(string? unidadesRonda, string? unidadTag) { var x = Unidades(unidadesRonda); return x.Count == 0 || (unidadTag != null && x.Contains(unidadTag.Trim().ToUpperInvariant())); }
+    /* Condición SQL: el tag (alias t) entra en la ronda (alias r) según las unidades de la ronda. Un tag sin unidad solo entra en las de toda la central. */
+    public static string SqlIncluyeUnidad(string r = "r.unidad_gen", string t = "t.unidad_gen") => $"({r} IS NULL OR CHARINDEX(','+{t}+',', ','+{r}+',')>0)";
 }
 
 public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>> centralesDeTags, ILogger log)
@@ -99,8 +111,9 @@ public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>>
             if (mismo.nombre != null) return (null, $"Ya existe la ronda {mismo.nombre} ({mismo.inicio} a {mismo.fin}). Edite esa ronda en lugar de crear otra.", 409);
             if (!d.Cerrada)
             {
-                var cruce = c.Query<(string nombre, string inicio, string fin)>(@"SELECT nombre, inicio, fin FROM gestion.ronda WHERE central=@c AND cerrada=0 AND id<>@id
-                    AND inicio<=@f AND fin>=@i AND (unidad_gen IS NULL OR @u IS NULL OR unidad_gen=@u)", new { c = d.Central, i = d.Inicio, f = d.Fin, u = d.UnidadGen, id = id ?? -1 }, tx).FirstOrDefault();
+                // Cruce: mismas fechas y al menos una unidad en común (U1 y U2 en paralelo sí se permiten).
+                var cruce = c.Query<(string nombre, string inicio, string fin, string? ug)>(@"SELECT nombre, inicio, fin, unidad_gen FROM gestion.ronda WHERE central=@c AND cerrada=0 AND id<>@id
+                    AND inicio<=@f AND fin>=@i", new { c = d.Central, i = d.Inicio, f = d.Fin, id = id ?? -1 }, tx).FirstOrDefault(x => RondaPedido.Comparten(x.ug, d.UnidadGen));
                 if (cruce.nombre != null) return (null, $"Las fechas se traslapan con la ronda {cruce.nombre} ({cruce.inicio} a {cruce.fin}) de {d.Central}.", 409);
             }
             var t = Ahora(); var tec = string.Join(",", d.Tecnicos ?? []);

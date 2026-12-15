@@ -363,3 +363,25 @@ dialog.modal::backdrop { background: rgba(8, 20, 24, .45); }
 .cal { border-radius: var(--radio); }
 .informe-ct { border-radius: var(--radio-g); }
 @media (max-width: 700px) { main { padding: 14px 16px 40px; } .barra { padding: 10px 16px; } .embebido .barra { flex-wrap: wrap; } }
+
+/* ---------- Pestaña Rondas: historial por central, año, ronda y unidad (14-12-2026) ---------- */
+.hr-filtros { align-items: center; }
+.hr-centrales { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--linea); border-radius: var(--radio); overflow: hidden; }
+.hr-centrales button { border: 0; border-right: 1px solid var(--linea); border-radius: 0; background: var(--panel); color: var(--tinta-2, var(--texto2)); padding: 6px 12px; font-size: 13px; }
+.hr-centrales button:last-child { border-right: 0; }
+.hr-centrales button.activo { background: var(--acento-suave); color: var(--acento-tinta); font-weight: 600; }
+.hr-central { padding: 0; overflow: hidden; }
+.hr-central > .cabecera-tarjeta { padding: 14px 18px 6px; margin: 0; }
+.hr-central .tabla-env { border: 0; }
+.hr-tabla tr.anio td { background: var(--panel-2); }
+.hr-tabla .hr-acc { text-align: right; white-space: nowrap; }
+.chip.hr-unid { background: var(--panel-2); color: var(--tinta, var(--texto)); border: 1px solid var(--linea); }
+.hr-detalle { display: grid; gap: 12px; padding: 6px 4px 12px 28px; }
+.hr-unidad { border: 1px solid var(--linea); border-radius: var(--radio-g, 12px); background: var(--panel); overflow: hidden; }
+.hr-unidad-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--panel-2); border-bottom: 1px solid var(--linea); }
+.hr-unidad-cab .hr-avance { width: 220px; }
+.hr-unidad table { margin: 0; }
+.hr-unidad .tabla-env { border: 0; border-radius: 0; }
+.hr-todas { padding: 0 2px; }
+.hr-todas summary { cursor: pointer; color: var(--acento-t, var(--acento)); font-size: 13px; padding: 4px 0; }
+@media (max-width: 700px) { .hr-detalle { padding-left: 0; } .hr-unidad-cab .hr-avance { width: 100%; } }

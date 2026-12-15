@@ -221,9 +221,9 @@
     }).join('');
     const firma = ex.firma;
     return `<article class="ict">
-      ${encabezado('Informe general de verificación de presión', `Ronda <b>${esc(r.central)}${r.unidad_gen ? ' ' + esc(r.unidad_gen) : ''} · ${esc(r.nombre)}</b> · emitido el ${fecha(ex.emitido || new Date().toISOString())}`, ex)}
+      ${encabezado('Informe general de verificación de presión', `Ronda <b>${esc(r.central)}${r.unidad_gen ? ' ' + esc(String(r.unidad_gen).split(',').join(' + ')) : ''} · ${esc(r.nombre)}</b> · emitido el ${fecha(ex.emitido || new Date().toISOString())}`, ex)}
       <section><h3>Parámetros de la ronda</h3><div class="ict-bloques icp-dos">
-        <div class="ict-bloque"><dl>${kv([['Central', esc(r.central)], ['Alcance', `${r.tipo === 'puntual' ? 'Puntual (tags elegidos)' : 'Completa'} · ${r.unidad_gen ? 'unidad ' + esc(r.unidad_gen) : 'toda la central'}`],
+        <div class="ict-bloque"><dl>${kv([['Central', esc(r.central)], ['Alcance', `${r.tipo === 'puntual' ? 'Puntual (tags elegidos)' : 'Completa'} · ${r.unidad_gen ? 'unidad ' + esc(String(r.unidad_gen).split(',').join(' + ')) : 'toda la central'}`],
           ['Fechas', `${dia(r.inicio)} al ${dia(r.fin)}`], ['Estado', r.estado === 'cerrada' ? `Cerrada${r.cerrada_en ? ' el ' + fecha(r.cerrada_en) : ''}` : esc({ en_curso: 'En curso', atrasada: 'Atrasada', programada: 'Programada' }[r.estado] || r.estado)]])}</dl></div>
         <div class="ict-bloque"><dl>${kv([['Técnicos', esc((r.tecnicos || []).join(', ') || 'Todos')], ['Notas', esc(r.notas || '')], ['Magnitud', 'Presión (transmisores en bar y presostatos)']])}</dl></div>
       </div></section>

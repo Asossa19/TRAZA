@@ -942,7 +942,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         /* ---- Pruebas ---- */
         public const string SqlPruebas = @"SELECT p.id, p.tipo, p.fase, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, rd.nombre AS ronda_nombre, p.ronda_auto, p.fuera_ronda, p.motivo_fuera_ronda, p.tecnico, ut.nombre AS tecnico_nombre, p.estacion,
               p.version_estacion, p.inicio, p.fin, p.simulada, p.resultado, p.error_max_pct, p.histeresis_max_pct, p.n_puntos, p.hash, p.bytes, p.recibida, p.estado,
-              p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie
+              p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie, (SELECT tg.unidad_gen FROM tags tg WHERE tg.tid=p.tid) AS tag_unidad
             FROM pruebas p LEFT JOIN usuarios ut ON ut.cuenta=p.tecnico LEFT JOIN usuarios ur ON ur.cuenta=p.revisor LEFT JOIN sensores s ON s.id=p.sensor_id
               LEFT JOIN rondas rd ON rd.id=p.ronda_id";
         public Dictionary<string, object?> Acuse(string id, bool repetido)
@@ -1107,7 +1107,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         }
         // Mismo criterio que Verificaciones: la ronda de la central (y unidad) que abarca el día de la prueba; una puntual, solo para sus tags.
         const string RondaIncluyeTag = @"(r.tipo='completa' OR EXISTS (SELECT 1 FROM ronda_tags rt WHERE rt.ronda_id=r.id AND rt.tid=@t))
-            AND (r.unidad_gen IS NULL OR EXISTS (SELECT 1 FROM tags tu WHERE tu.tid=@t AND tu.unidad_gen=r.unidad_gen))";
+            AND (r.unidad_gen IS NULL OR EXISTS (SELECT 1 FROM tags tu WHERE tu.tid=@t AND CHARINDEX(','+tu.unidad_gen+',', ','+r.unidad_gen+',')>0))";
         public long? RondaPara(string? central, string? tid, string inicioUtc)
         {
             if (central == null || !DateTime.TryParse(inicioUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)) return null;
@@ -1131,7 +1131,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                     FROM pruebas p WHERE p.tid IS NOT NULL AND p.ronda_id IS NOT NULL AND (p.simulada=0 OR @sim=1))
                 SELECT r.*,
                   (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_fuente=1 AND t.baja=0 AND t.aplica=1 AND (t.clase='transmisor' OR t.es_presostato=1)
-                     AND (r.unidad_gen IS NULL OR t.unidad_gen=r.unidad_gen) AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total,
+                     AND (r.unidad_gen IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+r.unidad_gen+',')>0) AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total,
                   (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado IN ('recibida','aprobada','simulada')) AS tags_probados,
                   (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado='aprobada') AS tags_aprobados,
                   (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND (p.estado='recibida' OR (@sim=1 AND p.estado='simulada'))) AS n_por_aprobar
@@ -1150,7 +1150,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public List<Dictionary<string, object?>> TagsDeRonda(Config cfg, Dictionary<string, object?> r)
         {
             var tags = TagsEstado((string)r["central"]!, null).Where(t => (long)t["en_fuente"]! == 1 && (long)t["baja"]! == 0 && (long)t["aplica"]! == 1
-                && ((string?)t["clase"] == "transmisor" || t["es_presostato"] is long v && v == 1) && (r["unidad_gen"] == null || Equals(t["unidad_gen"], r["unidad_gen"]))).ToList();
+                && ((string?)t["clase"] == "transmisor" || t["es_presostato"] is long v && v == 1) && RondaPedido.Incluye((string?)r["unidad_gen"], (string?)t["unidad_gen"])).ToList();
             if ((string?)r["tipo"] == "puntual")
             {
                 var en = Q("SELECT tid FROM ronda_tags WHERE ronda_id=@id", new { id = r["id"] }).Select(x => (string)x["tid"]!).ToHashSet();
@@ -1162,7 +1162,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             foreach (var t in tags)
             {
                 var u = ult.GetValueOrDefault((string)t["tid"]!);
-                t["prueba_ronda"] = u?["id"]; t["resultado_ronda"] = u?["resultado"];
+                t["prueba_ronda"] = u?["id"]; t["resultado_ronda"] = u?["resultado"]; t["fecha_ronda"] = u?["inicio"];
                 t["estado_ronda"] = u == null ? "pendiente" : (string?)u["estado"] switch { "aprobada" => "aprobada", "rechazada" => "rechazada", _ => "por_aprobar" };
             }
             return tags;

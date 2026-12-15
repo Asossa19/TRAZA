@@ -292,7 +292,7 @@ g.MapPost("/api/tags/sincronizar", async (HttpContext ctx) =>
     db.Bitacora(U(ctx).Cuenta, "tags.sincronizar", "", sincro.Estado.Mensaje);
     return Results.Json(sincro.Estado);
 });
-g.MapGet("/api/centrales", () => Results.Json(db.Q(@"SELECT central, COUNT(*) AS tags, SUM(aplica) AS aplican FROM tags
+g.MapGet("/api/centrales", () => Results.Json(db.Q(@"SELECT central, COUNT(*) AS tags, SUM(aplica) AS aplican, STRING_AGG(CASE WHEN unidad_gen IS NOT NULL THEN CAST(unidad_gen AS nvarchar(max)) END, ',') AS unidades FROM tags
     WHERE en_alcance=1 AND baja=0 AND central IS NOT NULL GROUP BY central ORDER BY central")));
 g.MapGet("/api/tags", (string? central, string? q, string? estado) =>
 {
@@ -727,6 +727,31 @@ g.MapGet("/api/correcciones", (bool? pendientes) =>
 /* ================= Rondas, calendario y tableros ================= */
 g.MapGet("/api/rondas", (string? central, bool? cerradas) =>
     Results.Json(db.Rondas(cfg, string.IsNullOrWhiteSpace(central) ? null : central).Where(r => cerradas == true || (string?)r["estado"] != "cerrada").ToList()));
+// Una ronda con sus tags (por unidad, con el sensor instalado y su prueba más reciente en la ronda) y todas sus pruebas: pestaña Rondas.
+g.MapGet("/api/rondas/{id:long}", (long id) =>
+{
+    var r = db.Rondas(cfg, null, id).FirstOrDefault();
+    if (r == null) return Err("No existe esa ronda.", 404);
+    var tags = db.Q(@"SELECT t.tid, t.tag, t.nombre_propuesto, t.descripcion, t.unidad_gen, t.aplica, t.motivo_no_aplica,
+            s.id AS sensor_id, s.fabricante AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie
+        FROM tags t OUTER APPLY (SELECT TOP 1 i.sensor_id FROM instalaciones i WHERE i.tid=t.tid AND i.hasta IS NULL ORDER BY i.desde DESC) ins
+        LEFT JOIN sensores s ON s.id=ins.sensor_id
+        WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@ug IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+@ug+',')>0)
+          AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id)) ORDER BY t.tag",
+        new { c = r["central"], ug = r.GetValueOrDefault("unidad_gen"), tipo = r["tipo"], id });
+    var pruebas = db.Q(db.SqlPruebas + " WHERE p.ronda_id=@id ORDER BY p.inicio DESC", new { id });
+    // Estado de cada tag en la ronda: manda su prueba más reciente (las simuladas solo con el modo práctica).
+    var ult = new Dictionary<string, Dictionary<string, object?>>();
+    foreach (var p in pruebas)
+        if (p["tid"] is string tid && (Convert.ToInt64(p["simulada"] ?? 0L) == 0 || cfg.PermitirAprobarSimuladas) && !ult.ContainsKey(tid)) ult[tid] = p;
+    foreach (var t in tags)
+    {
+        var u = ult.GetValueOrDefault((string)t["tid"]!);
+        t["prueba_ronda"] = u?["id"]; t["resultado_ronda"] = u?["resultado"]; t["fecha_ronda"] = u?["inicio"];
+        t["estado_ronda"] = u == null ? "pendiente" : (string?)u["estado"] switch { "aprobada" => "aprobada", "rechazada" => "rechazada", _ => "por_aprobar" };
+    }
+    return Results.Json(new { ronda = r, tags, pruebas });
+});
 g.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
 {
     var u = U(ctx); if (!u.Admin) return SoloAdmin();
@@ -1546,9 +1571,9 @@ namespace GestorCT
 
         /* ---- Rondas ---- */
         // Ronda de una prueba: la de su central que abarca la fecha. Una ronda puntual solo cuenta para sus tags.
-        // Ronda de una unidad (06-12-2026, rondas compartidas): solo los tags de esa unidad generadora. Sin unidad = toda la central.
+        // Ronda de unidades (06-12-2026; varias desde 14-12-2026, «U1,COM»): solo los tags de esas unidades. Sin unidad = toda la central.
         const string RondaIncluyeTag = "(r.tipo='completa' OR EXISTS (SELECT 1 FROM ronda_tags rt WHERE rt.ronda_id=r.id AND rt.tid=@t))"
-            + " AND (r.unidad_gen IS NULL OR EXISTS (SELECT 1 FROM tags tu WHERE tu.tid=@t AND tu.unidad_gen=r.unidad_gen))";
+            + " AND (r.unidad_gen IS NULL OR EXISTS (SELECT 1 FROM tags tu WHERE tu.tid=@t AND CHARINDEX(','+tu.unidad_gen+',', ','+r.unidad_gen+',')>0))";
         public long? RondaPara(string? central, string? tid, string inicioUtc)
         {
             if (central == null || !DateTime.TryParse(inicioUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)) return null;
@@ -1646,7 +1671,7 @@ namespace GestorCT
                 (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND p.estado='aprobada') AS n_aprobadas,
                 -- Correcciones por aprobar (de pruebas ya enviadas o aprobadas): se muestran aparte de las pruebas por aprobar.
                 (SELECT COUNT(*) FROM correcciones k JOIN pruebas p ON p.id=k.prueba_id WHERE p.ronda_id=r.id AND k.estado='pendiente') AS n_corr_por_aprobar,
-                (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1 AND (r.unidad_gen IS NULL OR t.unidad_gen=r.unidad_gen)
+                (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1 AND (r.unidad_gen IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+r.unidad_gen+',')>0)
                     AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total
                 FROM rondas r WHERE 1=1" + (central != null ? " AND r.central=@central" : "") + (id != null ? " AND r.id=@id" : "") + " ORDER BY r.inicio DESC",
                 new { central, id, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });
@@ -1686,7 +1711,7 @@ namespace GestorCT
             foreach (var k in new[] { "tags_probados", "n_pruebas", "n_por_aprobar", "n_corr_por_aprobar" }) r?.Remove(k);   // cuentan también las realizadas sin aprobar: no van en este informe
             if (r == null) return null;
             var tags = Q(@"SELECT t.tid, t.tag, t.nombre_propuesto, t.descripcion, t.aplica, t.motivo_no_aplica FROM tags t
-                WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@ug IS NULL OR t.unidad_gen=@ug) AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
+                WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@ug IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+@ug+',')>0) AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
                 ORDER BY t.tag", new { c = r["central"], tipo = r["tipo"], id, ug = r.GetValueOrDefault("unidad_gen") });
             var pruebas = Q(SqlPruebas + " WHERE p.ronda_id=@id AND p.estado='aprobada'" + (cfg.PermitirAprobarSimuladas ? "" : " AND p.simulada=0")
                 + " ORDER BY p.tag_nombre, p.inicio", new { id });
@@ -1815,7 +1840,7 @@ namespace GestorCT
             p.estacion, p.version_estacion, p.inicio, p.fin, p.terminacion, p.simulada, p.clase_objetivo, p.resultado, p.n_puntos, p.n_muestras, p.hash, p.bytes,
             p.recibida, p.estado, p.fuera_ronda, p.motivo_fuera_ronda, p.ficha_json, p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, p.notas, p.equipo_json, p.config_json, p.sensor_json,
             p.rev, (SELECT COUNT(*) FROM correcciones k WHERE k.prueba_id=p.id AND k.estado='pendiente') AS correccion_pendiente,
-            s.serie AS sensor_serie, " + SensorModelo + @" AS sensor_modelo, r.nombre AS ronda_nombre, tg.descripcion AS tag_descripcion,
+            s.serie AS sensor_serie, " + SensorModelo + @" AS sensor_modelo, r.nombre AS ronda_nombre, tg.descripcion AS tag_descripcion, tg.unidad_gen AS tag_unidad,
             CASE WHEN p.tid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM instalaciones i WHERE i.tid=p.tid AND i.sensor_id=p.sensor_id AND i.desde <= COALESCE(p.fin,p.inicio))
                  THEN 1 ELSE 0 END AS previa_instalacion
             FROM pruebas p LEFT JOIN usuarios ut ON ut.cuenta=p.tecnico LEFT JOIN usuarios ur ON ur.cuenta=p.revisor

@@ -455,12 +455,16 @@ app.MapGet("/api/rondas", (HttpContext ctx, int? anio, string? central) =>
     var lista = rondas.Lista(string.IsNullOrWhiteSpace(central) ? null : central.Trim())
         .Where(r => string.CompareOrdinal((string)r["fin"]!, $"{a - 1}-12-01") >= 0 && string.CompareOrdinal((string)r["inicio"]!, $"{a + 1}-01-31") <= 0).ToList();
     foreach (var r in lista) r["avance"] = rondas.Avance((long)r["id"]!);
-    var centrales = store.TagsApi(null).Where(t => !t.Baja && !string.IsNullOrWhiteSpace(t.Central)).Select(t => t.Central!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+    var vivos = store.TagsApi(null).Where(t => !t.Baja && !string.IsNullOrWhiteSpace(t.Central)).ToList();
+    var centrales = vivos.Select(t => t.Central!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+    // Unidades de cada central (U1, U2… y COM), para marcar las que abarca una ronda.
+    var unidades = vivos.Where(t => !string.IsNullOrWhiteSpace(t.UnidadGeneradora)).GroupBy(t => t.Central!, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => RondaPedido.Unidades(string.Join(",", g.Select(t => t.UnidadGeneradora))));
     object? tecnicos = null;
     if (P(ctx).Admin && acceso.Lista()["personas"] is JsonArray personas)
         tecnicos = personas.OfType<JsonObject>().Where(p => (string?)p["perfil"] is "tecnico" or "administrador" || (string?)p["perfil_grupo"] is "tecnico" or "administrador")
             .Select(p => new { cuenta = (string?)p["cuenta"], nombre = (string?)p["nombre"] ?? (string?)p["cuenta"] }).ToList();
-    return Results.Json(new { anio = a, rondas = lista, centrales, tecnicos, puede_editar = P(ctx).Admin }, JR);
+    return Results.Json(new { anio = a, rondas = lista, centrales, unidades, tecnicos, puede_editar = P(ctx).Admin }, JR);
 });
 async Task<IResult> GuardarRonda(HttpContext ctx, long? id)
 {

@@ -35,6 +35,7 @@
     <Content Remove="Presion\wwwroot\**" />
     <None Include="Presion\wwwroot\**\*" Link="cp\wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Calibraciones\wwwroot\estilos.css" Link="cp\wwwroot\estilos.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Calibraciones\wwwroot\rondas_historial.js" Link="cp\wwwroot\rondas_historial.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Excel de cada prueba (en el .zip de la ronda): el mismo generador que la Estación -->
     <Compile Include="..\GestorCT\Comun\InformeExcel.cs" Link="Calibraciones\InformeExcel.cs" />
     <None Include="..\GestorCT\Comun\informe.js;..\GestorCT\Comun\logo-coopelesca-electricidad.png;..\GestorCT\Comun\traza-correo.png" Link="comun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

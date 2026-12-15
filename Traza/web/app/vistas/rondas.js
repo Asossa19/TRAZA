@@ -5,15 +5,19 @@ import { $, esc, fmt, fecha, api, icono, avisar } from "../comun.js";
 
 const ESTADO = { programada: ["Programada", "g-baja"], en_curso: ["En curso", "nuevo"], atrasada: ["Atrasada", "g-alta"], cerrada: ["Cerrada", "bien"] };
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-const UNIDADES = [["", "Toda la central"], ["U1", "U1"], ["U2", "U2"], ["U3", "U3"], ["COM", "Común (COM)"]];
+// 14-12-2026: una ronda abarca una o varias unidades («U1,COM»); ninguna marcada = toda la central.
+const ordenU = u => u === "COM" ? 900 : /^U\d+$/.test(u) ? +u.slice(1) : 800;
+const unidadesDe = ug => String(ug || "").split(/[,;+ ]+/).map(x => x.trim().toUpperCase()).filter(Boolean).sort((a, b) => ordenU(a) - ordenU(b));
+const unidadesTxt = ug => unidadesDe(ug).map(u => u === "COM" ? "Comunes" : u).join(" + ") || "toda la central";
+const unidadesCorto = ug => unidadesDe(ug).join("-");
 let raiz, anio, central, datos = null;
 
 const chipEstado = r => `<span class="chip ${(ESTADO[r.estado] || ["", ""])[1]}">${esc((ESTADO[r.estado] || [r.estado])[0])}</span>`;
 const dia = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString("es-CR", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 // El nombre suele empezar con la central («CHAZ 2026-S2»): no se repite.
 const nombreRonda = r => {
-  const pre = `${r.central}${r.unidad_gen ? " " + r.unidad_gen : ""}`;
-  return r.nombre.toUpperCase().startsWith(r.central.toUpperCase()) ? (r.unidad_gen && !r.nombre.toUpperCase().includes(r.unidad_gen) ? `${r.nombre} · ${r.unidad_gen}` : r.nombre) : `${pre} · ${r.nombre}`;
+  const u = unidadesCorto(r.unidad_gen), pre = `${r.central}${u ? " " + u : ""}`;
+  return r.nombre.toUpperCase().startsWith(r.central.toUpperCase()) ? (u && !r.nombre.toUpperCase().includes(u) ? `${r.nombre} · ${unidadesTxt(r.unidad_gen)}` : r.nombre) : `${pre} · ${r.nombre}`;
 };
 function avanceHtml(a, enlace) {
   if (!a) return '<span class="tenue">—</span>';
@@ -116,7 +120,7 @@ async function detalle(id) {
   const enlace = (area, txt) => `<a class="enlace-h3" style="margin-left:8px" href="#/${area}?ruta=ronda/${r.id}" data-ir>${txt} ${icono("derecha")}</a>`;
   cuerpo.innerHTML = `
     <div class="cab-prueba"><div><div style="font-size:15px;font-weight:600">${esc(nombreRonda(r))}</div>
-      <div class="tenue">${dia(r.inicio)} – ${dia(r.fin)} · ${r.tipo === "puntual" ? `puntual (${r.tags.length} tags)` : "completa"} · ${r.unidad_gen ? "unidad " + esc(r.unidad_gen) : "toda la central"}</div></div>
+      <div class="tenue">${dia(r.inicio)} – ${dia(r.fin)} · ${r.tipo === "puntual" ? `puntual (${r.tags.length} tags)` : "completa"} · ${r.unidad_gen ? "unidades " + esc(unidadesTxt(r.unidad_gen)) : "toda la central"}</div></div>
       <div class="chips">${chipEstado(r)}</div></div>
     <table class="tabla" style="margin:14px 0"><tbody>
       <tr><td style="width:150px" class="suave">Temperatura</td><td>${avanceHtml(r.avance?.ct, enlace("calibraciones", "Ver en Verificaciones de temperatura"))}</td></tr>
@@ -159,8 +163,8 @@ const pedido = r => ({ central: r.central, unidad_gen: r.unidad_gen || "", nombr
 const ROMANOS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 function nombreSugerido(c, ug, inicio) {
   const a = (inicio || "").slice(0, 4) || String(anio);
-  const n = (datos?.rondas || []).filter(x => x.central === c && (x.unidad_gen || "") === (ug || "") && x.inicio.slice(0, 4) === a).length + 1;
-  return `${c}${ug ? " " + ug : ""} ${ROMANOS[n - 1] || n}-${a}`;
+  const n = (datos?.rondas || []).filter(x => x.central === c && unidadesCorto(x.unidad_gen) === unidadesCorto(ug) && x.inicio.slice(0, 4) === a).length + 1;
+  return `${c}${ug ? " " + unidadesCorto(ug) : ""} ${ROMANOS[n - 1] || n}-${a}`;
 }
 function formulario(r) {
   const nueva = !r, c0 = r?.central || central || datos.centrales[0] || "";
@@ -169,7 +173,7 @@ function formulario(r) {
   const tecs = datos.tecnicos || [];
   cuerpo.innerHTML = `<form class="form-eq" style="border:0;padding:0;background:none" novalidate>
     <label>Central<select class="campo" name="central" ${nueva ? "" : "disabled"}>${datos.centrales.map(c => `<option ${c === r.central ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
-    <label>Unidad<select class="campo" name="unidad_gen">${UNIDADES.map(([v, t]) => `<option value="${v}" ${v === (r.unidad_gen || "") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    <fieldset class="ancho" id="f-unid" style="border:1px solid var(--linea);border-radius:var(--radio);padding:8px 12px"><legend class="suave" style="font-size:12px">Unidades del paro (ninguna marcada = toda la central)</legend><span id="f-unid-cajas"></span></fieldset>
     <label class="ancho">Nombre<input class="campo" name="nombre" maxlength="80" value="${esc(r.nombre)}" required></label>
     <label>Inicio<input class="campo" type="date" name="inicio" value="${esc(r.inicio)}" required></label>
     <label>Fin<input class="campo" type="date" name="fin" value="${esc(r.fin)}" required></label>
@@ -181,27 +185,37 @@ function formulario(r) {
       ${tecs.length ? tecs.map(t => `<label style="display:inline-flex;gap:6px;margin:2px 14px 2px 0;align-items:center"><input type="checkbox" name="tec" value="${esc(t.cuenta)}" ${r.tecnicos.includes(t.cuenta) ? "checked" : ""}>${esc(t.nombre)}</label>`).join("") : '<span class="tenue">No hay técnicos en la lista de usuarios.</span>'}</fieldset>
     <label class="ancho">Notas<textarea class="campo" name="notas" rows="2" maxlength="2000">${esc(r.notas || "")}</textarea></label>
     <label class="ancho" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="cerrada" ${r.cerrada ? "checked" : ""}> Ronda cerrada (terminada)</label>
-    <p class="tenue ancho" style="margin:0">La misma ronda vale para temperatura y presión. Dos rondas abiertas de una central no pueden cruzarse en fechas en la misma unidad (ni con una de toda la central).</p>
+    <p class="tenue ancho" style="margin:0">La misma ronda vale para temperatura y presión. Dos rondas abiertas de una central no pueden cruzarse en fechas si comparten una unidad (ni con una de toda la central).</p>
     <span class="error oculto ancho" id="f-err"></span>
     <div class="botones ancho"><button class="boton primario" type="submit">${nueva ? "Crear la ronda" : "Guardar"}</button><button class="boton" type="button" data-cancelar>Cancelar</button></div>
   </form>`;
   const f = $("form", cuerpo); let tipo = r.tipo;
   f.querySelectorAll("[data-tipo]").forEach(b => b.onclick = () => { tipo = b.dataset.tipo; f.querySelectorAll("[data-tipo]").forEach(x => x.classList.toggle("activo", x === b)); $("#f-tags", f).classList.toggle("oculto", tipo !== "puntual"); });
   f.querySelector("[data-cancelar]").onclick = cerrar;
+  // Casillas de las unidades de la central elegida (las del catálogo de TRAZA; si no hay datos, U1, U2 y Comunes).
+  const marcadas = new Set(unidadesDe(r.unidad_gen));
+  const ugElegidas = () => [...f.querySelectorAll("[name=ug]:checked")].map(x => x.value).join(",");
+  const pintarUnidades = () => {
+    const us = [...new Set([...(datos.unidades?.[f.central.value] || ["U1", "U2", "COM"]), ...marcadas])].sort((a, b) => ordenU(a) - ordenU(b));
+    $("#f-unid-cajas", f).innerHTML = us.map(u => `<label style="display:inline-flex;gap:6px;margin:2px 16px 2px 0;align-items:center"><input type="checkbox" name="ug" value="${esc(u)}" ${marcadas.has(u) ? "checked" : ""}>${u === "COM" ? "Comunes (COM)" : "Unidad " + esc(u.slice(1))}</label>`).join("");
+    f.querySelectorAll("[name=ug]").forEach(x => x.addEventListener("change", () => { x.checked ? marcadas.add(x.value) : marcadas.delete(x.value); f.dispatchEvent(new Event("unidades")); }));
+  };
+  pintarUnidades();
   // Ronda nueva: el nombre sugerido sigue a la central, la unidad y el año de inicio, mientras el usuario no lo cambie a mano.
   if (nueva) {
     let sugerido = r.nombre;
     const resugerir = () => {
       if (f.nombre.value.trim() !== sugerido) return;
-      sugerido = f.nombre.value = nombreSugerido(f.central.value, f.unidad_gen.value, f.inicio.value);
+      sugerido = f.nombre.value = nombreSugerido(f.central.value, ugElegidas(), f.inicio.value);
     };
-    f.central.onchange = f.unidad_gen.onchange = f.inicio.onchange = resugerir;
+    f.central.onchange = () => { marcadas.clear(); pintarUnidades(); resugerir(); };
+    f.inicio.onchange = resugerir; f.addEventListener("unidades", resugerir);
   }
   f.onsubmit = async ev => {
     ev.preventDefault();
     const fd = new FormData(f), e = $("#f-err", f), boton = f.querySelector("[type=submit]");
     const cuerpoPedido = {
-      central: nueva ? fd.get("central") : r.central, unidad_gen: fd.get("unidad_gen") || "", nombre: String(fd.get("nombre") || "").trim(),
+      central: nueva ? fd.get("central") : r.central, unidad_gen: ugElegidas(), nombre: String(fd.get("nombre") || "").trim(),
       inicio: fd.get("inicio"), fin: fd.get("fin"), tipo, tecnicos: fd.getAll("tec"), notas: String(fd.get("notas") || ""), cerrada: fd.get("cerrada") === "on",
       tags: tipo === "puntual" ? String(fd.get("tags") || "").split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean) : [],
     };

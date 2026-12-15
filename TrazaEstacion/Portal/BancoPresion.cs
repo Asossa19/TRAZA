@@ -170,7 +170,7 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             var cuenta = S(yo, "cuenta") ?? "";
             if (tecnicos.Count > 0 && !tecnicos.Any(x => string.Equals(x, cuenta, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Usted no está asignado a esa ronda. Para probar el tag use «fuera de ronda» con el motivo.");
-            rondaNombre = $"{S(r, "central")}{(S(r, "unidad_gen") is string ug ? " " + ug : "")} · {S(r, "nombre")}";
+            rondaNombre = $"{S(r, "central")}{(S(r, "unidad_gen") is string ug ? " " + ug.Replace(",", "+") : "")} · {S(r, "nombre")}";
         }
         else if (!d.Simulada) throw new ArgumentException("Elija la ronda o marque «fuera de ronda» con el motivo.");
 
