@@ -485,7 +485,13 @@ public sealed class DocumentosRonda : BackgroundService
             var sp = SharePointListo; var conEnlaces = sp && enlaces != false;
             var c = ArmarCorreo(id, !conEnlaces && pdf != false, !conEnlaces && zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre, conEnlaces ? Enlaces(r) : null);
             if (c == null) return Err("No existe esa ronda.", 404);
-            var html = c.Value.Html.Replace("src=\"cid:", "src=\"comun/");   // logos incrustados: en la vista previa se sirven por /comun
+            // Logos: en el correo van incrustados (cid:); en la vista previa, como imagen dentro del HTML (igual en /ct y /cp).
+            var html = c.Value.Html;
+            foreach (var n in GestorCT.CorreoOutlook.Logos)
+            {
+                var f = Path.Combine(AppContext.BaseDirectory, "comun", n);
+                if (File.Exists(f)) html = html.Replace($"src=\"cid:{n}\"", $"src=\"data:image/png;base64,{Convert.ToBase64String(File.ReadAllBytes(f))}\"");
+            }
             var k = html.IndexOf(GestorCT.CorreoOutlook.Marca, StringComparison.Ordinal);
             var mags = Secciones(id, null).Select(x => x.F.Titulo).ToList();
             return Results.Json(new { asunto = c.Value.Asunto, antes = html[..k], despues = html[(k + GestorCT.CorreoOutlook.Marca.Length)..],

@@ -3,6 +3,8 @@
    Uso: DocumentosRonda.montar(elemento, rondaId)  · usa dialogo, api, toast, esc, fdObj y $ de la página (iguales en los dos módulos). */
 window.DocumentosRonda = (function () {
   'use strict';
+  // Destinatario que el correo trae ya escrito en «Para» (la Unidad de Automatización); se puede cambiar o agregar otros con «;».
+  const PARA_DEFECTO = 'IPE_Automatizacion@Coopelesca.co.cr';
   // Descarga con el nombre que da el servidor (el PDF o el .zip se arman con Edge sin ventana: salen limpios y con colores).
   const bajar = (ruta, defecto, espera) => async ev => {
     const b = ev.currentTarget, txt = b.innerHTML;
@@ -59,7 +61,8 @@ window.DocumentosRonda = (function () {
     const f = dialogo('Nuevo correo · Informe general de ronda', `
       <div class="correo">
         <div class="correo-campos">
-          <div class="correo-fila"><span>Para</span><input name="para" type="text" autocomplete="email" placeholder="correo@coopelesca.co.cr; otro@coopelesca.co.cr"></div>
+          <div class="correo-fila"><span>Para</span><input name="para" type="text" autocomplete="email" list="correoPara" value="${esc(PARA_DEFECTO)}" placeholder="correo@coopelesca.co.cr; otro@coopelesca.co.cr">
+            <datalist id="correoPara">${[...new Set([PARA_DEFECTO, ...recientes])].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
           <div class="correo-fila"><span>CC</span><input name="cc" type="text" autocomplete="off" list="correoRecientes" placeholder="(opcional)">
             <datalist id="correoRecientes">${recientes.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
           <div class="correo-fila"><span>Asunto</span><input name="asunto" type="text" maxlength="250" value="${esc(v.asunto)}"></div>
@@ -126,7 +129,7 @@ window.DocumentosRonda = (function () {
       catch (e) { $('#dlgErr').textContent = e.message; } finally { bb.disabled = false; bb.textContent = 'Abrir en Outlook'; }
     };
     acc.insertBefore(bb, acc.firstChild);
-    f.querySelector('[name="para"]').focus();
+    f.querySelector('[name="cc"]').focus();   // «Para» ya viene con la Unidad de Automatización
   }
 
   return { montar, abrirCorreo };

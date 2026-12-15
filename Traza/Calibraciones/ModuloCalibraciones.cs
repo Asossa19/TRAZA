@@ -896,7 +896,7 @@ g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
 if (app.Services.GetService<DocumentosRonda>() is { } documentos)
 {
     var cfgDocs = cfg; var infJs = Path.Combine(root, "comun", "informe.js");
-    var versionDocs = File.Exists(infJs) ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(infJs)))[..12] : "0";
+    var versionDocs = (File.Exists(infJs) ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(infJs)))[..12] : "0") + "|p" + Archivero.VersionPaquete;
     var fuente = new FuenteRonda
     {
         Clave = "temperatura", Titulo = "Temperatura", Magnitud = "sensores de temperatura",

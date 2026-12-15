@@ -101,6 +101,10 @@ namespace GestorCT
                 // desde los mismos datos (el JSON y su huella no cambian; solo el texto del informe).
                 if (File.Exists(json) && File.Exists(html) && File.ReadAllText(html, Encoding.UTF8).Contains("Informe de calibración por comparación"))
                     File.Delete(html);
+                // 15-12-2026: el informe toma los valores calculados de la base (AplicarCalculos). Uno guardado antes (sin la marca
+                // gestorct-paquete vigente) se vuelve a generar, con su PDF; el JSON enviado no cambia.
+                if (File.Exists(json) && File.Exists(html) && !File.ReadAllText(html, Encoding.UTF8).Contains($"<meta name=\"gestorct-paquete\" content=\"{VersionPaquete}\">"))
+                { File.Delete(html); if (File.Exists(pdfF)) File.Delete(pdfF); }
                 if (File.Exists(json) && File.Exists(html))
                 {
                     // PDF que falta (p. ej. aprobada antes de que hubiera PDF): se genera del HTML ya guardado.
@@ -210,16 +214,19 @@ namespace GestorCT
         }
         /* Paquete con las correcciones aplicadas: el cuerpo original (lo medido) con el tag, sensor, clase, tolerancias, veredicto y
            observaciones de la revisión actual. El JSON archivado sigue siendo el original (su huella es la del acuse). */
+        public const string VersionPaquete = "2";   // sube cuando cambia cómo se arma el paquete del informe y del Excel
         string PaqueteActual(Dictionary<string, object?> p, byte[] crudo)
         {
             var texto = Encoding.UTF8.GetString(crudo);
             if (Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0) == 0)
             {
-                // Sin corrección: lo enviado, pero con las fotos como están hoy en la base (p. ej. giradas a horizontal el 15-12-2026;
-                // la foto enviada queda en fotos_prueba_original y en el JSON archivado, con su huella).
-                var orig = db.Q("SELECT DISTINCT n FROM fotos_prueba_original WHERE prueba_id=@id", new { id = p["id"] });
-                if (orig.Count == 0) return texto;
+                // Sin corrección: lo enviado, con los valores calculados como están hoy en la base (equipo, clase, puntos y muestras)
+                // y las fotos como están hoy (p. ej. giradas a horizontal el 15-12-2026; la foto enviada queda en fotos_prueba_original
+                // y en el JSON archivado, con su huella). En una prueba sin cambios, la base tiene lo mismo que se envió.
                 var n0 = System.Text.Json.Nodes.JsonNode.Parse(texto)!.AsObject();
+                AplicarCalculos(n0, p);
+                var orig = db.Q("SELECT DISTINCT n FROM fotos_prueba_original WHERE prueba_id=@id", new { id = p["id"] });
+                if (orig.Count == 0) return n0.ToJsonString();
                 var bd0 = db.Q("SELECT n, mime, datos FROM fotos_prueba WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["n"]));
                 if (n0["ficha"]?["fotos"] is System.Text.Json.Nodes.JsonArray fs)
                     foreach (var fo in fs.ToList())
@@ -231,6 +238,7 @@ namespace GestorCT
                 return n0.ToJsonString();
             }
             var n = System.Text.Json.Nodes.JsonNode.Parse(texto)!.AsObject();
+            AplicarCalculos(n, p);
             n["tid"] = (string?)p["tid"]; n["sensor_id"] = Convert.ToInt64(p["sensor_id"]);
             if (p["sensor_json"] is string sj) n["sensor"] = System.Text.Json.Nodes.JsonNode.Parse(sj);
             n["clase_objetivo"] = (string?)p["clase_objetivo"]; n["resultado"] = (string?)p["resultado"]; n["notas"] = (string?)p["notas"];
@@ -251,6 +259,30 @@ namespace GestorCT
                     pt["cumple"] = r["cumple"] == null ? null : Convert.ToInt64(r["cumple"]) == 1;
                 }
             return n.ToJsonString();
+        }
+        /* Valores calculados según la base (la fuente oficial): equipo y configuración, clase, resultado, puntos y muestras.
+           El JSON enviado guarda lo medido tal como llegó (con su huella); si un cálculo se corrigió en la base, el informe y el
+           Excel muestran lo corregido. */
+        void AplicarCalculos(System.Text.Json.Nodes.JsonObject n, Dictionary<string, object?> p)
+        {
+            static System.Text.Json.Nodes.JsonNode? Num(object? v) => v == null || v is DBNull ? null : System.Text.Json.Nodes.JsonValue.Create(Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture));
+            if (p.GetValueOrDefault("equipo_json") is string ej && System.Text.Json.Nodes.JsonNode.Parse(ej) is { } eq) n["equipo"] = eq;
+            if (p.GetValueOrDefault("config_json") is string cj && System.Text.Json.Nodes.JsonNode.Parse(cj) is { } co) n["config"] = co;
+            n["clase_objetivo"] = (string?)p["clase_objetivo"]; n["resultado"] = (string?)p["resultado"];
+            var pts = db.Q("SELECT n, t_ref, t_sen, r_sen, error, desv_est, u_exp, k, tolerancia, cumple FROM puntos WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["n"]));
+            foreach (var pt in n["puntos"]?.AsArray() ?? [])
+                if (pt?["n"] is { } nn && pts.TryGetValue(nn.GetValue<long>(), out var r))
+                {
+                    foreach (var c in new[] { "t_ref", "t_sen", "r_sen", "error", "desv_est", "u_exp", "k", "tolerancia" }) pt[c] = Num(r[c]);
+                    pt["cumple"] = r["cumple"] == null ? null : Convert.ToInt64(r["cumple"]) == 1;
+                    if (pt["bloque"] is { } bl && r["t_ref"] != null) pt["ref_menos_bloque"] = Math.Round(Convert.ToDouble(r["t_ref"]) - bl.GetValue<double>(), 4);
+                }
+            if (n["muestras"] is System.Text.Json.Nodes.JsonArray ms && ms.Count > 0)
+            {
+                var bd = db.Q("SELECT i, t_ref, t_sen, r_sen FROM muestras WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["i"]));
+                for (var i = 0; i < ms.Count; i++)
+                    if (ms[i] is System.Text.Json.Nodes.JsonObject m && bd.TryGetValue(i, out var r)) { m["t_ref"] = Num(r["t_ref"]); m["t_sen"] = Num(r["t_sen"]); m["r_sen"] = Num(r["r_sen"]); }
+            }
         }
         byte[] Crudo(string id)
         {
@@ -316,7 +348,7 @@ namespace GestorCT
             };
             var titulo = $"{p["tag_nombre"] ?? "Prueba libre"} · {(string)p["inicio"]!}";
             return $@"<!doctype html><html lang=""es""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width, initial-scale=1"">
-<meta name=""gestorct-prueba"" content=""{H((string)p["id"]!)}""><meta name=""gestorct-rev"" content=""{Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0)}""><title>{H(titulo)}</title>{Barra}</head><body>
+<meta name=""gestorct-prueba"" content=""{H((string)p["id"]!)}""><meta name=""gestorct-rev"" content=""{Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0)}""><meta name=""gestorct-paquete"" content=""{VersionPaquete}""><title>{H(titulo)}</title>{Barra}</head><body>
 <div class=""gct-barra""><button onclick=""print()"">Imprimir / Guardar PDF</button><span>Copia archivada por el Gestor CT · prueba aprobada · huella SHA-256 {H((string?)p["hash"])}</span></div>
 <div class=""gct-hoja"" id=""informe""></div>
 <script>{File.ReadAllText(Comun("informe.js"), Encoding.UTF8)}</script>
