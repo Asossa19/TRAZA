@@ -1,4 +1,4 @@
-// Gestor CT · «Enviar por correo» del informe general de una ronda: arma un BORRADOR en el Outlook de esta PC con los
+﻿// Gestor CT · «Enviar por correo» del informe general de una ronda: arma un BORRADOR en el Outlook de esta PC con los
 // adjuntos (PDF del informe general y .zip de la ronda) y lo muestra; la persona revisa, pone destinatarios y lo envía.
 // Sale de su propio buzón. Funciona porque TRAZA corre en la sesión de Windows del usuario (tarea «TRAZA · Portal 5080»).
 // Si TRAZA pasa a un servidor sin Outlook, esto se cambia por envío SMTP o Microsoft Graph (lo da TI).
@@ -21,48 +21,46 @@ namespace GestorCT
         public static readonly string[] Logos = ["traza-correo.png", "logo-coopelesca-electricidad.png"];
         static string RutaLogo(string n) => new[] { Path.Combine(AppContext.BaseDirectory, "comun", n) }.Select(Path.GetFullPath).FirstOrDefault(File.Exists) ?? "";
 
-        /* Fila de «Resultados por tag» del correo (una por prueba aprobada). */
-        public record FilaTag(string Tag, string? Descripcion, string Fecha, string? ClaseSensor, string? ClaseAlcanzada, string? Resultado, double? ErrorMax);
-
-        /* Plantilla del correo del informe general (HTML con estilos en línea y tablas, para que Outlook lo muestre igual).
+        /* Plantilla del correo del informe general de una ronda (HTML con estilos en línea y tablas, para que Outlook lo muestre igual).
+           15-12-2026: un solo correo por ronda con las DOS magnitudes (temperatura y presión): indicadores y resultados por tag de cada una.
            Deja la marca <!--MENSAJE--> donde va el mensaje de la persona: la vista previa de TRAZA la parte ahí y pone el editor.
-           Encabezado (02-12-2026): logo de TRAZA (el mismo del portal) a la izquierda y el de Coopelesca Electricidad a la derecha. */
-        public static string Plantilla(string ronda, string central, string periodo, string estado, Dictionary<string, object?> resumen,
-            IReadOnlyList<FilaTag> filas, int sinPrueba, IReadOnlyList<string> adjuntos, string remitente, DateTime emitido, (string Carpeta, string Informe)? enlaces = null)
+           Encabezado: logo de TRAZA a la izquierda y el de Coopelesca Electricidad a la derecha. */
+        public static string Plantilla(string ronda, string central, string periodo, string estado, IReadOnlyList<(string Titulo, ResumenMagnitud R)> secciones,
+            IReadOnlyList<string> adjuntos, string remitente, DateTime emitido, (string Carpeta, string Informe)? enlaces = null)
         {
             static string H(object? v) => System.Net.WebUtility.HtmlEncode(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "");
-            static int N(object? v) => v == null ? 0 : Convert.ToInt32(v);
             const string F = "Calibri,Arial,sans-serif";
-            int tags = N(resumen.GetValueOrDefault("tags")), aprob = N(resumen.GetValueOrDefault("aprobados")), cumplen = N(resumen.GetValueOrDefault("cumplen")), no = N(resumen.GetValueOrDefault("no_cumplen"));
-            var pct = tags > 0 ? (int)Math.Round(100.0 * aprob / tags) : 0;
             string Kpi(string valor, string rotulo, string color, string fondo) =>
-                $@"<td width=""20%"" style=""padding:4px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border:1px solid #e1e5e9;background:{fondo}""><tr><td align=""center"" style=""padding:10px 4px 2px;font:bold 22px {F};color:{color}"">{valor}</td></tr><tr><td align=""center"" style=""padding:0 4px 10px;font:10px {F};color:#5b6470;text-transform:uppercase;letter-spacing:.5px"">{rotulo}</td></tr></table></td>";
-            // Chips: la clase alcanzada va en verde si es igual o mejor que la del sensor y en rojo si es peor (igual que el informe).
-            string[] orden = ["AA", "A", "B", "C", "Estándar"];
+                $@"<td width=""20%"" style=""padding:4px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border:1px solid #e1e5e9;background:{fondo}""><tr><td align=""center"" style=""padding:8px 4px 2px;font:bold 20px {F};color:{color}"">{valor}</td></tr><tr><td align=""center"" style=""padding:0 4px 8px;font:10px {F};color:#5b6470;text-transform:uppercase;letter-spacing:.5px"">{rotulo}</td></tr></table></td>";
             string Chip(string? t, string color, string fondo) => string.IsNullOrEmpty(t) ? "—" : $@"<span style=""display:inline-block;padding:1px 7px;border:1px solid {color};background:{fondo};color:{color};font:bold 11px {F};white-space:nowrap"">{H(t)}</span>";
-            string ChipClase(string? alc, string? obj)
-            {
-                if (string.IsNullOrEmpty(alc)) return "—";
-                int ia = Array.IndexOf(orden, alc), io = Array.IndexOf(orden, obj == "NA" ? "C" : obj);
-                return ia < 0 || (io >= 0 && ia > io) ? Chip(alc, "#c0322f", "#fdf3f2") : Chip(alc, "#16834a", "#f1faf4");
-            }
             string ChipRes(string? r) => r switch { "cumple" => Chip("Cumple", "#16834a", "#f1faf4"), "no_cumple" => Chip("No cumple", "#c0322f", "#fdf3f2"), "sin_veredicto" => Chip("Sin veredicto", "#9a6700", "#fff8e6"), _ => H(r ?? "—") };
             const string th = "padding:6px 8px;background:#eef3f0;border-bottom:1px solid #d5dde2;font:bold 11px " + F + ";color:#333";
             const string td = "padding:6px 8px;border-bottom:1px solid #eef1f3;font:12.5px " + F + ";color:#1f1f1f;vertical-align:top";
-            var cuerpoTabla = string.Concat(filas.Select(f =>
-                $@"<tr><td style=""{td}""><b style=""font-family:Consolas,monospace;font-size:12px"">{H(f.Tag)}</b>{(string.IsNullOrWhiteSpace(f.Descripcion) ? "" : $@"<br><span style=""font-size:11px;color:#6b7480"">{H(f.Descripcion)}</span>")}</td>" +
-                $@"<td style=""{td};white-space:nowrap"">{H(f.Fecha)}</td><td align=""center"" style=""{td}"">{H(f.ClaseSensor ?? "—")}</td><td align=""center"" style=""{td}"">{ChipClase(f.ClaseAlcanzada, f.ClaseSensor)}</td>" +
-                $@"<td align=""center"" style=""{td}"">{ChipRes(f.Resultado)}</td><td align=""right"" style=""{td};white-space:nowrap"">{(f.ErrorMax is double e ? e.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : "—")}</td></tr>"));
-            var tabla = filas.Count == 0 ? $@"<div style=""font:12.5px {F};color:#6b7480"">Todavía no hay pruebas aprobadas en esta ronda.</div>" :
-                $@"<table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border:1px solid #e1e5e9;border-collapse:collapse""><tr><td style=""{th}"">Tag</td><td style=""{th}"">Prueba</td><td align=""center"" style=""{th}"">Clase del sensor</td><td align=""center"" style=""{th}"">Clase alcanzada</td><td align=""center"" style=""{th}"">Resultado</td><td align=""right"" style=""{th}"">|Error| máx. (°C)</td></tr>{cuerpoTabla}</table>";
-            var faltan = sinPrueba > 0 ? $@"<div style=""font:11.5px {F};color:#6b7480;margin-top:6px"">{sinPrueba} {(sinPrueba == 1 ? "tag sigue" : "tags siguen")} sin prueba aprobada; el detalle está en el informe general.</div>" : "";
-            var adj = adjuntos.Count == 0 ? "" : $@"<tr><td style=""padding:12px 26px 0;font:12px {F};color:#5b6470""><b style=""color:#007F3D"">Adjuntos:</b>&nbsp; {string.Join(" &nbsp;·&nbsp; ", adjuntos.Select(a => (a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "📄 " : "🗂 ") + H(a)))}</td></tr>";
+            string Seccion(string titulo, ResumenMagnitud m)
+            {
+                var pct = m.Tags > 0 ? (int)Math.Round(100.0 * m.Aprobados / m.Tags) : 0;
+                var cuerpo = string.Concat(m.Filas.Select(f =>
+                    $@"<tr><td style=""{td}""><b style=""font-family:Consolas,monospace;font-size:12px"">{H(f.Tag)}</b>{(string.IsNullOrWhiteSpace(f.Descripcion) ? "" : $@"<br><span style=""font-size:11px;color:#6b7480"">{H(f.Descripcion)}</span>")}</td>" +
+                    $@"<td style=""{td};white-space:nowrap"">{H(f.Fecha)}</td><td style=""{td}"">{H(f.Detalle)}{(f.Alcanzada == null ? "" : " " + (f.AlcanzadaBien ? Chip(f.Alcanzada, "#16834a", "#f1faf4") : Chip(f.Alcanzada, "#c0322f", "#fdf3f2")))}</td>" +
+                    $@"<td align=""center"" style=""{td}"">{ChipRes(f.Resultado)}</td><td align=""right"" style=""{td};white-space:nowrap"">{H(f.Error)}</td></tr>"));
+                var tabla = m.Filas.Count == 0 ? $@"<div style=""font:12.5px {F};color:#6b7480"">Todavía no hay pruebas aprobadas de {H(titulo.ToLowerInvariant())} en esta ronda.</div>" :
+                    $@"<table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" style=""border:1px solid #e1e5e9;border-collapse:collapse""><tr><td style=""{th}"">Tag</td><td style=""{th}"">Prueba</td><td style=""{th}"">Detalle</td><td align=""center"" style=""{th}"">Resultado</td><td align=""right"" style=""{th}"">Error máx.</td></tr>{cuerpo}</table>";
+                var sinPrueba = Math.Max(0, m.Tags - m.Aprobados);
+                var faltan = sinPrueba > 0 ? $@"<div style=""font:11.5px {F};color:#6b7480;margin-top:6px"">{sinPrueba} {(sinPrueba == 1 ? "tag sigue" : "tags siguen")} sin prueba aprobada; el detalle está en el informe general.</div>" : "";
+                return $@"<tr><td style=""padding:16px 26px 0""><div style=""font:bold 13px {F};color:#0b2540;border-bottom:2px solid #007F3D;padding-bottom:4px"">{H(titulo)}</div></td></tr>
+<tr><td style=""padding:6px 22px 0""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>
+  {Kpi(m.Tags.ToString(), "Tags de la ronda", "#0b2540", "#ffffff")}{Kpi(m.Aprobados.ToString(), "Tags aprobados", "#16834a", "#f1faf4")}{Kpi(m.Cumplen.ToString(), "Cumplen", "#16834a", "#f1faf4")}{Kpi(m.NoCumplen.ToString(), "No cumplen", m.NoCumplen > 0 ? "#c0322f" : "#0b2540", m.NoCumplen > 0 ? "#fdf3f2" : "#ffffff")}{Kpi(pct + "%", "Avance aprobado", "#005CAA", "#f1f6fc")}
+</tr></table></td></tr>
+<tr><td style=""padding:8px 26px 0""><div style=""font:bold 11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:6px"">Resultados por tag</div>{tabla}{faltan}</td></tr>";
+            }
+            var adj = adjuntos.Count == 0 ? "" : $@"<tr><td style=""padding:14px 26px 0;font:12px {F};color:#5b6470""><b style=""color:#007F3D"">Adjuntos:</b>&nbsp; {string.Join(" &nbsp;·&nbsp; ", adjuntos.Select(a => (a.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "📄 " : "🗂 ") + H(a)))}</td></tr>";
             // Con SharePoint: dos botones (tablas con fondo, para que Outlook los dibuje) hacia el informe general y la carpeta de la ronda.
             string Boton(string url, string texto, bool principal) => $@"<td style=""padding:0 8px 0 0""><table role=""presentation"" cellpadding=""0"" cellspacing=""0"" style=""width:auto""><tr><td style=""background:{(principal ? "#007F3D" : "#ffffff")};border:1px solid #007F3D;padding:8px 14px""><a href=""{H(url)}"" style=""font:bold 13px {F};color:{(principal ? "#ffffff" : "#007F3D")};text-decoration:none"">{texto}</a></td></tr></table></td>";
             if (enlaces is { } en)
                 adj = $@"<tr><td style=""padding:16px 26px 0""><div style=""font:bold 11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:8px"">Documentos en SharePoint</div>
   <table role=""presentation"" cellpadding=""0"" cellspacing=""0"" style=""width:auto""><tr>{Boton(en.Informe, "📄 Abrir el informe general", true)}{Boton(en.Carpeta, "📁 Ver la carpeta de la ronda", false)}</tr></table>
-  <div style=""font:11.5px {F};color:#6b7480;margin-top:6px"">En la carpeta están, además, el PDF y el Excel de cada prueba aprobada (DIPE › Documentos compartidos › TRAZA). Requiere acceso al sitio DIPE.</div></td></tr>";
+  <div style=""font:11.5px {F};color:#6b7480;margin-top:6px"">En la carpeta están, además, el PDF y el Excel de cada prueba aprobada, separados en Temperatura y Presión (DIPE › Documentos compartidos › TRAZA › Verificaciones). Requiere acceso al sitio DIPE.</div></td></tr>";
+            var magnitudes = secciones.Count == 0 ? "sensores" : string.Join(" y ", secciones.Select(s => s.Titulo.ToLowerInvariant()));
             return $@"<div style=""background:#f3f5f7;padding:18px 0"">
 <table role=""presentation"" width=""680"" align=""center"" cellpadding=""0"" cellspacing=""0"" style=""width:680px;max-width:100%;margin:0 auto;background:#ffffff;border:1px solid #dfe4e8;border-collapse:separate"">
 <tr><td style=""padding:16px 24px 14px"">
@@ -72,53 +70,18 @@ namespace GestorCT
 <tr><td style=""height:4px;background:#007F3D;font-size:0;line-height:0"">&nbsp;</td></tr>
 <tr><td style=""height:2px;background:#005CAA;font-size:0;line-height:0"">&nbsp;</td></tr>
 <tr><td style=""padding:18px 26px 6px"">
-  <div style=""font:11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.5px;font-weight:bold"">Informe general de ronda · Verificación de sensores de temperatura</div>
+  <div style=""font:11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.5px;font-weight:bold"">Informe general de ronda · Verificación de {H(magnitudes)}</div>
   <div style=""font:bold 22px {F};color:#0b2540;margin-top:2px"">{H(ronda)}</div>
   <div style=""font:13px {F};color:#5b6470;margin-top:2px"">Central <b>{H(central)}</b> · {H(periodo)} · {H(estado)}</div></td></tr>
 <tr><td style=""padding:14px 26px 4px;font:14px/1.5 {F};color:#1f1f1f"">{Marca}</td></tr>
-<tr><td style=""padding:10px 22px 4px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr>
-  {Kpi(tags.ToString(), "Tags de la ronda", "#0b2540", "#ffffff")}{Kpi(aprob.ToString(), "Tags aprobados", "#16834a", "#f1faf4")}{Kpi(cumplen.ToString(), "Cumplen", "#16834a", "#f1faf4")}{Kpi(no.ToString(), "No cumplen", no > 0 ? "#c0322f" : "#0b2540", no > 0 ? "#fdf3f2" : "#ffffff")}{Kpi(pct + "%", "Avance aprobado", "#005CAA", "#f1f6fc")}
-</tr></table></td></tr>
-<tr><td style=""padding:16px 26px 0""><div style=""font:bold 11px {F};color:#007F3D;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:6px"">Resultados por tag</div>{tabla}{faltan}</td></tr>
+{string.Concat(secciones.Select(s => Seccion(s.Titulo, s.R)))}
 {adj}
 <tr><td style=""padding:16px 26px 20px""><table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0""><tr><td style=""border-top:1px solid #dfe4e8;padding-top:10px;font:11px/1.5 {F};color:#6b7480"">
-  Este correo fue enviado por <b style=""color:#0f2a30"">TRAZA</b> · Gestor de Verificaciones de Temperatura, en nombre de <b>{H(remitente)}</b>.<br>
+  Este correo fue enviado por <b style=""color:#0f2a30"">TRAZA</b> · Verificaciones, en nombre de <b>{H(remitente)}</b>.<br>
   Los documentos se generaron automáticamente el {emitido:dd/MM/yyyy} a las {emitido:HH:mm} a partir de las pruebas aprobadas por el ingeniero.
   Para consultas, responda a este correo.</td></tr></table></td></tr>
 </table></div>";
         }
-
-        /* Correo de una ronda (datos de Db.InformeRonda): asunto por defecto, plantilla con la marca y nombres de adjuntos. */
-        public static (string Asunto, string Html, List<string> Adjuntos) ArmarRonda(Dictionary<string, object?> d, bool pdf, bool zip, string remitente, (string Carpeta, string Informe)? enlaces = null)
-        {
-            var r = (Dictionary<string, object?>)d["ronda"]!; var s = (Dictionary<string, object?>)d["resumen"]!;
-            static string Dia(object? v) => DateTime.TryParse(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy") : Convert.ToString(v) ?? "";
-            static string? T(Dictionary<string, object?> x, string k) => x.TryGetValue(k, out var v) && v != null && v is not DBNull ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null;
-            var nombre = (string)r["nombre"]!;
-            var (fPdf, fZip) = Archivero.NombresAdjuntos(r);
-            var adj = new List<string>();
-            if (pdf) adj.Add(fPdf);
-            if (zip) adj.Add(fZip);
-            // Resultados por tag: las mismas pruebas (solo aprobadas) y el mismo orden que la tabla 3 del informe general.
-            var tagsR = ((System.Collections.IEnumerable)d["tags"]!).Cast<Dictionary<string, object?>>().ToList();
-            var pruebas = ((System.Collections.IEnumerable)d["pruebas"]!).Cast<Dictionary<string, object?>>().ToList();
-            var aplican = tagsR.Where(t => T(t, "aplica") == "1").ToList();
-            var orden = aplican.Select(t => T(t, "tid")).ToList();
-            var filas = new List<FilaTag>();
-            foreach (var grupo in pruebas.GroupBy(p => T(p, "tid") ?? "—").OrderBy(g => orden.IndexOf(g.Key) is var i && i >= 0 ? i : int.MaxValue))
-            {
-                var t = tagsR.FirstOrDefault(x => T(x, "tid") == grupo.Key);
-                foreach (var p in grupo)
-                    filas.Add(new FilaTag(t != null ? T(t, "tag") ?? "" : T(p, "tag_nombre") ?? "Prueba libre", t != null ? T(t, "descripcion") : T(p, "tag_descripcion"), Dia(T(p, "inicio")),
-                        T(p, "clase_objetivo"), T(p, "clase_alcanzada"), T(p, "resultado"),
-                        double.TryParse(T(p, "error_max"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var e) ? e : null));
-            }
-            var sinPrueba = aplican.Count(t => !pruebas.Any(p => T(p, "tid") == T(t, "tid")));
-            var estado = Convert.ToString(r.GetValueOrDefault("estado")) switch { "cerrada" => "Ronda cerrada", "en_curso" => "Ronda en curso", "atrasada" => "Ronda atrasada", "programada" => "Ronda programada", var o => o ?? "" };
-            var html = Plantilla(nombre, Convert.ToString(r["central"]) ?? "", $"{Dia(r["inicio"])} – {Dia(r["fin"])}", estado, s, filas, sinPrueba, adj, remitente, DateTime.Now, enlaces);
-            return ($"[TRAZA] Informe general de ronda {nombre} · Verificación de sensores de temperatura", html, adj);
-        }
-
         /* Incrusta los logos del encabezado como adjuntos ocultos con Content-ID (los «cid:» de la plantilla). */
         static void IncrustarLogos(object mail)
         {

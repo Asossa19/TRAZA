@@ -889,114 +889,34 @@ g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) =>
     d["firma"] = FirmaDe(u);
     archivero.AgregarArchivos(d);
     d["archivos"] = archivero.Lista((string)d["carpeta"]!);
-    if (archivero.SharePointListo) d["sharepoint"] = archivero.EnlacesSharePoint((Dictionary<string, object?>)d["ronda"]!).carpeta;   // botón «Guardar en SharePoint»
     return Results.Json(d);
 });
-// Solo el informe general en PDF (al día, firmado por quien lo descarga), con el nombre de la ronda.
-g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =>
+// Documentos de la ronda (15-12-2026): informe general en PDF (temperatura y presión juntos), .zip, «Guardar en SharePoint» (también
+// automático al aprobar) y «Enviar por correo». Los arma el servicio común (Nucleo\DocumentosRonda.cs) con las mismas rutas en /cp.
+if (app.Services.GetService<DocumentosRonda>() is { } documentos)
 {
-    var u = U(ctx); if (!u.Admin) return SoloAdmin();
-    (byte[] datos, string nombre)? z;
-    try { z = await archivero.PdfGeneral(id, FirmaDe(u)); } catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
-    return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/pdf", z.Value.nombre);
-});
-// Enviar por correo (02-12-2026): ventana tipo Outlook en TRAZA con vista previa del correo tal como llegará. El servidor arma
-// la plantilla (franja TRAZA, ronda, indicadores, adjuntos y pie «enviado por TRAZA en nombre de…»), genera el PDF del informe
-// general y/o el .zip y los ENVÍA con el Outlook de esta PC en segundo plano, desde la cuenta del usuario.
-// Solo desde la PC donde corre TRAZA (el Outlook es el de esa PC). Sin destinatarios, abre el borrador en Outlook.
-const string MensajeCorreo = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se adjunta el informe general de la ronda, generado a partir de las pruebas de verificación aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">El archivo comprimido contiene, además, el informe en PDF y el libro de Excel de cada prueba aprobada, con sus datos, puntos y muestras.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Verificaciones de Temperatura.</i></p>";   // mensaje de sistema (02-12-2026): sin saludo personal ni firma; el pie ya dice «enviado por TRAZA en nombre de …»
-// Con SharePoint (02-12-2026): el correo lleva ENLACES a la carpeta de la ronda en DIPE › TRAZA en vez de adjuntos (modo por defecto
-// si la carpeta está configurada); antes de enviar se guardan ahí el informe general y el PDF y el Excel de cada prueba aprobada.
-const string MensajeEnlaces = "<p style=\"margin:0 0 8px\">Estimados:</p><p style=\"margin:0 0 8px\">Se comparte el informe general de la ronda, generado a partir de las pruebas de verificación aprobadas. Incluye los parámetros de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor con sus gráficas.</p><p style=\"margin:0 0 8px\">Los documentos están en el SharePoint de la unidad (DIPE › TRAZA): el informe general y, por cada prueba aprobada, su informe en PDF y su libro de Excel con los datos, puntos y muestras. Use los enlaces de este correo para abrirlos.</p><p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Gestor de Verificaciones de Temperatura.</i></p>";
-g.MapGet("/api/rondas/{id:long}/correo/vista", (HttpContext ctx, long id, bool? pdf, bool? zip, bool? enlaces) =>
-{
-    var u = U(ctx); if (!u.Admin) return SoloAdmin();
-    var d = db.InformeRonda(cfg, id); if (d == null) return Err("No existe esa ronda.", 404);
-    var sp = archivero.SharePointListo; var conEnlaces = sp && enlaces != false;
-    var (asunto, html, adjuntos) = CorreoOutlook.ArmarRonda(d, pdf != false, zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre,
-        conEnlaces ? archivero.EnlacesSharePoint((Dictionary<string, object?>)d["ronda"]!) : null);
-    html = html.Replace("src=\"cid:", "src=\"comun/");   // logos incrustados: en la vista previa se sirven por /comun
-    var k = html.IndexOf(CorreoOutlook.Marca);
-    var (nPdf, nZip) = Archivero.NombresAdjuntos((Dictionary<string, object?>)d["ronda"]!);
-    return Results.Json(new { asunto, antes = html[..k], despues = html[(k + CorreoOutlook.Marca.Length)..], mensaje = conEnlaces ? MensajeEnlaces : MensajeCorreo,
-        mensajes = new { adjuntos = MensajeCorreo, enlaces = MensajeEnlaces }, adjuntos = new[] { nPdf, nZip }, sharepoint = sp, enlaces = conEnlaces,
-        local = ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });
-});
-g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, CorreoDto c) =>
-{
-    var u = U(ctx); if (!u.Admin) return SoloAdmin();
-    if (ctx.Connection.RemoteIpAddress is { } ip && !IPAddress.IsLoopback(ip))
-        return Err("«Enviar por correo» usa el Outlook de la PC donde corre TRAZA, así que solo funciona desde esa PC. Desde aquí, use «Descargar informe (PDF)» y «Descargar todo (.zip)» y adjúntelos.", 409);
-    var d = db.InformeRonda(cfg, id); if (d == null) return Err("No existe esa ronda.", 404);
-    static List<string> Lista(string? s) => (s ?? "").Split([';', ',', '\n', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    var correoOk = new System.Text.RegularExpressions.Regex(@"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$");
-    var para = Lista(c.Para); var copia = Lista(c.Cc); var enviar = para.Count > 0;
-    var malos = para.Concat(copia).Where(x => !correoOk.IsMatch(x)).ToList();
-    if (malos.Count > 0) return Err("Revise estas direcciones: " + string.Join(", ", malos));
-    if (para.Count + copia.Count > 30) return Err("Demasiados destinatarios (máximo 30).");
-    var conEnlaces = c.Enlaces == true;
-    if (conEnlaces && !archivero.SharePointListo) return Err("La carpeta de SharePoint no está disponible en esta PC (GestorCT:SharePointCarpeta). Envíe con adjuntos o sincronice la carpeta TRAZA de DIPE con OneDrive.", 409);
-    bool conPdf = !conEnlaces && c.Pdf != false, conZip = !conEnlaces && c.Zip != false;
-    if (enviar && !conEnlaces && !conPdf && !conZip) return Err("Elija al menos un adjunto.");
-    try
+    var cfgDocs = cfg; var infJs = Path.Combine(root, "comun", "informe.js");
+    var versionDocs = File.Exists(infJs) ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(infJs)))[..12] : "0";
+    var fuente = new FuenteRonda
     {
-        var remitente = string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre;
-        var firma = FirmaDe(u);
-        // Con enlaces: primero se guardan los documentos en la carpeta de SharePoint (OneDrive los sube); el correo apunta a ellos.
-        (string carpeta, string informe, int archivos, bool subido)? sp = null;
-        if (conEnlaces)
-        {
-            sp = await archivero.PublicarSharePoint(id, firma); if (sp == null) return Err("No existe esa ronda.", 404);
-            db.Bitacora(u.Cuenta, "ronda.sharepoint", id.ToString(), $"documentos en SharePoint ({sp.Value.archivos} archivos nuevos o actualizados): {sp.Value.carpeta}");
-        }
-        var (asuntoDef, plantilla, _) = CorreoOutlook.ArmarRonda(d, conPdf, conZip, remitente, sp is { } e ? (e.carpeta, e.informe) : null);
-        var mensaje = CorreoOutlook.Limpiar(c.MensajeHtml ?? c.MensajeHtmlCamel);
-        if (mensaje.Length == 0 && !string.IsNullOrWhiteSpace(c.Mensaje)) mensaje = "<p style=\"margin:0 0 8px\">" + WebUtility.HtmlEncode(c.Mensaje.Trim()).Replace("\r\n", "\n").Replace("\n\n", "</p><p style=\"margin:0 0 8px\">").Replace("\n", "<br>") + "</p>";
-        if (mensaje.Length == 0) mensaje = conEnlaces ? MensajeEnlaces : MensajeCorreo;
-        var cuerpo = plantilla.Replace(CorreoOutlook.Marca, mensaje);
-        var asunto = string.IsNullOrWhiteSpace(c.Asunto) ? asuntoDef : c.Asunto.Trim();
-        var adjuntos = new List<string>(); var nombres = new List<string>();
-        if (sp != null) nombres.Add("enlaces a SharePoint");
-        var dir = Path.Combine(Path.GetTempPath(), "TRAZA correo", DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + id);
-        Directory.CreateDirectory(dir);
-        if (conPdf) { var p = await archivero.PdfGeneral(id, firma); if (p == null) return Err("No existe esa ronda.", 404); var fp = Path.Combine(dir, p.Value.nombre); await File.WriteAllBytesAsync(fp, p.Value.datos); adjuntos.Add(fp); nombres.Add(p.Value.nombre); }
-        if (conZip) { var z = await archivero.Zip(id, firma); if (z == null) return Err("No existe esa ronda.", 404); var fz = Path.Combine(dir, z.Value.nombre); await File.WriteAllBytesAsync(fz, z.Value.datos); adjuntos.Add(fz); nombres.Add(z.Value.nombre); }
-        if (!enviar)
-        {
-            CorreoOutlook.AbrirBorrador(asunto, cuerpo, adjuntos);
-            db.Bitacora(u.Cuenta, "ronda.correo", id.ToString(), $"borrador en Outlook: {string.Join(" + ", nombres)}");
-            return Results.Json(new { ok = true, enviado = false, adjuntos = nombres });
-        }
-        var salio = CorreoOutlook.Enviar(string.Join("; ", para), copia.Count > 0 ? string.Join("; ", copia) : null, asunto, cuerpo, adjuntos);
-        db.Bitacora(u.Cuenta, "ronda.correo", id.ToString(), $"enviado a {string.Join(", ", para)}{(copia.Count > 0 ? " · CC " + string.Join(", ", copia) : "")}: {string.Join(" + ", nombres)}{(salio ? "" : " (quedó en la Bandeja de salida)")}");
-        return Results.Json(new { ok = true, enviado = true, salio, para, cc = copia, adjuntos = nombres, subido = sp?.subido });
-    }
-    catch (InvalidOperationException e) { return Err(e.Message, 500); }
-    catch (Exception e) { return Err("No se pudo preparar el correo: " + e.Message, 500); }
-});
-// Guardar (o actualizar) los documentos de la ronda en SharePoint sin enviar correo: botón «Guardar en SharePoint» del informe general.
-g.MapPost("/api/rondas/{id:long}/sharepoint", async (HttpContext ctx, long id) =>
-{
-    var u = U(ctx); if (!u.Admin) return SoloAdmin();
-    if (!archivero.SharePointListo) return Err("La carpeta de SharePoint no está disponible en esta PC (GestorCT:SharePointCarpeta). Sincronice la carpeta TRAZA de DIPE con OneDrive.", 409);
-    try
-    {
-        var sp = await archivero.PublicarSharePoint(id, FirmaDe(u)); if (sp == null) return Err("No existe esa ronda.", 404);
-        db.Bitacora(u.Cuenta, "ronda.sharepoint", id.ToString(), $"documentos en SharePoint ({sp.Value.archivos} archivos nuevos o actualizados): {sp.Value.carpeta}");
-        return Results.Json(new { ok = true, carpeta = sp.Value.carpeta, informe = sp.Value.informe, archivos = sp.Value.archivos, subido = sp.Value.subido });
-    }
-    catch (InvalidOperationException e) { return Err(e.Message, 500); }
-    catch (Exception e) { return Err("No se pudo guardar en SharePoint: " + e.Message, 500); }
-});
-// Descargar una ronda: .zip con el informe general y el informe de cada prueba aprobada (se arma en el momento).
-g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
-{
-    var u = U(ctx); if (!u.Admin) return SoloAdmin();
-    (byte[] datos, string nombre)? z;
-    try { z = await archivero.Zip(id, FirmaDe(u)); } catch (Exception e) { return Err("No se pudo armar la descarga: " + e.Message, 500); }
-    return z == null ? Err("No existe esa ronda.", 404) : Results.File(z.Value.datos, "application/zip", z.Value.nombre);
-});
-g.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());
+        Clave = "temperatura", Titulo = "Temperatura", Magnitud = "sensores de temperatura",
+        // Las pruebas que entran en el informe general (aprobadas de la ronda) con una huella de todo lo que muestra su PDF y su Excel.
+        Aprobadas = ronda => db.Q(@"SELECT p.id, p.tag_nombre, p.inicio, CONCAT(p.estado COLLATE DATABASE_DEFAULT,'|',p.rev,'|',p.resultado COLLATE DATABASE_DEFAULT,'|',p.clase_objetivo COLLATE DATABASE_DEFAULT,'|',p.observaciones COLLATE DATABASE_DEFAULT,'|',p.revisor COLLATE DATABASE_DEFAULT,'|',p.revisada COLLATE DATABASE_DEFAULT,'|',
+                p.notas COLLATE DATABASE_DEFAULT,'|',p.hash COLLATE DATABASE_DEFAULT,'|',p.tid COLLATE DATABASE_DEFAULT,'|',p.fuera_ronda,'|',CHECKSUM(p.ficha_json),'|',CHECKSUM(p.sensor_json),'|',CHECKSUM(p.equipo_json),'|',r.nombre COLLATE DATABASE_DEFAULT,'|',
+                (SELECT CHECKSUM_AGG(CHECKSUM(x.n, x.t_ref, x.t_sen, x.error, x.u_exp, x.tolerancia, x.cumple)) FROM puntos x WHERE x.prueba_id=p.id),'|',
+                (SELECT CHECKSUM_AGG(CHECKSUM(f.n, DATALENGTH(f.datos))) FROM fotos_prueba f WHERE f.prueba_id=p.id)) AS huella
+              FROM pruebas p LEFT JOIN rondas r ON r.id=p.ronda_id WHERE p.ronda_id=@ronda AND p.estado='aprobada'" + (cfgDocs.PermitirAprobarSimuladas ? "" : " AND p.simulada=0") + " ORDER BY p.tag_nombre, p.inicio", new { ronda })
+            .Select(x => new PruebaDoc((string)x["id"]!, (string?)x["tag_nombre"] ?? "Prueba libre", (string)x["inicio"]!,
+                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(versionDocs + "|" + (string?)x["huella"])))[..20])).ToList(),
+        Documentos = archivero.DocumentosPrueba,
+        Seccion = archivero.SeccionRonda,
+        Bitacora = (c, a, o, d) => db.Bitacora(c, a, o, d),
+        Usuario = ctx => ctx.Items["uct"] is Usuario uu ? (uu.Cuenta, uu.Nombre, uu.Admin) : null,
+        NombreDe = c => db.Q1<string>("SELECT nombre FROM usuarios WHERE cuenta=@c", new { c }),
+    };
+    documentos.Registrar(fuente);
+    documentos.Mapear(g, fuente);
+}g.MapGet("/api/reportes", (HttpContext ctx) => U(ctx).Admin ? Results.Json(archivero.Lista()) : SoloAdmin());
 g.MapPost("/api/reportes/actualizar", async (HttpContext ctx) =>
 {
     if (!U(ctx).Admin) return SoloAdmin();
@@ -1294,8 +1214,11 @@ namespace GestorCT
         }
         public T? Q1<T>(string sql, object? p = null) { using var c = Open(); return c.ExecuteScalar<T>(sql, p); }
         public int X(string sql, object? p = null) { lock (wlock) { using var c = Open(); return c.Execute(sql, p); } }
-        public void Bitacora(string cuenta, string accion, string? objeto, string? detalle) =>
+        public void Bitacora(string cuenta, string accion, string? objeto, string? detalle)
+        {
             X("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)", new { a = Ahora(), c = cuenta, ac = accion, o = objeto, d = detalle });
+            DocumentosRonda.AvisarCambio(accion);   // pruebas, fotos y rondas: los documentos de la ronda se ponen al día (SharePoint y servidor)
+        }
 
         /* ---- Usuarios ---- */
         /* rolCentral: el rol que decidió la lista central de TRAZA (owner, admin, tecnico o sin_acceso); null = el de la tabla. */

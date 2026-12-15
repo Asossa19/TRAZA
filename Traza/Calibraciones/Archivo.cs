@@ -26,7 +26,7 @@ namespace GestorCT
         static readonly JsonSerializerOptions Js = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
         /* Pide una reconciliación (no espera). */
-        public void Avisar() { try { senal.Release(); } catch (SemaphoreFullException) { } }
+        public void Avisar() { try { senal.Release(); } catch (SemaphoreFullException) { } DocumentosRonda.Instancia?.Avisar(); }
 
         protected override async Task ExecuteAsync(CancellationToken ct)
         {
@@ -332,142 +332,64 @@ namespace GestorCT
 </script></body></html>";
         }
 
-        /* ---- Descarga de una ronda: un .zip con una carpeta que trae, en PDF, el informe general y el de cada prueba APROBADA.
-           Se arma en el momento (la ronda puede estar abierta). El PDF de cada prueba se toma del archivo del servidor si ya
-           existe; si no, se genera. El informe general se genera siempre (al día). ---- */
-        public async Task<(byte[] datos, string nombre)?> Zip(long id, Dictionary<string, object?>? firma = null)
+        /* ---- Documentos de la ronda (15-12-2026, Nucleo\DocumentosRonda.cs): el informe general de la ronda junta temperatura y
+           presión, y SharePoint, el .zip y el correo los arma el servicio común. De aquí salen la sección de temperatura y los
+           documentos de cada prueba aprobada (PDF y Excel de la revisión vigente). ---- */
+        Dictionary<string, object?>? FilaPrueba(string id) =>
+            db.Q(db.SqlPruebas.Replace(" r.nombre AS ronda_nombre,", " r.nombre AS ronda_nombre, r.central AS ronda_central,") + " WHERE p.id=@id", new { id }).FirstOrDefault();
+        byte[] Excel(Dictionary<string, object?> p, byte[] crudo)
         {
-            var x = await Archivos(id, firma);
-            if (x == null) return null;
-            var (carpeta, archivos, _) = x.Value;
-            using var ms = new MemoryStream();
-            using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
-                foreach (var (nombre, datos) in archivos)
-                {
-                    var e = zip.CreateEntry(carpeta + "/" + nombre, CompressionLevel.Optimal);
-                    using var s = e.Open(); s.Write(datos, 0, datos.Length);
-                }
-            return (ms.ToArray(), carpeta + ".zip");
-        }
-
-        /* ---- SharePoint (02-12-2026): los documentos de la ronda se guardan en la carpeta de SharePoint de la unidad
-           (DIPE › Documentos compartidos › TRAZA) y el correo lleva ENLACES en vez de adjuntos: una sola copia, central.
-           Hoy se escribe en la carpeta que OneDrive sincroniza en esta PC (GestorCT:SharePointCarpeta) y OneDrive la sube;
-           en el servidor se cambiará por Microsoft Graph (permiso Sites.Selected de TI) con las mismas rutas y enlaces.
-           Estructura: TRAZA/Calibraciones/<central>/<ronda>/<informe general>.pdf y …/Pruebas/<prueba>.pdf|.xlsx ---- */
-        public bool SharePointListo => !string.IsNullOrWhiteSpace(cfg.SharePointCarpeta) && !string.IsNullOrWhiteSpace(cfg.SharePointUrl) && Directory.Exists(cfg.SharePointCarpeta);
-
-        /* Ruta relativa (segmentos) de la carpeta de una ronda dentro de TRAZA/, y los enlaces web a esa carpeta y al informe general. */
-        public static string[] SegmentosRonda(Dictionary<string, object?> ronda)
-        {
-            string nom = (string)ronda["nombre"]!, cen = (string?)ronda["central"] ?? "";
-            return ["Verificaciones", Seg(cen, "Sin central"), Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda")];
-        }
-        /* SharePointUrl es la carpeta TRAZA (…/sites/DIPE/Shared Documents/TRAZA). La carpeta se abre con la vista de la biblioteca
-           (…/Shared Documents/Forms/AllItems.aspx?id=<ruta>), igual que el enlace que da SharePoint; el PDF, con su dirección directa. */
-        public (string carpeta, string informe) EnlacesSharePoint(Dictionary<string, object?> ronda)
-        {
-            var u = new Uri(cfg.SharePointUrl.TrimEnd('/'));
-            var ruta = Uri.UnescapeDataString(u.AbsolutePath).TrimEnd('/');          // /sites/DIPE/Shared Documents/TRAZA
-            var biblioteca = ruta[..ruta.LastIndexOf('/')];                           // /sites/DIPE/Shared Documents
-            var carpeta = ruta + "/" + string.Join("/", SegmentosRonda(ronda));
-            static string Esc(string r) => string.Join("/", r.Split('/').Select(Uri.EscapeDataString));
-            var raiz = u.GetLeftPart(UriPartial.Authority);
-            return ($"{raiz}{Esc(biblioteca)}/Forms/AllItems.aspx?id={Uri.EscapeDataString(carpeta)}",
-                $"{raiz}{Esc(carpeta)}/{Uri.EscapeDataString(NombresAdjuntos(ronda).pdf)}");
-        }
-
-        /* Guarda (o actualiza) en la carpeta de SharePoint el informe general y el PDF y el Excel de cada prueba aprobada.
-           Devuelve los enlaces y cuántos archivos se escribieron. */
-        public async Task<(string carpeta, string informe, int archivos, bool subido)?> PublicarSharePoint(long id, Dictionary<string, object?>? firma)
-        {
-            if (!SharePointListo) throw new InvalidOperationException("La carpeta de SharePoint no está configurada o no existe en esta PC (GestorCT:SharePointCarpeta). Sincronice la carpeta TRAZA de DIPE con OneDrive.");
-            var x = await Archivos(id, firma);
-            if (x == null) return null;
-            var (_, archivos, d) = x.Value;
-            var r = (Dictionary<string, object?>)d["ronda"]!;
-            var dir = Path.Combine([cfg.SharePointCarpeta, .. SegmentosRonda(r)]);
-            var pruebas = Path.Combine(dir, "Pruebas");
-            Directory.CreateDirectory(pruebas);
-            var n = 0; var rutas = new List<string>();
-            foreach (var (nombre, datos) in archivos)
+            byte[]? logo = null; try { logo = File.ReadAllBytes(Comun("logo-coopelesca-electricidad.png")); } catch { }
+            // El mismo formato que la Estación (datos, puntos, muestras, gráficas y fotos del sensor).
+            return InformeExcel.Generar(Encoding.UTF8.GetBytes(PaqueteActual(p, crudo)), new InformeExcel.Extra
             {
-                var destino = nombre == NombreGeneralPdf ? Path.Combine(dir, NombresAdjuntos(r).pdf) : Path.Combine(pruebas, nombre);
-                rutas.Add(destino);
-                // Solo se reescribe si cambió (OneDrive no vuelve a subir lo que ya está igual).
-                if (File.Exists(destino) && new FileInfo(destino).Length == datos.Length && (await File.ReadAllBytesAsync(destino)).AsSpan().SequenceEqual(datos)) continue;
-                await File.WriteAllBytesAsync(destino, datos); n++;
-            }
-            // Esperar a que OneDrive los suba: si se abre la carpeta (o llega el correo) antes, SharePoint muestra un error.
-            var subido = await Task.Run(() => EsperarSubida(rutas, TimeSpan.FromSeconds(90)));
-            var (c, i) = EnlacesSharePoint(r);
-            return (c, i, n, subido);
-        }
-
-        /* Estado de sincronización que OneDrive informa al Explorador (propiedad System.StorageProviderState):
-           1 = solo en la nube, 2 = sincronizado, 3 = siempre en el dispositivo → ya está en SharePoint; 0 = todavía no lo
-           registró, 4 = pendiente de subir, 6 = transfiriendo, 7/8 = error o advertencia. Se consulta cada segundo (Shell, STA). */
-        static bool EsperarSubida(IReadOnlyList<string> rutas, TimeSpan max)
-        {
-            var listo = false;
-            var hilo = new Thread(() =>
-            {
-                object? shell = null;
-                try
-                {
-                    shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
-                    static object? Llamar(object o, string m, params object[] a) => o.GetType().InvokeMember(m, System.Reflection.BindingFlags.InvokeMethod, null, o, a);
-                    int Estado(string ruta)
-                    {
-                        var ns = Llamar(shell!, "NameSpace", Path.GetDirectoryName(ruta)!); if (ns == null) return -1;
-                        var it = Llamar(ns, "ParseName", Path.GetFileName(ruta)); if (it == null) return -1;
-                        return Convert.ToInt32(Llamar(it, "ExtendedProperty", "System.StorageProviderState") ?? -1);
-                    }
-                    var fin = DateTime.UtcNow + max;
-                    while (DateTime.UtcNow < fin)
-                    {
-                        if (rutas.All(x => Estado(x) is 1 or 2 or 3)) { listo = true; break; }
-                        Thread.Sleep(1000);
-                    }
-                }
-                catch { listo = false; }
-                finally { if (shell != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(shell); }
+                Tag = (string?)p["tag_nombre"], Tid = (string?)p["tid"], Central = (string?)p["central"], Descripcion = (string?)p.GetValueOrDefault("tag_descripcion"),
+                Tecnico = (string?)(p.GetValueOrDefault("tecnico_nombre") ?? p.GetValueOrDefault("tecnico")), Ronda = (string?)p.GetValueOrDefault("ronda_nombre"),
+                Estado = (string?)p["estado"], Revisor = (string?)(p.GetValueOrDefault("revisor_nombre") ?? p.GetValueOrDefault("revisor")), Revisada = (string?)p.GetValueOrDefault("revisada"),
+                ObservacionesIngeniero = (string?)p.GetValueOrDefault("observaciones"), Hash = (string?)p.GetValueOrDefault("hash"), Rev = Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0), Logo = logo,
             });
-            hilo.SetApartmentState(ApartmentState.STA); hilo.Start(); hilo.Join();
-            return listo;
         }
-
-        async Task<(string carpeta, List<(string nombre, byte[] datos)> archivos, Dictionary<string, object?> d)?> Archivos(long id, Dictionary<string, object?>? firma)
+        /* PDF y Excel de una prueba, generados en el momento con la revisión vigente. */
+        public async Task<(byte[] Pdf, byte[] Xlsx)> DocumentosPrueba(string id)
         {
             if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
+            var p = FilaPrueba(id) ?? throw new InvalidOperationException("No existe la prueba " + id);
+            var crudo = Crudo(id);
+            return (await pdf.Convertir(HtmlPrueba(p, crudo)), Excel(p, crudo));
+        }
+        /* Sección «Temperatura» del informe general de la ronda (informe_ronda.js), con su huella y su resumen para la portada y el correo.
+           firma = quien descarga; null = quien cerró la ronda (o en blanco si está abierta). Sin tags de temperatura ni pruebas: null. */
+        public SeccionInforme? SeccionRonda(long id, FirmaRonda? firma)
+        {
             var d = db.InformeRonda(cfg, id);
             if (d == null) return null;
-            if (firma != null) d["firma"] = firma;   // quien descarga (la copia archivada en el servidor lleva a quien cerró la ronda)
-            var r = (Dictionary<string, object?>)d["ronda"]!;
-            // Nombre de la carpeta: el de la ronda (p. ej. "CHAZ 2026-S2"); si no empieza con la central, se le antepone.
-            string nom = (string)r["nombre"]!, cen = (string?)r["central"] ?? "";
-            var carpeta = Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda");
-            var archivos = new List<(string nombre, byte[] datos)>();
-            byte[]? logo = null; try { logo = File.ReadAllBytes(Comun("logo-coopelesca-electricidad.png")); } catch { }
-            foreach (var p0 in (List<Dictionary<string, object?>>)d["pruebas"]!)
+            if (firma != null) d["firma"] = new Dictionary<string, object?> { ["nombre"] = firma.Nombre, ["cuenta"] = firma.Cuenta, ["fecha"] = null };
+            var s = (Dictionary<string, object?>)d["resumen"]!;
+            static int N(object? v) => v == null ? 0 : Convert.ToInt32(v);
+            static string? T(Dictionary<string, object?> x, string k) => x.TryGetValue(k, out var v) && v != null && v is not DBNull ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+            var tags = ((System.Collections.IEnumerable)d["tags"]!).Cast<Dictionary<string, object?>>().ToList();
+            var pruebas = ((System.Collections.IEnumerable)d["pruebas"]!).Cast<Dictionary<string, object?>>().ToList();
+            if (N(s["tags"]) == 0 && pruebas.Count == 0) return null;
+            // Resultados por tag: las mismas pruebas (solo aprobadas) y el mismo orden que la tabla del informe general.
+            string[] orden = ["AA", "A", "B", "C", "Estándar"];
+            var aplican = tags.Where(t => T(t, "aplica") == "1").Select(t => T(t, "tid")).ToList();
+            var filas = new List<FilaCorreo>();
+            foreach (var grupo in pruebas.GroupBy(p => T(p, "tid") ?? "—").OrderBy(g => aplican.IndexOf(g.Key) is var i && i >= 0 ? i : int.MaxValue))
             {
-                // Fila completa de la prueba (el informe general le quita sensor y ficha): la revisión vigente, con sus correcciones.
-                var p = db.Q(db.SqlPruebas.Replace(" r.nombre AS ronda_nombre,", " r.nombre AS ronda_nombre, r.central AS ronda_central,") + " WHERE p.id=@id", new { id = p0["id"] }).FirstOrDefault() ?? p0;
-                var b = BaseDe(p);
-                var crudo = Crudo((string)p["id"]!);
-                var guardado = Abs(Path.Combine(CarpetaDe(p), b + ".pdf"));
-                archivos.Add((b + ".pdf", File.Exists(guardado) ? await File.ReadAllBytesAsync(guardado) : await pdf.Convertir(HtmlPrueba(p, crudo))));
-                // Excel de la prueba: el mismo formato que la Estación (datos, puntos, muestras, gráficas y fotos del sensor).
-                archivos.Add((b + ".xlsx", InformeExcel.Generar(Encoding.UTF8.GetBytes(PaqueteActual(p, crudo)), new InformeExcel.Extra
+                var t = tags.FirstOrDefault(x => T(x, "tid") == grupo.Key);
+                foreach (var p in grupo)
                 {
-                    Tag = (string?)p["tag_nombre"], Tid = (string?)p["tid"], Central = (string?)p["central"], Descripcion = (string?)p.GetValueOrDefault("tag_descripcion"),
-                    Tecnico = (string?)(p.GetValueOrDefault("tecnico_nombre") ?? p.GetValueOrDefault("tecnico")), Ronda = (string?)p.GetValueOrDefault("ronda_nombre"),
-                    Estado = (string?)p["estado"], Revisor = (string?)(p.GetValueOrDefault("revisor_nombre") ?? p.GetValueOrDefault("revisor")), Revisada = (string?)p.GetValueOrDefault("revisada"),
-                    ObservacionesIngeniero = (string?)p.GetValueOrDefault("observaciones"), Hash = (string?)p.GetValueOrDefault("hash"), Rev = Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0), Logo = logo,
-                })));
+                    string? obj = T(p, "clase_objetivo"), alc = T(p, "clase_alcanzada");
+                    int ia = alc == null ? -1 : Array.IndexOf(orden, alc), io = Array.IndexOf(orden, obj == "NA" ? "C" : obj);
+                    var e = double.TryParse(T(p, "error_max"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ev) ? ev.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " °C" : "—";
+                    filas.Add(new FilaCorreo(t != null ? T(t, "tag") ?? "" : T(p, "tag_nombre") ?? "Prueba libre", t != null ? T(t, "descripcion") : T(p, "tag_descripcion"),
+                        DateTime.TryParse(T(p, "inicio"), out var fi) ? fi.ToLocalTime().ToString("dd/MM/yyyy") : "", $"Clase {obj ?? "—"} · alcanzó", alc, ia >= 0 && (io < 0 || ia <= io), T(p, "resultado"), e));
+                }
             }
-            archivos.Insert(0, (NombreGeneralPdf, await pdf.Convertir(HtmlRonda(d, null, "pdf"))));
-            return (carpeta, archivos, d);
+            var copia = new Dictionary<string, object?>(d); copia.Remove("generado");
+            var huella = HuellaInforme(copia);
+            return new SeccionInforme([Comun("informe.js"), Path.Combine(webRoot, "informe_ronda.js")], "GestorCTInformeRonda.html(D, { logo: LOGO, enlace: () => null })",
+                JsonSerializer.Serialize(d, Js), huella, new ResumenMagnitud(N(s["tags"]), N(s["aprobados"]), N(s["cumplen"]), N(s["no_cumplen"]), filas));
         }
 
         /* Informe de UNA prueba en PDF (02-12-2026, para abrirlo desde TRAZA › Tags sin entrar a Verificaciones): el PDF archivado
@@ -475,35 +397,13 @@ namespace GestorCT
         public async Task<(byte[] datos, string nombre)?> PdfPrueba(string id)
         {
             if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
-            var p = db.Q(db.SqlPruebas.Replace(" r.nombre AS ronda_nombre,", " r.nombre AS ronda_nombre, r.central AS ronda_central,") + " WHERE p.id=@id", new { id }).FirstOrDefault();
+            var p = FilaPrueba(id);
             if (p == null) return null;
             var b = BaseDe(p);
             var guardado = Abs(Path.Combine(CarpetaDe(p), b + ".pdf"));
             var datos = File.Exists(guardado) ? await File.ReadAllBytesAsync(guardado) : await pdf.Convertir(HtmlPrueba(p, Crudo((string)p["id"]!)));
             return (datos, b + ".pdf");
         }
-
-        /* Nombres de los adjuntos del correo (los mismos que dan PdfGeneral y Zip), para la vista previa antes de generarlos. */
-        public static (string pdf, string zip) NombresAdjuntos(Dictionary<string, object?> ronda)
-        {
-            string nom = (string)ronda["nombre"]!, cen = (string?)ronda["central"] ?? "";
-            return (Seg("Informe general de ronda " + (nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} {nom}"), "Informe general de ronda") + ".pdf",
-                Seg(nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} - {nom}", "Ronda") + ".zip");
-        }
-
-        /* Solo el informe general de una ronda, en PDF y al día, con nombre propio: «Informe general de ronda CHOCO2 2026-S2.pdf». */
-        public async Task<(byte[] datos, string nombre)?> PdfGeneral(long id, Dictionary<string, object?>? firma = null)
-        {
-            if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge o configure GestorCT:NavegadorPdf).");
-            var d = db.InformeRonda(cfg, id);
-            if (d == null) return null;
-            if (firma != null) d["firma"] = firma;
-            var r = (Dictionary<string, object?>)d["ronda"]!;
-            string nom = (string)r["nombre"]!, cen = (string?)r["central"] ?? "";
-            var nombre = Seg("Informe general de ronda " + (nom.StartsWith(cen, StringComparison.OrdinalIgnoreCase) ? nom : $"{cen} {nom}"), "Informe general de ronda") + ".pdf";
-            return (await pdf.Convertir(HtmlRonda(d, null, "pdf")), nombre);
-        }
-
         /* modo: "archivo" (copia en el servidor: enlaces a cada prueba) · "pdf" (sin enlaces: en un PDF no funcionarían). */
         public string HtmlRonda(Dictionary<string, object?> d, string? huella = null, string modo = "archivo")
         {

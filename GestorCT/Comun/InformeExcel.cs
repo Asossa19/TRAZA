@@ -9,7 +9,8 @@ using System.Security;
 using System.Text;
 using System.Text.Json;
 
-public static class InformeExcel
+// partial (15-12-2026): TRAZA agrega el Excel de las pruebas de presión (Traza\Presion\InformeExcelPresion.cs) con el mismo escritor.
+public static partial class InformeExcel
 {
     /* Datos que no vienen en el JSON de la prueba (los pone quien lo genera). */
     public sealed class Extra

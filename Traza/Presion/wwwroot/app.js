@@ -176,8 +176,8 @@ async function ronda(v, [id]) {
   const d = await api('api/rondas/' + id); const r = d.ronda;
   v.innerHTML = `${volver('#/rondas', 'Rondas')}
     <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}
-      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener">Informe general</a><a class="btn-informe" href="api/rondas/${r.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
-    <p class="sub">El informe general incluye solo las pruebas aprobadas${YO.admin ? '; lo firma el administrador que lo descarga' : ''}.</p>
+      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener" title="El informe general de presión de esta ronda, en una pestaña nueva">Informe de presión</a>${YO.admin ? '<span class="fila" id="docsRonda"></span>' : ''}</span></div>
+    <p class="sub">El informe general de la ronda es uno solo, con temperatura y presión, e incluye solo las pruebas aprobadas${YO.admin ? '; lo firma el administrador que lo descarga. Al aprobar una prueba, la carpeta de la ronda se pone al día sola en SharePoint' : ''}.</p>
     <div class="tarjeta"><dl class="kv">
       <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${esc(HistorialRondas.unidadesTxt(r.unidad_gen))}</dd>
       <dt>Técnicos</dt><dd>${esc((r.tecnicos || []).join(', ') || '—')}</dd>${r.notas ? `<dt>Notas</dt><dd>${esc(r.notas)}</dd>` : ''}
@@ -194,6 +194,8 @@ async function ronda(v, [id]) {
     ${d.pruebas.length ? `<div class="tarjeta"><h3>Pruebas de presión en la ronda</h3><table><thead><tr><th>Inicio</th><th>Tag</th><th>Técnico</th><th>Resultado</th><th>Estado</th></tr></thead>
     <tbody>${d.pruebas.map(p => `<tr class="clic" onclick="irA('#/prueba/${p.id}')"><td>${fFecha(p.inicio)}</td><td>${esc(p.tag_nombre || '—')}</td><td>${esc(p.tecnico_nombre || p.tecnico)}</td>
       <td>${chipRes(p.resultado)}</td><td>${chipPr(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  // Documentos de la ronda (15-12-2026): informe general con temperatura y presión, .zip, SharePoint y correo (ronda_documentos.js, igual en /ct).
+  if (YO.admin) DocumentosRonda.montar($('#docsRonda'), r.id);
 }
 
 /* ================= Tags ================= */

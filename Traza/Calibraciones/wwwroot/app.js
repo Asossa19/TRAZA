@@ -1120,10 +1120,7 @@ async function ronda(v, [id]) {
   const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
   v.innerHTML = `${migas('#/rondas', 'Rondas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
-      <button type="button" class="btn-informe" id="btnCorreo" title="Ventana de correo: con enlaces a SharePoint o con el PDF y el .zip adjuntos"><span aria-hidden="true">✉</span> Enviar por correo</button>
-      ${d.sharepoint ? `<button type="button" class="btn-informe" id="btnSharePoint" title="Guarda (o actualiza) el informe general y el PDF y el Excel de cada prueba aprobada en SharePoint › DIPE › TRAZA"><span aria-hidden="true">☁</span> Guardar en SharePoint</button>` : ''}
-      <button type="button" class="btn-informe" id="btnDescargar" title="Una carpeta (.zip) con el informe general y, por cada prueba aprobada, su PDF y su Excel"><span aria-hidden="true">⬇</span> Descargar todo (.zip)</button>
-      <button type="button" class="primario" id="btnPdfGeneral" title="El informe general en PDF, con el nombre de la ronda">Descargar informe (PDF)</button></div>
+      <span class="fila" id="docsRonda"></span></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
       <p class="sub">Cada prueba se guarda aquí al aprobarla (informe HTML + JSON original). ${r.estado === 'cerrada'
@@ -1132,123 +1129,8 @@ async function ronda(v, [id]) {
       ${archivos.length ? `<table><thead><tr><th>Archivo</th><th>Tamaño</th><th>Guardado</th><th></th></tr></thead><tbody>${archivos.map(a => `<tr><td class="mono">${esc(a.ruta.split('/').pop())}</td>
         <td>${fTam(a.bytes)}</td><td>${fFecha(a.modificado)}</td><td>${/\.(html|pdf)$/.test(a.ruta) ? `<a href="${urlArchivo(a.ruta)}" target="_blank">Abrir</a> · ` : ''}<a href="${urlArchivo(a.ruta, true)}">Descargar</a></td></tr>`).join('')}</tbody></table>`
         : '<div class="vacio">Todavía no hay pruebas aprobadas de esta ronda.</div>'}</section>`;
-  // Descargar: el servidor arma el PDF (o el .zip con todos los PDF) con Edge sin ventana: sale limpio, con colores y sin
-  // el encabezado del navegador, y con el nombre de la ronda.
-  const bajar = (ruta, defecto) => async ev => {
-    const b = ev.currentTarget, txt = b.innerHTML;
-    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Preparando PDF…';
-    try {
-      const resp = await fetch(ruta);
-      if (!resp.ok) { let m = ''; try { m = (await resp.json()).error; } catch { } throw new Error(m || 'Error ' + resp.status); }
-      const cd = resp.headers.get('Content-Disposition') || '';
-      const nombre = decodeURIComponent(cd.match(/filename\*=UTF-8''([^;]+)/)?.[1] || cd.match(/filename="?([^";]+)"?/)?.[1] || defecto);
-      const url = URL.createObjectURL(await resp.blob());
-      const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-      toast(`Descargado: ${nombre}`);
-    } catch (e) { toast(e.message, true); }
-    finally { b.disabled = false; b.innerHTML = txt; }
-  };
-  $('#btnDescargar').onclick = bajar(`api/rondas/${r.id}/descargar`, 'ronda.zip');
-  // Enviar por correo: ventana tipo Outlook (Para, CC, Asunto, adjuntos, barra de formato) con la VISTA PREVIA del correo tal
-  // como llegará (plantilla del servidor) y el mensaje editable dentro. El servidor genera los archivos y envía con el
-  // Outlook de esta PC en segundo plano, sin abrir ventanas, desde la cuenta del usuario.
-  $('#btnCorreo').onclick = () => abrirCorreo(r);
-  // SharePoint (02-12-2026): guarda los documentos de la ronda en DIPE › TRAZA (OneDrive los sube) y ofrece abrir la carpeta.
-  if (d.sharepoint) $('#btnSharePoint').onclick = async ev => {
-    const b = ev.currentTarget, txt = b.innerHTML;
-    b.disabled = true; b.innerHTML = '<span aria-hidden="true">⏳</span> Guardando y subiendo…';
-    try {
-      const j = await api(`api/rondas/${r.id}/sharepoint`, { json: {} });
-      if (!j.subido) { toast('Los documentos se guardaron, pero OneDrive todavía los está subiendo. Abra la carpeta en SharePoint en un momento (o vuelva a pulsar este botón).', true); return; }
-      toast(j.archivos ? `Listo en SharePoint: ${j.archivos} archivo(s) nuevos o actualizados.` : 'SharePoint ya tenía todos los documentos al día.');
-      window.open(j.carpeta, '_blank', 'noopener');
-    } catch (e) { toast(e.message, true); }
-    finally { b.disabled = false; b.innerHTML = txt; }
-  };
-  $('#btnPdfGeneral').onclick = bajar(`api/rondas/${r.id}/informe.pdf`, `Informe general de ronda ${r.nombre}.pdf`);
-}
-/* ---------- Ventana «Enviar informe por correo» (tipo Outlook) ---------- */
-async function abrirCorreo(r) {
-  let v;
-  try { v = await api(`api/rondas/${r.id}/correo/vista`); } catch (e) { toast(e.message, true); return; }
-  if (!v.local) { toast('«Enviar por correo» usa el Outlook de la PC donde corre TRAZA: solo funciona desde esa PC.', true); return; }
-  const [nPdf, nZip] = v.adjuntos;
-  // Para usa la «Información guardada» del navegador; CC NO (si los dos son de correo, el navegador rellena los dos a la vez):
-  // CC sugiere las direcciones usadas antes en TRAZA (guardadas en este navegador).
-  const RECIENTES = 'traza.correo.recientes';
-  const recientes = (() => { try { return JSON.parse(localStorage.getItem(RECIENTES)) || []; } catch { return []; } })();
-  const f = dialogo('Nuevo correo · Informe general de ronda', `
-    <div class="correo">
-      <div class="correo-campos">
-        <div class="correo-fila"><span>Para</span><input name="para" type="text" autocomplete="email" placeholder="correo@coopelesca.co.cr; otro@coopelesca.co.cr"></div>
-        <div class="correo-fila"><span>CC</span><input name="cc" type="text" autocomplete="off" list="correoRecientes" placeholder="(opcional)">
-          <datalist id="correoRecientes">${recientes.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
-        <div class="correo-fila"><span>Asunto</span><input name="asunto" type="text" maxlength="250" value="${esc(v.asunto)}"></div>
-        ${v.sharepoint ? `<div class="correo-fila correo-adjs"><span>Documentos</span><div>
-          <label class="correo-ficha"><input type="radio" name="modo" value="enlaces" checked><b>🔗 Enlaces a SharePoint</b> <span class="sub">(recomendado: una sola copia en DIPE › TRAZA)</span></label>
-          <label class="correo-ficha"><input type="radio" name="modo" value="adjuntos"><b>📎 Adjuntar archivos</b></label></div></div>` : ''}
-        <div class="correo-fila correo-adjs" id="filaAdjuntos"${v.enlaces ? ' style="display:none"' : ''}><span>Adjuntos</span><div>
-          <label class="correo-ficha"><input type="checkbox" name="pdf" checked><b>📄 ${esc(nPdf)}</b></label>
-          <label class="correo-ficha"><input type="checkbox" name="zip" checked><b>🗂 ${esc(nZip)}</b></label></div></div>
-      </div>
-      <div class="correo-barra" role="toolbar" aria-label="Formato del mensaje">
-        <button type="button" data-c="bold" title="Negrita (Ctrl+B)"><b>N</b></button>
-        <button type="button" data-c="italic" title="Cursiva (Ctrl+I)"><i>K</i></button>
-        <button type="button" data-c="underline" title="Subrayado (Ctrl+U)"><u>S</u></button>
-        <span class="sep"></span>
-        <button type="button" data-c="insertUnorderedList" title="Lista con viñetas">• Lista</button>
-        <button type="button" data-c="insertOrderedList" title="Lista numerada">1. Lista</button>
-        <span class="sep"></span>
-        <button type="button" data-c="removeFormat" title="Quitar formato">Quitar formato</button>
-        <span class="correo-nota">Escriba en el recuadro punteado; el resto del correo lo arma TRAZA.</span>
-      </div>
-      <div class="correo-hoja"></div>
-      <p class="sub">Se envía desde su cuenta con Outlook, sin abrirlo, y queda en sus Elementos enviados. Separe varias direcciones con «;». Sin destinatarios puede abrirlo como borrador en Outlook.</p>
-    </div>`, { ok: 'Enviar', ancho: 'min(860px, 96vw)', alGuardar: async fd => {
-      const o = fdObj(fd);
-      if (!o.para) throw new Error('Escriba al menos un destinatario en «Para».');
-      if (!enlaces() && !fd.get('pdf') && !fd.get('zip')) throw new Error('Elija al menos un adjunto.');
-      const b = f.querySelector('button[value="ok"]'); b.disabled = true; b.textContent = enlaces() ? 'Guardando en SharePoint y enviando…' : 'Enviando… (unos segundos)';
-      try {
-        const j = await api(`api/rondas/${r.id}/correo`, { json: { para: o.para, cc: o.cc, asunto: o.asunto, mensaje_html: editor.innerHTML, pdf: !!fd.get('pdf'), zip: !!fd.get('zip'), enlaces: enlaces() } });
-        try { localStorage.setItem(RECIENTES, JSON.stringify([...new Set([...j.para, ...(j.cc || []), ...recientes].map(x => x.toLowerCase()))].slice(0, 25))); } catch { }
-        toast((j.salio === false ?'Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte.' : `Correo enviado a ${j.para.join(', ')}${j.cc?.length ? ' (CC ' + j.cc.join(', ') + ')' : ''}.`) + (j.subido === false ? ' Aviso: OneDrive todavía estaba subiendo los documentos; los enlaces funcionarán en cuanto termine.' : ''));
-      } finally { b.disabled = false; b.textContent = 'Enviar'; }
-    } });
-  // El correo se dibuja entero (la plantilla tiene tablas abiertas antes del mensaje): el editor va en el lugar del mensaje.
-  let editor;
-  const pintar = (x, msg) => { f.querySelector('.correo-hoja').innerHTML = x.antes + '<div class="correo-editor" contenteditable="true" spellcheck="true" lang="es"></div>' + x.despues; editor = f.querySelector('.correo-editor'); editor.innerHTML = msg; };
-  pintar(v, v.mensaje);
-  const enlaces = () => !!f.querySelector('[name="modo"][value="enlaces"]')?.checked;
-  // Al cambiar entre enlaces y adjuntos, o quitar/poner un adjunto, la vista previa se actualiza. El mensaje escrito se conserva;
-  // si todavía es el mensaje por defecto, se cambia por el del otro modo («Se adjunta…» / «Se comparte… en SharePoint»).
-  let modoAnt = v.enlaces ? 'enlaces' : 'adjuntos';
-  const repintar = async () => {
-    try {
-      const modo = enlaces() ? 'enlaces' : 'adjuntos';
-      f.querySelector('#filaAdjuntos').style.display = modo === 'enlaces' ? 'none' : '';
-      const x = await api(`api/rondas/${r.id}/correo/vista?pdf=${f.pdf.checked}&zip=${f.zip.checked}&enlaces=${modo === 'enlaces'}`);
-      const limpio = s => s.replace(/\s+/g, ' ').trim();
-      const m = limpio(editor.innerHTML) === limpio(v.mensajes ? v.mensajes[modoAnt] : '') ? x.mensaje : editor.innerHTML;
-      pintar(x, m); modoAnt = modo;
-    } catch { }
-  };
-  f.querySelectorAll('[name="pdf"],[name="zip"],[name="modo"]').forEach(c => c.onchange = repintar);
-  f.querySelectorAll('.correo-barra button[data-c]').forEach(btn => {
-    btn.onmousedown = ev => ev.preventDefault();   // no quitar el foco ni la selección del editor
-    btn.onclick = () => { editor.focus(); document.execCommand(btn.dataset.c, false, null); };
-  });
-  // Botón extra: abrir como borrador en Outlook (sin destinatarios).
-  const acc = f.querySelector('.acciones');
-  const bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Abrir en Outlook'; bb.title = 'Abre este correo como borrador en Outlook, con los adjuntos';
-  bb.onclick = async () => {
-    bb.disabled = true; bb.textContent = 'Abriendo…';
-    try { await api(`api/rondas/${r.id}/correo`, { json: { asunto: f.asunto.value, mensaje_html: editor.innerHTML, pdf: f.pdf.checked, zip: f.zip.checked, enlaces: enlaces() } }); $('#dlg').close(); toast('Borrador abierto en Outlook.'); }
-    catch (e) { $('#dlgErr').textContent = e.message; } finally { bb.disabled = false; bb.textContent = 'Abrir en Outlook'; }
-  };
-  acc.insertBefore(bb, acc.firstChild);
-  f.querySelector('[name="para"]').focus();
+  // Documentos de la ronda (15-12-2026): informe general con temperatura y presión, .zip, SharePoint y correo (ronda_documentos.js, igual en /cp).
+  DocumentosRonda.montar($('#docsRonda'), r.id);
 }
 // La vista «Archivo del servidor» se quitó (24-11-2026): los archivos de cada ronda están en su informe general.
 async function archivo() { location.replace('#/pruebas'); }

@@ -160,6 +160,15 @@ builder.Services.AddSingleton<Hub>();
 var acceso = new Acceso(store.Conexion, cfg.Owners, builder.Configuration.GetSection("Acceso").Get<AccesoCfg>() ?? new AccesoCfg());
 GestorCT.ModuloCalibraciones.Registrar(builder, Abs, dev);   // TRAZA T6: servicios del módulo Verificaciones (Gestor CT)
 GestorCP.ModuloPresion.Registrar(builder, dev);                // Gestor CP (/cp): verificaciones de presión, base propia GestorCP
+// Documentos de la ronda (15-12-2026, Nucleo\DocumentosRonda.cs): un solo informe general con temperatura y presión, la carpeta de la
+// ronda en SharePoint (también automática al aprobar) y en el servidor (TRAZA_datos\documentos_rondas), el .zip y el correo.
+{
+    var ctSec = builder.Configuration.GetSection("GestorCT");
+    var dirReportes = Abs(ctSec["Reportes"] is { Length: > 0 } repCt ? repCt : "datos/reportes");
+    var dirDocs = builder.Configuration["Documentos:Carpeta"] is { Length: > 0 } dirDocsCfg ? Abs(dirDocsCfg) : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(dirReportes)!)!, "documentos_rondas");
+    builder.Services.AddSingleton(sp => new DocumentosRonda(sp.GetRequiredService<GestorCT.Pdf>(), dirDocs, ctSec["SharePointCarpeta"], ctSec["SharePointUrl"], sp.GetRequiredService<ILogger<DocumentosRonda>>()));
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentosRonda>());
+}
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));
 
 // Etapa 2: catálogo vivo. El gobernador es el único que habla con HISTORIAN03.
@@ -250,6 +259,7 @@ try
 catch (Exception e) { app.Logger.LogError(e, "Rondas: Verificaciones no quedó conectado al calendario central."); }
 try { GestorCP.ModuloPresion.ConectarRondas(rondas); }
 catch (Exception e) { app.Logger.LogError(e, "Rondas: Gestor CP no quedó conectado al calendario central."); }
+if (app.Services.GetService<DocumentosRonda>() is { } documentosRonda) { documentosRonda.Rondas = rondas; rondas.AlCambiar += documentosRonda.Avisar; }
 
 Usuario U(HttpContext c) => (Usuario)c.Items["u"]!;
 Perfil P(HttpContext c) => (Perfil)c.Items["perfil"]!;

@@ -583,7 +583,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             var nombre = NombreArchivo($"Informe presión {p["tag_nombre"] ?? "sin tag"} {((string?)p["inicio"] ?? "")[..Math.Min(10, ((string?)p["inicio"] ?? "").Length)]}") + ".pdf";
             return (HtmlInforme($"Informe · {p["tag_nombre"]}", "prueba", d, new() { ["fotos"] = fotos }, barra ? $"informe.pdf?descargar=true" : null), nombre);
         }
-        (string html, string nombre)? InformeRonda(long id, Usuario u, bool barra)
+        // Datos del informe general de presión de una ronda (también es la sección «Presión» del informe general de la ronda).
+        (Dictionary<string, object?> datos, Dictionary<string, object?> ex, Dictionary<string, object?> r)? DatosRonda(long id, object? firma)
         {
             var r = db.Rondas(cfg, null, id).FirstOrDefault(); if (r == null) return null;
             var tags = db.TagsDeRonda(cfg, r);
@@ -599,10 +600,15 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 ["indicadores"] = new { tags = tags.Count, aprobados = det.Count, cumplen = det.Values.Count(x => Res(x) == "cumple"), no_cumplen = det.Values.Count(x => Res(x) == "no_cumple"),
                     por_aprobar = tags.Count(t => (string?)t["estado_ronda"] == "por_aprobar") },
             };
+            return (datos, new Dictionary<string, object?> { ["firma"] = firma }, r);
+        }
+        (string html, string nombre)? InformeRonda(long id, Usuario u, bool barra)
+        {
             // Firma: el ingeniero (administrador) que lo abre o lo descarga; para un técnico, la línea queda en blanco (como en Gestor CT).
-            var ex = new Dictionary<string, object?> { ["firma"] = u.Admin ? new { nombre = u.Nombre, cuenta = u.Cuenta } : null };
+            var x = DatosRonda(id, u.Admin ? new { nombre = u.Nombre, cuenta = u.Cuenta } : null); if (x == null) return null;
+            var r = x.Value.r;
             var nombre = NombreArchivo($"Informe general presión {r["central"]}{(r["unidad_gen"] is string ug ? " " + ug : "")} {r["nombre"]}") + ".pdf";
-            return (HtmlInforme($"Informe general · {r["nombre"]}", "ronda", datos, ex, barra ? $"informe.pdf?descargar=true" : null), nombre);
+            return (HtmlInforme($"Informe general · {r["nombre"]}", "ronda", x.Value.datos, x.Value.ex, barra ? "informe.pdf" : null), nombre);   // «Descargar PDF»: el informe general de la ronda (temperatura y presión)
         }
         async Task<IResult> EnPdf((string html, string nombre)? x, bool? descargar)
         {
@@ -613,7 +619,72 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         g.MapGet("/api/pruebas/{id}/informe", (string id) => InformePrueba(id, true) is { } x ? Results.Content(x.html, "text/html; charset=utf-8") : Err("No existe esa prueba.", 404));
         g.MapGet("/api/pruebas/{id}/informe.pdf", async Task<IResult> (string id, bool? descargar) => await EnPdf(InformePrueba(id, false), descargar));
         g.MapGet("/api/rondas/{id:long}/informe", (HttpContext ctx, long id) => InformeRonda(id, U(ctx), true) is { } x ? Results.Content(x.html, "text/html; charset=utf-8") : Err("No existe esa ronda.", 404));
-        g.MapGet("/api/rondas/{id:long}/informe.pdf", async Task<IResult> (HttpContext ctx, long id, bool? descargar) => await EnPdf(InformeRonda(id, U(ctx), false), descargar));
+        // El PDF del informe general de la ronda (temperatura y presión juntos), el .zip, SharePoint y el correo: servicio común (abajo).
+        if (app.Services.GetService<DocumentosRonda>() is { } documentos)
+        {
+            var infCp = Path.Combine(Wwwroot, "informe_cp.js");
+            var versionDocs = (File.Exists(infCp) ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(infCp)))[..12] : "0") + "|" + InformeExcel.VersionPresion;
+            string Sha(string s) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s)))[..20];
+            string? NombreDe(string c) => db.Q1<string>("SELECT nombre FROM usuarios WHERE cuenta=@c", new { c });
+            var fuente = new FuenteRonda
+            {
+                Clave = "presion", Titulo = "Presión", Magnitud = "transmisores y presostatos de presión",
+                // Las mismas pruebas del informe general de presión: de cada tag de la ronda, la aprobada más reciente.
+                Aprobadas = ronda =>
+                {
+                    var r = db.Rondas(cfg, null, ronda).FirstOrDefault(); if (r == null) return new();
+                    var enRonda = db.TagsDeRonda(cfg, r).Select(t => (string)t["tid"]!).ToHashSet();
+                    return db.Q(@"SELECT id, tid, tag_nombre, inicio, huella FROM (SELECT p.id, p.tid, p.tag_nombre, p.inicio, ROW_NUMBER() OVER (PARTITION BY p.tid ORDER BY p.inicio DESC) AS rn,
+                            CONCAT(p.estado COLLATE DATABASE_DEFAULT,'|',p.rev,'|',p.resultado COLLATE DATABASE_DEFAULT,'|',p.observaciones COLLATE DATABASE_DEFAULT,'|',p.revisor COLLATE DATABASE_DEFAULT,'|',p.revisada COLLATE DATABASE_DEFAULT,'|',p.notas COLLATE DATABASE_DEFAULT,'|',p.hash COLLATE DATABASE_DEFAULT,'|',p.fuera_ronda,'|',CHECKSUM(p.ficha_json),'|',
+                            CHECKSUM(p.sensor_json),'|',CHECKSUM(p.config_json),'|',CHECKSUM(p.equipo_json),'|',CHECKSUM(p.patrones_json),'|',rd.nombre COLLATE DATABASE_DEFAULT,'|',
+                            (SELECT CHECKSUM_AGG(CHECKSUM(x.n, x.presion, x.salida, x.error_pct, x.error_unid, x.tolerancia_pct, x.cumple)) FROM puntos x WHERE x.prueba_id=p.id),'|',
+                            (SELECT CHECKSUM_AGG(CHECKSUM(s.disparo, s.reposicion, s.error_disparo, s.banda_muerta, s.cumple_disparo, s.cumple_banda)) FROM presostato_resultados s WHERE s.prueba_id=p.id),'|',
+                            (SELECT CHECKSUM_AGG(CHECKSUM(f.n, DATALENGTH(f.datos))) FROM fotos_prueba f WHERE f.prueba_id=p.id)) AS huella
+                          FROM pruebas p LEFT JOIN rondas rd ON rd.id=p.ronda_id WHERE p.ronda_id=@ronda AND p.tid IS NOT NULL AND p.estado='aprobada') x WHERE rn=1 ORDER BY tag_nombre", new { ronda })
+                        .Where(x => enRonda.Contains((string)x["tid"]!))
+                        .Select(x => new PruebaDoc((string)x["id"]!, (string?)x["tag_nombre"] ?? "Sin tag", (string)x["inicio"]!, Sha(versionDocs + "|" + (string?)x["huella"]))).ToList();
+                },
+                Documentos = async id =>
+                {
+                    var inf = InformePrueba(id, false) ?? throw new InvalidOperationException("No existe la prueba " + id);
+                    var d = Detalle(id)!;
+                    var fotos = db.Q("SELECT n, mime, datos FROM fotos_prueba WHERE prueba_id=@id ORDER BY n", new { id })
+                        .Select(f => (Convert.ToInt32(f["n"]), (string)f["mime"]!, (byte[])f["datos"]!)).ToList();
+                    var fl = Path.Combine(AppContext.BaseDirectory, "comun", "logo-coopelesca-electricidad.png");
+                    return (await pdf.Convertir(inf.html), InformeExcel.GenerarPresion(JsonSerializer.SerializeToUtf8Bytes(d), fotos, File.Exists(fl) ? File.ReadAllBytes(fl) : null));
+                },
+                Seccion = (ronda, firma) =>
+                {
+                    // Firma: quien descarga; si no, quien cerró la ronda (abierta: en blanco).
+                    object? fi = firma != null ? new { nombre = firma.Nombre, cuenta = firma.Cuenta } : null;
+                    if (fi == null && db.Rondas(cfg, null, ronda).FirstOrDefault() is { } rr && Convert.ToInt64(rr["cerrada"]) == 1 && rr.GetValueOrDefault("cerrada_por") is string cpor)
+                        fi = new { nombre = NombreDe(cpor) ?? cpor, cuenta = cpor };
+                    if (DatosRonda(ronda, fi) is not { } x) return null;
+                    var tags = (List<Dictionary<string, object?>>)x.datos["tags"]!; var det = (Dictionary<string, object?>)x.datos["pruebas"]!;
+                    if (tags.Count == 0 && det.Count == 0) return null;
+                    var huella = Sha(versionDocs + "|" + JsonSerializer.Serialize(x.datos) + "|" + JsonSerializer.Serialize(x.ex));
+                    x.ex["emitido"] = Db.Ahora();
+                    static string F3(object? v, string unidad) => v == null || v is DBNull ? "—" : Convert.ToDouble(v).ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " " + unidad;
+                    var filas = new List<FilaCorreo>();
+                    foreach (var t in tags)
+                    {
+                        if (!det.TryGetValue((string)t["tid"]!, out var o) || o is not Dictionary<string, object?> dd) continue;
+                        var p = (Dictionary<string, object?>)dd["prueba"]!; var ps = dd["presostato"] as Dictionary<string, object?>;
+                        filas.Add(new FilaCorreo((string?)t["tag"] ?? (string?)p["tag_nombre"] ?? "", t.GetValueOrDefault("descripcion") as string,
+                            DateTime.TryParse((string?)p["inicio"], out var di) ? di.ToLocalTime().ToString("dd/MM/yyyy") : "", (string?)p["tipo"] == "transmisor" ? "Transmisor" : "Presostato",
+                            null, true, (string?)p["resultado"], (string?)p["tipo"] == "transmisor" ? F3(p["error_max_pct"], "% alc.") : F3(ps?.GetValueOrDefault("error_disparo"), "bar")));
+                    }
+                    string? Res(object? v) => (string?)((Dictionary<string, object?>)((Dictionary<string, object?>)v!)["prueba"]!)["resultado"];
+                    var resumen = new ResumenMagnitud(tags.Count, det.Count, det.Values.Count(v => Res(v) == "cumple"), det.Values.Count(v => Res(v) == "no_cumple"), filas);
+                    return new SeccionInforme([infCp], "GestorCPInforme.ronda(D.d, Object.assign(D.ex, { logo: LOGO }))", JsonSerializer.Serialize(new { d = x.datos, ex = x.ex }), huella, resumen);
+                },
+                Bitacora = (c, a, o, d) => db.Bitacora(c, a, o, d),
+                Usuario = ctx => ctx.Items["ucp"] is Usuario uu ? (uu.Cuenta, uu.Nombre, uu.Admin) : null,
+                NombreDe = NombreDe,
+            };
+            documentos.Registrar(fuente);
+            documentos.Mapear(g, fuente);
+        }
         g.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n) =>
         {
             var f = db.Q("SELECT mime, datos FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, n }).FirstOrDefault();
@@ -991,8 +1062,11 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public int X(string sql, object? p = null) { lock (wlock) { using var c = Open(); return c.Execute(sql, p); } }
         public void Transaccion(Action<SqlConnection, SqlTransaction> f) { lock (wlock) { using var c = Open(); using var t = c.BeginTransaction(); f(c, t); t.Commit(); } }
         public long Insertar(string sql, object? p) { lock (wlock) { using var c = Open(); return c.ExecuteScalar<long>(sql + "; SELECT CAST(SCOPE_IDENTITY() AS bigint);", p); } }
-        public void Bitacora(string cuenta, string accion, string? objeto, string? detalle) =>
+        public void Bitacora(string cuenta, string accion, string? objeto, string? detalle)
+        {
             X("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)", new { a = Ahora(), c = cuenta, ac = accion, o = objeto, d = detalle });
+            DocumentosRonda.AvisarCambio(accion);   // pruebas, fotos y rondas: los documentos de la ronda se ponen al día (SharePoint y servidor)
+        }
         public static string Ahora() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
         public static string CuentaCorta(string cuenta) { var c = (cuenta ?? "").Trim(); var i = c.LastIndexOf('\\'); if (i >= 0) c = c[(i + 1)..]; i = c.IndexOf('@'); if (i >= 0) c = c[..i]; return c.ToLowerInvariant(); }
         static string? Utc(string? s) => s != null && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var d) ? d.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : null;
