@@ -127,6 +127,18 @@ namespace GestorCT
                     if (!x.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) File.Delete(x);
             }
 
+            // 15-12-2026: una prueba que dejó de estar aprobada (rechazada o anulada después de aprobarse) no se borra del archivo:
+            // su informe, su PDF y su JSON pasan a <carpeta>\Retirados\<nombre>.retiradaAAAAMMDD_HHMMSS.<ext>.
+            var vigentes = aprobadas.Select(x => (string)x["id"]!).ToHashSet();
+            foreach (var (id, archivos) in hay)
+                if (!vigentes.Contains(id))
+                    foreach (var x in archivos.Where(File.Exists))
+                    {
+                        var dir = Path.Combine(Path.GetDirectoryName(x)!, "Retirados"); Directory.CreateDirectory(dir);
+                        File.Move(x, Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(x)}.retirada{DateTime.Now:yyyyMMdd_HHmmss}{Path.GetExtension(x)}"));
+                        log.LogInformation("Informe retirado (la prueba ya no está aprobada): {f}", Path.GetFileName(x));
+                    }
+
             // Informe general de cada ronda cerrada (se regenera solo si cambió su contenido).
             var esperados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in db.Q("SELECT id, central, nombre FROM rondas WHERE cerrada=1"))
@@ -176,7 +188,10 @@ namespace GestorCT
         /* Cambiaron las observaciones del ingeniero de una prueba aprobada (14-12-2026): su informe y su PDF archivados pasan a
            <carpeta>\Sustituidos\<nombre>.obsAAAAMMDD_HHMMSS.html/.pdf (no se borran) y la reconciliación los vuelve a generar con
            el texto nuevo. El JSON archivado (lo que envió la Estación, con su huella) no se toca. */
-        public async Task ObservacionesCambiadas(string id)
+        public Task ObservacionesCambiadas(string id) => InformeCambiado(id, "obs");
+        // Cambió algo de lo que muestra el informe de una prueba aprobada sin ser una corrección (observaciones del ingeniero, fotos
+        // giradas): el informe y el PDF archivados pasan a «Sustituidos» con el sufijo y la fecha, y se vuelven a generar.
+        public async Task InformeCambiado(string id, string sufijo)
         {
             await uno.WaitAsync();
             try
@@ -186,7 +201,7 @@ namespace GestorCT
                         if (ArchivoPrueba.Match(Path.GetFileName(f)) is { Success: true } m && m.Groups[1].Value == id && m.Groups[2].Value is "html" or "pdf")
                         {
                             var dir = Path.Combine(Path.GetDirectoryName(f)!, "Sustituidos"); Directory.CreateDirectory(dir);
-                            File.Move(f, Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(f)}.obs{DateTime.Now:yyyyMMdd_HHmmss}{Path.GetExtension(f)}"));
+                            File.Move(f, Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(f)}.{sufijo}{DateTime.Now:yyyyMMdd_HHmmss}{Path.GetExtension(f)}"));
                             log.LogInformation("Informe sustituido por un cambio de observaciones: {f}", Path.GetFileName(f));
                         }
             }
@@ -198,7 +213,23 @@ namespace GestorCT
         string PaqueteActual(Dictionary<string, object?> p, byte[] crudo)
         {
             var texto = Encoding.UTF8.GetString(crudo);
-            if (Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0) == 0) return texto;
+            if (Convert.ToInt32(p.GetValueOrDefault("rev") ?? 0) == 0)
+            {
+                // Sin corrección: lo enviado, pero con las fotos como están hoy en la base (p. ej. giradas a horizontal el 15-12-2026;
+                // la foto enviada queda en fotos_prueba_original y en el JSON archivado, con su huella).
+                var orig = db.Q("SELECT DISTINCT n FROM fotos_prueba_original WHERE prueba_id=@id", new { id = p["id"] });
+                if (orig.Count == 0) return texto;
+                var n0 = System.Text.Json.Nodes.JsonNode.Parse(texto)!.AsObject();
+                var bd0 = db.Q("SELECT n, mime, datos FROM fotos_prueba WHERE prueba_id=@id", new { id = p["id"] }).ToDictionary(x => Convert.ToInt64(x["n"]));
+                if (n0["ficha"]?["fotos"] is System.Text.Json.Nodes.JsonArray fs)
+                    foreach (var fo in fs.ToList())
+                        if (fo?["n"] is { } fn)
+                        {
+                            if (bd0.TryGetValue(fn.GetValue<long>(), out var r0)) { fo["datos"] = Convert.ToBase64String((byte[])r0["datos"]!); fo["mime"] = (string?)r0["mime"]; }
+                            else fs.Remove(fo);
+                        }
+                return n0.ToJsonString();
+            }
             var n = System.Text.Json.Nodes.JsonNode.Parse(texto)!.AsObject();
             n["tid"] = (string?)p["tid"]; n["sensor_id"] = Convert.ToInt64(p["sensor_id"]);
             if (p["sensor_json"] is string sj) n["sensor"] = System.Text.Json.Nodes.JsonNode.Parse(sj);

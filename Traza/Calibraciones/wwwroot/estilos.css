@@ -385,3 +385,18 @@ dialog.modal::backdrop { background: rgba(8, 20, 24, .45); }
 .hr-todas { padding: 0 2px; }
 .hr-todas summary { cursor: pointer; color: var(--acento-t, var(--acento)); font-size: 13px; padding: 4px 0; }
 @media (max-width: 700px) { .hr-detalle { padding-left: 0; } .hr-unidad-cab .hr-avance { width: 100%; } }
+
+/* Presión: la prueba se abre con su informe dentro de la página (15-12-2026) */
+.informe-marco { display: block; width: 100%; height: 80vh; border: 1px solid var(--borde); border-radius: 10px; background: #eef1f4; margin: 10px 0; }
+.datos-prueba { margin-top: 6px; }
+.datos-prueba > summary { cursor: pointer; padding: 8px 0; }
+
+/* Corregir fotos de una prueba (girar, cambiar, quitar) y pruebas anuladas (15-12-2026) */
+.foto-nueva { display: inline-flex; flex-direction: column; gap: 4px; align-items: center; }
+.foto-nueva .foto-acc { display: flex; gap: 4px; align-items: center; }
+.foto-nueva .foto-acc button { position: static; padding: 2px 8px; font-size: 12px; }
+.foto-nueva.quitada img { opacity: .3; filter: grayscale(1); }
+.chip.anulada { background: transparent; color: var(--tenue); border-color: var(--borde); text-decoration: line-through; }
+/* 15-12-2026: el informe de una prueba de temperatura sobre el mismo fondo claro que el de presión (.informe-marco). */
+.informe-panel { background: #eef1f4; padding: 14px 0; }
+@media print { .informe-panel { background: none; padding: 0; } }

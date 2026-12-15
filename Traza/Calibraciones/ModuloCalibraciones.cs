@@ -308,7 +308,7 @@ g.MapGet("/api/tags/{tid}", (string tid) =>
     if (t == null) return Err("No existe ese tag en el Gestor CT.", 404);
     var inst = db.Q(@"SELECT i.*, s.serie, s.tipo, s.elemento, s.fabricante, s.modelo, s.clase, u.nombre AS por_nombre FROM instalaciones i
         JOIN sensores s ON s.id=i.sensor_id LEFT JOIN usuarios u ON u.cuenta=i.por WHERE i.tid=@t ORDER BY i.desde DESC, i.id DESC", new { t = tid });
-    var pruebas = db.Q(db.SqlPruebas + " WHERE p.tid=@t ORDER BY p.inicio DESC", new { t = tid });
+    var pruebas = db.Q(db.SqlPruebas + " WHERE p.tid=@t AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { t = tid });
     return Results.Json(new { tag = t, instalaciones = inst, pruebas });
 });
 // Asignación del técnico (opción C): si el tag está en una ronda en curso suya; si no, la prueba es "fuera de ronda" y pide motivo.
@@ -351,7 +351,7 @@ g.MapGet("/api/sensores/{id:long}", (long id) =>
         LEFT JOIN tags t ON t.tid=i.tid WHERE s.id=@id", new { id }).FirstOrDefault();
     if (s == null) return Err("No existe ese sensor.", 404);
     var inst = db.Q("SELECT i.*, t.tag, t.central FROM instalaciones i LEFT JOIN tags t ON t.tid=i.tid WHERE i.sensor_id=@id ORDER BY i.desde DESC, i.id DESC", new { id });
-    var pruebas = db.Q(db.SqlPruebas + " WHERE p.sensor_id=@id ORDER BY p.inicio DESC", new { id });
+    var pruebas = db.Q(db.SqlPruebas + " WHERE p.sensor_id=@id AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { id });
     return Results.Json(new { sensor = s, instalaciones = inst, pruebas });
 });
 g.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
@@ -428,6 +428,7 @@ g.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? se
     var lista = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => Guid.TryParse(x, out _)).Take(300).ToList();
     if (lista.Count > 0) { w.Add("p.id IN @ids"); prm.Add("ids", lista); simuladas = true; }
     if (!string.IsNullOrWhiteSpace(estado)) { w.Add("p.estado=@estado"); prm.Add("estado", estado); }
+    else if (lista.Count == 0) w.Add("p.estado<>'anulada'");                          // las anuladas solo con estado=anulada
     if (!string.IsNullOrWhiteSpace(central)) { w.Add("p.central=@central"); prm.Add("central", central); }
     if (!string.IsNullOrWhiteSpace(tid)) { w.Add("p.tid=@tid"); prm.Add("tid", tid); }
     if (sensor_id != null) { w.Add("p.sensor_id=@sid"); prm.Add("sid", sensor_id); }
@@ -498,13 +499,14 @@ g.MapGet("/api/pruebas/{id}/fotos/{n:int}", (HttpContext ctx, string id, int n) 
     return Results.File((byte[])f["datos"]!, (string)f["mime"]!);
 });
 // Informe de una prueba en PDF, para verlo en el navegador (inline): lo usa TRAZA › Tags («Ver informe») sin pasar por Calibraciones.
-g.MapGet("/api/pruebas/{id}/informe.pdf", async (HttpContext ctx, string id) =>
+// ?descargar=true lo baja como archivo (botón «Descargar PDF» de la prueba, igual que en presión).
+g.MapGet("/api/pruebas/{id}/informe.pdf", async (HttpContext ctx, string id, bool? descargar) =>
 {
     if (!U(ctx).Tecnico) return SoloTec();
     (byte[] datos, string nombre)? z;
     try { z = await archivero.PdfPrueba(id); } catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
     if (z == null) return Err("No existe esa prueba.", 404);
-    ctx.Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(z.Value.nombre)}";
+    ctx.Response.Headers.ContentDisposition = $"{(descargar == true ? "attachment" : "inline")}; filename*=UTF-8''{Uri.EscapeDataString(z.Value.nombre)}";
     return Results.File(z.Value.datos, "application/pdf");
 });
 /* ================= Patrones de referencia y calibraciones del pozo ================= */
@@ -624,12 +626,14 @@ g.MapPost("/api/pruebas/{id}/revisar", (HttpContext ctx, string id, RevisarDto d
     // 14-12-2026: el comentario del ingeniero es obligatorio también para aprobar.
     if (obs.Length < 3) return Err(est == "rechazada" ? "Indique el motivo del rechazo en las observaciones." : "Escriba un comentario para aprobar la prueba.");
     // Las simuladas solo se revisan si la configuración lo permite (PermitirAprobarSimuladas: para practicar sin el pozo real).
-    var n = db.X("UPDATE pruebas SET estado=@e, revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND (estado='recibida' OR (estado='simulada' AND @sim=1))",
+    // 15-12-2026: una prueba ya aprobada también se puede rechazar (con motivo). Su informe archivado pasa a «Retirados».
+    var antes = db.Q("SELECT estado, observaciones FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
+    var n = db.X("UPDATE pruebas SET estado=@e, revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND (estado='recibida' OR (estado='simulada' AND @sim=1) OR (estado='aprobada' AND @e='rechazada'))",
         new { e = est, r = u.Cuenta, t = Db.Ahora(), o = obs, id, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });
-    if (n == 0) return Err(cfg.PermitirAprobarSimuladas ? "La prueba no existe o ya fue revisada (una prueba revisada no se modifica)."
-        : "La prueba no existe, es simulada o ya fue revisada (una prueba revisada no se modifica).", 409);
-    db.Bitacora(u.Cuenta, "prueba." + est, id, obs);
-    if (est == "aprobada") archivero.Avisar();   // solo las aprobadas se guardan en la carpeta de su ronda
+    if (n == 0) return Err(cfg.PermitirAprobarSimuladas ? "La prueba no existe o ya fue revisada."
+        : "La prueba no existe, es simulada o ya fue revisada.", 409);
+    db.Bitacora(u.Cuenta, "prueba." + est, id, (string?)antes?["estado"] == "aprobada" ? $"estaba APROBADA (comentario anterior: «{antes?["observaciones"]}») · motivo: {obs}" : obs);
+    archivero.Avisar();   // solo las aprobadas se guardan en la carpeta de su ronda (una que deja de estarlo pasa a «Retirados»)
     return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 /* Observaciones del ingeniero (14-12-2026): el administrador las agrega o cambia en cualquier estado, también después de aprobar
@@ -651,6 +655,34 @@ g.MapPut("/api/pruebas/{id}/observaciones", async Task<IResult> (HttpContext ctx
         db.Bitacora(u.Cuenta, "prueba.observaciones", id, $"antes: «{antes}» · ahora: «{obs}»");
         if ((string?)p["estado"] == "aprobada") await archivero.ObservacionesCambiadas(id);
     }
+    return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+});
+/* Anular una prueba (15-12-2026, solo administradores, con motivo): no se borra. Sale de listas, rondas e informes; guarda quién,
+   cuándo, por qué y el estado que tenía. Su informe archivado (si estaba aprobada) pasa a «Retirados». Se puede restaurar. */
+g.MapPost("/api/pruebas/{id}/anular", (HttpContext ctx, string id, AnularDto d) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    var motivo = (d.Motivo ?? "").Trim();
+    if (motivo.Length < 5) return Err("Indique el motivo de la anulación (al menos 5 caracteres).");
+    if (motivo.Length > 1000) motivo = motivo[..1000];
+    var p = db.Q("SELECT estado, tag_nombre FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
+    if (p == null) return Err("No existe esa prueba.", 404);
+    if (db.Q1<long>("SELECT COUNT(*) FROM correcciones WHERE prueba_id=@id AND estado='pendiente'", new { id }) > 0) return Err("La prueba tiene una corrección por aprobar: revísela primero.", 409);
+    var n = db.X("UPDATE pruebas SET estado_previo=estado, estado='anulada', anulada_por=@u, anulada_el=@t, motivo_anulacion=@m WHERE id=@id AND estado<>'anulada'",
+        new { u = u.Cuenta, t = Db.Ahora(), m = motivo, id });
+    if (n == 0) return Err("La prueba ya está anulada.", 409);
+    db.Bitacora(u.Cuenta, "prueba.anulada", id, $"{p["tag_nombre"] ?? "prueba libre"} · estaba {p["estado"]} · motivo: {motivo}");
+    archivero.Avisar();
+    return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+});
+g.MapPost("/api/pruebas/{id}/restaurar", (HttpContext ctx, string id) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    var p = db.Q("SELECT estado_previo, motivo_anulacion FROM pruebas WHERE id=@id AND estado='anulada'", new { id }).FirstOrDefault();
+    if (p == null) return Err("La prueba no existe o no está anulada.", 409);
+    db.X("UPDATE pruebas SET estado=COALESCE(estado_previo,'recibida'), estado_previo=NULL, anulada_por=NULL, anulada_el=NULL, motivo_anulacion=NULL WHERE id=@id AND estado='anulada'", new { id });
+    db.Bitacora(u.Cuenta, "prueba.restaurada", id, $"vuelve a {p["estado_previo"] ?? "recibida"} · se había anulado por: {p["motivo_anulacion"]}");
+    archivero.Avisar();
     return Results.Json(db.Q(db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
 });
 // Prueba libre (sensor sin tag): asociarla después a un tag. Queda como "prueba previa a la instalación".
@@ -679,10 +711,13 @@ g.MapPost("/api/pruebas/{id}/corregir", (HttpContext ctx, string id, CorregirDto
     if (motivo.Length > 1000) motivo = motivo[..1000];
     var est = db.Q1<string>("SELECT estado FROM pruebas WHERE id=@id", new { id });
     if (est == null) return Err("No existe esa prueba.", 404);
-    if (est == "rechazada") return Err("Una prueba rechazada no se corrige: hay que repetirla.", 409);
+    if (est == "anulada") return Err("La prueba está anulada: restáurela antes de corregirla.", 409);
+    if (est == "rechazada" && !u.Admin) return Err("Una prueba rechazada no se corrige: hay que repetirla.", 409);
+    // Girar, reemplazar o quitar fotos que ya están: solo administradores (15-12-2026).
+    if (d.CambiosFotos is { Count: > 0 } && !u.Admin) return SoloAdmin();
     try
     {
-        var obj = new Db.ObjetivoCorreccion(d.Tid, d.Clase, d.Notas, d.Ficha, d.Fotos, d.ActualizarSensor == true);
+        var obj = new Db.ObjetivoCorreccion(d.Tid, d.Clase, d.Notas, d.Ficha, d.Fotos, d.ActualizarSensor == true, d.CambiosFotos);
         var k = db.CalcularCorreccion(id, obj, motivo);
         if (k.Cambios.Count == 0) return Err("No hay nada que corregir: los datos son iguales a los actuales.");
         var items = new List<(Db.CalculoCorreccion, Db.ObjetivoCorreccion)> { (k, obj) };
@@ -702,7 +737,7 @@ g.MapPost("/api/pruebas/{id}/corregir", (HttpContext ctx, string id, CorregirDto
                 }
             }
         }
-        var r = db.RegistrarCorreccion(items, motivo, u.Cuenta);
+        var r = db.RegistrarCorreccion(items, motivo, u.Cuenta, directo: u.Admin);
         archivero.Avisar();
         return Results.Json(new { r.grupo, r.estado, pruebas = items.Count });
     }
@@ -736,10 +771,12 @@ g.MapGet("/api/rondas/{id:long}", (long id) =>
             s.id AS sensor_id, s.fabricante AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie
         FROM tags t OUTER APPLY (SELECT TOP 1 i.sensor_id FROM instalaciones i WHERE i.tid=t.tid AND i.hasta IS NULL ORDER BY i.desde DESC) ins
         LEFT JOIN sensores s ON s.id=ins.sensor_id
-        WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@ug IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+@ug+',')>0)
-          AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id)) ORDER BY t.tag",
-        new { c = r["central"], ug = r.GetValueOrDefault("unidad_gen"), tipo = r["tipo"], id });
-    var pruebas = db.Q(db.SqlPruebas + " WHERE p.ronda_id=@id ORDER BY p.inicio DESC", new { id });
+        WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND EXISTS (SELECT 1 FROM rondas r WHERE r.id=@id AND " + RondaPedido.SqlTagEnRonda("r", "t.tid", "t.unidad_gen") + @") ORDER BY t.tag",
+        new { c = r["central"], id });
+    // Tags agregados a mano a una ronda completa (no son de sus unidades): se marcan en la pestaña Rondas.
+    var agregados = (string?)r["tipo"] == "completa" ? ((string[])r["tags"]!).ToHashSet() : [];
+    foreach (var t in tags) t["agregado"] = agregados.Contains((string)t["tid"]!);
+    var pruebas = db.Q(db.SqlPruebas + " WHERE p.ronda_id=@id AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { id });
     // Estado de cada tag en la ronda: manda su prueba más reciente (las simuladas solo con el modo práctica).
     var ult = new Dictionary<string, Dictionary<string, object?>>();
     foreach (var p in pruebas)
@@ -751,6 +788,35 @@ g.MapGet("/api/rondas/{id:long}", (long id) =>
         t["estado_ronda"] = u == null ? "pendiente" : (string?)u["estado"] switch { "aprobada" => "aprobada", "rechazada" => "rechazada", _ => "por_aprobar" };
     }
     return Results.Json(new { ronda = r, tags, pruebas });
+});
+/* Agregar o quitar un tag de una ronda (15-12-2026, administradores; sin motivo, decisión del usuario): p. ej. un tag que no se
+   hará en esta ronda sino en otra después. Se guarda en el calendario central de TRAZA (vale para temperatura y presión). Un tag
+   que ya tiene pruebas en la ronda no se quita (anúlelas o muévalas primero). candidatos = tags de la central que no están. */
+g.MapGet("/api/rondas/{id:long}/candidatos", (long id) =>
+{
+    var r = db.Rondas(cfg, null, id).FirstOrDefault(); if (r == null) return Err("No existe esa ronda.", 404);
+    return Results.Json(db.Q(@"SELECT t.tid, t.tag, t.descripcion, t.unidad_gen FROM tags t WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0
+        AND NOT EXISTS (SELECT 1 FROM rondas r WHERE r.id=@id AND " + RondaPedido.SqlTagEnRonda("r", "t.tid", "t.unidad_gen") + ") ORDER BY t.tag", new { c = r["central"], id }));
+});
+g.MapPost("/api/rondas/{id:long}/tags", (HttpContext ctx, long id, TagRondaDto d) =>
+{
+    var u = U(ctx); if (!u.Admin) return SoloAdmin();
+    if (Centrales == null) return Err("El calendario central de rondas no está conectado.", 503);
+    var r = db.Rondas(cfg, null, id).FirstOrDefault(); if (r == null) return Err("No existe esa ronda.", 404);
+    var t = db.Q("SELECT tid, tag, central, unidad_gen FROM tags WHERE tid=@t", new { t = d.Tid }).FirstOrDefault();
+    if (t == null || (string?)t["central"] != (string?)r["central"]) return Err($"Ese tag no es de {r["central"]}.", 400);
+    var tid = (string)t["tid"]!; var agregar = d.Accion == "agregar";
+    if (d.Accion is not ("agregar" or "quitar")) return Err("Acción no válida (agregar o quitar).");
+    if (!agregar && db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE ronda_id=@id AND tid=@tid AND estado<>'anulada'", new { id, tid }) > 0)
+        return Err($"{t["tag"]} ya tiene pruebas en esta ronda: no se puede quitar (anule o corrija esas pruebas primero).", 409);
+    // De la ronda «por su tipo y unidades» (completa y de sus unidades): agregar = quitar la exclusión; quitar = excluirlo.
+    var base_ = (string?)r["tipo"] == "completa" && RondaPedido.Incluye((string?)r.GetValueOrDefault("unidad_gen"), (string?)t["unidad_gen"]);
+    var (err, st) = Centrales.PonerTag(id, tid, agregar ? (base_ ? null : "incluido") : (base_ ? "excluido" : null), agregar, u.Cuenta, (string?)t["tag"]);
+    if (err != null) return Err(err, st);
+    db.Bitacora(u.Cuenta, agregar ? "ronda.tag_agregado" : "ronda.tag_quitado", id.ToString(), $"{t["tag"]} · {r["nombre"]}");
+    db.ReasignarRonda((string)r["central"]!);   // las pruebas de ese tag en esas fechas caen (o dejan de caer) en la ronda
+    archivero.Avisar();
+    return Results.Json(db.Rondas(cfg, null, id).First());
 });
 g.MapPost("/api/rondas", (HttpContext ctx, RondaDto d) =>
 {
@@ -1020,7 +1086,9 @@ namespace GestorCT
     public sealed record AsociarDto(string? Tid, bool Instalar);
     // Corrección de una prueba: solo lo que cambia (null = igual). Conflicto: "intercambiar" o "dejar", si el tag nuevo ya tiene prueba en la ronda.
     public sealed record CorregirDto(string? Tid, string? Clase, string? Notas, string? Motivo, string? Conflicto,
-        Db.FichaCorreccion? Ficha = null, List<Db.FotoCorreccion>? Fotos = null, bool? ActualizarSensor = null);
+        Db.FichaCorreccion? Ficha = null, List<Db.FotoCorreccion>? Fotos = null, bool? ActualizarSensor = null, List<Db.FotoCambio>? CambiosFotos = null);
+    public sealed record AnularDto(string? Motivo);
+    public sealed record TagRondaDto(string? Tid, string? Accion);
     public sealed class RondaDto
     {
         public string? Central { get; set; } public string? Nombre { get; set; } public string? Inicio { get; set; } public string? Fin { get; set; }
@@ -1269,7 +1337,7 @@ namespace GestorCT
         public List<Dictionary<string, object?>> TagsEstado(Config cfg, string? central, string? tid = null)
         {
             var rows = Q(@"WITH ult AS (SELECT tid, MAX(COALESCE(fin, inicio)) AS ultima FROM pruebas WHERE estado='aprobada' AND tid IS NOT NULL GROUP BY tid),
-                ultp AS (SELECT tid, MAX(inicio) AS ultima_prueba FROM pruebas WHERE (simulada=0 OR @sim=1) AND estado<>'rechazada' AND tid IS NOT NULL GROUP BY tid),
+                ultp AS (SELECT tid, MAX(inicio) AS ultima_prueba FROM pruebas WHERE (simulada=0 OR @sim=1) AND estado NOT IN ('rechazada','anulada') AND tid IS NOT NULL GROUP BY tid),
                 pend AS (SELECT tid, COUNT(*) AS n FROM pruebas WHERE (estado='recibida' OR (@sim=1 AND estado='simulada')) AND tid IS NOT NULL GROUP BY tid),
                 ins AS (SELECT i.tid, i.id AS instalacion_id, i.desde AS instalado_desde, s.id AS sensor_id, s.serie AS sensor_serie, s.tipo AS sensor_tipo,
                         " + SensorModelo + @" AS sensor_modelo, s.clase AS sensor_clase FROM instalaciones i JOIN sensores s ON s.id=i.sensor_id WHERE i.hasta IS NULL)
@@ -1344,12 +1412,16 @@ namespace GestorCT
         // Ficha corregida (la misma de "Preparar prueba" en la Estación): null = sin cambio en ese dato. Fotos: solo se agregan (las originales son evidencia).
         public sealed record FichaCorreccion(string? Observaciones, Dictionary<string, string>? Revision, bool? SerieConfirmada, bool? DimensionesConfirmadas, bool? SensorCambiado);
         public sealed record FotoCorreccion(string? Mime, string? Datos);   // datos: base64 o data URL
-        public sealed record ObjetivoCorreccion(string? Tid, string? Clase, string? Notas, FichaCorreccion? Ficha = null, List<FotoCorreccion>? Fotos = null, bool ActualizarSensor = false);
+        // Cambio de una foto que ya está (15-12-2026, solo administradores): «girar» o «reemplazar» (con la imagen nueva) o «quitar».
+        // La foto anterior pasa a fotos_prueba_original: nunca se pierde.
+        public sealed record FotoCambio(long N, string? Accion, string? Mime = null, string? Datos = null);
+        public sealed record ObjetivoCorreccion(string? Tid, string? Clase, string? Notas, FichaCorreccion? Ficha = null, List<FotoCorreccion>? Fotos = null, bool ActualizarSensor = false, List<FotoCambio>? CambiosFotos = null);
+        public sealed record FotoCambiada(long N, string Accion, string? Mime, string? Sha256, byte[]? Datos);
         public sealed record PuntoCorregido(long N, double? Tolerancia, long? Cumple);
         public sealed record FotoNueva(long N, string Mime, string Sha256, byte[] Datos);
         public sealed record CalculoCorreccion(string Id, string Estado, int Rev, string? Tid, string? TidAnterior, string? TagNombre, string? Central, long? RondaId,
             long FueraRonda, string? MotivoFueraRonda, long SensorId, string? SensorJson, string? Clase, string? Notas, string Resultado,
-            List<PuntoCorregido> Puntos, List<string?[]> Cambios, bool CambiaTag, string? FichaJson = null, List<FotoNueva>? Fotos = null);
+            List<PuntoCorregido> Puntos, List<string?[]> Cambios, bool CambiaTag, string? FichaJson = null, List<FotoNueva>? Fotos = null, List<FotoCambiada>? FotosCambiadas = null);
         // Datos del sensor que se comparan al tomar del catálogo una versión corregida del sensor (para el registro de cambios).
         static readonly (string k, string t)[] CamposSensorCorr = [("fabricante", "fabricante"), ("modelo", "modelo"), ("serie", "serie"), ("elemento", "elemento"), ("r0", "R0"),
             ("hilos", "hilos"), ("clase", "clase"), ("diametro_vaina_mm", "diámetro de vaina (mm)"), ("longitud_pulg", "longitud (pulg)"), ("insercion_pulg", "inserción (pulg)"),
@@ -1395,9 +1467,11 @@ namespace GestorCT
                 // Misma forma que el sensor que manda la Estación: la ficha del catálogo más el tag donde está instalado.
                 s["tid"] = tid; s["tag"] = tagNombre; s["central"] = central;
                 sensorJson = JsonSerializer.Serialize(s);
-                rondaId = RondaPara(central, tid, (string)p["inicio"]!);
-                fuera = rondaId == null ? 1 : 0;
-                motivoFuera = rondaId == null ? motivoFuera ?? "Reasignada a este tag por una corrección: " + motivo : null;
+                // 15-12-2026 (decisión del usuario): se puede cambiar el tag, pero NO la ronda. El tag nuevo tiene que estar en la misma
+                // ronda (misma central y, si la ronda es de unidades o puntual, en sus tags). Una prueba fuera de ronda sigue fuera de ronda.
+                if (rondaAnt != null && Q1<long?>($"SELECT r.id FROM rondas r WHERE r.id=@r AND r.central=@c AND {RondaIncluyeTag}", new { r = rondaAnt, c = central, t = tid }) == null)
+                    throw new ArgumentException($"El tag {tagNombre} no está en la ronda de esta prueba ({Q1<string>("SELECT nombre FROM rondas WHERE id=@r", new { r = rondaAnt })}): la ronda no se cambia. Elija un tag de esa ronda.");
+                rondaId = rondaAnt;
             }
             // Datos del sensor corregidos en el catálogo (desde "Preparar prueba" en modo corrección): la prueba toma la versión actual del sensor.
             var cambiosSensor = new List<string?[]>();
@@ -1455,26 +1529,59 @@ namespace GestorCT
                 if (f.DimensionesConfirmadas != null) Campo("dimensiones_confirmadas", "dimensiones confirmadas", SiNo(B("dimensiones_confirmadas")), SiNo(f.DimensionesConfirmadas), f.DimensionesConfirmadas);
                 if (f.SensorCambiado != null) Campo("sensor_cambiado", "¿se cambió el sensor?", SiNo(B("sensor_cambiado")), SiNo(f.SensorCambiado), f.SensorCambiado);
             }
+            // Imagen que llega como base64 o data URL: se valida el formato y el tamaño.
+            static (string mime, byte[] bytes) LeerImagen(string? datos, string? mime)
+            {
+                var d = datos ?? "";
+                var coma = d.IndexOf(','); if (d.StartsWith("data:") && coma > 0) { mime ??= d[5..d.IndexOf(';')]; d = d[(coma + 1)..]; }
+                mime ??= "image/jpeg";
+                if (mime is not ("image/jpeg" or "image/png" or "image/webp")) throw new ArgumentException("Las fotos deben ser JPEG, PNG o WebP.");
+                byte[] bytes; try { bytes = Convert.FromBase64String(d); } catch (FormatException) { throw new ArgumentException("Una de las fotos no se pudo leer."); }
+                if (bytes.Length is < 100 or > 4_000_000) throw new ArgumentException("Cada foto debe pesar menos de 4 MB.");
+                return (mime, bytes);
+            }
+            // Fotos que ya están: girar, reemplazar o quitar (la anterior se guarda en fotos_prueba_original al aplicar).
+            var cambiadas = new List<FotoCambiada>();
+            if (o.CambiosFotos is { Count: > 0 })
+            {
+                var hayN = Q("SELECT n FROM fotos_prueba WHERE prueba_id=@id", new { id }).Select(x => Convert.ToInt64(x["n"])).ToHashSet();
+                var lista = ficha["fotos"]?.AsArray() ?? new System.Text.Json.Nodes.JsonArray();
+                foreach (var x in o.CambiosFotos.GroupBy(x => x.N).Select(g => g.Last()))
+                {
+                    if (!hayN.Contains(x.N)) throw new ArgumentException($"La foto {x.N} no existe en esta prueba.");
+                    var entrada = lista.FirstOrDefault(e => e?["n"] is { } en && en.GetValue<long>() == x.N);
+                    if (x.Accion == "quitar")
+                    {
+                        cambiadas.Add(new FotoCambiada(x.N, "quitada", null, null, null));
+                        if (entrada != null) lista.Remove(entrada);
+                        cambiosFicha.Add([$"Foto {x.N}", "en el informe", "quitada (la original queda guardada)"]);
+                        continue;
+                    }
+                    if (x.Accion is not ("girar" or "reemplazar")) throw new ArgumentException("Cambio de foto no válido (girar, reemplazar o quitar).");
+                    var (mime, bytes) = LeerImagen(x.Datos, x.Mime);
+                    var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                    cambiadas.Add(new FotoCambiada(x.N, x.Accion == "girar" ? "girada" : "reemplazada", mime, sha, bytes));
+                    var nueva = new System.Text.Json.Nodes.JsonObject { ["n"] = x.N, ["mime"] = mime, ["sha256"] = sha, ["bytes"] = bytes.Length, ["cambiada_en_correccion"] = x.Accion == "girar" ? "girada" : "reemplazada" };
+                    if (entrada != null) lista[lista.IndexOf(entrada)] = nueva; else lista.Add(nueva);
+                    cambiosFicha.Add([$"Foto {x.N}", "anterior", x.Accion == "girar" ? "girada (la original queda guardada)" : "reemplazada (la anterior queda guardada)"]);
+                }
+                ficha["fotos"] = lista.DeepClone();
+            }
             var fotos = new List<FotoNueva>();
             if (o.Fotos is { Count: > 0 })
             {
                 if (o.Fotos.Count > 3) throw new ArgumentException("Se pueden agregar hasta 3 fotos por corrección.");
-                var n0 = Q1<long?>("SELECT MAX(n) FROM fotos_prueba WHERE prueba_id=@id", new { id }) ?? 0;
+                var n0 = Q1<long?>("SELECT MAX(n) FROM (SELECT n FROM fotos_prueba WHERE prueba_id=@id UNION ALL SELECT n FROM fotos_prueba_original WHERE prueba_id=@id) x", new { id }) ?? 0;
                 var lista = ficha["fotos"]?.AsArray() ?? new System.Text.Json.Nodes.JsonArray();
                 foreach (var x in o.Fotos)
                 {
-                    var d = x.Datos ?? ""; var mime = x.Mime;
-                    var coma = d.IndexOf(','); if (d.StartsWith("data:") && coma > 0) { mime ??= d[5..d.IndexOf(';')]; d = d[(coma + 1)..]; }
-                    mime ??= "image/jpeg";
-                    if (mime is not ("image/jpeg" or "image/png" or "image/webp")) throw new ArgumentException("Las fotos deben ser JPEG, PNG o WebP.");
-                    byte[] bytes; try { bytes = Convert.FromBase64String(d); } catch (FormatException) { throw new ArgumentException("Una de las fotos no se pudo leer."); }
-                    if (bytes.Length is < 100 or > 4_000_000) throw new ArgumentException("Cada foto debe pesar menos de 4 MB.");
+                    var (mime, bytes) = LeerImagen(x.Datos, x.Mime);
                     var fn = new FotoNueva(n0 + fotos.Count + 1, mime, Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes);
                     fotos.Add(fn);
                     lista.Add(new System.Text.Json.Nodes.JsonObject { ["n"] = fn.N, ["mime"] = fn.Mime, ["sha256"] = fn.Sha256, ["bytes"] = bytes.Length, ["agregada_en_correccion"] = true });
                 }
                 ficha["fotos"] = lista.DeepClone();
-                cambiosFicha.Add(["Fotos del sensor", $"{n0}", $"{n0 + fotos.Count} ({fotos.Count} agregada{(fotos.Count == 1 ? "" : "s")} en la corrección)"]);
+                cambiosFicha.Add(["Fotos del sensor", "", $"{fotos.Count} agregada{(fotos.Count == 1 ? "" : "s")} en la corrección"]);
             }
             var fichaJson = cambiosFicha.Count > 0 ? ficha.ToJsonString() : fichaAntTxt;
             var notasAnt = (string?)p["notas"];
@@ -1503,9 +1610,9 @@ namespace GestorCT
             cambios.AddRange(cambiosFicha);
             if (cambios.Count > 0 && resultado != (string?)p["resultado"]) cambios.Add(["Resultado", (string?)p["resultado"], resultado]);
             return new CalculoCorreccion(id, (string)p["estado"]!, Convert.ToInt32(p["rev"] ?? 0), tid, tidAnt, tagNombre, central, rondaId, fuera, motivoFuera,
-                sensorId, sensorJson, clase, notas, resultado, puntos, cambios, cambiaTag, fichaJson, fotos);
+                sensorId, sensorJson, clase, notas, resultado, puntos, cambios, cambiaTag, fichaJson, fotos, cambiadas);
         }
-        static void AplicarCorreccion(DbConnection c, DbTransaction tx, CalculoCorreccion k, int rev)
+        static void AplicarCorreccion(DbConnection c, DbTransaction tx, CalculoCorreccion k, int rev, string motivo, string cuenta)
         {
             c.Execute(@"UPDATE pruebas SET tid=@Tid, tag_nombre=@TagNombre, central=@Central, ronda_id=@RondaId, fuera_ronda=@FueraRonda, motivo_fuera_ronda=@MotivoFueraRonda,
                 sensor_id=@SensorId, sensor_json=@SensorJson, clase_objetivo=@Clase, notas=@Notas, resultado=@Resultado, ficha_json=@FichaJson, rev=@rev WHERE id=@Id",
@@ -1515,11 +1622,22 @@ namespace GestorCT
             foreach (var f in k.Fotos ?? [])
                 c.Execute("INSERT INTO fotos_prueba (prueba_id, n, mime, sha256, bytes, datos) VALUES (@p,@n,@m,@s,@b,@d)",
                     new { p = k.Id, n = f.N, m = f.Mime, s = f.Sha256, b = (long)f.Datos.Length, d = f.Datos }, tx);
+            // Fotos giradas, reemplazadas o quitadas: la que estaba se guarda primero en fotos_prueba_original (no se pierde nada).
+            foreach (var f in k.FotosCambiadas ?? [])
+            {
+                c.Execute(@"INSERT INTO fotos_prueba_original (prueba_id, n, mime, sha256, bytes, datos, cambio, motivo, cuenta, guardada)
+                    SELECT prueba_id, n, mime, sha256, bytes, datos, @a, @m, @c, @t FROM fotos_prueba WHERE prueba_id=@p AND n=@n",
+                    new { p = k.Id, n = f.N, a = f.Accion, m = motivo, c = cuenta, t = Ahora() }, tx);
+                if (f.Datos == null) c.Execute("DELETE FROM fotos_prueba WHERE prueba_id=@p AND n=@n", new { p = k.Id, n = f.N }, tx);
+                else c.Execute("UPDATE fotos_prueba SET mime=@m, sha256=@s, bytes=@b, datos=@d WHERE prueba_id=@p AND n=@n",
+                    new { p = k.Id, n = f.N, m = f.Mime, s = f.Sha256, b = (long)f.Datos.Length, d = f.Datos }, tx);
+            }
         }
         /* Registra una corrección (una o dos pruebas: intercambio) como un grupo. Si alguna está aprobada, todo el grupo espera al ingeniero. */
-        public (string grupo, string estado) RegistrarCorreccion(List<(CalculoCorreccion calc, ObjetivoCorreccion obj)> items, string motivo, string cuenta)
+        public (string grupo, string estado) RegistrarCorreccion(List<(CalculoCorreccion calc, ObjetivoCorreccion obj)> items, string motivo, string cuenta, bool directo = false)
         {
-            var pendiente = items.Any(x => x.calc.Estado == "aprobada");
+            // 15-12-2026: el administrador corrige directo, también una prueba aprobada (sigue aprobada; el informe sale como revisión nueva).
+            var pendiente = !directo && items.Any(x => x.calc.Estado == "aprobada");
             var grupo = Guid.NewGuid().ToString("D"); var ahora = Ahora();
             lock (wlock)
             {
@@ -1532,7 +1650,7 @@ namespace GestorCT
                         VALUES (@g, @id, @rev, @e, @o, @cj, @m, @s, @t)",
                         new { g = grupo, id = k.Id, rev = pendiente ? (int?)null : k.Rev + 1, e = pendiente ? "pendiente" : "aplicada", o = JsonSerializer.Serialize(o),
                               cj = JsonSerializer.Serialize(k.Cambios), m = motivo, s = cuenta, t = ahora }, tx);
-                    if (!pendiente) AplicarCorreccion(c, tx, k, k.Rev + 1);
+                    if (!pendiente) AplicarCorreccion(c, tx, k, k.Rev + 1, motivo, cuenta);
                     c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)",
                         new { a = ahora, c = cuenta, ac = pendiente ? "prueba.correccion_solicitada" : "prueba.corregida", o = k.Id,
                               d = string.Join("; ", k.Cambios.Select(x => $"{x[0]}: {x[1]} → {x[2]}")) + " · motivo: " + motivo }, tx);
@@ -1557,7 +1675,7 @@ namespace GestorCT
                     var n = c.Execute("UPDATE correcciones SET estado=@e, rev=@rev, cambios_json=COALESCE(@cj, cambios_json), revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND estado='pendiente'",
                         new { e = aprobar ? "aplicada" : "rechazada", rev, cj = aprobar ? JsonSerializer.Serialize(calcs[i].Cambios) : null, r = cuenta, t = ahora, o = obs.Length > 0 ? obs : null, id = items[i]["id"] }, tx);
                     if (n == 0) throw new InvalidOperationException("La corrección cambió mientras se revisaba: vuelva a cargar la página.");
-                    if (aprobar) AplicarCorreccion(c, tx, calcs[i], rev!.Value);
+                    if (aprobar) AplicarCorreccion(c, tx, calcs[i], rev!.Value, (string)items[i]["motivo"]!, cuenta);
                     c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)",
                         new { a = ahora, c = cuenta, ac = aprobar ? "prueba.correccion_aprobada" : "prueba.correccion_rechazada", o = items[i]["prueba_id"], d = obs }, tx);
                 }
@@ -1572,8 +1690,8 @@ namespace GestorCT
         /* ---- Rondas ---- */
         // Ronda de una prueba: la de su central que abarca la fecha. Una ronda puntual solo cuenta para sus tags.
         // Ronda de unidades (06-12-2026; varias desde 14-12-2026, «U1,COM»): solo los tags de esas unidades. Sin unidad = toda la central.
-        const string RondaIncluyeTag = "(r.tipo='completa' OR EXISTS (SELECT 1 FROM ronda_tags rt WHERE rt.ronda_id=r.id AND rt.tid=@t))"
-            + " AND (r.unidad_gen IS NULL OR EXISTS (SELECT 1 FROM tags tu WHERE tu.tid=@t AND CHARINDEX(','+tu.unidad_gen+',', ','+r.unidad_gen+',')>0))";
+        // 15-12-2026: también cuentan los tags agregados o quitados a mano de la ronda (ronda_tags.modo).
+        static readonly string RondaIncluyeTag = RondaPedido.SqlTagEnRonda("r", "@t", "(SELECT tu.unidad_gen FROM tags tu WHERE tu.tid=@t)");
         public long? RondaPara(string? central, string? tid, string inicioUtc)
         {
             if (central == null || !DateTime.TryParse(inicioUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)) return null;
@@ -1598,7 +1716,9 @@ namespace GestorCT
             lock (wlock)
             {
                 using var c = Open(); using var tx = c.BeginTransaction();
-                var tagsAntes = c.Query("SELECT ronda_id, tid FROM ronda_tags", transaction: tx).GroupBy(x => Convert.ToInt64(x.ronda_id)).ToDictionary(g => g.Key, g => g.Select(x => (string)x.tid).ToList());
+                // Firma de los tags: «tid» si está agregado (o es de la ronda puntual), «-tid» si se quitó a mano.
+                var tagsAntes = c.Query("SELECT ronda_id, tid, modo FROM ronda_tags", transaction: tx).GroupBy(x => Convert.ToInt64(x.ronda_id))
+                    .ToDictionary(g => g.Key, g => g.Select(x => (string)x.modo == "excluido" ? "-" + (string)x.tid : (string)x.tid).ToList());
                 var antes = c.Query("SELECT * FROM rondas", transaction: tx).Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).ToDictionary(r => Convert.ToInt64(r["id"]));
                 var centrales = new HashSet<string>(); var algo = false;
                 var ids = filas.Select(f => Convert.ToInt64(f["id"])).ToHashSet();
@@ -1610,11 +1730,11 @@ namespace GestorCT
                 }
                 foreach (var f in filas)
                 {
-                    var id = Convert.ToInt64(f["id"]); var tags = ((string[]?)f["tags"]) ?? [];
+                    var id = Convert.ToInt64(f["id"]); var tags = ((string[]?)f["tags"]) ?? []; var excl = ((string[]?)f.GetValueOrDefault("excluidos")) ?? [];
                     var p = new { id, central = f["central"], ug = f["unidad_gen"], nombre = f["nombre"], inicio = f["inicio"], fin = f["fin"], tec = string.Join(",", (string[]?)f["tecnicos"] ?? []),
                         notas = f["notas"], cerrada = Convert.ToInt64(f["cerrada"]), tipo = f["tipo"], creado = f["creado"], creado_por = f["creado_por"], modificado = f["modificado"],
                         cp = f["cerrada_por"], cen = f["cerrada_en"] };
-                    var nueva = Firma(p.central, p.ug, p.inicio, p.fin, p.tipo, p.cerrada, tags);
+                    var nueva = Firma(p.central, p.ug, p.inicio, p.fin, p.tipo, p.cerrada, tags.Concat(excl.Select(x => "-" + x)));
                     if (antes.TryGetValue(id, out var a))
                     {
                         var vieja = Firma(a["central"], a.GetValueOrDefault("unidad_gen"), a["inicio"], a["fin"], a["tipo"], a["cerrada"], tagsAntes.GetValueOrDefault(id) ?? []);
@@ -1633,7 +1753,8 @@ namespace GestorCT
                         centrales.Add((string)p.central!);
                     }
                     c.Execute("DELETE FROM ronda_tags WHERE ronda_id=@id", new { id }, tx);
-                    if (tags.Length > 0) c.Execute("INSERT INTO ronda_tags (ronda_id, tid) VALUES (@id, @tid)", tags.Select(tid => new { id, tid }), tx);
+                    if (tags.Length > 0) c.Execute("INSERT INTO ronda_tags (ronda_id, tid, modo) VALUES (@id, @tid, 'incluido')", tags.Select(tid => new { id, tid }), tx);
+                    if (excl.Length > 0) c.Execute("INSERT INTO ronda_tags (ronda_id, tid, modo) VALUES (@id, @tid, 'excluido')", excl.Except(tags).Select(tid => new { id, tid }), tx);
                     algo = true;
                 }
                 tx.Commit();
@@ -1642,7 +1763,7 @@ namespace GestorCT
         }
         /* Rondas que tenía el módulo antes del calendario central (importación única a TRAZA, con los mismos ids). */
         public (List<Dictionary<string, object?>> rondas, List<(long, string)> tags) RondasParaImportar() =>
-            (Q("SELECT * FROM rondas ORDER BY id"), Q("SELECT ronda_id, tid FROM ronda_tags").Select(x => (Convert.ToInt64(x["ronda_id"]), (string)x["tid"]!)).ToList());
+            (Q("SELECT * FROM rondas ORDER BY id"), Q("SELECT ronda_id, tid FROM ronda_tags WHERE modo='incluido'").Select(x => (Convert.ToInt64(x["ronda_id"]), (string)x["tid"]!)).ToList());
 
         // Tags de una ronda puntual: se reemplazan; solo se aceptan tags de la misma central. Una ronda completa no tiene lista.
         public void GuardarTagsRonda(long id, RondaDto d)
@@ -1650,9 +1771,10 @@ namespace GestorCT
             lock (wlock)
             {
                 using var c = Open(); using var tx = c.BeginTransaction();
-                c.Execute("DELETE FROM ronda_tags WHERE ronda_id=@id", new { id }, tx);
+                // Una ronda completa conserva los tags agregados o quitados a mano (15-12-2026); la puntual toma la lista del formulario.
+                if (d.Tipo == "puntual") c.Execute("DELETE FROM ronda_tags WHERE ronda_id=@id", new { id }, tx);
                 if (d.Tipo == "puntual")
-                    c.Execute(@"INSERT INTO ronda_tags (ronda_id, tid) SELECT @id, t.tid FROM tags t WHERE t.central=@c AND t.tid IN @ts
+                    c.Execute(@"INSERT INTO ronda_tags (ronda_id, tid, modo) SELECT @id, t.tid, 'incluido' FROM tags t WHERE t.central=@c AND t.tid IN @ts
                         AND NOT EXISTS (SELECT 1 FROM ronda_tags x WHERE x.ronda_id=@id AND x.tid=t.tid)", new { id, c = d.Central, ts = d.Tags }, tx);
                 tx.Commit();
             }
@@ -1662,24 +1784,27 @@ namespace GestorCT
             // Avance de la ronda (mismo criterio que la Estación): manda la prueba más reciente de cada tag en la ronda.
             // Realizada = enviada (por aprobar) o aprobada; rechazada = hay que repetirla. Simuladas solo con el modo práctica.
             var rows = Q(@"WITH ult AS (SELECT p.ronda_id, p.tid, p.estado, ROW_NUMBER() OVER (PARTITION BY p.ronda_id, p.tid ORDER BY p.inicio DESC) AS rn
-                    FROM pruebas p WHERE p.tid IS NOT NULL AND p.ronda_id IS NOT NULL AND (p.simulada=0 OR @sim=1))
+                    FROM pruebas p WHERE p.tid IS NOT NULL AND p.ronda_id IS NOT NULL AND (p.simulada=0 OR @sim=1) AND p.estado<>'anulada')
                 SELECT r.*, (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado IN ('recibida','aprobada','simulada')) AS tags_probados,
                 (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado='aprobada') AS tags_aprobados,
                 -- Pruebas de la ronda (todas, también simuladas: las que muestra la pestaña Pruebas al desplegar la ronda).
-                (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id) AS n_pruebas,
+                (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND p.estado<>'anulada') AS n_pruebas,
                 (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND (p.estado='recibida' OR (@sim=1 AND p.estado='simulada'))) AS n_por_aprobar,
                 (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND p.estado='aprobada') AS n_aprobadas,
                 -- Correcciones por aprobar (de pruebas ya enviadas o aprobadas): se muestran aparte de las pruebas por aprobar.
                 (SELECT COUNT(*) FROM correcciones k JOIN pruebas p ON p.id=k.prueba_id WHERE p.ronda_id=r.id AND k.estado='pendiente') AS n_corr_por_aprobar,
-                (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1 AND (r.unidad_gen IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+r.unidad_gen+',')>0)
-                    AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total
+                (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_alcance=1 AND t.baja=0 AND t.aplica=1 AND " + RondaPedido.SqlTagEnRonda("r", "t.tid", "t.unidad_gen") + @") AS tags_total
                 FROM rondas r WHERE 1=1" + (central != null ? " AND r.central=@central" : "") + (id != null ? " AND r.id=@id" : "") + " ORDER BY r.inicio DESC",
                 new { central, id, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });
             var hoy = DateTime.Today.ToString("yyyy-MM-dd");
-            var tagsDe = Q("SELECT ronda_id, tid FROM ronda_tags").GroupBy(x => Convert.ToInt64(x["ronda_id"])).ToDictionary(g => g.Key, g => g.Select(x => (string)x["tid"]!).ToArray());
+            var filasTag = Q("SELECT ronda_id, tid, modo FROM ronda_tags");
+            Dictionary<long, string[]> PorModo(string m) => filasTag.Where(x => (string?)x["modo"] == m).GroupBy(x => Convert.ToInt64(x["ronda_id"])).ToDictionary(g => g.Key, g => g.Select(x => (string)x["tid"]!).ToArray());
+            var tagsDe = PorModo("incluido"); var exclDe = PorModo("excluido");
             foreach (var r in rows)
             {
-                r["tags"] = (string?)r["tipo"] == "puntual" && tagsDe.TryGetValue(Convert.ToInt64(r["id"]), out var ts) ? ts : Array.Empty<string>();
+                // tags: los de la ronda puntual o agregados a mano; excluidos: quitados a mano de una ronda completa.
+                r["tags"] = tagsDe.TryGetValue(Convert.ToInt64(r["id"]), out var ts) ? ts : Array.Empty<string>();
+                r["excluidos"] = exclDe.TryGetValue(Convert.ToInt64(r["id"]), out var ex) ? ex : Array.Empty<string>();
                 var ini = (string)r["inicio"]!; var fin = (string)r["fin"]!;
                 r["estado"] = Convert.ToInt64(r["cerrada"]) == 1 ? "cerrada" : string.CompareOrdinal(hoy, ini) < 0 ? "programada" : string.CompareOrdinal(hoy, fin) <= 0 ? "en_curso" : "atrasada";
                 r["tecnicos"] = ((string?)r["tecnicos"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -1711,8 +1836,8 @@ namespace GestorCT
             foreach (var k in new[] { "tags_probados", "n_pruebas", "n_por_aprobar", "n_corr_por_aprobar" }) r?.Remove(k);   // cuentan también las realizadas sin aprobar: no van en este informe
             if (r == null) return null;
             var tags = Q(@"SELECT t.tid, t.tag, t.nombre_propuesto, t.descripcion, t.aplica, t.motivo_no_aplica FROM tags t
-                WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND (@ug IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+@ug+',')>0) AND (@tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=@id))
-                ORDER BY t.tag", new { c = r["central"], tipo = r["tipo"], id, ug = r.GetValueOrDefault("unidad_gen") });
+                WHERE t.central=@c AND t.en_alcance=1 AND t.baja=0 AND EXISTS (SELECT 1 FROM rondas r WHERE r.id=@id AND " + RondaPedido.SqlTagEnRonda("r", "t.tid", "t.unidad_gen") + @")
+                ORDER BY t.tag", new { c = r["central"], id });
             var pruebas = Q(SqlPruebas + " WHERE p.ronda_id=@id AND p.estado='aprobada'" + (cfg.PermitirAprobarSimuladas ? "" : " AND p.simulada=0")
                 + " ORDER BY p.tag_nombre, p.inicio", new { id });
             var ids = pruebas.Select(p => (string)p["id"]!).ToList();
@@ -1799,7 +1924,7 @@ namespace GestorCT
                 };
             }).ToList();
             var porAprobar = u.Admin ? Q(SqlPruebas + " WHERE p.estado='recibida'" + (cfg.PermitirAprobarSimuladas ? " OR p.estado='simulada'" : "") + " ORDER BY p.inicio") : null;
-            var mias = Q(SqlPruebas + " WHERE p.tecnico=@c AND p.simulada=0 ORDER BY p.inicio DESC" + Lim("20"), new { c = u.Cuenta });
+            var mias = Q(SqlPruebas + " WHERE p.tecnico=@c AND p.simulada=0 AND p.estado<>'anulada' ORDER BY p.inicio DESC" + Lim("20"), new { c = u.Cuenta });
             var misRondas = rondas.Where(r => u.Admin || ((string[])r["tecnicos"]!).Length == 0 || ((string[])r["tecnicos"]!).Contains(u.Cuenta)).ToList();
             // Pozos: la última calibración aprobada de cada equipo y su vencimiento; las que esperan revisión.
             var pozos = Q(@"SELECT equipo_serie, equipo_idn, MAX(CASE WHEN estado='aprobada' THEN vence END) AS vence,
@@ -1839,7 +1964,7 @@ namespace GestorCT
         public string SqlPruebas => @"SELECT p.id, p.tipo, p.momento, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, p.tecnico, ut.nombre AS tecnico_nombre,
             p.estacion, p.version_estacion, p.inicio, p.fin, p.terminacion, p.simulada, p.clase_objetivo, p.resultado, p.n_puntos, p.n_muestras, p.hash, p.bytes,
             p.recibida, p.estado, p.fuera_ronda, p.motivo_fuera_ronda, p.ficha_json, p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, p.notas, p.equipo_json, p.config_json, p.sensor_json,
-            p.rev, (SELECT COUNT(*) FROM correcciones k WHERE k.prueba_id=p.id AND k.estado='pendiente') AS correccion_pendiente,
+            p.rev, p.estado_previo, p.anulada_por, p.anulada_el, p.motivo_anulacion, (SELECT COUNT(*) FROM correcciones k WHERE k.prueba_id=p.id AND k.estado='pendiente') AS correccion_pendiente,
             s.serie AS sensor_serie, " + SensorModelo + @" AS sensor_modelo, r.nombre AS ronda_nombre, tg.descripcion AS tag_descripcion, tg.unidad_gen AS tag_unidad,
             CASE WHEN p.tid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM instalaciones i WHERE i.tid=p.tid AND i.sensor_id=p.sensor_id AND i.desde <= COALESCE(p.fin,p.inicio))
                  THEN 1 ELSE 0 END AS previa_instalacion

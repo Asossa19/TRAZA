@@ -357,10 +357,15 @@ async function vTags(v) {
 
 /* ================= Preparar (ficha del sensor + ronda) ================= */
 async function reducirFoto(archivo) {
-  const img = await createImageBitmap(archivo);
-  const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return fotoHorizontal(await createImageBitmap(archivo));
+}
+/* Foto para la ficha: máx. 1600 px y SIEMPRE horizontal (decisión del usuario, 15-12-2026): si viene vertical se gira 90° a la
+   derecha antes de guardarla (y antes de calcular su huella), así sale horizontal en todos los informes. */
+function fotoHorizontal(img, w0 = img.width, h0 = img.height) {
+  const k = Math.min(1, 1600 / Math.max(w0, h0)), w = Math.round(w0 * k), h = Math.round(h0 * k), vertical = h0 > w0 * 1.15;
+  const c = document.createElement('canvas'); c.width = vertical ? h : w; c.height = vertical ? w : h;
+  const g = c.getContext('2d'); if (vertical) { g.translate(c.width, 0); g.rotate(Math.PI / 2); }
+  g.drawImage(img, 0, 0, w, h);
   return c.toDataURL('image/jpeg', 0.85);
 }
 async function vPreparar(v, tid) {

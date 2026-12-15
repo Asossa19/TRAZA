@@ -47,6 +47,14 @@ public sealed class RondaPedido
     public static bool Incluye(string? unidadesRonda, string? unidadTag) { var x = Unidades(unidadesRonda); return x.Count == 0 || (unidadTag != null && x.Contains(unidadTag.Trim().ToUpperInvariant())); }
     /* Condición SQL: el tag (alias t) entra en la ronda (alias r) según las unidades de la ronda. Un tag sin unidad solo entra en las de toda la central. */
     public static string SqlIncluyeUnidad(string r = "r.unidad_gen", string t = "t.unidad_gen") => $"({r} IS NULL OR CHARINDEX(','+{t}+',', ','+{r}+',')>0)";
+    /* 15-12-2026: ¿el tag está en la ronda? Agregado a mano (o de la ronda puntual) = sí; de una ronda completa = si es de sus unidades y
+       no se quitó a mano. tid y unidadTag son expresiones SQL (p. ej. «t.tid», «@t»); rt = tabla de tags de la ronda (copia del módulo). */
+    public static string SqlTagEnRonda(string r, string tid, string unidadTag, string rt = "ronda_tags") =>
+        $"(EXISTS (SELECT 1 FROM {rt} x WHERE x.ronda_id={r}.id AND x.tid={tid} AND x.modo='incluido') OR ({r}.tipo='completa'"
+        + $" AND NOT EXISTS (SELECT 1 FROM {rt} x WHERE x.ronda_id={r}.id AND x.tid={tid} AND x.modo='excluido') AND {SqlIncluyeUnidad(r + ".unidad_gen", unidadTag)}))";
+    /* Lo mismo en C#: tipo y unidades de la ronda, sus agregados y quitados, y el tag con su unidad. */
+    public static bool TagEnRonda(string? tipo, string? unidades, ICollection<string> incluidos, ICollection<string> excluidos, string tid, string? unidadTag) =>
+        incluidos.Contains(tid) || (tipo == "completa" && !excluidos.Contains(tid) && Incluye(unidades, unidadTag));
 }
 
 public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>> centralesDeTags, ILogger log)
@@ -69,13 +77,16 @@ public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>>
         var filas = c.Query(@"SELECT id, central, unidad_gen, nombre, inicio, fin, tipo, tecnicos, notas, CAST(cerrada AS bigint) AS cerrada, cerrada_por, cerrada_en,
                 creado, creado_por, modificado, modificado_por FROM gestion.ronda WHERE (@central IS NULL OR central=@central) AND (@id IS NULL OR id=@id) ORDER BY inicio DESC, id DESC",
                 new { central, id }).Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).ToList();
-        var tags = c.Query<(long ronda_id, string tid)>("SELECT ronda_id, tid FROM gestion.ronda_tag" + (id != null ? " WHERE ronda_id=@id" : ""), new { id })
-            .GroupBy(x => x.ronda_id).ToDictionary(g => g.Key, g => g.Select(x => x.tid).OrderBy(x => x, StringComparer.Ordinal).ToArray());
+        // tags = los de la ronda puntual o agregados a mano; excluidos = quitados a mano de una ronda completa (15-12-2026).
+        var filasTag = c.Query<(long ronda_id, string tid, string modo)>("SELECT ronda_id, tid, modo FROM gestion.ronda_tag" + (id != null ? " WHERE ronda_id=@id" : ""), new { id }).ToList();
+        Dictionary<long, string[]> PorModo(string m) => filasTag.Where(x => x.modo == m).GroupBy(x => x.ronda_id).ToDictionary(g => g.Key, g => g.Select(x => x.tid).OrderBy(x => x, StringComparer.Ordinal).ToArray());
+        var tags = PorModo("incluido"); var excluidos = PorModo("excluido");
         var hoy = DateTime.Today.ToString("yyyy-MM-dd");
         foreach (var r in filas)
         {
             var rid = (long)r["id"]!;
             r["tags"] = tags.TryGetValue(rid, out var ts) ? ts : Array.Empty<string>();
+            r["excluidos"] = excluidos.TryGetValue(rid, out var ex) ? ex : Array.Empty<string>();
             r["tecnicos"] = ((string?)r["tecnicos"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
             string ini = (string)r["inicio"]!, fin = (string)r["fin"]!;
             r["estado"] = (long)r["cerrada"]! == 1 ? "cerrada" : string.CompareOrdinal(hoy, ini) < 0 ? "programada" : string.CompareOrdinal(hoy, fin) <= 0 ? "en_curso" : "atrasada";
@@ -129,8 +140,14 @@ public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>>
                     modificado=@t, modificado_por=@u WHERE id=@id",
                     new { d.Central, d.UnidadGen, d.Nombre, d.Inicio, d.Fin, d.Tipo, tec, d.Notas, ce = d.Cerrada, nueva = d.Cerrada && !estabaCerrada ? 1 : 0, t, u = cuenta, id }, tx);
             }
-            c.Execute("DELETE FROM gestion.ronda_tag WHERE ronda_id=@id", new { id }, tx);
-            if (d.Tipo == "puntual") c.Execute("INSERT INTO gestion.ronda_tag (ronda_id, tid) VALUES (@id, @tid)", d.Tags!.Select(tid => new { id, tid }), tx);
+            // Ronda puntual: su lista es la del formulario. Ronda completa: se conservan los tags agregados o quitados a mano (15-12-2026),
+            // salvo que venga de ser puntual (ahí se empieza de cero).
+            if (d.Tipo == "puntual")
+            {
+                c.Execute("DELETE FROM gestion.ronda_tag WHERE ronda_id=@id", new { id }, tx);
+                c.Execute("INSERT INTO gestion.ronda_tag (ronda_id, tid, modo) VALUES (@id, @tid, 'incluido')", d.Tags!.Select(tid => new { id, tid }), tx);
+            }
+            else if ((string?)antes?["tipo"] == "puntual") c.Execute("DELETE FROM gestion.ronda_tag WHERE ronda_id=@id", new { id }, tx);
             var accion = antes == null ? "crear" : d.Cerrada && (long)antes["cerrada"]! == 0 ? "cerrar" : !d.Cerrada && (long)antes["cerrada"]! == 1 ? "reabrir" : "editar";
             c.Execute("INSERT INTO gestion.ronda_cambio (cuando, cuenta, ronda_id, accion, detalle) VALUES (@t, @u, @id, @a, @det)",
                 new { t, u = cuenta, id, a = accion, det = $"{d.Central}{(d.UnidadGen != null ? " " + d.UnidadGen : "")} · {d.Nombre} · {d.Inicio}…{d.Fin} · {d.Tipo}{(d.Tipo == "puntual" ? $" ({d.Tags!.Count} tags)" : "")}" }, tx);
@@ -138,6 +155,29 @@ public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>>
         }
         Avisar();
         return (id, null, 200);
+    }
+
+    /* Agregar o quitar un tag de una ronda (15-12-2026; sin motivo, decisión del usuario). modo: «incluido» (agregado a mano),
+       «excluido» (quitado de una ronda completa) o null (vuelve a lo que diga la ronda). El módulo decide el modo según el tag. */
+    public (string? error, int status) PonerTag(long id, string tid, string? modo, bool agregar, string cuenta, string? tagNombre = null)
+    {
+        if (Una(id) is not { } r) return ("No existe esa ronda.", 404);
+        if (modo is not (null or "incluido" or "excluido")) return ("Modo no válido.", 400);
+        if (!centralesDeTags().TryGetValue(tid, out var ce) || !string.Equals(ce, (string?)r["central"], StringComparison.OrdinalIgnoreCase))
+            return ($"El tag no existe en TRAZA o no es de {r["central"]}.", 400);
+        if (!agregar && (string?)r["tipo"] == "puntual" && ((string[])r["tags"]!).Length == 1 && ((string[])r["tags"]!)[0] == tid)
+            return ("Es el único tag de esta ronda puntual: no se puede quitar (elimine la ronda si ya no se hará).", 409);
+        lock (wlock)
+        {
+            using var c = Open(); using var tx = c.BeginTransaction();
+            c.Execute("DELETE FROM gestion.ronda_tag WHERE ronda_id=@id AND tid=@tid", new { id, tid }, tx);
+            if (modo != null) c.Execute("INSERT INTO gestion.ronda_tag (ronda_id, tid, modo) VALUES (@id, @tid, @modo)", new { id, tid, modo }, tx);
+            c.Execute("INSERT INTO gestion.ronda_cambio (cuando, cuenta, ronda_id, accion, detalle) VALUES (@t, @u, @id, @a, @det)",
+                new { t = Ahora(), u = cuenta, id, a = agregar ? "tag_agregado" : "tag_quitado", det = $"{tagNombre ?? tid} ({tid}) {(agregar ? "agregado a" : "quitado de")} la ronda" }, tx);
+            tx.Commit();
+        }
+        Avisar();
+        return (null, 200);
     }
 
     public (string? error, int status) Eliminar(long id, string cuenta)

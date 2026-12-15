@@ -52,7 +52,7 @@ const EST = {
   sin_veredicto: ['info', 'Sin veredicto'],
 };
 const chipEst = e => chip(...(EST[e] || ['info', e]));
-const EST_PR = { recibida: 'Por aprobar', aprobada: 'Aprobada', rechazada: 'Rechazada', simulada: 'Simulada' };
+const EST_PR = { recibida: 'Por aprobar', aprobada: 'Aprobada', rechazada: 'Rechazada', simulada: 'Simulada', anulada: 'Anulada' };
 const RES = { cumple: 'Cumple', no_cumple: 'No cumple', sin_veredicto: 'Sin veredicto' };
 const FASE = { verificacion: 'Verificación', as_found: 'As-found', as_left: 'As-left' };
 const TIPO_PAT = { calibrador: 'Calibrador', modulo_presion: 'Módulo de presión', bomba: 'Bomba', manometro: 'Manómetro', otro: 'Otro' };
@@ -163,7 +163,7 @@ async function inicio(v) {
 /* ================= Rondas (historial por central, año, ronda y unidad; vista común con temperatura) ================= */
 async function rondas(v, _, p) {
   await HistorialRondas.vista(v, p, {
-    api, esc, fDia, fFecha, chip, chipRes, ruta: 'rondas', magnitud: 'presión', verSimuladas: YO.aprobar_simuladas,
+    api, esc, fDia, fFecha, chip, chipRes, toast, admin: !!YO.admin, ruta: 'rondas', magnitud: 'presión', verSimuladas: YO.aprobar_simuladas,
     chipRonda, porAprobar: x => x.estado === 'recibida' || (YO.aprobar_simuladas && x.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, true),
     accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Ficha de la ronda e informe general (solo pruebas aprobadas)">Abrir</a>`,
@@ -471,22 +471,166 @@ async function pruebas(v, _, p) {
       ${sel('central', [['', 'Todas las centrales'], ...centralesP.map(c => [c, c])], p.central)}
       ${sel('unidad', [['', 'Todas las unidades'], ...unidades.map(u => [u, HistorialRondas.NOMBRE_U(u)]), ['sin', 'Sin unidad / libres']], p.unidad)}
       ${sel('ronda_id', [['', 'Todas las rondas'], ['0', 'Fuera de ronda'], ...rondasL.filter(r => !p.central || r.central === p.central).map(r => [String(r.id), r.nombre])], p.ronda_id)}
-      ${sel('estado', [['', 'Todas'], ['recibida', 'Por aprobar'], ['aprobada', 'Aprobadas'], ['rechazada', 'Rechazadas'], ['simulada', 'Simuladas']], p.estado)}
+      ${sel('estado', [['', 'Todas'], ['recibida', 'Por aprobar'], ['aprobada', 'Aprobadas'], ['rechazada', 'Rechazadas'], ['simulada', 'Simuladas'], ['anulada', 'Anuladas']], p.estado)}
       ${sel('tipo', [['', 'Transmisores y presostatos'], ['transmisor', 'Transmisores'], ['presostato', 'Presostatos']], p.tipo)}
       <label class="check"><input type="checkbox" name="simuladas" value="true" ${p.simuladas ? 'checked' : ''}> Incluir simuladas</label></form>
     ${tablaPruebas(lista, true)}
     <p class="sub">Las pruebas llegan desde la Estación (banco de presión con el Fluke 754), con su huella SHA-256.</p>`;
   const f = $('#fPr'); f.querySelectorAll('select, input').forEach(x => x.onchange = () => filtrar('pruebas', f));
 }
+/* ---------- Recorrer pruebas (como en temperatura) ----------
+   Al abrir una prueba desde una tabla se guarda la lista de esa tabla: ‹ › y las flechas del teclado pasan a la anterior
+   o la siguiente. Si se llegó por un enlace directo, recorre las de su ronda. */
+const idPruebaFila = tr => (tr.dataset.ir || tr.getAttribute('onclick') || '').match(/#\/prueba\/([^'"&?]+)/)?.[1];
+document.addEventListener('click', ev => {
+  const tr = ev.target.closest?.('tr'); const id = tr && idPruebaFila(tr); if (!id) return;
+  const ids = [...new Set([...tr.closest('table').querySelectorAll('tr')].map(idPruebaFila).filter(Boolean))];
+  sessionStorage.setItem('cp.listaPruebas', JSON.stringify(ids));
+}, true);
+async function vecinosPrueba(p) {
+  let ids; try { ids = JSON.parse(sessionStorage.getItem('cp.listaPruebas') || '[]'); } catch { ids = []; }
+  if (!ids.includes(p.id) && p.ronda_id) {
+    ids = (await api(`api/pruebas?ronda_id=${p.ronda_id}&simuladas=true&limite=2000`).catch(() => [])).map(x => x.id);
+    sessionStorage.setItem('cp.listaPruebas', JSON.stringify(ids));
+  }
+  const i = ids.indexOf(p.id);
+  return i < 0 || ids.length < 2 ? null : { i, n: ids.length, ant: ids[i - 1], sig: ids[i + 1] };
+}
+// Cambia de prueba sin agregar un paso al historial: «← Pruebas» sigue volviendo a la lista.
+function irAPrueba(pid) { if (pid) location.replace('#/prueba/' + pid); }
+document.addEventListener('keydown', e => {
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (document.querySelector('dialog[open]') || e.target.matches?.('textarea, input, select, [contenteditable]')) return;
+  const b = document.getElementById(e.key === 'ArrowLeft' ? 'btnPruebaAnt' : 'btnPruebaSig');
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
+// El informe va dentro de la página: sin su barra propia y con la altura de su contenido.
+function ajustarInforme(fr) {
+  try {
+    const doc = fr.contentDocument; doc.querySelector('.icp-barra')?.remove();
+    doc.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') document.dispatchEvent(new KeyboardEvent('keydown', { key: e.key })); });
+    doc.documentElement.style.overflow = 'hidden';
+    const alto = () => { fr.style.height = (doc.documentElement.scrollHeight + 4) + 'px'; };
+    alto(); new ResizeObserver(alto).observe(doc.body); doc.querySelectorAll('img').forEach(i => i.addEventListener('load', alto));
+  } catch { /* si no se puede leer, queda con la altura fija */ }
+}
+
+/* Esc = volver (como en temperatura): hace lo mismo que «← …». Con un diálogo abierto, Esc solo lo cierra; en un campo, solo sale del campo. */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
+  if (e.target.matches?.('textarea, input:not([type=checkbox]):not([type=radio])')) { e.target.blur(); return; }
+  const b = document.querySelector('.migas .volver');
+  if (b) { e.preventDefault(); b.click(); }
+});
+
+/* ---------- Fotos: girar 90° a la derecha y reducir (en el navegador, sin librerías) ---------- */
+async function imagenDe(src) {
+  const img = new Image(); img.src = src; await img.decode(); return img;
+}
+async function girarFoto(src) {
+  const img = await imagenDe(src), c = document.createElement('canvas');
+  c.width = img.naturalHeight; c.height = img.naturalWidth;
+  const g = c.getContext('2d'); g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(img, 0, 0);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+// Foto nueva desde un archivo: máx. 1600 px y, si viene vertical, se pone horizontal (decisión del usuario, 15-12-2026).
+async function leerFotoHorizontal(archivo) {
+  const bmp = await createImageBitmap(archivo), vertical = bmp.height > bmp.width * 1.15;
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+  const c = document.createElement('canvas'); c.width = vertical ? h : w; c.height = vertical ? w : h;
+  const g = c.getContext('2d'); if (vertical) { g.translate(c.width, 0); g.rotate(Math.PI / 2); } g.drawImage(bmp, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+/* ---------- Corregir, anular y restaurar una prueba (15-12-2026, solo administradores) ----------
+   Se puede cambiar el tag (de la misma ronda), marca/modelo/serie del sensor, las observaciones y las fotos. Lo medido no cambia. */
+async function corregirPrueba(d) {
+  const p = d.prueba, s = d.sensor || {}, ficha = d.ficha || {};
+  const tags = p.ronda_id ? (await api('api/rondas/' + p.ronda_id).catch(() => ({ tags: [] }))).tags || []
+    : (await api('api/tags?' + new URLSearchParams({ central: p.central || '' })).catch(() => []));
+  const opcTags = [...new Map(tags.filter(t => t.tid).map(t => [t.tid, t])).values()].sort((a, b) => String(a.tag).localeCompare(String(b.tag)));
+  if (p.tid && !opcTags.some(t => t.tid === p.tid)) opcTags.unshift({ tid: p.tid, tag: p.tag_nombre });
+  const st = { fotos: (d.fotos || []).map(x => ({ n: x.n, src: `api/pruebas/${p.id}/fotos/${x.n}`, accion: null, datos: null })), nuevas: [] };
+  const f = dialogo('Corregir la prueba', `<div class="form">
+      <label class="obligatorio ancho">Motivo de la corrección<input name="motivo" minlength="5" maxlength="1000" required placeholder="Qué estaba mal y por qué se corrige"></label>
+      <label class="ancho">Tag ${p.ronda_id ? '<span class="sub">(solo tags de la misma ronda: la ronda no se cambia)</span>' : ''}
+        <select name="tid">${opcTags.map(t => `<option value="${esc(t.tid)}" ${t.tid === p.tid ? 'selected' : ''}>${esc(t.tag || t.tid)}</option>`).join('')}</select></label>
+      <label>Marca del sensor<input name="marca" value="${esc(s.marca || '')}" maxlength="100"></label>
+      <label>Modelo<input name="modelo" value="${esc(s.modelo || '')}" maxlength="100"></label>
+      <label>Serie<input name="serie" value="${esc(s.serie || '')}" maxlength="100"></label>
+      <label class="ancho">Observaciones del sensor (ficha)<textarea name="obsficha" rows="3" maxlength="2000">${esc(ficha.observaciones || '')}</textarea></label>
+      <label class="ancho">Observaciones del técnico<textarea name="notas" rows="2" maxlength="2000">${esc(d.notas || '')}</textarea></label>
+      <div class="ancho"><b>Fotos</b> <span class="sub">la foto anterior queda guardada; las nuevas verticales se ponen horizontales</span><div class="fotos-corr" id="cpFotos"></div>
+        <div class="acciones" style="justify-content:flex-start"><button type="button" id="cpAgregar">Agregar fotos…</button><input type="file" id="cpArchivo" accept="image/*" multiple hidden></div></div>
+      <p class="sub ancho">Lo medido y el resultado no cambian. ${p.estado === 'aprobada' ? 'La prueba sigue aprobada; el informe sale como revisión nueva.' : ''} El cambio queda en la bitácora.</p></div>`,
+    { ok: 'Guardar corrección', ancho: '760px', alGuardar: async fd => {
+      const cuerpo = { motivo: fd.get('motivo') };
+      if (fd.get('tid') && fd.get('tid') !== p.tid) cuerpo.tid = fd.get('tid');
+      const sen = {}; for (const k of ['marca', 'modelo', 'serie']) if ((fd.get(k) || '').trim() !== (s[k] || '')) sen[k] = fd.get(k).trim();
+      if (Object.keys(sen).length) cuerpo.sensor = sen;
+      if ((fd.get('obsficha') || '').trim() !== (ficha.observaciones || '')) cuerpo.observaciones_ficha = fd.get('obsficha');
+      if ((fd.get('notas') || '').trim() !== (d.notas || '')) cuerpo.notas = fd.get('notas');
+      const cf = st.fotos.filter(x => x.accion).map(x => ({ n: x.n, accion: x.accion, datos: x.datos }));
+      if (cf.length) cuerpo.cambios_fotos = cf;
+      if (st.nuevas.length) cuerpo.fotos_nuevas = st.nuevas;
+      if (Object.keys(cuerpo).length === 1) throw new Error('No cambió nada: corrija algún dato antes de guardar.');
+      const r = await api(`api/pruebas/${p.id}/corregir`, { json: cuerpo });
+      toast(`Prueba corregida (revisión ${r.rev}).`); navegar();
+    } });
+  const pintar = () => {
+    f.querySelector('#cpFotos').innerHTML = st.fotos.map((x, i) => `<span class="foto-nueva${x.accion === 'quitar' ? ' quitada' : ''}"><img src="${x.datos || x.src}" alt="Foto ${x.n}">
+        <span class="foto-acc"><button type="button" data-girar="${i}" title="Girar 90° a la derecha">↻</button><button type="button" data-cambiar="${i}" title="Reemplazar por otra imagen">Cambiar</button>
+        <button type="button" data-quitar="${i}" title="${x.accion === 'quitar' ? 'Volver a ponerla' : 'Quitar del informe'}">${x.accion === 'quitar' ? 'Deshacer' : '✕'}</button></span></span>`).join('')
+      + st.nuevas.map((u, i) => `<span class="foto-nueva"><img src="${u}" alt="Foto nueva ${i + 1}"><span class="foto-acc"><span class="sub">nueva</span><button type="button" data-qnueva="${i}" title="Quitar">✕</button></span></span>`).join('')
+      || '<span class="tenue">Sin fotos.</span>';
+  };
+  const elegir = () => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => res(i.files[0]); i.click(); });
+  f.querySelector('#cpFotos').onclick = async ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    try {
+      if (b.dataset.girar) { const x = st.fotos[+b.dataset.girar]; x.datos = await girarFoto(x.datos || x.src); x.accion = x.accion === 'reemplazar' ? 'reemplazar' : 'girar'; }
+      if (b.dataset.cambiar) { const a = await elegir(); if (a) { const x = st.fotos[+b.dataset.cambiar]; x.datos = await leerFotoHorizontal(a); x.accion = 'reemplazar'; } }
+      if (b.dataset.quitar) { const x = st.fotos[+b.dataset.quitar]; x.accion = x.accion === 'quitar' ? null : 'quitar'; if (!x.accion) x.datos = null; }
+      if (b.dataset.qnueva) st.nuevas.splice(+b.dataset.qnueva, 1);
+      pintar();
+    } catch (e) { toast('No se pudo procesar la imagen: ' + e.message, true); }
+  };
+  f.querySelector('#cpAgregar').onclick = () => f.querySelector('#cpArchivo').click();
+  f.querySelector('#cpArchivo').onchange = async e => {
+    for (const a of e.target.files) { if (st.nuevas.length >= 3) { toast('Máximo 3 fotos nuevas por corrección.', true); break; } try { st.nuevas.push(await leerFotoHorizontal(a)); } catch { toast('No se pudo leer la imagen.', true); } }
+    e.target.value = ''; pintar();
+  };
+  pintar();
+}
+function anularPrueba(p) {
+  dialogo('Anular la prueba', `<div class="aviso warn">La prueba <b>no se borra</b>: sale de las listas, de la ronda y de los informes, y queda guardada con su motivo. Se puede restaurar.</div>
+    <label class="obligatorio">Motivo de la anulación<textarea name="m" rows="4" minlength="5" maxlength="1000" required></textarea></label>`,
+    { ok: 'Anular', ancho: '560px', alGuardar: async fd => { await api(`api/pruebas/${p.id}/anular`, { json: { motivo: fd.get('m') } }); toast('Prueba anulada.'); navegar(); } });
+}
+async function restaurarPrueba(p) {
+  if (!confirm(`¿Restaurar la prueba? Vuelve a quedar ${EST_PR[p.estado_previo] || p.estado_previo || 'por aprobar'}.`)) return;
+  await api(`api/pruebas/${p.id}/restaurar`, { method: 'POST' }).then(() => { toast('Prueba restaurada.'); navegar(); }, e => toast(e.message, true));
+}
+
 async function prueba(v, [id]) {
   const d = await api('api/pruebas/' + id); const p = d.prueba, s = d.sensor || {};
   // Descartes del mismo tag en los 30 días anteriores: el ingeniero ve si hubo intentos no enviados antes de esta prueba.
   const previos = p.tid ? await api('api/descartes?' + new URLSearchParams({ tid: p.tid, hasta: p.inicio, dias: 30 })).catch(() => []) : [];
   const revisable = YO.admin && (p.estado === 'recibida' || (p.estado === 'simulada' && YO.aprobar_simuladas));
   const ps = d.presostato;
+  const nav = await vecinosPrueba(p);
+  // 15-12-2026: como en temperatura, la prueba se abre mostrando el informe (lo mismo que el PDF) y se recorre con ‹ ›.
   v.innerHTML = `${volver('#/pruebas', 'Pruebas')}
     <div class="cabecera"><h2>Prueba de ${esc(p.tipo)} · ${esc(p.tag_nombre || 'sin tag')}</h2>${chipRes(p.resultado)} ${chipPr(p)}${p.simulada ? ' ' + chip('simulada', 'Simulada') : ''}
-      <span class="fila"><a class="btn-informe" href="api/pruebas/${p.id}/informe" target="_blank" rel="noopener">Ver informe</a><a class="btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
+      ${nav ? `<span class="nav-pruebas"><button type="button" id="btnPruebaAnt" ${nav.ant ? '' : 'disabled'} title="Prueba anterior de la lista (tecla ←)" aria-label="Prueba anterior">‹</button>
+        <span class="sub">${nav.i + 1} de ${nav.n}</span><button type="button" id="btnPruebaSig" ${nav.sig ? '' : 'disabled'} title="Prueba siguiente de la lista (tecla →)" aria-label="Prueba siguiente">›</button></span>` : ''}
+      <span class="fila"><a class="btn-informe" href="api/pruebas/${p.id}/informe" target="_blank" rel="noopener" title="El informe en una pestaña nueva">Abrir aparte</a><a class="primario btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
+    ${previos.length ? `<div class="aviso warn">Antes de esta prueba se descartaron <b>${previos.length} prueba(s) de este tag</b> en los 30 días previos: ver «Descartes» en los datos de la prueba, abajo.</div>` : ''}
+    ${p.estado === 'anulada' ? `<div class="aviso err"><b>Prueba anulada</b> por ${esc(p.anulada_por || '')} el ${fFecha(p.anulada_el)} (estaba ${esc(EST_PR[p.estado_previo] || p.estado_previo || '')}). Motivo: ${esc(p.motivo_anulacion || '')}. No aparece en listas, rondas ni informes.</div>` : ''}
+    ${YO.admin ? `<div class="acciones">${p.estado === 'anulada' ? '<button id="bRestaurar">Restaurar</button>' : `${revisable ? '<button class="ok" id="bAprobar">Aprobar</button>' : ''}${revisable || p.estado === 'aprobada' ? `<button class="peligro" id="bRechazar"${p.estado === 'aprobada' ? ' title="La prueba ya está aprobada: al rechazarla sale del informe general de su ronda"' : ''}>Rechazar</button>` : ''}
+      <button id="bObs">${p.observaciones ? 'Editar observaciones' : 'Agregar observaciones'}</button><button id="bCorregir" title="Tag, sensor, observaciones y fotos (lo medido no cambia)">Corregir</button><button class="peligro" id="bAnular" title="La prueba no se borra: queda guardada y se puede restaurar">Anular</button>`}</div>` : ''}
+    <iframe class="informe-marco" src="api/pruebas/${p.id}/informe" title="Informe de la prueba" onload="ajustarInforme(this)"></iframe>
+    <details class="datos-prueba"><summary><b>Datos de la prueba</b> <span class="sub">puntos, ficha, patrones, huella y envíos</span></summary>
     <div class="rejilla"><div class="tarjeta"><h3>Datos</h3><dl class="kv">
       <dt>Fase</dt><dd>${esc(FASE[p.fase] || p.fase)}</dd><dt>Inicio</dt><dd>${fFecha(p.inicio)}</dd><dt>Fin</dt><dd>${fFecha(p.fin)}</dd>
       <dt>Tag</dt><dd>${p.tid ? `<a href="#/tag/${encodeURIComponent(p.tid)}">${esc(p.tag_nombre)}</a> · ${esc(p.central)}` : '—'}</dd>
@@ -498,7 +642,6 @@ async function prueba(v, [id]) {
       ${p.revisor ? `<dt>Revisión</dt><dd>${esc(p.revisor_nombre || p.revisor)} · ${fFecha(p.revisada)}</dd>` : ''}
       ${p.observaciones || YO.admin ? `<dt>Observaciones del ingeniero</dt><dd style="white-space:pre-wrap">${p.observaciones ? esc(p.observaciones) : '<span class="sub">Sin observaciones.</span>'}</dd>` : ''}
       ${d.notas ? `<dt>Notas</dt><dd>${esc(d.notas)}</dd>` : ''}</dl>
-      ${YO.admin ? `<div class="acciones">${revisable ? '<button class="ok" id="bAprobar">Aprobar</button><button class="peligro" id="bRechazar">Rechazar</button>' : ''}<button id="bObs">${p.observaciones ? 'Editar observaciones' : 'Agregar observaciones'}</button></div>` : ''}
       ${YO.admin ? `<p class="sub"><a href="api/pruebas/${p.id}/original">Descargar el envío original (JSON)</a></p>` : ''}</div>
     ${d.ficha ? `<div class="tarjeta"><h3>Ficha</h3><p>${esc(d.ficha.observaciones || 'Sin observaciones.')}</p>
       <div class="fila">${(d.fotos || []).map(f => `<a href="api/pruebas/${p.id}/fotos/${f.n}" target="_blank"><img src="api/pruebas/${p.id}/fotos/${f.n}" alt="Foto ${f.n}" style="max-height:120px"></a>`).join('')}</div></div>` : ''}</div>
@@ -516,7 +659,8 @@ async function prueba(v, [id]) {
       <dt>Banda muerta</dt><dd>${fNum(ps.banda_muerta, 4)} bar (admitida ${ps.banda_min ?? '—'} a ${ps.banda_max ?? '—'}) ${ps.cumple_banda == null ? '' : ps.cumple_banda ? chip('cumple', 'Cumple') : chip('no_cumple', 'No cumple')}</dd></dl></div>` : ''}
     ${previos.length ? `<div class="tarjeta"><h3>Descartes del mismo tag en los 30 días anteriores</h3><div class="aviso warn">Antes de esta prueba se hicieron ${previos.length} prueba(s) de este tag que el técnico descartó (no se enviaron).</div>${tablaDescartes(previos)}</div>` : ""}
     <div class="tarjeta"><h3>Envíos</h3><table><thead><tr><th>Recibido</th><th>Cuenta</th><th class="num">Bytes</th><th>Resultado</th></tr></thead><tbody>
-      ${d.envios.map(e => `<tr><td>${fFecha(e.recibido)}</td><td>${esc(e.cuenta)}</td><td class="num">${e.bytes}</td><td>${esc(e.resultado)}</td></tr>`).join('')}</tbody></table></div>`;
+      ${d.envios.map(e => `<tr><td>${fFecha(e.recibido)}</td><td>${esc(e.cuenta)}</td><td class="num">${e.bytes}</td><td>${esc(e.resultado)}</td></tr>`).join('')}</tbody></table></div></details>`;
+  if (nav) { $("#btnPruebaAnt").onclick = () => irAPrueba(nav.ant); $("#btnPruebaSig").onclick = () => irAPrueba(nav.sig); }
   const revisar = (decision, obs) => api(`api/pruebas/${p.id}/revisar`, { json: { decision, observaciones: obs } }).then(() => { toast(decision === 'aprobada' ? 'Prueba aprobada.' : 'Prueba rechazada.'); navegar(); });
   // Al aprobar o rechazar, el cuadro trae las observaciones ya escritas para no perderlas.
   const obsPrev = esc(p.observaciones || '');
@@ -528,7 +672,10 @@ async function prueba(v, [id]) {
       { ok: 'Aprobar', ancho: '640px', alGuardar: fd => revisar('aprobada', fd.get('o')) });
     f.querySelector('#bSinObs').onclick = () => { f.o.value = SIN_OBS; f.o.focus(); };
   });
-  $('#bRechazar')?.addEventListener('click', () => dialogo('Rechazar la prueba', `<label class="obligatorio">Motivo<textarea name="o" rows="5" required>${obsPrev}</textarea></label>`, { ok: 'Rechazar', alGuardar: fd => revisar('rechazada', fd.get('o')) }));
+  $("#bRechazar")?.addEventListener("click", () => dialogo("Rechazar la prueba", `${p.estado === "aprobada" ? `<div class="aviso warn">La prueba <b>ya está aprobada</b>. Al rechazarla sale del informe general de su ronda y el tag vuelve a quedar pendiente.</div>` : ""}<label class="obligatorio">Motivo<textarea name="o" rows="5" required>${p.estado === "aprobada" ? "" : obsPrev}</textarea></label>`, { ok: "Rechazar", alGuardar: fd => revisar("rechazada", fd.get("o")) }));
+  $("#bCorregir")?.addEventListener("click", () => corregirPrueba(d).catch(e => toast(e.message, true)));
+  $("#bAnular")?.addEventListener("click", () => anularPrueba(p));
+  $("#bRestaurar")?.addEventListener("click", () => restaurarPrueba(p));
   $('#bObs')?.addEventListener('click', () => dialogo('Observaciones del ingeniero',
     `<label>Observaciones<textarea name="o" rows="8" maxlength="2000">${obsPrev}</textarea></label><p class="sub">Aparecen en el informe, en «Revisión del ingeniero». No cambian lo medido ni el resultado; el cambio queda en la bitácora.</p>`,
     { ok: 'Guardar', ancho: '640px', alGuardar: async fd => { await api(`api/pruebas/${p.id}/observaciones`, { method: 'PUT', json: { observaciones: fd.get('o') } }); toast('Observaciones guardadas.'); navegar(); } }));

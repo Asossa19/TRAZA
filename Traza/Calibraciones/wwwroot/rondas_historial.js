@@ -2,7 +2,9 @@
    Historial de verificaciones como se trabaja en campo: cada ronda es un paro de una o varias unidades de una central.
    Jerarquía: Central → Año → Ronda → Unidad (U1, U2…, Comunes) → tags con su prueba en la ronda. Por año, aparte, las pruebas
    hechas fuera de ronda. Lo abierto queda en la dirección (?central=…&anios=…&abiertas=…): al volver de una prueba sigue igual.
-   El mismo archivo lo usan los dos módulos; cada uno le pasa sus funciones (api, chips, textos) en «m». */
+   El mismo archivo lo usan los dos módulos; cada uno le pasa sus funciones (api, chips, textos) en «m».
+   15-12-2026: los administradores agregan o quitan tags de una ronda (sin motivo). Se guarda en el calendario central de TRAZA:
+   vale para temperatura y presión a la vez. Un tag con pruebas en la ronda no se quita. */
 (function () {
   const NOMBRE_U = u => u === 'COM' ? 'Comunes' : /^U\d+$/.test(u || '') ? 'Unidad ' + u.slice(1) : u ? u : 'Sin unidad asignada';
   const ordenU = u => u === 'COM' ? 900 : /^U\d+$/.test(u || '') ? +u.slice(1) : u ? 800 : 999;
@@ -80,12 +82,14 @@
     v.querySelector('#fHR select[name=er]').onchange = e => ir(central, e.target.value);
 
     // Detalle de una ronda: sus tags agrupados por unidad, cada uno con su prueba más reciente en la ronda.
-    const tablaTags = ts => `<table class="hr-tags"><thead><tr><th>Tag</th><th>Sensor</th><th>Prueba en la ronda</th><th>Resultado</th><th>Estado</th></tr></thead><tbody>
+    const quitable = t => m.admin && !t.n_pruebas && t.estado_ronda === 'pendiente';
+    const tablaTags = ts => `<table class="hr-tags"><thead><tr><th>Tag</th><th>Sensor</th><th>Prueba en la ronda</th><th>Resultado</th><th>Estado</th>${m.admin ? '<th></th>' : ''}</tr></thead><tbody>
       ${ts.map(t => `<tr class="clic" data-ir="${t.prueba_ronda ? '#/prueba/' + esc(t.prueba_ronda) : '#/tag/' + encodeURIComponent(t.tid)}">
-        <td><span class="mono"><b>${esc(t.tag)}</b></span><div class="sub">${esc(t.descripcion || t.tid)}</div></td>
+        <td><span class="mono"><b>${esc(t.tag)}</b></span>${t.agregado ? ' <span class="chip info" title="Agregado a mano a esta ronda">agregado</span>' : ''}<div class="sub">${esc(t.descripcion || t.tid)}</div></td>
         <td>${t.sensor_id ? esc([t.sensor_marca, t.sensor_modelo].filter(Boolean).join(' ') || 'Sensor') + (t.sensor_serie ? `<div class="sub mono">S/N ${esc(t.sensor_serie)}</div>` : '') : '<span class="sub">sin sensor</span>'}</td>
         <td>${t.fecha_ronda ? fFecha(t.fecha_ronda) : '<span class="sub">—</span>'}${t.n_pruebas > 1 ? `<div class="sub">${t.n_pruebas} pruebas en la ronda</div>` : ''}</td>
-        <td>${m.chipRes(t.resultado_ronda)}</td><td>${chip(...(ESTADO_TAG[t.estado_ronda] || ['info', t.estado_ronda]))}</td></tr>`).join('')}</tbody></table>`;
+        <td>${m.chipRes(t.resultado_ronda)}</td><td>${chip(...(ESTADO_TAG[t.estado_ronda] || ['info', t.estado_ronda]))}</td>
+        ${m.admin ? `<td class="hr-acc">${quitable(t) ? `<button type="button" class="sec" data-quitar="${esc(t.tid)}" data-nombre="${esc(t.tag)}" title="Quitar este tag de la ronda (se hará en otra ronda)">Quitar</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table>`;
     function detalleRonda(d) {
       const r = d.ronda, enRonda = new Set(d.tags.map(t => t.tid));
       const nPor = {}; for (const p of d.pruebas) if (p.tid && verSim(p)) nPor[p.tid] = (nPor[p.tid] || 0) + 1;
@@ -100,7 +104,18 @@
             <span class="sub">${plural(ts.length, 'sensor', 'sensores')} · ${a} aprobados${pa ? ` · ${pa} por aprobar` : ''}${re ? ` · ${re} rechazados` : ''}${pe ? ` · ${pe} pendientes` : ''}</span>
             <span style="flex:1"></span>${barra(a, ts.length - pe, ts.length)}</div>${tablaTags(ts)}</div>`;
       }).join('');
+      // Administradores: agregar un tag de la central que no está en la ronda; los quitados a mano se pueden volver a agregar.
+      const quitados = (d.candidatos || []).filter(t => (r.excluidos || []).includes(t.tid));
+      const gestion = m.admin && d.candidatos ? `<div class="hr-unidad hr-gestion"><div class="hr-unidad-cab" style="flex-wrap:wrap;gap:8px">
+          <b>Tags de la ronda</b>
+          <select data-agregar-sel style="min-width:260px;max-width:420px"><option value="">Agregar un tag de ${esc(r.central)}…</option>
+            ${d.candidatos.map(t => `<option value="${esc(t.tid)}">${esc(t.tag)}${t.unidad_gen ? ' · ' + esc(t.unidad_gen) : ''}${(r.excluidos || []).includes(t.tid) ? ' (quitado)' : ''}${t.descripcion ? ' — ' + esc(String(t.descripcion).slice(0, 60)) : ''}</option>`).join('')}</select>
+          <button type="button" data-agregar>Agregar</button>
+          <span class="sub">Vale para temperatura y presión. Para quitar un tag sin pruebas en la ronda, use «Quitar» en su fila.</span></div>
+          ${quitados.length ? `<div class="sub" style="margin-top:6px">Quitados de esta ronda: ${quitados.map(t => `<span class="mono">${esc(t.tag)}</span> <button type="button" class="sec mini" data-reagregar="${esc(t.tid)}">Volver a agregar</button>`).join(' · ')}</div>` : ''}
+        </div>` : '';
       return `<div class="hr-detalle">
+        ${gestion}
         ${bloques || `<div class="vacio">La ronda no abarca sensores de ${esc(m.magnitud)}${r.unidad_gen ? ' en ' + esc(unidadesTxt(r.unidad_gen)) : ''}.</div>`}
         ${otras.length ? `<div class="hr-unidad"><div class="hr-unidad-cab"><b>Otras pruebas de la ronda</b><span class="sub">tags fuera del alcance de la ronda o pruebas libres</span></div>${m.tablaPruebas(otras)}</div>` : ''}
         ${d.pruebas.length > d.tags.filter(t => t.n_pruebas).length ? `<details class="hr-todas"><summary>Todas las pruebas de la ronda (${d.pruebas.length}), también las repetidas</summary>${m.tablaPruebas(d.pruebas)}</details>` : ''}
@@ -112,8 +127,26 @@
       if (!td || cargadas.has(k)) return; cargadas.add(k);
       try {
         if (k.startsWith('sin|')) { const [, c, a] = k.split('|'); td.innerHTML = m.tablaPruebas(sinRonda.filter(p => p.central === c && anioP(p) === a)); }
-        else td.innerHTML = detalleRonda(await api('api/rondas/' + k));
-        td.querySelectorAll('tr[data-ir]').forEach(tr => tr.onclick = ev => { ev.stopPropagation(); m.alAbrirFila?.(tr); location.hash = tr.dataset.ir; });
+        else {
+          const [d, cand] = await Promise.all([api('api/rondas/' + k), m.admin ? api('api/rondas/' + k + '/candidatos').catch(() => null) : null]);
+          d.candidatos = cand; td.innerHTML = detalleRonda(d);
+          // Agregar / quitar: se guarda y se vuelve a pintar el detalle (el avance de la fila de la ronda se ve al recargar la pestaña).
+          const poner = async (tid, accion, nombre, boton) => {
+            if (!tid) return;
+            if (boton) boton.disabled = true;
+            try {
+              await api('api/rondas/' + k + '/tags', { json: { tid, accion } });
+              m.toast?.(`${nombre || tid} ${accion === 'agregar' ? 'agregado a' : 'quitado de'} la ronda.`);
+              cargadas.delete(k); await abrir(k);
+            } catch (e) { m.toast?.(e.message, true); if (boton) boton.disabled = false; }
+          };
+          td.querySelectorAll('[data-quitar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); poner(b.dataset.quitar, 'quitar', b.dataset.nombre, b); });
+          td.querySelectorAll('[data-reagregar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); poner(b.dataset.reagregar, 'agregar', null, b); });
+          const sel = td.querySelector('[data-agregar-sel]');
+          td.querySelector('[data-agregar]')?.addEventListener('click', ev => { ev.stopPropagation(); poner(sel.value, 'agregar', sel.selectedOptions[0]?.text.split(' ')[0], ev.currentTarget); });
+          sel?.addEventListener('click', ev => ev.stopPropagation());
+        }
+        td.querySelectorAll('tr[data-ir]').forEach(tr => tr.onclick = ev => { if (ev.target.closest('button')) return; ev.stopPropagation(); m.alAbrirFila?.(tr); location.hash = tr.dataset.ir; });
         m.alPintarDetalle?.(td);
       } catch (e) { td.innerHTML = `<div class="aviso err">${esc(e.message)}</div>`; cargadas.delete(k); }
     }

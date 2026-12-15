@@ -301,8 +301,10 @@ async function vTempRonda(v, id) {
     if (e.tid && ['sin_enviar', 'pendiente', 'enviando'].includes(e.estado) && !(e.simulada && !practica) && t >= desde && t <= hasta) anotar(e.tid, 'sin_enviar', e.inicio);
     else if (e.tid && e.simulada && !practica && e.estado !== 'descartada' && t >= desde && t <= hasta) anotarPrac(e.tid, e.inicio);
   }
-  // Ronda de una unidad: solo los tags de esa unidad (sin los comunes), el mismo criterio que TRAZA (RondaIncluyeTag) para contar y asignar la ronda.
-  const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)) && (!r.unidad_gen || String(r.unidad_gen).split(',').includes(t.unidad_gen)));
+  // Mismo criterio que TRAZA (RondaPedido.SqlTagEnRonda) para contar y asignar la ronda: agregado a mano o de la ronda puntual = sí;
+  // ronda completa = tags de sus unidades (una de unidad no lleva los comunes) que no se quitaron a mano (15-12-2026).
+  const enR = t => (r.tags || []).includes(t.tid) || (r.tipo !== 'puntual' && !(r.excluidos || []).includes(t.tid) && (!r.unidad_gen || String(r.unidad_gen).split(',').includes(t.unidad_gen)));
+  const tags = ts.filter(t => t.estado_cal !== 'no_aplica' && enR(t));
   const EST = { aprobada: ['aprobada', 'Aprobada'], por_aprobar: ['por_aprobar', 'Realizada · por aprobar'], sin_enviar: ['aviso', 'Realizada · sin enviar'], rechazada: ['rechazada', 'Rechazada · repetir'] };
   const ug = [...new Set(tags.map(t => t.unidad_gen || 'Comunes'))].sort();
   const hechos = tags.filter(t => ['aprobada', 'por_aprobar', 'sin_enviar'].includes(ult.get(t.tid)?.estado)).length, aprob = tags.filter(t => ult.get(t.tid)?.estado === 'aprobada').length;
@@ -378,9 +380,7 @@ async function camaraFoto() {
       },
       alAceptar: async () => {
         const vd = $('#vidCam'); if (!vd.videoWidth) throw new Error('La cámara todavía no muestra imagen.');
-        const k = Math.min(1, 1600 / Math.max(vd.videoWidth, vd.videoHeight)), c = document.createElement('canvas');
-        c.width = Math.round(vd.videoWidth * k); c.height = Math.round(vd.videoHeight * k); c.getContext('2d').drawImage(vd, 0, 0, c.width, c.height);
-        res(c.toDataURL('image/jpeg', 0.85));
+        res(fotoHorizontal(vd, vd.videoWidth, vd.videoHeight));   // horizontal siempre (app.js)
       }
     });
   });

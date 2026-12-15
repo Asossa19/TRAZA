@@ -154,7 +154,7 @@ public static class ModuloPresion
                 lista_por_aprobar = db.Q("SELECT TOP 10 x.* FROM (" + Db.SqlPruebas + " WHERE p.estado='recibida') x ORDER BY x.recibida"),
                 n_por_aprobar_viejas = db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE estado='recibida' AND recibida < @hace", new { hace = DateTime.UtcNow.AddDays(-7).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }),
                 patrones_vencimiento = db.Q("SELECT id, tipo, marca, modelo, serie, certificado, vence FROM patrones WHERE activo=1 AND vence IS NOT NULL AND vence <= @aviso ORDER BY vence", new { aviso }),
-                no_cumplen_recientes = db.Q("SELECT TOP 10 x.* FROM (" + Db.SqlPruebas + " WHERE p.resultado='no_cumple' AND p.simulada=0 AND p.inicio >= @desde) x ORDER BY x.inicio DESC",
+                no_cumplen_recientes = db.Q("SELECT TOP 10 x.* FROM (" + Db.SqlPruebas + " WHERE p.resultado='no_cumple' AND p.simulada=0 AND p.estado<>'anulada' AND p.inicio >= @desde) x ORDER BY x.inicio DESC",
                     new { desde = DateTime.UtcNow.AddDays(-90).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }),
                 aviso_dias = cfg.AvisoDias, hoy,
                 descartes_30d = db.Q1<long>("SELECT COUNT(*) FROM descartes WHERE simulada=0 AND recibido >= @d", new { d = DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }),
@@ -173,8 +173,36 @@ public static class ModuloPresion
         {
             var r = db.Rondas(cfg, null, id).FirstOrDefault();
             if (r == null) return Err("No existe esa ronda.", 404);
-            var pruebas = db.Q(Db.SqlPruebas + " WHERE p.ronda_id=@id ORDER BY p.inicio DESC", new { id });
+            var pruebas = db.Q(Db.SqlPruebas + " WHERE p.ronda_id=@id AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { id });
             return Results.Json(new { ronda = r, tags = db.TagsDeRonda(cfg, r), pruebas });
+        });
+
+        /* Agregar o quitar un tag de una ronda (15-12-2026, administradores; sin motivo). Mismo criterio que /ct: se guarda en el
+           calendario central de TRAZA, así que vale para presión y temperatura a la vez. Un tag con pruebas en la ronda no se quita. */
+        g.MapGet("/api/rondas/{id:long}/candidatos", (long id) =>
+        {
+            var r = db.Rondas(cfg, null, id).FirstOrDefault(); if (r == null) return Err("No existe esa ronda.", 404);
+            var en = db.TagsDeRonda(cfg, r).Select(t => (string)t["tid"]!).ToHashSet();
+            return Results.Json(db.TagsEstado((string)r["central"]!, null).Where(t => (long)t["en_fuente"]! == 1 && (long)t["baja"]! == 0 && (long)t["aplica"]! == 1
+                && ((string?)t["clase"] == "transmisor" || t["es_presostato"] is long v && v == 1) && !en.Contains((string)t["tid"]!))
+                .Select(t => new { tid = t["tid"], tag = t["tag"], descripcion = t.GetValueOrDefault("descripcion"), unidad_gen = t["unidad_gen"] }).OrderBy(t => (string?)t.tag, StringComparer.Ordinal).ToList());
+        });
+        g.MapPost("/api/rondas/{id:long}/tags", (HttpContext ctx, long id, TagRondaDto d) =>
+        {
+            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            if (Centrales == null) return Err("El calendario central de rondas no está conectado.", 503);
+            if (d.Accion is not ("agregar" or "quitar")) return Err("Acción no válida (agregar o quitar).");
+            var r = db.Rondas(cfg, null, id).FirstOrDefault(); if (r == null) return Err("No existe esa ronda.", 404);
+            var t = db.Q("SELECT tid, tag, central, unidad_gen FROM tags WHERE tid=@t", new { t = d.Tid }).FirstOrDefault();
+            if (t == null || (string?)t["central"] != (string?)r["central"]) return Err($"Ese tag no es de {r["central"]}.", 400);
+            var tid = (string)t["tid"]!; var agregar = d.Accion == "agregar";
+            if (!agregar && db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE ronda_id=@id AND tid=@tid AND estado<>'anulada'", new { id, tid }) > 0)
+                return Err($"{t["tag"]} ya tiene pruebas en esta ronda: no se puede quitar (anule o corrija esas pruebas primero).", 409);
+            var base_ = (string?)r["tipo"] == "completa" && RondaPedido.Incluye((string?)r.GetValueOrDefault("unidad_gen"), (string?)t["unidad_gen"]);
+            var (err, st) = Centrales.PonerTag(id, tid, agregar ? (base_ ? null : "incluido") : (base_ ? "excluido" : null), agregar, u.Cuenta, (string?)t["tag"]);
+            if (err != null) return Err(err, st);
+            db.Bitacora(u.Cuenta, agregar ? "ronda.tag_agregado" : "ronda.tag_quitado", id.ToString(), $"{t["tag"]} · {r["nombre"]}");
+            return Results.Json(db.Rondas(cfg, null, id).First());
         });
 
         /* ================= Tags ================= */
@@ -219,7 +247,7 @@ public static class ModuloPresion
             if (t == null) return Err("No existe ese tag en el Gestor CP.", 404);
             var inst = db.Q(@"SELECT i.*, s.tipo, s.marca, s.modelo, s.serie, s.rango_min, s.rango_max, s.operacion_min, s.operacion_max, u.nombre AS por_nombre FROM instalaciones i
                 JOIN sensores s ON s.id=i.sensor_id LEFT JOIN usuarios u ON u.cuenta=i.por WHERE i.tid=@t ORDER BY i.desde DESC, i.id DESC", new { t = tid });
-            var pruebas = db.Q(Db.SqlPruebas + " WHERE p.tid=@t ORDER BY p.inicio DESC", new { t = tid });
+            var pruebas = db.Q(Db.SqlPruebas + " WHERE p.tid=@t AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { t = tid });
             return Results.Json(new { tag = t, instalaciones = inst, pruebas });
         });
         g.MapPut("/api/tags/{tid}/alcance", (HttpContext ctx, string tid, AlcanceDto d) =>
@@ -296,7 +324,7 @@ public static class ModuloPresion
                 LEFT JOIN tags t ON t.tid=i.tid WHERE s.id=@id", new { id }).FirstOrDefault();
             if (s == null) return Err("No existe ese sensor.", 404);
             var inst = db.Q("SELECT i.*, t.tag, t.central FROM instalaciones i LEFT JOIN tags t ON t.tid=i.tid WHERE i.sensor_id=@id ORDER BY i.desde DESC, i.id DESC", new { id });
-            var pruebas = db.Q(Db.SqlPruebas + " WHERE p.sensor_id=@id ORDER BY p.inicio DESC", new { id });
+            var pruebas = db.Q(Db.SqlPruebas + " WHERE p.sensor_id=@id AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { id });
             return Results.Json(new { sensor = s, instalaciones = inst, pruebas });
         });
         g.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
@@ -491,6 +519,7 @@ public static class ModuloPresion
             var lista = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => Guid.TryParse(x, out _)).Take(300).ToList();
             if (lista.Count > 0) { w.Add("p.id IN @ids"); prm.Add("ids", lista); simuladas = true; }
             if (!string.IsNullOrWhiteSpace(estado)) { w.Add("p.estado=@estado"); prm.Add("estado", estado); }
+            else if (lista.Count == 0) w.Add("p.estado<>'anulada'");                  // las anuladas solo con estado=anulada
             if (!string.IsNullOrWhiteSpace(central)) { w.Add("p.central=@central"); prm.Add("central", central); }
             if (!string.IsNullOrWhiteSpace(tid)) { w.Add("p.tid=@tid"); prm.Add("tid", tid); }
             if (!string.IsNullOrWhiteSpace(tipo)) { w.Add("p.tipo=@tipo"); prm.Add("tipo", tipo); }
@@ -611,10 +640,13 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             var estado = db.Q1<string>("SELECT estado FROM pruebas WHERE id=@id", new { id });
             if (estado == null) return Err("No existe esa prueba.", 404);
             if (estado == "simulada" && !cfg.PermitirAprobarSimuladas) return Err("Las pruebas simuladas no se aprueban.", 409);
-            if (estado is "aprobada" or "rechazada") return Err($"La prueba ya fue revisada ({estado}).", 409);
-            db.X("UPDATE pruebas SET estado=@e, revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND estado IN ('recibida','simulada')",
+            // 15-12-2026: una prueba ya aprobada también se puede rechazar (con motivo); sale del informe general de su ronda.
+            if (estado == "anulada") return Err("La prueba está anulada: restáurela antes de revisarla.", 409);
+            if (estado == "rechazada" || (estado == "aprobada" && d.Decision == "aprobada")) return Err($"La prueba ya fue revisada ({estado}).", 409);
+            var antes = (string?)db.Q("SELECT observaciones FROM pruebas WHERE id=@id", new { id }).First()["observaciones"];
+            db.X("UPDATE pruebas SET estado=@e, revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND (estado IN ('recibida','simulada') OR (estado='aprobada' AND @e='rechazada'))",
                 new { e = d.Decision, r = u.Cuenta, t = Db.Ahora(), o = obs.Length == 0 ? null : Corta(obs, 2000), id });
-            db.Bitacora(u.Cuenta, "prueba." + (d.Decision == "aprobada" ? "aprobar" : "rechazar"), id, obs);
+            db.Bitacora(u.Cuenta, "prueba." + (d.Decision == "aprobada" ? "aprobar" : "rechazar"), id, estado == "aprobada" ? $"estaba APROBADA (comentario anterior: «{antes}») · motivo: {obs}" : obs);
             return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
         });
         /* Observaciones del ingeniero (14-12-2026): el administrador las agrega o cambia en cualquier estado, también después de
@@ -634,6 +666,142 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 db.X("UPDATE pruebas SET observaciones=@o WHERE id=@id", new { o = obs.Length == 0 ? null : obs, id });
                 db.Bitacora(u.Cuenta, "prueba.observaciones", id, $"antes: «{antes}» · ahora: «{obs}»");
             }
+            return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+        });
+
+        /* ================= Corregir, anular y restaurar (15-12-2026, solo administradores, con motivo y bitácora) =================
+           Corregir: tag (de la MISMA ronda: la ronda no se cambia), marca/modelo/serie del sensor, observaciones de la ficha y del
+           técnico, y fotos (agregar, girar, reemplazar o quitar). Lo medido y el resultado no cambian. Cada corrección sube la
+           revisión (rev); una prueba aprobada sigue aprobada. La foto anterior pasa a fotos_prueba_original (nunca se pierde).
+           Anular: la prueba sale de listas, rondas e informes; guarda quién, cuándo, por qué y su estado, y se puede restaurar. */
+        g.MapPost("/api/pruebas/{id}/corregir", (HttpContext ctx, string id, CorregirCpDto d) =>
+        {
+            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            var motivo = (d.Motivo ?? "").Trim();
+            if (motivo.Length < 5) return Err("Indique el motivo de la corrección (al menos 5 caracteres).");
+            motivo = Corta(motivo, 1000);
+            var p = db.Q("SELECT id, estado, rev, tid, tag_nombre, central, ronda_id, sensor_id, sensor_json, ficha_json, notas FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
+            if (p == null) return Err("No existe esa prueba.", 404);
+            if ((string?)p["estado"] == "anulada") return Err("La prueba está anulada: restáurela antes de corregirla.", 409);
+            var cambios = new List<string>();
+            static string? Txt(System.Text.Json.Nodes.JsonNode? n) => n == null ? null : n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : n.ToJsonString();
+            // Tag: de la misma ronda (o, si la prueba está fuera de ronda, sigue fuera de ronda).
+            string? tid = (string?)p["tid"], tagNombre = (string?)p["tag_nombre"], central = (string?)p["central"];
+            if (!string.IsNullOrWhiteSpace(d.Tid) && d.Tid.Trim() != tid)
+            {
+                var t = db.Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = d.Tid.Trim() }).FirstOrDefault();
+                if (t == null) return Err("No existe ese tag.", 404);
+                var rid = p["ronda_id"] is null ? (long?)null : Convert.ToInt64(p["ronda_id"]);
+                if (rid != null && db.Q1<long>($"SELECT COUNT(*) FROM rondas r WHERE r.id=@rid AND r.central=@c AND {Db.RondaIncluyeTag}", new { rid, c = t["central"], t = t["tid"] }) == 0)
+                    return Err($"El tag {t["tag"]} no está en la ronda de esta prueba ({db.Q1<string>("SELECT nombre FROM rondas WHERE id=@rid", new { rid })}): la ronda no se cambia. Elija un tag de esa ronda.");
+                cambios.Add($"Tag: {tagNombre ?? "(sin tag)"} → {t["tag"]}");
+                tid = (string)t["tid"]!; tagNombre = (string?)t["tag"]; central = (string?)t["central"];
+            }
+            // Sensor: marca, modelo y serie (en el catálogo y en la copia de la prueba, que es la que sale en el informe).
+            var sensor = (p["sensor_json"] is string sj ? System.Text.Json.Nodes.JsonNode.Parse(sj) as System.Text.Json.Nodes.JsonObject : null) ?? new System.Text.Json.Nodes.JsonObject();
+            var cambiosSensor = new Dictionary<string, string?>();
+            if (d.Sensor != null)
+                foreach (var (k, v) in new[] { ("marca", d.Sensor.Marca), ("modelo", d.Sensor.Modelo), ("serie", d.Sensor.Serie) })
+                {
+                    if (v == null) continue;
+                    var nv = T(v, 100); var av = Txt(sensor[k]);
+                    if ((nv ?? "") == (av ?? "")) continue;
+                    cambios.Add($"Sensor · {k}: {av ?? "—"} → {nv ?? "—"}"); sensor[k] = nv; cambiosSensor[k] = nv;
+                }
+            // Ficha (observaciones del sensor) y observaciones del técnico.
+            var ficha = (p["ficha_json"] is string fj ? System.Text.Json.Nodes.JsonNode.Parse(fj) as System.Text.Json.Nodes.JsonObject : null) ?? new System.Text.Json.Nodes.JsonObject();
+            if (d.ObservacionesFicha != null)
+            {
+                var ob = d.ObservacionesFicha.Trim(); if (ob.Length < 3) return Err("Las observaciones del sensor no pueden quedar vacías (o escriba «Sin observaciones.»).");
+                ob = Corta(ob, 2000);
+                if (ob != (Txt(ficha["observaciones"]) ?? "")) { cambios.Add($"Ficha · observaciones: «{Txt(ficha["observaciones"])}» → «{ob}»"); ficha["observaciones"] = ob; }
+            }
+            var notas = (string?)p["notas"];
+            if (d.Notas != null && (T(d.Notas, 2000) ?? "") != (notas ?? "")) { cambios.Add($"Observaciones del técnico: «{notas}» → «{T(d.Notas, 2000)}»"); notas = T(d.Notas, 2000); }
+            // Fotos: cambios a las que están y fotos nuevas.
+            static (string mime, byte[] bytes)? Imagen(string? datos)
+            {
+                var s = datos ?? ""; string mime = "image/jpeg";
+                var coma = s.IndexOf(','); if (s.StartsWith("data:") && coma > 0) { mime = s[5..s.IndexOf(';')]; s = s[(coma + 1)..]; }
+                if (!MimesFotoCorr.Contains(mime)) return null;
+                try { var b = Convert.FromBase64String(s); return b.Length is < 100 or > 4_000_000 ? null : (mime, b); } catch (FormatException) { return null; }
+            }
+            var lista = ficha["fotos"]?.AsArray() ?? new System.Text.Json.Nodes.JsonArray();
+            var hayN = db.Q("SELECT n FROM fotos_prueba WHERE prueba_id=@id", new { id }).Select(x => Convert.ToInt64(x["n"])).ToHashSet();
+            var ops = new List<(long n, string accion, string? mime, string? sha, byte[]? datos, bool nueva)>();
+            foreach (var x in (d.CambiosFotos ?? []).GroupBy(x => x.N).Select(g => g.Last()))
+            {
+                if (!hayN.Contains(x.N)) return Err($"La foto {x.N} no existe en esta prueba.");
+                var entrada = lista.FirstOrDefault(e => e?["n"] is { } en && en.GetValue<long>() == x.N);
+                if (x.Accion == "quitar") { ops.Add((x.N, "quitada", null, null, null, false)); if (entrada != null) lista.Remove(entrada); cambios.Add($"Foto {x.N}: quitada"); continue; }
+                if (x.Accion is not ("girar" or "reemplazar")) return Err("Cambio de foto no válido (girar, reemplazar o quitar).");
+                if (Imagen(x.Datos) is not { } im) return Err($"Foto {x.N}: la imagen no es válida (JPEG, PNG o WebP de menos de 4 MB).");
+                var sha = Convert.ToHexStringLower(SHA256.HashData(im.bytes)); var acc = x.Accion == "girar" ? "girada" : "reemplazada";
+                ops.Add((x.N, acc, im.mime, sha, im.bytes, false));
+                var nueva = new System.Text.Json.Nodes.JsonObject { ["n"] = x.N, ["mime"] = im.mime, ["sha256"] = sha, ["bytes"] = im.bytes.Length, ["cambiada_en_correccion"] = acc };
+                if (entrada != null) lista[lista.IndexOf(entrada)] = nueva; else lista.Add(nueva);
+                cambios.Add($"Foto {x.N}: {acc}");
+            }
+            if ((d.FotosNuevas?.Count ?? 0) > 3) return Err("Se pueden agregar hasta 3 fotos por corrección.");
+            var n0 = db.Q1<long?>("SELECT MAX(n) FROM (SELECT n FROM fotos_prueba WHERE prueba_id=@id UNION ALL SELECT n FROM fotos_prueba_original WHERE prueba_id=@id) x", new { id }) ?? 0;
+            foreach (var x in d.FotosNuevas ?? [])
+            {
+                if (Imagen(x) is not { } im) return Err("Una de las fotos nuevas no es válida (JPEG, PNG o WebP de menos de 4 MB).");
+                var n = ++n0; var sha = Convert.ToHexStringLower(SHA256.HashData(im.bytes));
+                ops.Add((n, "agregada", im.mime, sha, im.bytes, true));
+                lista.Add(new System.Text.Json.Nodes.JsonObject { ["n"] = n, ["mime"] = im.mime, ["sha256"] = sha, ["bytes"] = im.bytes.Length, ["agregada_en_correccion"] = true });
+                cambios.Add($"Foto {n}: agregada");
+            }
+            if (ops.Count > 0) ficha["fotos"] = lista.DeepClone();
+            if (cambios.Count == 0) return Err("No hay nada que corregir: los datos son iguales a los actuales.");
+            var ahora = Db.Ahora(); var rev = Convert.ToInt32(p["rev"] ?? 0) + 1;
+            try
+            {
+                db.Transaccion((c, tx) =>
+                {
+                    c.Execute(@"UPDATE pruebas SET tid=@tid, tag_nombre=@tag, central=@cen, sensor_json=@sj, ficha_json=@fj, notas=@notas, rev=@rev WHERE id=@id",
+                        new { tid, tag = tagNombre, cen = central, sj = sensor.ToJsonString(), fj = ficha.ToJsonString(), notas, rev, id }, tx);
+                    if (cambiosSensor.Count > 0)
+                    {
+                        var dp = new DynamicParameters(); foreach (var (k, v) in cambiosSensor) dp.Add(k, v); dp.Add("sid", p["sensor_id"]);
+                        c.Execute("UPDATE sensores SET " + string.Join(", ", cambiosSensor.Keys.Select(k => $"{k}=@{k}")) + " WHERE id=@sid", dp, tx);
+                    }
+                    foreach (var o in ops)
+                    {
+                        if (!o.nueva)
+                            c.Execute(@"INSERT INTO fotos_prueba_original (prueba_id, n, mime, sha256, bytes, datos, cambio, motivo, cuenta, guardada)
+                                SELECT prueba_id, n, mime, sha256, bytes, datos, @a, @m, @u, @t FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, o.n, a = o.accion, m = motivo, u = u.Cuenta, t = ahora }, tx);
+                        if (o.datos == null) c.Execute("DELETE FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, o.n }, tx);
+                        else if (o.nueva) c.Execute("INSERT INTO fotos_prueba (prueba_id, n, mime, sha256, bytes, datos) VALUES (@id,@n,@m,@s,@b,@d)", new { id, o.n, m = o.mime, s = o.sha, b = (long)o.datos.Length, d = o.datos }, tx);
+                        else c.Execute("UPDATE fotos_prueba SET mime=@m, sha256=@s, bytes=@b, datos=@d WHERE prueba_id=@id AND n=@n", new { id, o.n, m = o.mime, s = o.sha, b = (long)o.datos.Length, d = o.datos }, tx);
+                    }
+                    c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,'prueba.corregida',@o,@d)",
+                        new { a = ahora, c = u.Cuenta, o = id, d = $"revisión {rev}{((string?)p["estado"] == "aprobada" ? " (estaba aprobada)" : "")}: " + string.Join("; ", cambios) + " · motivo: " + motivo }, tx);
+                });
+            }
+            catch (SqlException e) when (e.Number is 2601 or 2627) { return Err("Ya hay otro sensor con esa marca y serie en el catálogo.", 409); }
+            return Results.Json(new { rev, cambios });
+        });
+        g.MapPost("/api/pruebas/{id}/anular", (HttpContext ctx, string id, AnularDto d) =>
+        {
+            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            var motivo = (d.Motivo ?? "").Trim();
+            if (motivo.Length < 5) return Err("Indique el motivo de la anulación (al menos 5 caracteres).");
+            var p = db.Q("SELECT estado, tag_nombre FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
+            if (p == null) return Err("No existe esa prueba.", 404);
+            var n = db.X("UPDATE pruebas SET estado_previo=estado, estado='anulada', anulada_por=@u, anulada_el=@t, motivo_anulacion=@m WHERE id=@id AND estado<>'anulada'",
+                new { u = u.Cuenta, t = Db.Ahora(), m = Corta(motivo, 1000), id });
+            if (n == 0) return Err("La prueba ya está anulada.", 409);
+            db.Bitacora(u.Cuenta, "prueba.anulada", id, $"{p["tag_nombre"] ?? "sin tag"} · estaba {p["estado"]} · motivo: {motivo}");
+            return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
+        });
+        g.MapPost("/api/pruebas/{id}/restaurar", (HttpContext ctx, string id) =>
+        {
+            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            var p = db.Q("SELECT estado_previo, motivo_anulacion FROM pruebas WHERE id=@id AND estado='anulada'", new { id }).FirstOrDefault();
+            if (p == null) return Err("La prueba no existe o no está anulada.", 409);
+            db.X("UPDATE pruebas SET estado=COALESCE(estado_previo,'recibida'), estado_previo=NULL, anulada_por=NULL, anulada_el=NULL, motivo_anulacion=NULL WHERE id=@id AND estado='anulada'", new { id });
+            db.Bitacora(u.Cuenta, "prueba.restaurada", id, $"vuelve a {p["estado_previo"] ?? "recibida"} · se había anulado por: {p["motivo_anulacion"]}");
             return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
         });
 
@@ -677,6 +845,13 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
     public sealed record RetirarDto(string? Motivo);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
     public sealed record ObservacionesDto(string? Observaciones);
+    public sealed record AnularDto(string? Motivo);
+    public sealed record TagRondaDto(string? Tid, string? Accion);
+    public sealed record SensorCorrDto(string? Marca, string? Modelo, string? Serie);
+    public sealed record FotoCambioDto(long N, string? Accion, string? Datos = null);
+    // Corrección de una prueba de presión: solo lo que cambia (null = igual).
+    public sealed record CorregirCpDto(string? Motivo, string? Tid, SensorCorrDto? Sensor, string? ObservacionesFicha, string? Notas, List<FotoCambioDto>? CambiosFotos, List<string>? FotosNuevas);
+    static readonly string[] MimesFotoCorr = ["image/jpeg", "image/png", "image/webp"];
 
     static string? T(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > max ? s[..max] : s; }
     static bool Fin(params double?[] v) => v.All(x => x is null || double.IsFinite(x.Value));
@@ -814,6 +989,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public List<Dictionary<string, object?>> Q(string sql, object? p = null) { using var c = Open(); return c.Query(sql, p).Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).ToList(); }
         public T? Q1<T>(string sql, object? p = null) { using var c = Open(); return c.ExecuteScalar<T>(sql, p); }
         public int X(string sql, object? p = null) { lock (wlock) { using var c = Open(); return c.Execute(sql, p); } }
+        public void Transaccion(Action<SqlConnection, SqlTransaction> f) { lock (wlock) { using var c = Open(); using var t = c.BeginTransaction(); f(c, t); t.Commit(); } }
         public long Insertar(string sql, object? p) { lock (wlock) { using var c = Open(); return c.ExecuteScalar<long>(sql + "; SELECT CAST(SCOPE_IDENTITY() AS bigint);", p); } }
         public void Bitacora(string cuenta, string accion, string? objeto, string? detalle) =>
             X("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)", new { a = Ahora(), c = cuenta, ac = accion, o = objeto, d = detalle });
@@ -847,7 +1023,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
               p.id AS ultima_prueba, p.inicio AS ultima_inicio, p.resultado AS ultima_resultado, p.estado AS ultima_estado
             FROM tags t LEFT JOIN plantillas pl ON pl.id=t.plantilla_id
             LEFT JOIN instalaciones i ON i.tid=t.tid AND i.hasta IS NULL LEFT JOIN sensores s ON s.id=i.sensor_id
-            OUTER APPLY (SELECT TOP 1 x.id, x.inicio, x.resultado, x.estado FROM pruebas x WHERE x.tid=t.tid AND x.simulada=0 AND x.estado<>'rechazada' ORDER BY x.inicio DESC) p";
+            OUTER APPLY (SELECT TOP 1 x.id, x.inicio, x.resultado, x.estado FROM pruebas x WHERE x.tid=t.tid AND x.simulada=0 AND x.estado NOT IN ('rechazada','anulada') ORDER BY x.inicio DESC) p";
         public List<Dictionary<string, object?>> TagsEstado(string? central, string? tid)
         {
             var w = new List<string>();
@@ -942,7 +1118,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         /* ---- Pruebas ---- */
         public const string SqlPruebas = @"SELECT p.id, p.tipo, p.fase, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, rd.nombre AS ronda_nombre, p.ronda_auto, p.fuera_ronda, p.motivo_fuera_ronda, p.tecnico, ut.nombre AS tecnico_nombre, p.estacion,
               p.version_estacion, p.inicio, p.fin, p.simulada, p.resultado, p.error_max_pct, p.histeresis_max_pct, p.n_puntos, p.hash, p.bytes, p.recibida, p.estado,
-              p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie, (SELECT tg.unidad_gen FROM tags tg WHERE tg.tid=p.tid) AS tag_unidad
+              p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, p.rev, p.estado_previo, p.anulada_por, p.anulada_el, p.motivo_anulacion, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie, (SELECT tg.unidad_gen FROM tags tg WHERE tg.tid=p.tid) AS tag_unidad
             FROM pruebas p LEFT JOIN usuarios ut ON ut.cuenta=p.tecnico LEFT JOIN usuarios ur ON ur.cuenta=p.revisor LEFT JOIN sensores s ON s.id=p.sensor_id
               LEFT JOIN rondas rd ON rd.id=p.ronda_id";
         public Dictionary<string, object?> Acuse(string id, bool repetido)
@@ -1077,8 +1253,9 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             {
                 using var c = Open(); using var tx = c.BeginTransaction();
                 var antes = c.Query("SELECT * FROM rondas", transaction: tx).Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).ToDictionary(r => (long)r["id"]!);
-                var tagsAntes = c.Query<(long ronda_id, string tid)>("SELECT ronda_id, tid FROM ronda_tags", transaction: tx).GroupBy(x => x.ronda_id)
-                    .ToDictionary(g => g.Key, g => string.Join(",", g.Select(x => x.tid).OrderBy(x => x, StringComparer.Ordinal)));
+                // Firma de los tags: «tid» si está agregado (o es de la ronda puntual), «-tid» si se quitó a mano (15-12-2026).
+                var tagsAntes = c.Query<(long ronda_id, string tid, string modo)>("SELECT ronda_id, tid, modo FROM ronda_tags", transaction: tx).GroupBy(x => x.ronda_id)
+                    .ToDictionary(g => g.Key, g => string.Join(",", g.Select(x => x.modo == "excluido" ? "-" + x.tid : x.tid).OrderBy(x => x, StringComparer.Ordinal)));
                 var n = 0; var ids = filas.Select(f => Convert.ToInt64(f["id"])).ToHashSet();
                 foreach (var id in antes.Keys.Where(k => !ids.Contains(k)))
                 {
@@ -1087,10 +1264,10 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 }
                 foreach (var f in filas)
                 {
-                    var id = Convert.ToInt64(f["id"]); var tags = (string[]?)f["tags"] ?? [];
+                    var id = Convert.ToInt64(f["id"]); var tags = (string[]?)f["tags"] ?? []; var excl = ((string[]?)f.GetValueOrDefault("excluidos")) ?? [];
                     var p = new { id, central = f["central"], ug = f["unidad_gen"], nombre = f["nombre"], inicio = f["inicio"], fin = f["fin"], tipo = f["tipo"],
                         tec = string.Join(",", (string[]?)f["tecnicos"] ?? []), notas = f["notas"], cerrada = Convert.ToInt64(f["cerrada"]), cp = f["cerrada_por"], cen = f["cerrada_en"], mod = f["modificado"] };
-                    var tj = string.Join(",", tags.OrderBy(x => x, StringComparer.Ordinal));
+                    var tj = string.Join(",", tags.Concat(excl.Select(x => "-" + x)).OrderBy(x => x, StringComparer.Ordinal));
                     if (antes.TryGetValue(id, out var a) && Equals(a["modificado"], p.mod) && Equals(a["cerrada"], p.cerrada) && tj == (tagsAntes.GetValueOrDefault(id) ?? "")) continue;
                     c.Execute(a == null
                         ? @"INSERT INTO rondas (id, central, unidad_gen, nombre, inicio, fin, tipo, tecnicos, notas, cerrada, cerrada_por, cerrada_en, modificado)
@@ -1098,7 +1275,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                         : @"UPDATE rondas SET central=@central, unidad_gen=@ug, nombre=@nombre, inicio=@inicio, fin=@fin, tipo=@tipo, tecnicos=@tec, notas=@notas, cerrada=@cerrada,
                             cerrada_por=@cp, cerrada_en=@cen, modificado=@mod WHERE id=@id", p, tx);
                     c.Execute("DELETE FROM ronda_tags WHERE ronda_id=@id", new { id }, tx);
-                    if (tags.Length > 0) c.Execute("INSERT INTO ronda_tags (ronda_id, tid) VALUES (@id, @tid)", tags.Select(tid => new { id, tid }), tx);
+                    if (tags.Length > 0) c.Execute("INSERT INTO ronda_tags (ronda_id, tid, modo) VALUES (@id, @tid, 'incluido')", tags.Select(tid => new { id, tid }), tx);
+                    if (excl.Length > 0) c.Execute("INSERT INTO ronda_tags (ronda_id, tid, modo) VALUES (@id, @tid, 'excluido')", excl.Except(tags).Select(tid => new { id, tid }), tx);
                     n++;
                 }
                 tx.Commit();
@@ -1106,8 +1284,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             }
         }
         // Mismo criterio que Verificaciones: la ronda de la central (y unidad) que abarca el día de la prueba; una puntual, solo para sus tags.
-        const string RondaIncluyeTag = @"(r.tipo='completa' OR EXISTS (SELECT 1 FROM ronda_tags rt WHERE rt.ronda_id=r.id AND rt.tid=@t))
-            AND (r.unidad_gen IS NULL OR EXISTS (SELECT 1 FROM tags tu WHERE tu.tid=@t AND CHARINDEX(','+tu.unidad_gen+',', ','+r.unidad_gen+',')>0))";
+        // 15-12-2026: también cuentan los tags agregados o quitados a mano de la ronda (ronda_tags.modo).
+        public static readonly string RondaIncluyeTag = RondaPedido.SqlTagEnRonda("r", "@t", "(SELECT tu.unidad_gen FROM tags tu WHERE tu.tid=@t)");
         public long? RondaPara(string? central, string? tid, string inicioUtc)
         {
             if (central == null || !DateTime.TryParse(inicioUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)) return null;
@@ -1128,19 +1306,25 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public List<Dictionary<string, object?>> Rondas(Config cfg, string? central, long? id = null)
         {
             var rows = Q(@"WITH ult AS (SELECT p.ronda_id, p.tid, p.estado, ROW_NUMBER() OVER (PARTITION BY p.ronda_id, p.tid ORDER BY p.inicio DESC) AS rn
-                    FROM pruebas p WHERE p.tid IS NOT NULL AND p.ronda_id IS NOT NULL AND (p.simulada=0 OR @sim=1))
+                    FROM pruebas p WHERE p.tid IS NOT NULL AND p.ronda_id IS NOT NULL AND (p.simulada=0 OR @sim=1) AND p.estado<>'anulada')
                 SELECT r.*,
                   (SELECT COUNT(*) FROM tags t WHERE t.central=r.central AND t.en_fuente=1 AND t.baja=0 AND t.aplica=1 AND (t.clase='transmisor' OR t.es_presostato=1)
-                     AND (r.unidad_gen IS NULL OR CHARINDEX(','+t.unidad_gen+',', ','+r.unidad_gen+',')>0) AND (r.tipo='completa' OR t.tid IN (SELECT rt.tid FROM ronda_tags rt WHERE rt.ronda_id=r.id))) AS tags_total,
+                     AND " + RondaPedido.SqlTagEnRonda("r", "t.tid", "t.unidad_gen") + @") AS tags_total,
                   (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado IN ('recibida','aprobada','simulada')) AS tags_probados,
                   (SELECT COUNT(*) FROM ult WHERE ult.ronda_id=r.id AND ult.rn=1 AND ult.estado='aprobada') AS tags_aprobados,
                   (SELECT COUNT(*) FROM pruebas p WHERE p.ronda_id=r.id AND (p.estado='recibida' OR (@sim=1 AND p.estado='simulada'))) AS n_por_aprobar
                 FROM rondas r WHERE (@central IS NULL OR r.central=@central) AND (@id IS NULL OR r.id=@id) ORDER BY r.inicio DESC",
                 new { central, id, sim = cfg.PermitirAprobarSimuladas ? 1 : 0 });
             var hoy = DateTime.Today.ToString("yyyy-MM-dd");
+            var filasTag = Q("SELECT ronda_id, tid, modo FROM ronda_tags");
+            Dictionary<long, string[]> PorModo(string m) => filasTag.Where(x => (string?)x["modo"] == m).GroupBy(x => Convert.ToInt64(x["ronda_id"])).ToDictionary(g => g.Key, g => g.Select(x => (string)x["tid"]!).OrderBy(x => x, StringComparer.Ordinal).ToArray());
+            var tagsDe = PorModo("incluido"); var exclDe = PorModo("excluido");
             foreach (var r in rows)
             {
                 string ini = (string)r["inicio"]!, fin = (string)r["fin"]!;
+                // tags: los de la ronda puntual o agregados a mano; excluidos: quitados a mano de una ronda completa (mismo criterio que /ct).
+                r["tags"] = tagsDe.TryGetValue((long)r["id"]!, out var ts) ? ts : Array.Empty<string>();
+                r["excluidos"] = exclDe.TryGetValue((long)r["id"]!, out var ex) ? ex : Array.Empty<string>();
                 r["estado"] = (long)r["cerrada"]! == 1 ? "cerrada" : string.CompareOrdinal(hoy, ini) < 0 ? "programada" : string.CompareOrdinal(hoy, fin) <= 0 ? "en_curso" : "atrasada";
                 r["tecnicos"] = ((string?)r["tecnicos"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
             }
@@ -1149,15 +1333,14 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         /* Tags de presión de una ronda con su estado en ella (lo que verá la Estación al elegir la ronda). */
         public List<Dictionary<string, object?>> TagsDeRonda(Config cfg, Dictionary<string, object?> r)
         {
+            var inc = ((string[]?)r.GetValueOrDefault("tags") ?? []).ToHashSet(); var exc = ((string[]?)r.GetValueOrDefault("excluidos") ?? []).ToHashSet();
             var tags = TagsEstado((string)r["central"]!, null).Where(t => (long)t["en_fuente"]! == 1 && (long)t["baja"]! == 0 && (long)t["aplica"]! == 1
-                && ((string?)t["clase"] == "transmisor" || t["es_presostato"] is long v && v == 1) && RondaPedido.Incluye((string?)r["unidad_gen"], (string?)t["unidad_gen"])).ToList();
-            if ((string?)r["tipo"] == "puntual")
-            {
-                var en = Q("SELECT tid FROM ronda_tags WHERE ronda_id=@id", new { id = r["id"] }).Select(x => (string)x["tid"]!).ToHashSet();
-                tags = tags.Where(t => en.Contains((string)t["tid"]!)).ToList();
-            }
+                && ((string?)t["clase"] == "transmisor" || t["es_presostato"] is long v && v == 1)
+                && RondaPedido.TagEnRonda((string?)r["tipo"], (string?)r["unidad_gen"], inc, exc, (string)t["tid"]!, (string?)t["unidad_gen"])).ToList();
+            // Agregado a mano a una ronda completa (no es de sus unidades): se marca en la vista de la ronda.
+            foreach (var t in tags) t["agregado"] = (string?)r["tipo"] == "completa" && inc.Contains((string)t["tid"]!);
             var ult = Q(@"SELECT tid, id, estado, resultado, inicio FROM (SELECT p.tid, p.id, p.estado, p.resultado, p.inicio, ROW_NUMBER() OVER (PARTITION BY p.tid ORDER BY p.inicio DESC) AS rn
-                FROM pruebas p WHERE p.ronda_id=@id AND p.tid IS NOT NULL AND (p.simulada=0 OR @sim=1)) x WHERE rn=1", new { id = r["id"], sim = cfg.PermitirAprobarSimuladas ? 1 : 0 })
+                FROM pruebas p WHERE p.ronda_id=@id AND p.tid IS NOT NULL AND (p.simulada=0 OR @sim=1) AND p.estado<>'anulada') x WHERE rn=1", new { id = r["id"], sim = cfg.PermitirAprobarSimuladas ? 1 : 0 })
                 .ToDictionary(x => (string)x["tid"]!);
             foreach (var t in tags)
             {

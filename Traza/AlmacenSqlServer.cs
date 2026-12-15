@@ -415,6 +415,18 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 13)
+        {
+            // Tags agregados o quitados a mano de una ronda (15-12-2026): modo «incluido» (también los de una ronda puntual) o «excluido»
+            // (un tag de una ronda completa que se hará en otra ronda). Las filas que ya existían son de rondas puntuales: quedan «incluido».
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE gestion.ronda_tag ADD modo varchar(10) NOT NULL CONSTRAINT DF_ronda_tag_modo DEFAULT 'incluido' CONSTRAINT CK_ronda_tag_modo CHECK (modo IN ('incluido','excluido'))",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (13, N'Rondas: tags agregados o quitados a mano')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */

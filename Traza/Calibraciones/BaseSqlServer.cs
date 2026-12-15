@@ -281,7 +281,34 @@ namespace GestorCT
                 Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (7, N'Rondas: copia del calendario central (unidad, cerrada por y cuándo)')");
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 8) { ... INSERT INTO dbo.version_esquema (version, ...) VALUES (8, ...) }
+            if (actual < 8)
+            {
+                // Versión 8 (15-12-2026): anular pruebas y guardar las fotos que se reemplazan. Una prueba anulada no se borra: sale de
+                // listas, rondas e informes y guarda quién, cuándo, por qué y el estado que tenía (para restaurarla). Las fotos que se
+                // giran, cambian o quitan pasan antes a fotos_prueba_original (la foto que envió la Estación sigue verificable con su huella).
+                using var t = c.BeginTransaction();
+                Exec(c, t, "ALTER TABLE dbo.pruebas DROP CONSTRAINT CK_pruebas_estado");
+                Exec(c, t, "ALTER TABLE dbo.pruebas ADD CONSTRAINT CK_pruebas_estado CHECK (estado IN ('recibida','aprobada','rechazada','simulada','anulada'))");
+                Exec(c, t, $"ALTER TABLE dbo.pruebas ADD anulada_por nvarchar(128) {Bin} NULL, anulada_el nvarchar(40) {Bin} NULL, motivo_anulacion nvarchar(1000) NULL, estado_previo nvarchar(20) {Bin} NULL");
+                Exec(c, t, $@"CREATE TABLE dbo.fotos_prueba_original (
+                        id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_fotos_prueba_original PRIMARY KEY,
+                        prueba_id nvarchar(64) {Bin} NOT NULL CONSTRAINT FK_fotos_prueba_original_pruebas REFERENCES dbo.pruebas(id),
+                        n bigint NOT NULL, mime nvarchar(100) {Bin} NOT NULL, sha256 nvarchar(128) {Bin} NOT NULL, bytes bigint NOT NULL, datos varbinary(max) NOT NULL,
+                        cambio nvarchar(20) {Bin} NOT NULL, motivo nvarchar(1000) NULL, cuenta nvarchar(128) {Bin} NULL, guardada nvarchar(40) {Bin} NOT NULL)");
+                Exec(c, t, "CREATE INDEX IX_fotos_prueba_original ON dbo.fotos_prueba_original (prueba_id, n)");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (8, N'Pruebas anuladas (con motivo) y fotos originales de las que se cambian')");
+                t.Commit();
+            }
+            if (actual < 9)
+            {
+                // Versión 9 (15-12-2026): copia del modo de cada tag de una ronda (incluido = agregado / de la ronda puntual; excluido = quitado
+                // de una ronda completa). Las filas que ya había son de rondas puntuales: quedan «incluido».
+                using var t = c.BeginTransaction();
+                Exec(c, t, "ALTER TABLE dbo.ronda_tags ADD modo nvarchar(10) COLLATE Latin1_General_100_BIN2 NOT NULL CONSTRAINT DF_ronda_tags_modo DEFAULT 'incluido'");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (9, N'Rondas: tags agregados o quitados a mano')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 10) { ... VALUES (10, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 

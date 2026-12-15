@@ -29,7 +29,7 @@ const sumaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(
 const DIAS_RONDA = 2;   // duración habitual de una ronda: el fin se propone 2 días después del inicio
 
 const EST_CAL = { al_dia: 'Al día', por_vencer: 'Por vencer', vencido: 'Vencido', requiere_recal: 'Requiere nueva verificación', sin_prueba: 'Sin prueba', no_aplica: 'No aplica' };
-const EST_PR = { recibida: 'Por aprobar', aprobada: 'Aprobada', rechazada: 'Rechazada', simulada: 'Simulada' };
+const EST_PR = { recibida: 'Por aprobar', aprobada: 'Aprobada', rechazada: 'Rechazada', simulada: 'Simulada', anulada: 'Anulada' };
 const EST_RONDA = { programada: 'Programada', en_curso: 'En curso', atrasada: 'Atrasada', cerrada: 'Cerrada' };
 const TIPO = { multipunto: 'Multipunto', punto_unico: 'Punto único', histeresis: 'Histéresis' };
 const MOMENTO = { as_found: 'As-found', as_left: 'As-left' };
@@ -233,10 +233,13 @@ function tablaPruebas(lista, conCentral = true) {
 /* ================= Tags ================= */
 // Próxima prueba de un tag: inicio de la próxima ronda abierta de su central. Si ya se probó en la ronda en curso, la siguiente.
 const diaLocal = iso => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-function proximaPrueba(t, rondas) {
+/* ¿El tag está en la ronda? Mismo criterio que TRAZA (RondaPedido.SqlTagEnRonda, 15-12-2026): agregado a mano o de la ronda puntual = sí;
+   ronda completa = si es de sus unidades y no se quitó a mano. */
+const tagEnRonda = (r, t) => (r.tags || []).includes(t.tid) || (r.tipo !== 'puntual' && !(r.excluidos || []).includes(t.tid)
+  && (!r.unidad_gen || String(r.unidad_gen).split(',').includes(t.unidad_gen)));function proximaPrueba(t, rondas) {
   if (t.estado_cal === 'no_aplica') return null;
   const hoy = hoyISO(), ultima = t.ultima_prueba ? diaLocal(t.ultima_prueba) : null;
-  return rondas.filter(r => r.central === t.central && (r.tipo !== 'puntual' || (r.tags || []).includes(t.tid)) && r.estado !== 'cerrada' && r.fin >= hoy && !(ultima && ultima >= r.inicio && ultima <= r.fin))
+  return rondas.filter(r => r.central === t.central && tagEnRonda(r, t) && r.estado !== 'cerrada' && r.fin >= hoy && !(ultima && ultima >= r.inicio && ultima <= r.fin))
     .sort((a, b) => a.inicio.localeCompare(b.inicio))[0] || null;
 }
 function textoProxima(t, rondas) {
@@ -255,8 +258,8 @@ async function tags(v, _, prm) {
   let estRonda = null;
   if (ronda) estRonda = estadosRonda(await api('api/pruebas?' + new URLSearchParams({ central: ronda.central, simuladas: 'true', limite: 2000 })), ronda);
   const realizado = t => ['aprobada', 'por_aprobar'].includes(estRonda?.get(t.tid));
-  // Ronda puntual: solo sus tags cuentan (los demás tags de la central no son parte de esa ronda).
-  const enRonda = t => !ronda || ronda.tipo !== 'puntual' || (ronda.tags || []).includes(t.tid);
+  // Solo cuentan los tags de la ronda (puntual: los elegidos; completa: los de sus unidades, más agregados y menos quitados a mano).
+  const enRonda = t => !ronda || tagEnRonda(ronda, t);
   const filas = lista.map(t => `<tr class="clic" data-ir="#/tag/${t.tid}">
       <td class="mono">${esc(t.tid)}</td><td><span class="mono">${esc(t.tag)}</span><div class="sub">${esc(t.descripcion || '')}</div></td>
       ${prm.central ? '' : `<td>${esc(t.central)}</td>`}
@@ -501,7 +504,7 @@ async function pruebas(v, _, prm) {
 /* ================= Rondas (historial por central, año, ronda y unidad) ================= */
 async function rondas(v, _, prm) {
   await HistorialRondas.vista(v, prm, {
-    api, esc, fDia, fFecha, chip, chipRes, ruta: 'rondas', magnitud: 'temperatura', verSimuladas: YO.aprobar_simuladas,
+    api, esc, fDia, fFecha, chip, chipRes, toast, admin: !!YO.admin, ruta: 'rondas', magnitud: 'temperatura', verSimuladas: YO.aprobar_simuladas,
     chipRonda: r => chip(r.estado, EST_RONDA[r.estado] || r.estado),
     porAprobar: p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, false),
@@ -550,10 +553,8 @@ function correccionesHtml(p, cs) {
         <td>${cambiosTxt(k.cambios_json)}</td><td>${esc(k.motivo)}</td><td>${esc(k.solicitante_nombre || k.solicitante)}<div class="sub">${fFecha(k.solicitada)}</div></td>
         <td>${k.revisor ? `${esc(k.revisor_nombre || k.revisor)}<div class="sub">${fFecha(k.revisada)}</div>${k.observaciones ? `<div class="sub">${esc(k.observaciones)}</div>` : ''}` : '<span class="tenue">—</span>'}</td></tr>`).join('')}
       </tbody></table></div>` : '';
-  const puede = YO.tecnico && p.estado !== 'rechazada' && !pend.length;
-  return `${aviso}${hist}${!cs.length && !puede ? '<div class="sub">Sin correcciones.</div>' : ''}
-    ${puede ? `<div class="acciones" style="justify-content:flex-start"><button id="btnCorregir">Corregir prueba…</button>
-      <span class="sub">Tag equivocado, clase del sensor u observaciones. ${p.estado === 'aprobada' ? 'Como ya está aprobada, la corrección necesita la aprobación del ingeniero.' : 'Se aplica de una vez.'}</span></div>` : ''}`;
+  // 15-12-2026: el botón «Corregir» está arriba, en la fila de acciones (como en presión).
+  return `${aviso}${hist}${!cs.length ? '<div class="sub">Sin correcciones.</div>' : ''}`;
 }
 /* Corregir una prueba (#/corregir/ID): la misma pantalla de "Preparar prueba" de la Estación, llena con los datos de la prueba.
    Se corrige el tag (toma el sensor instalado en ese tag), los datos del sensor (también en el catálogo), la ficha y las observaciones;
@@ -563,12 +564,23 @@ const OPC_REV = [['bien', 'Bien'], ['danado', 'Con daño'], ['na', 'No aplica']]
 const reducirFoto = archivo => new Promise((ok, mal) => {
   const img = new Image(), url = URL.createObjectURL(archivo);
   img.onload = () => {
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85));
+    // 15-12-2026: una foto vertical se guarda horizontal (girada 90° a la derecha).
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k), vertical = img.height > img.width * 1.15;
+    const c = document.createElement('canvas'); c.width = vertical ? h : w; c.height = vertical ? w : h;
+    const g = c.getContext('2d'); if (vertical) { g.translate(c.width, 0); g.rotate(Math.PI / 2); }
+    g.drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85));
   };
   img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo leer la imagen.')); };
   img.src = url;
 });
+// Gira una imagen (URL o data URL) 90° a la derecha.
+async function girarFoto(src) {
+  const img = new Image(); img.src = src; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.naturalHeight; c.height = img.naturalWidth;
+  const g = c.getContext('2d'); g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(img, 0, 0);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+const elegirArchivo = () => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => res(i.files[0]); i.click(); });
 async function enviarCorreccion(id, cuerpo, destino, conflicto = null) {
   const r = await fetch(`api/pruebas/${id}/corregir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cuerpo, conflicto }) });
   const d = await r.json().catch(() => ({}));
@@ -587,23 +599,26 @@ async function corregir(v, [id]) {
   const p = d.prueba;
   tituloVista = 'Corregir prueba';
   if (!YO.tecnico) { v.innerHTML = '<div class="aviso warn">Solo técnicos y administradores corrigen pruebas.</div>'; return; }
-  if (p.estado === 'rechazada') { v.innerHTML = `${migas('#/prueba/' + id, 'Prueba')}<div class="aviso warn">Esta prueba fue rechazada: no se corrige, hay que repetirla.</div>`; return; }
+  if (p.estado === 'anulada') { v.innerHTML = `${migas('#/prueba/' + id, 'Prueba')}<div class="aviso warn">Esta prueba está anulada: restáurela antes de corregirla.</div>`; return; }
+  if (p.estado === 'rechazada' && !YO.admin) { v.innerHTML = `${migas('#/prueba/' + id, 'Prueba')}<div class="aviso warn">Esta prueba fue rechazada: no se corrige, hay que repetirla.</div>`; return; }
   if ((d.correcciones || []).some(k => k.estado === 'pendiente')) { v.innerHTML = `${migas('#/prueba/' + id, 'Prueba')}<div class="aviso warn">Esta prueba ya tiene una corrección esperando la aprobación del ingeniero.</div>`; return; }
   let f0 = {}; try { f0 = JSON.parse(p.ficha_json || '{}') || {}; } catch { }
   const centrales = await api('api/centrales');
-  const st = { tid: p.tid, central: p.central, sensor: d.sensor, tags: p.central ? await api('api/tags?central=' + encodeURIComponent(p.central)) : [], fotos: [] };
+  // cf: cambios a las fotos que ya están (solo administradores): n → { accion: girar | reemplazar | quitar, datos }.
+  const st = { tid: p.tid, central: p.central, sensor: d.sensor, tags: p.central ? await api('api/tags?central=' + encodeURIComponent(p.central)) : [], fotos: [], cf: {} };
   const pintar = (prev = null) => {
     const s = st.sensor, val = (k, x) => prev ? prev[k] : x, ss = prev?.sensor || s;
     v.innerHTML = `${migas('#/prueba/' + id, 'Prueba')}
       <div class="cabecera"><h2>Corregir prueba · <span class="mono">${esc(p.tag_nombre || 'Prueba libre')}</span></h2>${chipPr(p)}</div>
       <div class="aviso warn"><b>Corrigiendo la prueba del ${fFecha(p.inicio)}</b> (${esc(tipoTxt(p))} · ${esc(RES[p.resultado] || p.resultado || '')}). <b>No se mide de nuevo:</b>
         lo medido queda igual; se corrigen el tag, los datos del sensor y la ficha, y queda como una revisión nueva con su motivo.
-        ${p.estado === 'aprobada' ? '<br>Como ya está <b>aprobada</b>, la corrección necesita la aprobación del ingeniero; mientras tanto sigue vigente la versión aprobada.' : ''}</div>
+        ${p.estado === 'aprobada' ? (YO.admin ? '<br>Ya está <b>aprobada</b>: como administrador, la corrección se aplica de una vez; la prueba sigue aprobada y el informe sale como revisión nueva (el anterior queda en «Sustituidos»).'
+          : '<br>Como ya está <b>aprobada</b>, la corrección necesita la aprobación del ingeniero; mientras tanto sigue vigente la versión aprobada.') : ''}</div>
       <form id="fCorregir" novalidate>
         <section class="tarjeta"><h3>0 · Tag de la prueba</h3><div class="form">
           <label>Central<select id="cCentral">${centrales.map(c => `<option${c.central === st.central ? ' selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
           <label class="ancho">Tag correcto<select id="cTag">${st.tags.some(x => x.tid === st.tid) ? '' : '<option value="">— Elija el tag —</option>'}${st.tags.map(x => `<option value="${x.tid}"${x.tid === st.tid ? ' selected' : ''}>${esc(x.tag)} · ${esc(x.descripcion || '')}</option>`).join('')}</select></label></div>
-          <div class="sub">${st.tid !== p.tid ? `<b>Antes: ${esc(p.tag_nombre || 'sin tag')}.</b> ` : ''}Si elige otro tag, la prueba toma el sensor instalado en ese tag. Si ese tag ya tiene una prueba en la ronda, se le preguntará si intercambiarlas.</div></section>
+          <div class="sub">${st.tid !== p.tid ? `<b>Antes: ${esc(p.tag_nombre || 'sin tag')}.</b> ` : ''}${p.ronda_id ? `<b>La ronda no se cambia:</b> el tag tiene que ser de la ronda ${esc(p.ronda_nombre || "")}. ` : ""}Si elige otro tag, la prueba toma el sensor instalado en ese tag. Si ese tag ya tiene una prueba en la ronda, se le preguntará si intercambiarlas.</div></section>
         <section class="tarjeta"><h3>1 · Datos técnicos del sensor</h3>
           <div class="sub" style="margin-bottom:8px">Si corrige un dato del sensor, se corrige también en el <b>catálogo</b> (afecta las pruebas futuras de este sensor). La clase de aquí es la que se usa para evaluar la prueba (NA = clase C).</div>
           ${s ? `<div class="form">${CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => campoSensor(c, ss)).join('')}</fieldset>`).join('')}
@@ -614,8 +629,12 @@ async function corregir(v, [id]) {
             <label class="check ancho"><input type="checkbox" name="serieOk" ${val('serieOk', !!f0.serie_confirmada) ? 'checked' : ''}> Se verificó en el sensor físico que su serie es la de arriba <span class="sub">(solo si el sensor trae serie)</span></label>
             <label class="check ancho"><input type="checkbox" name="dimOk" ${val('dimOk', !!f0.dimensiones_confirmadas) ? 'checked' : ''}> Las dimensiones corresponden al sensor</label></div></section>
         <section class="tarjeta"><h3>2 · Inspección del sensor</h3>
-          <div class="sub">Fotos de la prueba (no se pueden quitar: son evidencia)</div>
-          <div class="fotos-corr">${(f0.fotos || []).map(x => `<a href="api/pruebas/${id}/fotos/${x.n}" target="_blank" rel="noopener"><img src="api/pruebas/${id}/fotos/${x.n}" alt="Foto ${x.n}"></a>`).join('') || '<span class="tenue">Sin fotos.</span>'}</div>
+          <div class="sub">${YO.admin ? 'Fotos de la prueba: puede girarlas, cambiarlas o quitarlas (la foto anterior queda guardada)' : 'Fotos de la prueba (no se pueden quitar: son evidencia)'}</div>
+          <div class="fotos-corr">${(f0.fotos || []).map(x => { const c = st.cf[x.n]; return YO.admin
+            ? `<span class="foto-nueva${c?.accion === 'quitar' ? ' quitada' : ''}"><img src="${c?.datos || `api/pruebas/${id}/fotos/${x.n}`}" alt="Foto ${x.n}"><span class="foto-acc">
+                <button type="button" data-girar="${x.n}" title="Girar 90° a la derecha">↻</button><button type="button" data-cambiar="${x.n}" title="Reemplazar por otra imagen">Cambiar</button>
+                <button type="button" data-qfoto="${x.n}" title="${c?.accion === 'quitar' ? 'Volver a ponerla' : 'Quitar del informe'}">${c?.accion === 'quitar' ? 'Deshacer' : '✕'}</button></span></span>`
+            : `<a href="api/pruebas/${id}/fotos/${x.n}" target="_blank" rel="noopener"><img src="api/pruebas/${id}/fotos/${x.n}" alt="Foto ${x.n}"></a>`; }).join('') || '<span class="tenue">Sin fotos.</span>'}</div>
           <div class="sub">Fotos nuevas (hasta 3)</div>
           <div class="fotos-corr">${st.fotos.map((u, i) => `<span class="foto-nueva"><img src="${u}" alt="Foto nueva ${i + 1}"><button type="button" data-quitar="${i}" title="Quitar">✕</button></span>`).join('')}</div>
           <div class="acciones" style="justify-content:flex-start"><button type="button" id="cAgregarFoto" ${st.fotos.length >= 3 ? 'disabled' : ''}>Agregar foto…</button><input type="file" id="cArchivo" accept="image/*" multiple hidden></div>
@@ -652,6 +671,16 @@ async function corregir(v, [id]) {
       pintar(pv);
     };
     v.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => { const pv = leer(); st.fotos.splice(+b.dataset.quitar, 1); pintar(pv); });
+    // Fotos que ya están (administradores): girar, cambiar o quitar.
+    v.querySelectorAll('[data-girar],[data-cambiar],[data-qfoto]').forEach(b => b.onclick = async () => {
+      const pv = leer();
+      try {
+        if (b.dataset.girar) { const n = b.dataset.girar, c = st.cf[n]; st.cf[n] = { accion: c?.accion === 'reemplazar' ? 'reemplazar' : 'girar', datos: await girarFoto(c?.datos || `api/pruebas/${id}/fotos/${n}`) }; }
+        if (b.dataset.cambiar) { const a = await elegirArchivo(); if (a) st.cf[b.dataset.cambiar] = { accion: 'reemplazar', datos: await reducirFoto(a) }; }
+        if (b.dataset.qfoto) { const n = b.dataset.qfoto; if (st.cf[n]?.accion === 'quitar') delete st.cf[n]; else st.cf[n] = { accion: 'quitar' }; }
+      } catch (e) { toast('No se pudo procesar la imagen: ' + e.message, true); }
+      pintar(pv);
+    });
     f.onsubmit = async ev => {
       ev.preventDefault();
       const x = leer(), err = $('#cErr'); err.textContent = '';
@@ -678,6 +707,8 @@ async function corregir(v, [id]) {
         const sc = x.sensorCambio ? x.sensorCambio === 'cambiado' : null; if (sc !== null && sc !== f0.sensor_cambiado) fi.sensor_cambiado = sc;
         if (Object.keys(fi).length) cuerpo.ficha = fi;
         if (st.fotos.length) cuerpo.fotos = st.fotos.map(u => ({ datos: u }));
+        const cf = Object.entries(st.cf).map(([n, c]) => ({ n: +n, accion: c.accion, datos: c.datos || null }));
+        if (cf.length) cuerpo.cambios_fotos = cf;
         if (Object.keys(cuerpo).length === 1) { err.textContent = 'No cambió nada: corrija algún dato antes de enviar.'; return; }
         const r = await enviarCorreccion(id, cuerpo, $('#cTag').selectedOptions[0]?.textContent.split(' · ')[0]);
         if (r === false) return;
@@ -689,29 +720,58 @@ async function corregir(v, [id]) {
   };
   pintar();
 }
+/* Prueba (15-12-2026): MISMA vista que presión (/cp): título con el tag, estado, ‹ n de m ›, «Abrir aparte» y «Descargar PDF»;
+   debajo, la fila de acciones del ingeniero (Aprobar, Rechazar, Editar observaciones, Corregir, Anular / Restaurar); luego el
+   informe (lo mismo que el PDF) y, plegados, los datos de la prueba (envíos, descartes, correcciones). */
 async function prueba(v, [id]) {
   const d = await api('api/pruebas/' + id + '?muestras=true');
-  const p = d.prueba, pq = paqueteServidor(d), ultimo = d.envios[d.envios.length - 1];
+  const p = d.prueba, pq = paqueteServidor(d), cs = d.correcciones || [], pend = cs.filter(k => k.estado === 'pendiente');
   // Para revisar con contexto: pruebas de este tag que se descartaron en los 30 días previos a esta.
   const previos = p.tid ? await api(`api/descartes?${new URLSearchParams({ tid: p.tid, hasta: p.inicio, dias: 30 })}`).catch(() => []) : [];
   const nav = await vecinosPrueba(p);
   tituloVista = `Prueba ${fDia(p.inicio)}`;
+  const revisable = YO.admin && (p.estado === 'recibida' || (p.estado === 'simulada' && YO.aprobar_simuladas));
+  // Corregir: el administrador directo (también una rechazada); el técnico propone (si está aprobada, la aprueba el ingeniero).
+  const corregible = p.estado !== 'anulada' && !pend.length && (YO.admin || (YO.tecnico && p.estado !== 'rechazada'));
+  const acciones = YO.admin ? (p.estado === 'anulada' ? '<button type="button" id="btnRestaurar">Restaurar</button>'
+      : `${revisable ? '<button type="button" class="ok" id="btnAprobar">Aprobar</button>' : ''}
+        ${revisable || p.estado === 'aprobada' ? `<button type="button" class="peligro" id="btnRechazar"${p.estado === 'aprobada' ? ' title="La prueba ya está aprobada: al rechazarla sale del informe general de su ronda"' : ''}>Rechazar</button>` : ''}
+        <button type="button" id="btnObs">${p.observaciones ? 'Editar observaciones' : 'Agregar observaciones'}</button>
+        ${corregible ? '<button type="button" id="btnCorregir" title="Tag, sensor, ficha, observaciones y fotos (lo medido y la ronda no cambian)">Corregir</button>' : ''}
+        <button type="button" class="peligro" id="btnAnular" title="La prueba no se borra: queda guardada y se puede restaurar">Anular</button>`)
+    : corregible ? `<button type="button" id="btnCorregir" title="${p.estado === 'aprobada' ? 'Como ya está aprobada, la corrección necesita la aprobación del ingeniero' : 'Tag, sensor, ficha y observaciones'}">Corregir</button>` : '';
+  const avisoSim = p.estado === 'simulada' && YO.aprobar_simuladas ? '<div class="aviso info"><b>Modo práctica:</b> la configuración permite aprobar pruebas simuladas (<span class="mono">PermitirAprobarSimuladas</span>). Si se aprueba, cuenta para el vencimiento del tag como una prueba real.</div>' : '';
   v.innerHTML = `${migas('#/pruebas', 'Pruebas')}
-    <div class="cabecera"><h2>${esc(tipoTxt(p))} · ${fFecha(p.inicio)}</h2>${chipRes(p.resultado)} ${chipPr(p)}
+    <div class="cabecera"><h2>Prueba ${esc((TIPO[p.tipo] || p.tipo).toLowerCase())}${p.momento ? ' ' + esc(MOMENTO[p.momento] || p.momento) : ''} · ${esc(p.tag_nombre || 'sin tag')}</h2>${chipRes(p.resultado)} ${chipPr(p)}${p.simulada ? ' ' + chip('simulada', 'Simulada') : ''}
       ${nav ? `<span class="nav-pruebas no-imprimir"><button type="button" id="btnPruebaAnt" ${nav.ant ? '' : 'disabled'} title="Prueba anterior de la lista (tecla ←)" aria-label="Prueba anterior">‹</button>
         <span class="sub">${nav.i + 1} de ${nav.n}</span><button type="button" id="btnPruebaSig" ${nav.sig ? '' : 'disabled'} title="Prueba siguiente de la lista (tecla →)" aria-label="Prueba siguiente">›</button></span>` : ''}
-      <button class="primario" id="btnImprimir">Imprimir / Guardar PDF</button></div>
-    ${previos.length ? `<details class="aviso warn no-imprimir" title="Solo para el ingeniero: no aparece en el informe ni en el PDF"><summary><b>Antes de esta prueba se descartaron ${previos.length} prueba${previos.length > 1 ? 's' : ''} de este tag</b> en los 30 días previos
-      (${previos.filter(x => x.resultado === 'no_cumple').length} con resultado “no cumple”). Ver detalle</summary>${tablaDescartes(previos)}</details>` : ''}
+      <span class="fila no-imprimir"><a class="btn-informe" href="api/pruebas/${p.id}/informe.pdf" target="_blank" rel="noopener" title="El informe en PDF, en una pestaña nueva">Abrir aparte</a><a class="primario btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
+    ${acciones.trim() ? `<div class="acciones no-imprimir">${acciones}</div>` : ''}
+    ${previos.length ? `<div class="aviso warn no-imprimir">Antes de esta prueba se descartaron <b>${previos.length} prueba${previos.length > 1 ? 's' : ''} de este tag</b> en los 30 días previos
+      (${previos.filter(x => x.resultado === 'no_cumple').length} con resultado “no cumple”): ver «Descartes» en los datos de la prueba, abajo.</div>` : ''}
     ${p.previa_instalacion ? '<div class="aviso info">Prueba <b>previa a la instalación</b>: el sensor se instaló en el tag después de esta prueba.</div>' : ''}
-    <div class="sub">${p.tid ? `<a href="#/tag/${p.tid}">Ver el tag</a> · ` : ''}<a href="#/sensor/${p.sensor_id}">Ver el sensor</a> · Recibida ${fFecha(p.recibida)} · ${d.envios.length} envío${d.envios.length === 1 ? '' : 's'}${ultimo ? ` (último: ${fFecha(ultimo.recibido)}, ${esc(ultimo.resultado)})` : ''}</div>
-    ${(d.correcciones || []).some(k => k.estado === 'pendiente') ? '<div class="aviso warn no-imprimir"><b>Esta prueba tiene una corrección por aprobar</b>: vea “Correcciones” abajo.</div>' : ''}
-    <div class="informe-ct">${GestorCTInforme.html(pq, extraServidor(p, d.correcciones || []))}</div>
-    <section class="tarjeta" id="revision"><h3>Revisión del ingeniero</h3>${revisionHtml(p)}</section>
-    <section class="tarjeta no-imprimir" id="correcciones"><h3>Correcciones</h3>${correccionesHtml(p, d.correcciones || [])}</section>`;
-  $('#btnImprimir').onclick = () => GestorCTInforme.imprimir(pq, extraServidor(p, d.correcciones || []));
+    ${p.estado === 'anulada' ? `<div class="aviso err"><b>Prueba anulada</b> por ${esc(p.anulada_por || '')} el ${fFecha(p.anulada_el)} (estaba ${esc(EST_PR[p.estado_previo] || p.estado_previo || '')}). Motivo: ${esc(p.motivo_anulacion || '')}. No aparece en listas, rondas ni informes.</div>` : ''}
+    ${avisoSim}
+    ${!p.tid ? `<div class="aviso warn no-imprimir">Prueba libre: todavía no está asociada a un tag. ${YO.tecnico ? '<button type="button" id="btnAsociar">Asociar a un tag</button>' : ''}</div>` : ''}
+    ${p.estado === 'recibida' && !YO.admin ? '<div class="sub">Pendiente de aprobación por un administrador.</div>' : ''}
+    ${pend.length ? `<section class="tarjeta no-imprimir" id="correcciones"><h3>Corrección por aprobar</h3>${correccionesHtml(p, pend)}</section>` : ''}
+    <div class="informe-ct informe-panel">${GestorCTInforme.html(pq, extraServidor(p, cs))}</div>
+    <details class="datos-prueba no-imprimir"><summary><b>Datos de la prueba</b> <span class="sub">envíos${previos.length ? ', descartes' : ''}${cs.length ? ', correcciones' : ''}</span></summary>
+      <div class="tarjeta"><dl class="kv">
+        <dt>Tag</dt><dd>${p.tid ? `<a href="#/tag/${p.tid}">${esc(p.tag_nombre || p.tid)}</a> · ${esc(p.central || '')}` : '—'}</dd>
+        <dt>Sensor</dt><dd><a href="#/sensor/${p.sensor_id}">Ver el sensor</a></dd>
+        <dt>Ronda</dt><dd>${p.ronda_id ? esc(p.ronda_nombre || '#' + p.ronda_id) : p.fuera_ronda ? `<b>Fuera de ronda</b>: ${esc(p.motivo_fuera_ronda || '')}` : '—'}</dd>
+        <dt>Recibida</dt><dd>${fFecha(p.recibida)}</dd>
+        ${p.revisor ? `<dt>Revisión</dt><dd>${esc(p.revisor_nombre || p.revisor)} · ${fFecha(p.revisada)}</dd>` : ''}
+        <dt>Huella SHA-256</dt><dd class="mono" style="word-break:break-all">${esc(p.hash || '')}</dd></dl></div>
+      ${previos.length ? `<div class="tarjeta"><h3>Descartes del mismo tag en los 30 días anteriores</h3>${tablaDescartes(previos)}</div>` : ''}
+      ${cs.length ? `<div class="tarjeta"><h3>Correcciones</h3>${correccionesHtml(p, cs.filter(k => k.estado !== 'pendiente'))}</div>` : ''}
+      <div class="tarjeta"><h3>Envíos</h3><table><thead><tr><th>Recibido</th><th>Cuenta</th><th class="num">Bytes</th><th>Resultado</th></tr></thead><tbody>
+        ${d.envios.map(e => `<tr><td>${fFecha(e.recibido)}</td><td>${esc(e.cuenta || '')}</td><td class="num">${e.bytes ?? ''}</td><td>${esc(e.resultado || '')}</td></tr>`).join('')}</tbody></table></div>
+    </details>`;
   if (nav) { $('#btnPruebaAnt').onclick = () => irAPrueba(nav.ant); $('#btnPruebaSig').onclick = () => irAPrueba(nav.sig); }
-  const bc = $('#btnCorregir'); if (bc) bc.onclick = () => location.hash = '#/corregir/' + id;
+  $('#btnCorregir')?.addEventListener('click', () => location.hash = '#/corregir/' + id);
+  $('#btnAsociar')?.addEventListener('click', () => asociar(p));
   const fc = $('#fCorr');
   if (fc) {
     // Intercambio: se revisa junto con la corrección de la otra prueba.
@@ -727,48 +787,31 @@ async function prueba(v, [id]) {
       catch (er) { toast(er.message, true); }
     };
   }
-  const fr = $('#fRev');
-  if (fr) fr.onsubmit = async e => {
-    e.preventDefault();
-    const decision = e.submitter.value, obs = fr.observaciones.value.trim();
-    if (decision === 'guardar') {
-      try { await api(`api/pruebas/${id}/observaciones`, { method: 'PUT', json: { observaciones: obs } }); toast('Observaciones guardadas.'); navegar(); }
-      catch (er) { toast(er.message, true); }
-      return;
-    }
-    // 14-12-2026: para aprobar, el comentario del ingeniero es obligatorio: se abre el cuadro con lo ya escrito.
-    if (decision === 'aprobar') {
-      // Si no hay nada escrito, trae «Aprobado sin observaciones.» (se puede cambiar); el botón lo vuelve a poner.
-      const fa = dialogo('Aprobar la prueba', `<label class="obligatorio">Comentario del ingeniero<textarea name="o" rows="6" minlength="3" maxlength="2000" required>${esc(obs || SIN_OBS)}</textarea></label>
-        <p class="sub">Obligatorio para aprobar. Aparece en el informe, en «Revisión del ingeniero». Al aprobar, lo medido ya no se puede modificar (el comentario sí). <button type="button" id="bSinObs">${SIN_OBS}</button></p>`,
-        { ok: 'Aprobar', ancho: '640px', alGuardar: async fd => { await api(`api/pruebas/${id}/revisar`, { json: { decision: 'aprobar', observaciones: fd.get('o') } }); toast('Prueba aprobada.'); navegar(); } });
-      fa.querySelector('#bSinObs').onclick = () => { fa.o.value = SIN_OBS; fa.o.focus(); };
-      return;
-    }
-    if (obs.length < 3) { toast('Indique el motivo del rechazo en las observaciones.', true); fr.observaciones.focus(); return; }
-    try { await api(`api/pruebas/${id}/revisar`, { json: { decision, observaciones: obs } }); toast('Prueba rechazada.'); navegar(); }
-    catch (er) { toast(er.message, true); }
-  };
-  const bo = $('#btnObs');
-  if (bo) bo.onclick = () => dialogo('Observaciones del ingeniero',
-    `<label>Observaciones<textarea name="o" rows="8" maxlength="2000">${esc(p.observaciones || '')}</textarea></label>
+  const obsPrev = esc(p.observaciones || '');
+  const revisar = async (decision, obs) => { await api(`api/pruebas/${id}/revisar`, { json: { decision, observaciones: obs } }); toast(decision === 'aprobar' ? 'Prueba aprobada.' : 'Prueba rechazada.'); navegar(); };
+  // 14-12-2026: para aprobar, el comentario del ingeniero es obligatorio (sale en el informe, en «Revisión del ingeniero»).
+  // Si no hay nada escrito, el cuadro trae «Aprobado sin observaciones.» (se puede cambiar); el botón lo vuelve a poner.
+  $('#btnAprobar')?.addEventListener('click', () => {
+    const fa = dialogo('Aprobar la prueba', `<label class="obligatorio">Comentario del ingeniero<textarea name="o" rows="6" minlength="3" maxlength="2000" required>${obsPrev || SIN_OBS}</textarea></label>
+      <p class="sub">Obligatorio para aprobar. Aparece en el informe, en «Revisión del ingeniero». Al aprobar, lo medido ya no se puede modificar (el comentario sí). <button type="button" id="bSinObs">${SIN_OBS}</button></p>`,
+      { ok: 'Aprobar', ancho: '640px', alGuardar: fd => revisar('aprobar', fd.get('o')) });
+    fa.querySelector('#bSinObs').onclick = () => { fa.o.value = SIN_OBS; fa.o.focus(); };
+  });
+  $('#btnRechazar')?.addEventListener('click', () => dialogo('Rechazar la prueba', `${p.estado === 'aprobada' ? `<div class="aviso warn">La prueba <b>ya está aprobada</b>. Al rechazarla sale del informe general de su ronda,
+      el tag vuelve a quedar pendiente y su informe archivado pasa a «Retirados» (no se borra).</div>` : ''}<label class="obligatorio">Motivo del rechazo<textarea name="o" rows="5" minlength="3" maxlength="2000" required>${p.estado === 'aprobada' ? '' : obsPrev}</textarea></label>`,
+    { ok: 'Rechazar', ancho: '600px', alGuardar: fd => revisar('rechazar', fd.get('o')) }));
+  $('#btnObs')?.addEventListener('click', () => dialogo('Observaciones del ingeniero',
+    `<label>Observaciones<textarea name="o" rows="8" maxlength="2000">${obsPrev}</textarea></label>
      <p class="sub">Aparecen en el informe, en «Revisión del ingeniero». No cambian lo medido ni el resultado; el cambio queda en la bitácora.${p.estado === 'aprobada' ? ' El informe archivado de la ronda se vuelve a generar y el anterior queda en «Sustituidos».' : ''}</p>`,
-    { ancho: '640px', alGuardar: async fd => { await api(`api/pruebas/${id}/observaciones`, { method: 'PUT', json: { observaciones: fd.get('o') } }); toast('Observaciones guardadas.'); navegar(); } });
-  const ba = $('#btnAsociar'); if (ba) ba.onclick = () => asociar(p);
-}
-function revisionHtml(p) {
-  // 14-12-2026: el administrador agrega o cambia las observaciones en cualquier estado (botón «Editar observaciones»).
-  const bObs = YO.admin ? `<div class="acciones no-imprimir"><button type="button" id="btnObs">${p.observaciones ? 'Editar observaciones' : 'Agregar observaciones'}</button></div>` : '';
-  if (p.estado === 'aprobada' || p.estado === 'rechazada')
-    return `<div class="aviso ${p.estado === 'aprobada' ? 'ok' : 'err'}"><b>${EST_PR[p.estado]}</b> por ${esc(p.revisor_nombre || p.revisor)} el ${fFecha(p.revisada)}.${p.observaciones ? `<div style="white-space:pre-wrap">${esc(p.observaciones)}</div>` : ''}</div>${bObs}`;
-  if (p.estado === 'simulada' && !YO.aprobar_simuladas) return '<div class="sub">Las pruebas simuladas no se revisan.</div>' + bObs;
-  const avisoSim = p.estado === 'simulada' ? '<div class="aviso info" style="margin-bottom:8px"><b>Modo práctica:</b> la configuración permite aprobar pruebas simuladas (<span class="mono">PermitirAprobarSimuladas</span>). Si se aprueba, cuenta para el vencimiento del tag como una prueba real.</div>' : '';
-  const libre = avisoSim + (!p.tid ? `<div class="aviso warn" style="margin-bottom:8px">Prueba libre: todavía no está asociada a un tag. ${YO.tecnico ? '<button type="button" id="btnAsociar">Asociar a un tag</button>' : ''}</div>` : '');
-  if (!YO.admin) return libre + '<div class="sub">Pendiente de aprobación por un administrador.</div>';
-  return `${libre}<form id="fRev"><label>Observaciones del ingeniero (obligatorias para aprobar y para rechazar)<textarea name="observaciones" maxlength="2000" rows="5">${esc(p.observaciones || '')}</textarea></label>
-    <div class="acciones"><button value="guardar" title="Guarda el texto sin aprobar ni rechazar; aparece en el informe">Guardar observaciones</button><button value="rechazar" class="peligro">Rechazar</button><button value="aprobar" class="ok">Aprobar</button></div></form>`;
-}
-async function asociar(p) {
+    { ok: 'Guardar', ancho: '640px', alGuardar: async fd => { await api(`api/pruebas/${id}/observaciones`, { method: 'PUT', json: { observaciones: fd.get('o') } }); toast('Observaciones guardadas.'); navegar(); } }));
+  $('#btnAnular')?.addEventListener('click', () => dialogo('Anular la prueba', `<div class="aviso warn">La prueba <b>no se borra</b>: sale de las listas, de la ronda y de los informes, y queda guardada con su motivo. Se puede restaurar.</div>
+      <label class="obligatorio">Motivo de la anulación<textarea name="m" rows="4" minlength="5" maxlength="1000" required></textarea></label>`,
+    { ok: 'Anular', ancho: '560px', alGuardar: async fd => { await api(`api/pruebas/${id}/anular`, { json: { motivo: fd.get('m') } }); toast('Prueba anulada.'); navegar(); } }));
+  $('#btnRestaurar')?.addEventListener('click', async () => {
+    if (!confirm(`¿Restaurar la prueba? Vuelve a quedar ${EST_PR[p.estado_previo] || p.estado_previo || 'por aprobar'}.`)) return;
+    try { await api(`api/pruebas/${id}/restaurar`, { method: 'POST' }); toast('Prueba restaurada.'); navegar(); } catch (er) { toast(er.message, true); }
+  });
+}async function asociar(p) {
   const centrales = await api('api/centrales');
   const f = dialogo('Asociar la prueba a un tag', `<div class="form">
       <label>Central<select name="central">${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select></label>

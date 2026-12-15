@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -9,15 +9,15 @@
   poner(q.get("tema")); if (q.get("embebido") === "1") h.classList.add("embebido");
   addEventListener("message", e => { if (e.origin === location.origin && e.data && e.data.gestor && e.data.tipo === "tema") poner(e.data.tema); });
 })();</script>
-<link rel="stylesheet" href="estilos.css?v=3">
+<link rel="stylesheet" href="estilos.css?v=6">
 </head>
 <body>
 <header class="barra">
   <div class="marca">
     <span class="logo">CP</span>
     <div>
-      <h1>Gestor de Verificaciones de Presión</h1>
-      <div class="sub" id="sincro">Coopelesca · Generación</div>
+      <h1>Gestor de Verificaciones de PresiÃ³n</h1>
+      <div class="sub" id="sincro">Coopelesca Â· GeneraciÃ³n</div>
     </div>
   </div>
   <nav class="menu" id="menu" aria-label="Secciones">
@@ -32,10 +32,10 @@
   </nav>
   <div class="yo" id="yo"></div>
 </header>
-<main id="vista" aria-live="polite"><div class="vacio">Cargando…</div></main>
+<main id="vista" aria-live="polite"><div class="vacio">Cargandoâ€¦</div></main>
 <dialog class="modal" id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="rondas_historial.js?v=2"></script>
-<script src="app.js?v=16"></script>
+<script src="rondas_historial.js?v=3"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

@@ -86,15 +86,29 @@
     const t = num(ps.tolerancia) || 0;
     let a = Math.min(...vals, ps.punto_disparo - t), b = Math.max(...vals, ps.punto_disparo + t);
     const mg = Math.max((b - a) * 0.25, 0.2); a -= mg; b += mg;
-    const W = o.W || 900, H = 96, m = { l: 20, r: 20 }, yb = 46;
+    // 15-12-2026: los textos ya no se montan (p. ej. «Reposición 5.400» y «Ajuste 5.500» muy juntos). Cada texto va en la primera
+    // franja libre: arriba o abajo de la escala, y si hace falta en una segunda franja más alejada; nunca se sale de los bordes.
+    const W = o.W || 900, H = 132, m = { l: 20, r: 20 }, yb = 58;
     const X = v => m.l + (v - a) / (b - a) * (W - m.l - m.r);
-    const marca = (v, cls, txt, arriba) => num(v) === null ? '' : `<line class="icp-m ${cls}" x1="${X(v)}" x2="${X(v)}" y1="${yb - 16}" y2="${yb + 16}"/>
-      <text class="icp-m-txt ${cls}" x="${X(v)}" y="${arriba ? yb - 22 : yb + 30}" text-anchor="middle">${txt} ${f(v, 3)}</text>`;
+    const FRANJAS = { a1: yb - 22, a2: yb - 40, b1: yb + 30, b2: yb + 48 };
+    const ocupado = { a1: [], a2: [], b1: [], b2: [] };
+    const marcas = [[ps.punto_disparo, 'sp', 'Ajuste', true], [ps.disparo, 'disp', 'Disparo', false], [ps.reposicion, 'rep', 'Reposición', true]]
+      .filter(x => num(x[0]) !== null);
+    const textos = marcas.map(([v, cls, txt, arriba]) => {
+      const etiqueta = `${txt} ${f(v, 3)}`, ancho = etiqueta.length * 7 + 10;
+      // Centrado en la marca, pero corrido hacia adentro si se saldría del dibujo.
+      const x0 = Math.min(Math.max(X(v) - ancho / 2, 2), W - 2 - ancho), x1 = x0 + ancho;
+      const orden = arriba ? ['a1', 'b1', 'a2', 'b2'] : ['b1', 'a1', 'b2', 'a2'];
+      const fr = orden.find(k => ocupado[k].every(([p, q]) => x1 <= p || x0 >= q)) || orden[0];
+      ocupado[fr].push([x0, x1]);
+      return `<text class="icp-m-txt ${cls}" x="${(x0 + x1) / 2}" y="${FRANJAS[fr]}" text-anchor="middle">${etiqueta}</text>`;
+    });
+    const marca = (v, cls) => `<line class="icp-m ${cls}" x1="${X(v)}" x2="${X(v)}" y1="${yb - 16}" y2="${yb + 16}"/>`;
     return `<svg class="ict-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Disparo y reposición del presostato">
       ${t ? `<rect class="ict-tol" x="${X(ps.punto_disparo - t)}" y="${yb - 10}" width="${X(ps.punto_disparo + t) - X(ps.punto_disparo - t)}" height="20"/>` : ''}
       <line class="icp-eje" x1="${m.l}" x2="${W - m.r}" y1="${yb}" y2="${yb}"/>
       ${ticks(a, b, 8).map(v => `<line class="icp-eje" x1="${X(v)}" x2="${X(v)}" y1="${yb - 3}" y2="${yb + 3}"/><text class="icp-tick" x="${X(v)}" y="${H - 4}" text-anchor="middle">${v}</text>`).join('')}
-      ${marca(ps.punto_disparo, 'sp', 'Ajuste', true)}${marca(ps.disparo, 'disp', 'Disparo', false)}${marca(ps.reposicion, 'rep', 'Reposición', true)}
+      ${marcas.map(([v, cls]) => marca(v, cls)).join('')}${textos.join('')}
     </svg>
     <div class="ict-leyenda"><span><i class="ict-l-tolb"></i>Punto de disparo ± tolerancia (${f(ps.punto_disparo, 3)} ± ${f(t, 3)} bar)</span><span><i class="icp-i-disp"></i>Disparo medido</span><span><i class="icp-i-rep"></i>Reposición medida</span><span class="ict-tenue">Escala en bar</span></div>`;
   }
@@ -129,7 +143,7 @@
       : p.fuera_ronda ? `Fuera de ronda${p.motivo_fuera_ronda ? ' · ' + esc(p.motivo_fuera_ronda) : ''}` : '—';
     const pats = Array.isArray(d.patrones) ? d.patrones : [];
     return `<article class="ict">
-      ${encabezado('Informe de verificación de presión', `Prueba <span class="ict-mono">${esc((p.id || '').slice(0, 8).toUpperCase())}</span> · ${fecha(p.inicio)}`, ex)}
+      ${encabezado('Informe de verificación de presión', `Prueba <span class="ict-mono">${esc((p.id || '').slice(0, 8).toUpperCase())}</span> · ${fecha(p.inicio)}${p.rev > 0 ? ` · revisión ${p.rev}` : ''}`, ex)}
       ${p.simulada ? '<div class="ict-aviso sim">PRUEBA SIMULADA (modo práctica de la Estación): sin validez metrológica.</div>' : ''}
       <section class="ict-id">
         <div class="ict-id-izq">
