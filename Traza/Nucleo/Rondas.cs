@@ -14,6 +14,8 @@ public sealed class RondaPedido
     public string? Central { get; set; } public string? UnidadGen { get; set; } public string? Nombre { get; set; }
     public string? Inicio { get; set; } public string? Fin { get; set; } public string? Tipo { get; set; }
     public List<string>? Tecnicos { get; set; } public string? Notas { get; set; } public bool Cerrada { get; set; } public List<string>? Tags { get; set; }
+    /* Motivo de reabrir una ronda cerrada (Metrología, 15-12-2026): obligatorio; queda en el historial de la ronda. */
+    public string? Motivo { get; set; }
 
     static string Corta(string c) { var s = (c ?? "").Trim(); var i = s.LastIndexOf('\\'); if (i >= 0) s = s[(i + 1)..]; i = s.IndexOf('@'); if (i >= 0) s = s[..i]; return s.ToLowerInvariant(); }
     public string? Validar()
@@ -135,6 +137,7 @@ public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>>
             else
             {
                 var estabaCerrada = (long)antes!["cerrada"]! == 1;
+                if (estabaCerrada && !d.Cerrada && string.IsNullOrWhiteSpace(d.Motivo)) return (null, "Para reabrir una ronda cerrada indique el motivo.", 400);
                 c.Execute(@"UPDATE gestion.ronda SET central=@Central, unidad_gen=@UnidadGen, nombre=@Nombre, inicio=@Inicio, fin=@Fin, tipo=@Tipo, tecnicos=@tec, notas=@Notas, cerrada=@ce,
                     cerrada_por = CASE WHEN @ce=0 THEN NULL WHEN @nueva=1 THEN @u ELSE cerrada_por END, cerrada_en = CASE WHEN @ce=0 THEN NULL WHEN @nueva=1 THEN @t ELSE cerrada_en END,
                     modificado=@t, modificado_por=@u WHERE id=@id",
@@ -150,7 +153,8 @@ public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>>
             else if ((string?)antes?["tipo"] == "puntual") c.Execute("DELETE FROM gestion.ronda_tag WHERE ronda_id=@id", new { id }, tx);
             var accion = antes == null ? "crear" : d.Cerrada && (long)antes["cerrada"]! == 0 ? "cerrar" : !d.Cerrada && (long)antes["cerrada"]! == 1 ? "reabrir" : "editar";
             c.Execute("INSERT INTO gestion.ronda_cambio (cuando, cuenta, ronda_id, accion, detalle) VALUES (@t, @u, @id, @a, @det)",
-                new { t, u = cuenta, id, a = accion, det = $"{d.Central}{(d.UnidadGen != null ? " " + d.UnidadGen : "")} · {d.Nombre} · {d.Inicio}…{d.Fin} · {d.Tipo}{(d.Tipo == "puntual" ? $" ({d.Tags!.Count} tags)" : "")}" }, tx);
+                new { t, u = cuenta, id, a = accion, det = $"{d.Central}{(d.UnidadGen != null ? " " + d.UnidadGen : "")} · {d.Nombre} · {d.Inicio}…{d.Fin} · {d.Tipo}{(d.Tipo == "puntual" ? $" ({d.Tags!.Count} tags)" : "")}"
+                    + (accion == "reabrir" ? $" · motivo: {d.Motivo!.Trim()}" : "") }, tx);
             tx.Commit();
         }
         Avisar();
@@ -222,6 +226,77 @@ public sealed class RondasCentrales(string cs, Func<Dictionary<string, string?>>
                 new { t = Ahora(), det = $"{rondas.Count} rondas y {tags.Count} tags de rondas puntuales desde {origen} (mismos ids)" }, tx);
             tx.Commit();
             return $"Se importaron {rondas.Count} rondas de {origen} ({tags.Count} tags de rondas puntuales).";
+        }
+    }
+
+    /* ---- Emisiones del informe general (Metrología, fase 2): cada revisión queda congelada; la siguiente lleva motivo. ---- */
+    public List<Dictionary<string, object?>> Emisiones(long id)
+    {
+        using var c = Open();
+        return c.Query("SELECT id, ronda_id, revision, emitido, emitido_por, firma, motivo, cambios, archivo, sha_pdf, pruebas, registrada FROM gestion.ronda_emision WHERE ronda_id=@id ORDER BY revision", new { id })
+            .Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).ToList();
+    }
+    /* Última revisión de cada ronda (para el calendario). */
+    public Dictionary<long, (int Revision, string Emitido)> UltimasEmisiones()
+    {
+        using var c = Open();
+        return c.Query<(long ronda_id, int revision, string emitido)>(@"SELECT e.ronda_id, e.revision, e.emitido FROM gestion.ronda_emision e
+            WHERE e.revision = (SELECT MAX(x.revision) FROM gestion.ronda_emision x WHERE x.ronda_id = e.ronda_id)").ToDictionary(x => x.ronda_id, x => (x.revision, x.emitido));
+    }
+    public void RegistrarEmision(long id, int revision, string emitido, string cuenta, string? firma, string? motivo, string? cambios, string archivo, string sha, string pruebas, bool registrada, string detalle)
+    {
+        lock (wlock)
+        {
+            using var c = Open(); using var tx = c.BeginTransaction();
+            c.Execute(@"INSERT INTO gestion.ronda_emision (ronda_id, revision, emitido, emitido_por, firma, motivo, cambios, archivo, sha_pdf, pruebas, registrada)
+                VALUES (@id, @revision, @emitido, @cuenta, @firma, @motivo, @cambios, @archivo, @sha, @pruebas, @registrada)",
+                new { id, revision, emitido, cuenta, firma, motivo, cambios, archivo, sha, pruebas, registrada }, tx);
+            c.Execute("INSERT INTO gestion.ronda_cambio (cuando, cuenta, ronda_id, accion, detalle) VALUES (@t, @u, @id, @a, @det)",
+                new { t = Ahora(), u = cuenta, id, a = registrada ? "registrar" : "emitir", det = detalle }, tx);
+            tx.Commit();
+        }
+    }
+
+    /* ---- Metrología, fase 3: lista general de destinatarios e historial de envíos del informe general ---- */
+    public sealed record Destinatario(string Correo, bool Copia, string? Nombre);
+    public List<Destinatario> Destinatarios()
+    {
+        using var c = Open();
+        return c.Query<Destinatario>("SELECT correo AS Correo, copia AS Copia, nombre AS Nombre FROM gestion.ronda_destinatario ORDER BY copia, correo").ToList();
+    }
+    public void GuardarDestinatarios(List<Destinatario> lista, string cuenta)
+    {
+        lock (wlock)
+        {
+            using var c = Open(); using var tx = c.BeginTransaction();
+            var antes = c.Query<Destinatario>("SELECT correo AS Correo, copia AS Copia, nombre AS Nombre FROM gestion.ronda_destinatario", transaction: tx).ToList();
+            c.Execute("DELETE FROM gestion.ronda_destinatario", transaction: tx);
+            c.Execute("INSERT INTO gestion.ronda_destinatario (correo, copia, nombre, agregado, agregado_por) VALUES (@Correo, @Copia, @Nombre, @t, @u)",
+                lista.Select(d => new { d.Correo, d.Copia, d.Nombre, t = Ahora(), u = cuenta }), tx);
+            string Txt(IEnumerable<Destinatario> l) => string.Join(", ", l.Select(d => d.Correo + (d.Copia ? " (CC)" : "")));
+            c.Execute("INSERT INTO gestion.ronda_cambio (cuando, cuenta, ronda_id, accion, detalle) VALUES (@t, @u, NULL, 'destinatarios', @det)",
+                new { t = Ahora(), u = cuenta, det = $"lista general de destinatarios: {Txt(antes)} → {Txt(lista)}" }, tx);
+            tx.Commit();
+        }
+    }
+    public List<Dictionary<string, object?>> Envios(long id)
+    {
+        using var c = Open();
+        return c.Query("SELECT id, revision, enviado, cuenta, para, cc, modo, adjuntos, asunto, salio, registrado, nota FROM gestion.ronda_envio WHERE ronda_id=@id ORDER BY enviado DESC, id DESC", new { id })
+            .Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).ToList();
+    }
+    public void RegistrarEnvio(long id, int revision, string enviado, string cuenta, string? para, string? cc, string? modo, string? adjuntos, string? asunto, bool salio, bool registrado, string? nota)
+    {
+        lock (wlock)
+        {
+            using var c = Open(); using var tx = c.BeginTransaction();
+            c.Execute(@"INSERT INTO gestion.ronda_envio (ronda_id, revision, enviado, cuenta, para, cc, modo, adjuntos, asunto, salio, registrado, nota)
+                VALUES (@id, @revision, @enviado, @cuenta, @para, @cc, @modo, @adjuntos, @asunto, @salio, @registrado, @nota)",
+                new { id, revision, enviado, cuenta, para, cc, modo, adjuntos, asunto, salio, registrado, nota }, tx);
+            c.Execute("INSERT INTO gestion.ronda_cambio (cuando, cuenta, ronda_id, accion, detalle) VALUES (@t, @u, @id, 'enviar', @det)",
+                new { t = Ahora(), u = cuenta, id, det = registrado ? $"Rev. {revision} enviada el {enviado[..10]} (anotado a mano){(nota != null ? ": " + nota : "")}"
+                    : $"Rev. {revision} enviada a {para}{(string.IsNullOrEmpty(cc) ? "" : " · CC " + cc)} ({modo}){(salio ? "" : " · quedó en la Bandeja de salida")}" }, tx);
+            tx.Commit();
         }
     }
 

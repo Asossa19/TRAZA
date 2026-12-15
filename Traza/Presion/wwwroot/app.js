@@ -147,7 +147,7 @@ async function inicio(v) {
     <table><thead><tr><th>Ronda</th><th>Fechas</th><th>Estado</th><th class="num">Presión probados</th><th class="num">Aprobados</th><th class="num">Por aprobar</th></tr></thead>
     <tbody>${(d.rondas || []).map(r => `<tr class="clic" onclick="irA('#/ronda/${r.id}')"><td><b>${esc(rondaTxt(r))}</b>${r.tipo === 'puntual' ? ' <span class="sub">puntual</span>' : ''}</td>
       <td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chipRonda(r)}</td><td class="num">${r.tags_probados} / ${r.tags_total}</td><td class="num">${r.tags_aprobados}</td><td class="num">${r.n_por_aprobar}</td></tr>`).join('')
-      || '<tr><td colspan="6" class="vacio">No hay rondas abiertas. Las rondas se programan en el Calendario de rondas de TRAZA.</td></tr>'}</tbody></table></div>
+      || '<tr><td colspan="6" class="vacio">No hay rondas abiertas. Las rondas se programan en TRAZA › Metrología.</td></tr>'}</tbody></table></div>
     <div class="tarjeta"><h3>Por central</h3>
     <table><thead><tr><th>Central</th><th class="num">Transmisores</th><th class="num">Presostatos</th><th class="num">Candidatos sin revisar</th><th class="num">Con sensor</th></tr></thead>
     <tbody>${d.centrales.map(c => `<tr class="clic" onclick="irA('#/tags?central=${encodeURIComponent(c.central)}')"><td>${esc(c.central)}</td>
@@ -176,14 +176,14 @@ async function ronda(v, [id]) {
   const d = await api('api/rondas/' + id); const r = d.ronda;
   v.innerHTML = `${volver('#/rondas', 'Rondas')}
     <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}
-      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener" title="El informe general de presión de esta ronda, en una pestaña nueva">Informe de presión</a>${YO.admin ? '<span class="fila" id="docsRonda"></span>' : ''}</span></div>
-    <p class="sub">El informe general de la ronda es uno solo, con temperatura y presión, e incluye solo las pruebas aprobadas${YO.admin ? '; lo firma el administrador que lo descarga. Al aprobar una prueba, la carpeta de la ronda se pone al día sola en SharePoint' : ''}.</p>
+      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener" title="El informe de presión de esta ronda, en una pestaña nueva">Informe de presión</a><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general (temperatura y presión), SharePoint y correo de esta ronda">Gestionar en Metrología ›</a></span></div>
+    <p class="sub">El cierre de la ronda, su informe general (temperatura y presión), SharePoint y el correo se gestionan en Metrología.</p>
     <div class="tarjeta"><dl class="kv">
       <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${esc(HistorialRondas.unidadesTxt(r.unidad_gen))}</dd>
       <dt>Técnicos</dt><dd>${esc((r.tecnicos || []).join(', ') || '—')}</dd>${r.notas ? `<dt>Notas</dt><dd>${esc(r.notas)}</dd>` : ''}
       <dt>Presión</dt><dd>${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados · ${r.n_por_aprobar} pruebas por aprobar</dd>
       ${r.cerrada_por ? `<dt>Cerrada</dt><dd>${esc(r.cerrada_por)} · ${fFecha(r.cerrada_en)}</dd>` : ''}</dl>
-      <p class="sub">La ronda se crea, edita y cierra en el calendario central de TRAZA; es la misma ronda para temperatura y presión.</p></div>
+      <p class="sub">La ronda se crea, edita y cierra en TRAZA › Metrología; es la misma ronda para temperatura y presión.</p></div>
     <div class="tarjeta"><h3>Tags de presión de la ronda</h3>
     <table><thead><tr><th>Tag</th><th>Unidad</th><th>Sensor</th><th>En la ronda</th><th>Resultado</th></tr></thead>
     <tbody>${d.tags.map(t => `<tr class="clic" onclick="irA('${t.prueba_ronda ? '#/prueba/' + t.prueba_ronda : '#/tag/' + encodeURIComponent(t.tid)}')">
@@ -195,7 +195,7 @@ async function ronda(v, [id]) {
     <tbody>${d.pruebas.map(p => `<tr class="clic" onclick="irA('#/prueba/${p.id}')"><td>${fFecha(p.inicio)}</td><td>${esc(p.tag_nombre || '—')}</td><td>${esc(p.tecnico_nombre || p.tecnico)}</td>
       <td>${chipRes(p.resultado)}</td><td>${chipPr(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
   // Documentos de la ronda (15-12-2026): informe general con temperatura y presión, .zip, SharePoint y correo (ronda_documentos.js, igual en /ct).
-  if (YO.admin) DocumentosRonda.montar($('#docsRonda'), r.id);
+  // Metrología (15-12-2026): informe general, SharePoint y correo de la ronda se gestionan en TRAZA › Metrología.
 }
 
 /* ================= Tags ================= */

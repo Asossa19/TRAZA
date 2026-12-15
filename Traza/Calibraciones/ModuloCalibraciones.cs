@@ -907,7 +907,7 @@ if (app.Services.GetService<DocumentosRonda>() is { } documentos)
                 (SELECT CHECKSUM_AGG(CHECKSUM(f.n, DATALENGTH(f.datos))) FROM fotos_prueba f WHERE f.prueba_id=p.id)) AS huella
               FROM pruebas p LEFT JOIN rondas r ON r.id=p.ronda_id WHERE p.ronda_id=@ronda AND p.estado='aprobada'" + (cfgDocs.PermitirAprobarSimuladas ? "" : " AND p.simulada=0") + " ORDER BY p.tag_nombre, p.inicio", new { ronda })
             .Select(x => new PruebaDoc((string)x["id"]!, (string?)x["tag_nombre"] ?? "Prueba libre", (string)x["inicio"]!,
-                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(versionDocs + "|" + (string?)x["huella"])))[..20])).ToList(),
+                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(versionDocs + "|" + (string?)x["huella"])))[..20], (string?)x["huella"])).ToList(),
         Documentos = archivero.DocumentosPrueba,
         Seccion = archivero.SeccionRonda,
         Bitacora = (c, a, o, d) => db.Bitacora(c, a, o, d),

@@ -497,6 +497,29 @@ app.MapDelete("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
     return err != null ? Err(st, st == 404 ? "not_found" : "conflict", err) : Results.NoContent();
 });
 app.MapGet("/api/rondas/{id:long}/cambios", (HttpContext ctx, long id) => NoTecnico(ctx) ?? Results.Json(rondas.Cambios(id, 200), JR));
+/* Metrología, fase 3 (15-12-2026): UNA lista general de destinatarios del informe general (Para o CC). La ven los técnicos; la cambian los admins. */
+app.MapGet("/api/metrologia/destinatarios", (HttpContext ctx) => NoTecnico(ctx) ?? Results.Json(new { lista = rondas.Destinatarios(), puede_editar = P(ctx).Admin }, JR));
+app.MapPut("/api/metrologia/destinatarios", (HttpContext ctx, List<RondasCentrales.Destinatario> lista) =>
+{
+    if (NoAdmin(ctx) is { } no) return no;
+    var ok = new System.Text.RegularExpressions.Regex(@"^[^@\s<>;,]+@[^@\s<>;,]+\.[^@\s<>;,]+$");
+    var limpia = (lista ?? []).Where(d => !string.IsNullOrWhiteSpace(d.Correo))
+        .Select(d => new RondasCentrales.Destinatario(d.Correo.Trim(), d.Copia, string.IsNullOrWhiteSpace(d.Nombre) ? null : d.Nombre.Trim()))
+        .GroupBy(d => d.Correo, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+    if (limpia.FirstOrDefault(d => !ok.IsMatch(d.Correo)) is { } malo) return Err(400, "invalid_argument", $"Dirección no válida: {malo.Correo}");
+    if (!limpia.Any(d => !d.Copia)) return Err(400, "invalid_argument", "La lista necesita al menos un destinatario en «Para».");
+    if (limpia.Count > 30) return Err(400, "invalid_argument", "Máximo 30 destinatarios.");
+    rondas.GuardarDestinatarios(limpia, P(ctx).Cuenta);
+    return Results.Json(new { lista = rondas.Destinatarios() }, JR);
+});
+/* Metrología (15-12-2026): expediente de una ronda. Los tags y pruebas de cada magnitud los da su módulo (/ct y /cp api/rondas/{id}). */
+app.MapGet("/api/rondas/{id:long}", (HttpContext ctx, long id) =>
+{
+    if (NoTecnico(ctx) is { } no) return no;
+    var r = rondas.Una(id); if (r == null) return Err(404, "not_found", "No existe esa ronda.");
+    r["avance"] = rondas.Avance(id);
+    return Results.Json(new { ronda = r, puede_editar = P(ctx).Admin }, JR);
+});
 
 /* ---- Etapa 2: catálogo vivo (solo administradores: el Owner y los de p3_config/admins) ---- */
 string Quien(HttpContext ctx) { var u = U(ctx); return $"{u.Nombre} ({u.Cuenta})"; }

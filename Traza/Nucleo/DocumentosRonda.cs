@@ -16,7 +16,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-public sealed record PruebaDoc(string Id, string Tag, string Inicio, string Huella);
+/* Huella: todo lo que muestra su PDF y su Excel (incluye la versión de las plantillas). Datos: solo los datos de la prueba (para avisar de
+   cambios posteriores a una emisión sin que un cambio de plantilla parezca una corrección). */
+public sealed record PruebaDoc(string Id, string Tag, string Inicio, string Huella, string? Datos = null);
 /* Fila de «Resultados por tag» del correo. Alcanzada/AlcanzadaBien: solo temperatura (clase alcanzada frente a la del sensor). */
 public sealed record FilaCorreo(string Tag, string? Descripcion, string Fecha, string Detalle, string? Alcanzada, bool AlcanzadaBien, string? Resultado, string Error);
 public sealed record ResumenMagnitud(int Tags, int Aprobados, int Cumplen, int NoCumplen, List<FilaCorreo> Filas);
@@ -62,7 +64,6 @@ public sealed class DocumentosRonda : BackgroundService
     public void Avisar() { try { senal.Release(); } catch (SemaphoreFullException) { } }
     public bool SharePointListo => spCarpeta != null && spUrl != null && Directory.Exists(spCarpeta);
     public string CarpetaLocal => local;
-    const string VersionPlantilla = "1";
     static readonly CultureInfo CI = CultureInfo.InvariantCulture;
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -122,7 +123,7 @@ public sealed class DocumentosRonda : BackgroundService
         return e;
     }
     /* Enlaces web de SharePoint: la carpeta (vista de la biblioteca, como el enlace que da SharePoint) y el informe general. */
-    public (string Carpeta, string Informe)? Enlaces(IDictionary<string, object?> r)
+    public (string Carpeta, string Informe)? Enlaces(IDictionary<string, object?> r, string? archivo = null)
     {
         if (spUrl == null) return null;
         var u = new Uri(spUrl.TrimEnd('/'));
@@ -131,7 +132,7 @@ public sealed class DocumentosRonda : BackgroundService
         var carpeta = ruta + "/" + string.Join("/", Segmentos(r));
         static string Esc(string x) => string.Join("/", x.Split('/').Select(Uri.EscapeDataString));
         var raiz = u.GetLeftPart(UriPartial.Authority);
-        return ($"{raiz}{Esc(biblioteca)}/Forms/AllItems.aspx?id={Uri.EscapeDataString(carpeta)}", $"{raiz}{Esc(carpeta)}/{Uri.EscapeDataString(NombreInforme(r))}");
+        return ($"{raiz}{Esc(biblioteca)}/Forms/AllItems.aspx?id={Uri.EscapeDataString(carpeta)}", $"{raiz}{Esc(carpeta)}/{Uri.EscapeDataString(archivo ?? NombreInforme(r))}");
     }
 
     /* ================= Informe general (una sola hoja de estilo por sección, aisladas con shadow DOM) ================= */
@@ -151,26 +152,21 @@ public sealed class DocumentosRonda : BackgroundService
         var hoy = DateTime.Now.ToString("yyyy-MM-dd", CI);
         return string.CompareOrdinal(hoy, S(r, "inicio")) < 0 ? "Ronda programada" : string.CompareOrdinal(hoy, S(r, "fin")) > 0 ? "Ronda atrasada" : "Ronda en curso";
     }
-    FirmaRonda? FirmaOficial(IDictionary<string, object?> r)
-    {
-        if (EstadoRonda(r) != "Ronda cerrada" || S(r, "cerrada_por") is not { Length: > 0 } c) return null;
-        return new FirmaRonda(Fuentes.Select(f => { try { return f.NombreDe(c); } catch { return null; } }).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? c, c);
-    }
     static string Huella(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..20];
-    string HuellaInforme(IDictionary<string, object?> r, List<(FuenteRonda F, SeccionInforme S)> secs, FirmaRonda? firma) =>
-        Huella(string.Join("|", new[] { VersionPlantilla, S(r, "nombre"), S(r, "central"), S(r, "unidad_gen"), S(r, "inicio"), S(r, "fin"), S(r, "cerrada"), S(r, "cerrada_por"), firma?.Nombre ?? "" }
-            .Concat(secs.Select(x => x.F.Clave + ":" + x.S.Huella))));
-
-    public string? HtmlInforme(long id, FirmaRonda? firma, bool oficial = false)
+    /* Revisión que se emite (o el borrador, sin firma). */
+    sealed record EmisionInfo(int Revision, DateTime Fecha, string? Motivo, List<string>? Cambios, bool Borrador);
+    /* Borrador para revisar antes de emitir: sin firma, con la marca «BORRADOR». */
+    public string? HtmlBorrador(long id)
     {
         var r = Rondas?.Una(id); if (r == null) return null;
-        firma ??= oficial ? FirmaOficial(r) : null;
-        return HtmlInforme(r, Secciones(id, firma), firma);
+        var ems = Rondas!.Emisiones(id);
+        var rev = ems.Count == 0 ? 0 : ems.Max(e => Convert.ToInt32(e["revision"], CI)) + 1;
+        return HtmlInforme(r, Secciones(id, null), null, new EmisionInfo(rev, DateTime.Now, null, rev > 0 ? Diferencias(ems[^1], Instantanea(id, r)) : null, true));
     }
-    string HtmlInforme(IDictionary<string, object?> r, List<(FuenteRonda F, SeccionInforme S)> secs, FirmaRonda? firma)
+    string HtmlInforme(IDictionary<string, object?> r, List<(FuenteRonda F, SeccionInforme S)> secs, FirmaRonda? firma, EmisionInfo em)
     {
         var logo = Logo();
-        var emitido = DateTime.Now;
+        var emitido = em.Fecha;
         var unidades = S(r, "unidad_gen").Length > 0 ? string.Join(" + ", S(r, "unidad_gen").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) : "Toda la central";
         string Fila(FuenteRonda f, ResumenMagnitud m) => $@"<tr><td><b>{H(f.Titulo)}</b></td><td class=""n"">{m.Tags}</td><td class=""n"">{m.Aprobados}</td><td class=""n ok"">{m.Cumplen}</td>
             <td class=""n {(m.NoCumplen > 0 ? "mal" : "")}"">{m.NoCumplen}</td><td class=""n"">{Math.Max(0, m.Tags - m.Aprobados)}</td></tr>";
@@ -181,10 +177,13 @@ public sealed class DocumentosRonda : BackgroundService
         var portada = $@"<article class=""port"">
   <header class=""cab""><img src=""{logo}"" alt=""Coopelesca Electricidad"" class=""logo"">
     <div class=""doc""><div class=""tipo"">Informe general de verificación</div><div class=""emisor"">Generación · Unidad de Automatización</div>
-    <div class=""meta"">Ronda <b>{H(S(r, "nombre"))}</b> · emitido el {emitido:dd/MM/yyyy HH:mm}</div></div></header>
+    <div class=""meta"">Ronda <b>{H(S(r, "nombre"))}</b> · {(em.Borrador ? $"<b class=\"mal\">BORRADOR de la Rev. {em.Revision}</b> · sin emitir · {emitido:dd/MM/yyyy HH:mm}" : $"<b>Rev. {em.Revision}</b> · emitido el {emitido:dd/MM/yyyy HH:mm}")}</div></div></header>
   <div class=""franja""><i></i><i></i></div>
   <div class=""eti"">Ronda de verificación</div><h1>{H(S(r, "nombre"))}</h1>
   <div class=""sub"">Central <b>{H(S(r, "central"))}</b> · {H(unidades)} · {Dia(S(r, "inicio"))} al {Dia(S(r, "fin"))} · {H(EstadoRonda(r))}</div>
+  {(em.Borrador ? @"<div class=""borr"">Borrador para revisión: este documento no está emitido ni firmado. El informe oficial es el que se emite desde TRAZA › Metrología.</div>" : "")}
+  {(em.Revision > 0 ? $@"<div class=""rev""><b>Revisión {em.Revision}</b> · reemplaza a la Rev. {em.Revision - 1}.{(em.Motivo is { Length: > 0 } mo ? $" <b>Motivo:</b> {H(mo)}" : "")}
+    {(em.Cambios is { Count: > 0 } cs ? $"<ul>{string.Join("", cs.Select(c => $"<li>{H(c)}</li>"))}</ul>" : "")}</div>" : "")}
   <h2>Resumen de la ronda</h2>
   <table class=""tabla""><thead><tr><th>Magnitud</th><th class=""n"">Tags de la ronda</th><th class=""n"">Con prueba aprobada</th><th class=""n"">Cumplen</th><th class=""n"">No cumplen</th><th class=""n"">Sin prueba aprobada</th></tr></thead>
     <tbody>{string.Join("", secs.Select(x => Fila(x.F, x.S.Resumen)))}</tbody>
@@ -198,7 +197,7 @@ public sealed class DocumentosRonda : BackgroundService
   <p class=""nota"">Cada sección es el informe general de su magnitud. Solo se incluyen las pruebas aprobadas por un ingeniero. El PDF y el Excel de cada prueba
     están en la carpeta de la ronda (Temperatura y Presión).</p>
   <section class=""firmas""><div class=""firma""><div class=""espacio""></div><div class=""linea""></div><b>Firma del ingeniero a cargo</b>
-    <div>{(firma?.Nombre is { Length: > 0 } fn ? H(fn) : "Nombre: ______________________________")}</div><div class=""tenue"">Fecha: {(firma?.Nombre is { Length: > 0 } ? emitido.ToString("dd/MM/yyyy", CI) : "____________")}</div></div></section>
+    <div>{(firma?.Nombre is { Length: > 0 } fn ? H(fn) : "Nombre: ______________________________")}</div><div class=""tenue"">Fecha: {(firma?.Nombre is { Length: > 0 } ? emitido.ToString("dd/MM/yyyy", CI) : "____________")}</div>{(em.Borrador ? @"<div class=""tenue"">Se firma a nombre de quien lo emita.</div>" : "")}</div></section>
   <footer class=""pie""><div class=""marca"">COOPELESCA R.L. · Generación</div>Informe general de la ronda generado por TRAZA a partir de las pruebas aprobadas. Temperatura: tolerancias IEC 60751 e
     incertidumbre expandida con k = 2 (GUM). Presión: error en % del alcance contra la tolerancia de placa; presostatos, error del disparo y banda muerta.</footer>
 </article>";
@@ -216,6 +215,8 @@ public sealed class DocumentosRonda : BackgroundService
 .port .nota{font-size:11.5px;color:#5b6470;margin:8px 0 0}.port .bien{color:#16834a;margin:4px 0}.port .cont{margin:4px 0 0 0;padding-left:18px}.port .cont li{margin:3px 0}
 .port .firmas{margin-top:34px}.port .firma{width:min(380px,100%)}.port .espacio{height:44px}.port .linea{border-top:1px solid #333;margin-bottom:4px}.port .tenue{color:#6b7480}
 .port .pie{margin-top:26px;padding-top:8px;border-top:1px solid #dfe4e8;font-size:10.5px;color:#6b7480}.port .marca{color:var(--verde);font-weight:700;margin-bottom:2px}
+.port .borr{margin:10px 0 0;padding:8px 12px;border:2px dashed #c0322f;color:#c0322f;font-weight:600;border-radius:6px}
+.port .rev{margin:10px 0 0;padding:8px 12px;background:#eef4fb;border-left:4px solid var(--azul);border-radius:4px}.port .rev ul{margin:4px 0 0;padding-left:18px}
 .sec{margin:16px auto;max-width:1000px}
 @media print{body{background:#fff}.port{margin:0;padding:0;max-width:none;border-radius:0;min-height:268mm;display:flex;flex-direction:column}.port .pie{margin-top:auto}.sec{margin:0;max-width:none;break-before:page}}
 @page{size:A4;margin:12mm}";
@@ -242,25 +243,29 @@ public sealed class DocumentosRonda : BackgroundService
   {string.Join("\n  ", montar)}
 </script></body></html>";
     }
-    public async Task<byte[]?> InformePdf(long id, FirmaRonda? firma, bool oficial = false)
+    /* PDF CONGELADO de una revisión emitida (la última si rev es null): se lee tal cual se emitió, nunca se regenera. */
+    public (byte[] Datos, string Archivo, int Revision)? PdfEmitido(long id, int? rev = null)
     {
-        if (!pdf.Disponible) throw new InvalidOperationException("Este servidor no tiene navegador para generar PDF (instale Microsoft Edge).");
-        var h = HtmlInforme(id, firma, oficial);
-        return h == null ? null : await pdf.Convertir(h);
+        var ems = Rondas?.Emisiones(id); if (ems == null || ems.Count == 0) return null;
+        var e = rev == null ? ems[^1] : ems.FirstOrDefault(x => Convert.ToInt32(x["revision"], CI) == rev); if (e == null) return null;
+        var n = Convert.ToInt32(e["revision"], CI); var f = Maestro(id, n);
+        return File.Exists(f) ? (File.ReadAllBytes(f), S(e, "archivo"), n) : throw new InvalidOperationException($"No se encuentra el PDF congelado de la Rev. {n} ({f}).");
     }
+    string Maestro(long id, int rev) => Path.Combine(local, "_emisiones", id.ToString(CI), $"Rev{rev}.pdf");
 
     /* ================= .zip de la ronda ================= */
-    public async Task<(byte[] Datos, string Nombre)?> Zip(long id, FirmaRonda? firma)
+    /* .zip de la ronda: la última revisión emitida del informe general (si la hay) y el PDF y el Excel de cada prueba aprobada. */
+    public async Task<(byte[] Datos, string Nombre)?> Zip(long id)
     {
         var r = Rondas?.Una(id); if (r == null) return null;
-        var inf = await InformePdf(id, firma) ?? [];
+        var inf = PdfEmitido(id);
         var carpeta = Seg(NombreRonda(r), "Ronda");
         var docs = new Dictionary<string, (byte[] Pdf, byte[] Xlsx)>();
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
         {
             void Poner(string ruta, byte[] b) { var e = zip.CreateEntry(carpeta + "/" + ruta, CompressionLevel.Optimal); using var s = e.Open(); s.Write(b, 0, b.Length); }
-            Poner(NombreInforme(r), inf);
+            if (inf is { } i) Poner(i.Archivo, i.Datos);
             foreach (var (rel, x) in Esperados(id))
             {
                 if (!docs.TryGetValue(x.Id, out var d)) docs[x.Id] = d = await x.F.Documentos(x.Id);
@@ -305,9 +310,7 @@ public sealed class DocumentosRonda : BackgroundService
         var esperados = Esperados(id);
         if (esperados.Count == 0 && !estados.Values.Any(e => e.ContainsKey(clave))) return new(0, 0);
         var carpeta = Path.Combine(Segmentos(r));
-        var firma = FirmaOficial(r);
-        List<(FuenteRonda F, SeccionInforme S)>? secs = null; string? huellaInf = null; byte[]? informe = null;
-        if (esperados.Count > 0) { secs = Secciones(id, firma); huellaInf = HuellaInforme(r, secs, firma); }
+        var emitidas = Rondas!.Emisiones(id);
         var docs = new Dictionary<string, (byte[] Pdf, byte[] Xlsx)>();
         // Cuenta por destino (servidor y SharePoint llevan lo mismo): se informa el mayor, no la suma.
         int escritos = 0, retirados = 0;
@@ -333,21 +336,12 @@ public sealed class DocumentosRonda : BackgroundService
                 if (!docs.TryGetValue(x.Id, out var dd)) docs[x.Id] = dd = await x.F.Documentos(x.Id);
                 Escribir(f, x.Xlsx ? dd.Xlsx : dd.Pdf); e.Archivos[rel] = x.Huella; esc++;
             }
-            var nombreInf = NombreInforme(r);
-            if (esperados.Count == 0)
+            // Metrología (fase 2): el informe general ya no se regenera solo. Cada revisión EMITIDA está congelada: aquí solo se repone su
+            // PDF si falta en la carpeta (nunca se reescribe ni se retira). El informe que dejó la versión anterior queda donde está.
+            foreach (var em in emitidas)
             {
-                if (e.Informe != null && Retirar(dir, e.Informe)) ret++;
-                e.Informe = null; e.HuellaInforme = null;
-            }
-            else
-            {
-                if (e.Informe != null && !string.Equals(e.Informe, nombreInf, StringComparison.OrdinalIgnoreCase) && Retirar(dir, e.Informe)) ret++;
-                var fi = Path.Combine(dir, nombreInf);
-                if (e.HuellaInforme != huellaInf || !File.Exists(fi))
-                {
-                    informe ??= await pdf.Convertir(HtmlInforme(r, secs!, firma));
-                    Escribir(fi, informe); e.Informe = nombreInf; e.HuellaInforme = huellaInf; esc++;
-                }
+                var fi = Path.Combine(dir, S(em, "archivo")); var m = Maestro(id, Convert.ToInt32(em["revision"], CI));
+                if (!File.Exists(fi) && File.Exists(m)) { Escribir(fi, File.ReadAllBytes(m)); esc++; }
             }
             est[clave] = e; GuardarEstado(d, est);
             escritos = Math.Max(escritos, esc); retirados = Math.Max(retirados, ret);
@@ -413,56 +407,215 @@ public sealed class DocumentosRonda : BackgroundService
         return listo;
     }
 
-    /* ================= Rutas, iguales en /ct y en /cp ================= */
-    static string Mensaje(bool enlaces, IEnumerable<string> magnitudes)
+    /* ================= Emisión del informe general (Metrología, fase 2) =================
+       Cerrar y emitir son dos pasos. Al emitir, el PDF se firma a nombre de quien emite, se guarda CONGELADO en _emisiones\<ronda>\RevN.pdf
+       y se copia a la carpeta de la ronda (servidor y SharePoint). Una corrección posterior exige emitir la Rev. N+1 con motivo; las
+       anteriores se conservan. La instantánea de las pruebas aprobadas que entraron permite avisar de cambios posteriores. */
+    sealed record FotoPrueba(string M, string Id, string Tag, string D);
+    sealed record Instantanea_(string Ronda, List<FotoPrueba> Pruebas);
+    Instantanea_ Instantanea(long id, IDictionary<string, object?> r) =>
+        new(string.Join("|", S(r, "nombre"), S(r, "central"), S(r, "unidad_gen"), S(r, "inicio"), S(r, "fin")),
+            Fuentes.SelectMany(f => f.Aprobadas(id).Select(p => new FotoPrueba(f.Titulo, p.Id, p.Tag, Huella(p.Datos ?? p.Huella)))).ToList());
+    /* Qué cambió desde una emisión (lista legible; vacía = sin cambios). */
+    List<string> Diferencias(IDictionary<string, object?> emision, Instantanea_ ahora)
+    {
+        Instantanea_? antes = null;
+        try { antes = JsonSerializer.Deserialize<Instantanea_>(S(emision, "pruebas")); } catch { }
+        if (antes == null) return ["No se puede comparar con la revisión emitida (sin registro de sus pruebas)."];
+        var res = new List<string>();
+        if (antes.Ronda != ahora.Ronda) res.Add("Datos de la ronda modificados (nombre, unidades o fechas).");
+        var a = antes.Pruebas.ToDictionary(p => p.M + "|" + p.Id); var b = ahora.Pruebas.ToDictionary(p => p.M + "|" + p.Id);
+        var tagsA = antes.Pruebas.Select(p => p.M + "|" + p.Tag).ToHashSet(); var tagsB = ahora.Pruebas.Select(p => p.M + "|" + p.Tag).ToHashSet();
+        foreach (var p in ahora.Pruebas.OrderBy(p => p.M).ThenBy(p => p.Tag))
+        {
+            if (a.TryGetValue(p.M + "|" + p.Id, out var x)) { if (x.D != p.D) res.Add($"{p.M} · {p.Tag}: prueba corregida."); }
+            else res.Add(tagsA.Contains(p.M + "|" + p.Tag) ? $"{p.M} · {p.Tag}: prueba reemplazada por otra aprobada." : $"{p.M} · {p.Tag}: prueba aprobada nueva.");
+        }
+        foreach (var p in antes.Pruebas.OrderBy(p => p.M).ThenBy(p => p.Tag))
+            if (!b.ContainsKey(p.M + "|" + p.Id) && !tagsB.Contains(p.M + "|" + p.Tag)) res.Add($"{p.M} · {p.Tag}: ya no tiene prueba aprobada.");
+        return res;
+    }
+    static string ArchivoRevision(IDictionary<string, object?> r, int rev) => rev == 0 ? NombreInforme(r) : NombreInforme(r)[..^4] + $" Rev. {rev}.pdf";
+
+    /* Estado del informe de una ronda para Metrología. */
+    public object? EstadoInforme(long id)
+    {
+        var r = Rondas?.Una(id); if (r == null) return null;
+        var ems = Rondas!.Emisiones(id);
+        var cerrada = EstadoRonda(r) == "Ronda cerrada";
+        var cambios = ems.Count > 0 ? Diferencias(ems[^1], Instantanea(id, r)) : new List<string>();
+        var siguiente = ems.Count == 0 ? 0 : ems.Max(e => Convert.ToInt32(e["revision"], CI)) + 1;
+        var estado = !cerrada ? "abierta" : ems.Count == 0 ? "por_emitir" : cambios.Count > 0 ? "con_cambios" : "emitida";
+        return new
+        {
+            estado, cerrada, siguiente, cambios,
+            emisiones = ems.Select(e => new { revision = Convert.ToInt32(e["revision"], CI), emitido = S(e, "emitido"), emitido_por = S(e, "emitido_por"), firma = S(e, "firma"),
+                motivo = S(e, "motivo"), cambios = S(e, "cambios"), archivo = S(e, "archivo"), registrada = S(e, "registrada") is "1" or "True" }).ToList(),
+        };
+    }
+
+    public async Task<(object? Ok, string? Error, int Status)> Emitir(long id, string cuenta, string nombre, string? motivo)
+    {
+        if (!pdf.Disponible) return (null, "Este servidor no tiene navegador para generar PDF (instale Microsoft Edge).", 500);
+        await uno.WaitAsync();
+        try
+        {
+            var r = Rondas?.Una(id); if (r == null) return (null, "No existe esa ronda.", 404);
+            if (EstadoRonda(r) != "Ronda cerrada") return (null, "Cierre la ronda antes de emitir su informe general.", 409);
+            var ems = Rondas!.Emisiones(id);
+            var rev = ems.Count == 0 ? 0 : ems.Max(e => Convert.ToInt32(e["revision"], CI)) + 1;
+            motivo = string.IsNullOrWhiteSpace(motivo) ? null : motivo.Trim();
+            if (rev > 0 && (motivo == null || motivo.Length < 5)) return (null, $"Indique el motivo de la Rev. {rev} (qué se corrige y por qué).", 400);
+            var foto = Instantanea(id, r);
+            var cambios = rev > 0 ? Diferencias(ems[^1], foto) : null;
+            var fecha = DateTime.Now; var firma = new FirmaRonda(nombre, cuenta);
+            var bytes = await pdf.Convertir(HtmlInforme(r, Secciones(id, firma), firma, new EmisionInfo(rev, fecha, motivo, cambios, false)));
+            var archivo = ArchivoRevision(r, rev);
+            // El maestro primero (no se sobrescribe nunca), después la carpeta de la ronda en el servidor y en SharePoint.
+            var m = Maestro(id, rev);
+            if (File.Exists(m)) return (null, $"Ya existe un PDF congelado de la Rev. {rev}; no se sobrescribe.", 409);
+            Escribir(m, bytes);
+            foreach (var d in Destinos()) Escribir(Path.Combine([d.Raiz, .. Segmentos(r), archivo]), bytes);
+            var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var detalle = $"Rev. {rev} del informe general emitida y firmada por {nombre}{(motivo != null ? " · motivo: " + motivo : "")}{(cambios is { Count: > 0 } ? " · cambios: " + string.Join(" ", cambios) : "")}";
+            Rondas.RegistrarEmision(id, rev, fecha.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CI), cuenta, nombre, motivo,
+                cambios is { Count: > 0 } ? string.Join("\n", cambios) : null, archivo, sha, JsonSerializer.Serialize(foto), false, detalle);
+            foreach (var f in Fuentes) try { f.Bitacora(cuenta, "ronda.emitir", id.ToString(CI), detalle); } catch { }
+            return (new { ok = true, revision = rev, archivo, sharepoint = SharePointListo }, null, 200);
+        }
+        finally { uno.Release(); }
+    }
+
+    /* Registro ÚNICO de un informe que ya se envió antes de existir las emisiones: su PDF actual de la carpeta del servidor pasa a ser la
+       Rev. 0 congelada, sin regenerarlo ni reenviarlo. */
+    public async Task<(object? Ok, string? Error, int Status)> RegistrarExistente(long id, string emitido, string cuenta, string firma)
+    {
+        await uno.WaitAsync();
+        try
+        {
+            var r = Rondas?.Una(id); if (r == null) return (null, "No existe esa ronda.", 404);
+            if (Rondas!.Emisiones(id).Count > 0) return (null, "Esa ronda ya tiene emisiones registradas.", 409);
+            var archivo = NombreInforme(r);
+            var origen = Path.Combine([local, .. Segmentos(r), archivo]);
+            if (!File.Exists(origen)) return (null, $"No está el informe actual en el servidor ({origen}).", 404);
+            var m = Maestro(id, 0); if (File.Exists(m)) return (null, "Ya existe un PDF congelado de la Rev. 0.", 409);
+            var bytes = await File.ReadAllBytesAsync(origen);
+            Escribir(m, bytes);
+            var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var detalle = $"Rev. 0 registrada: el informe general ya enviado ({archivo}, {DateTime.Parse(emitido, CI).ToLocalTime():dd/MM/yyyy}) queda como Rev. 0, sin regenerarlo ni reenviarlo";
+            Rondas.RegistrarEmision(id, 0, emitido, cuenta, firma, null, null, archivo, sha, JsonSerializer.Serialize(Instantanea(id, r)), true, detalle);
+            foreach (var f in Fuentes) try { f.Bitacora(cuenta, "ronda.emitir", id.ToString(CI), detalle); } catch { }
+            return (new { ok = true, revision = 0, archivo, sha }, null, 200);
+        }
+        finally { uno.Release(); }
+    }
+
+    /* ================= Rutas, iguales en /ct y en /cp (las usa TRAZA › Metrología) ================= */
+    static string Mensaje(bool enlaces, IEnumerable<string> magnitudes, int rev = 0, string? motivo = null, string? cambios = null)
     {
         var mag = string.Join(" y ", magnitudes.Select(m => m.ToLowerInvariant()));
-        return "<p style=\"margin:0 0 8px\">Estimados:</p>" +
+        static string E(string s) => WebUtility.HtmlEncode(s);
+        var revision = rev == 0 ? "" :
+            $"<p style=\"margin:0 0 8px\"><b>Esta es la Rev. {rev} del informe general, que reemplaza a la Rev. {rev - 1}.</b>{(motivo is { Length: > 0 } ? " Motivo: " + E(motivo) : "")}</p>" +
+            (cambios is { Length: > 0 } ? "<ul style=\"margin:0 0 8px\">" + string.Join("", cambios.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(c => $"<li>{E(c)}</li>")) + "</ul>" : "");
+        return "<p style=\"margin:0 0 8px\">Estimados:</p>" + revision +
             $"<p style=\"margin:0 0 8px\">{(enlaces ? "Se comparte" : "Se adjunta")} el informe general de la ronda ({mag}), generado a partir de las pruebas de verificación aprobadas. Incluye el resumen de la ronda, los indicadores, los resultados por tag y el detalle de cada sensor.</p>" +
             (enlaces ? "<p style=\"margin:0 0 8px\">Los documentos están en el SharePoint de la unidad (DIPE › TRAZA › Verificaciones): el informe general y, por cada prueba aprobada, su informe en PDF y su libro de Excel. Use los enlaces de este correo para abrirlos.</p>"
                      : "<p style=\"margin:0 0 8px\">El archivo comprimido contiene, además, el informe en PDF y el libro de Excel de cada prueba aprobada, separados por magnitud.</p>") +
-            "<p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Verificaciones.</i></p>";
+            "<p style=\"margin:0 0 8px\">Para consultas sobre este informe, responda a este correo.</p><p style=\"margin:0 0 8px\"><i>Mensaje generado por TRAZA · Metrología.</i></p>";
     }
-    (string Asunto, string Html, List<string> Adjuntos)? ArmarCorreo(long id, bool conPdf, bool conZip, string remitente, (string Carpeta, string Informe)? enlaces)
+    (string Asunto, string Html, List<string> Adjuntos, int Rev, string? Motivo, string? Cambios)? ArmarCorreo(long id, bool conPdf, bool conZip, string remitente, bool conEnlaces)
     {
         var r = Rondas?.Una(id); if (r == null) return null;
+        var ult = Rondas!.Emisiones(id).LastOrDefault(); if (ult == null) return null;
+        var rev = Convert.ToInt32(ult["revision"], CI); var archivo = S(ult, "archivo");
         var secs = Secciones(id, null);
-        var adj = new List<string>(); if (conPdf) adj.Add(NombreInforme(r)); if (conZip) adj.Add(NombreZip(r));
+        var adj = new List<string>(); if (conPdf) adj.Add(archivo); if (conZip) adj.Add(NombreZip(r));
         var html = GestorCT.CorreoOutlook.Plantilla(S(r, "nombre"), S(r, "central"), $"{Dia(S(r, "inicio"))} – {Dia(S(r, "fin"))}", EstadoRonda(r),
-            secs.Select(x => (x.F.Titulo, x.S.Resumen)).ToList(), adj, remitente, DateTime.Now, enlaces);
+            secs.Select(x => (x.F.Titulo, x.S.Resumen)).ToList(), adj, remitente, DateTime.Now, conEnlaces ? Enlaces(r, archivo) : null);
         var mags = secs.Count == 0 ? "verificación" : string.Join(" y ", secs.Select(x => x.F.Titulo.ToLowerInvariant()));
-        return ($"[TRAZA] Informe general de ronda {S(r, "nombre")} · Verificación de {mags}", html, adj);
+        return ($"[TRAZA] Informe general de ronda {S(r, "nombre")}{(rev > 0 ? $" · Rev. {rev}" : "")} · Verificación de {mags}", html, adj, rev, S(ult, "motivo"), S(ult, "cambios"));
     }
+    /* Destinatarios propuestos: los del último envío de la ronda con destinatarios anotados (reenvío a los mismos); si no hay, la lista general. */
+    object Propuesta(long id)
+    {
+        var ult = Rondas!.Envios(id).FirstOrDefault(e => S(e, "para").Length > 0);
+        if (ult != null) return new { para = S(ult, "para"), cc = S(ult, "cc"), origen = $"los mismos destinatarios del envío de la Rev. {S(ult, "revision")}" };
+        var l = Rondas.Destinatarios();
+        return new { para = string.Join("; ", l.Where(d => !d.Copia).Select(d => d.Correo)), cc = string.Join("; ", l.Where(d => d.Copia).Select(d => d.Correo)), origen = "la lista general de destinatarios" };
+    }
+    string? NombreDe(string cuenta) => cuenta.Length == 0 ? null : Fuentes.Select(x => { try { return x.NombreDe(cuenta); } catch { return null; } }).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
     public void Mapear(RouteGroupBuilder g, FuenteRonda f)
     {
         static IResult Err(string m, int s = 400) => Results.Json(new { error = m }, statusCode: s);
         (string Cuenta, string Nombre, bool Admin)? Adm(HttpContext ctx) => f.Usuario(ctx) is { Admin: true } u ? u : null;
-        static FirmaRonda Firma((string Cuenta, string Nombre, bool Admin) u) => new(string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre, u.Cuenta);
+        static string NombreU((string Cuenta, string Nombre, bool Admin) u) => string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre;
         void Bit(string cuenta, string accion, long id, string detalle) { foreach (var x in Fuentes) try { x.Bitacora(cuenta, accion, id.ToString(CI), detalle); } catch { } }
-        IResult Archivo(byte[] b, string tipo, string nombre) => Results.File(b, tipo, nombre);
         const string SoloAdm = "Solo los administradores pueden hacer esto.";
+        const string SinEmitir = "El informe general de esta ronda todavía no se ha emitido. Cierre la ronda, revise el borrador y emítalo desde Metrología.";
 
         g.MapGet("/api/rondas/{id:long}/documentos", (HttpContext ctx, long id) =>
         {
             if (Adm(ctx) == null) return Err(SoloAdm, 403);
             var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
             var en = SharePointListo ? Enlaces(r) : null;
-            return Results.Json(new { sharepoint = SharePointListo, carpeta = en?.Carpeta, informe = NombreInforme(r), zip = NombreZip(r), magnitudes = Fuentes.Select(x => x.Titulo) });
+            var envios = Rondas!.Envios(id);
+            var vigente = Rondas.Emisiones(id).LastOrDefault() is { } ult ? Convert.ToInt32(ult["revision"], CI) : (int?)null;
+            return Results.Json(new { sharepoint = SharePointListo, carpeta = en?.Carpeta, informe = NombreInforme(r), zip = NombreZip(r), magnitudes = Fuentes.Select(x => x.Titulo),
+                informe_general = EstadoInforme(id),
+                envios = envios.Select(e => new { revision = Convert.ToInt32(e["revision"], CI), enviado = S(e, "enviado"), cuenta = S(e, "cuenta"), nombre = NombreDe(S(e, "cuenta")),
+                    para = S(e, "para"), cc = S(e, "cc"), modo = S(e, "modo"), adjuntos = S(e, "adjuntos"), salio = S(e, "salio") is "1" or "True", registrado = S(e, "registrado") is "1" or "True", nota = S(e, "nota") }),
+                // La revisión vigente todavía no se envió (y hay una anterior que sí): se propone el reenvío a los mismos destinatarios.
+                sin_enviar = vigente != null && !envios.Any(e => Convert.ToInt32(e["revision"], CI) == vigente),
+                propuesta = Propuesta(id) });
         });
-        // El informe general de la ronda (temperatura y presión), firmado por el administrador que lo descarga.
-        g.MapGet("/api/rondas/{id:long}/informe.pdf", async (HttpContext ctx, long id) =>
+        // Borrador del informe general (ronda cerrada, antes de emitir): sin firma y con la marca «BORRADOR».
+        g.MapGet("/api/rondas/{id:long}/borrador.html", (HttpContext ctx, long id) =>
+        {
+            if (Adm(ctx) == null) return Err(SoloAdm, 403);
+            var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
+            if (EstadoRonda(r) != "Ronda cerrada") return Err("El informe general se emite al cerrar la ronda.", 409);
+            return Results.Content(HtmlBorrador(id)!, "text/html; charset=utf-8");
+        });
+        g.MapPost("/api/rondas/{id:long}/emitir", async (HttpContext ctx, long id, EmitirDto d) =>
         {
             if (Adm(ctx) is not { } u) return Err(SoloAdm, 403);
-            var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
-            try { return Archivo((await InformePdf(id, Firma(u)))!, "application/pdf", NombreInforme(r)); }
-            catch (Exception e) { return Err("No se pudo generar el PDF: " + e.Message, 500); }
+            try { var (ok, err, st) = await Emitir(id, u.Cuenta, NombreU(u), d.Motivo); return err != null ? Err(err, st) : Results.Json(ok); }
+            catch (Exception e) { return Err("No se pudo emitir el informe: " + e.Message, 500); }
         });
-        g.MapGet("/api/rondas/{id:long}/informe.html", (HttpContext ctx, long id) =>
-            Adm(ctx) is { } u && HtmlInforme(id, Firma(u)) is { } h ? Results.Content(h, "text/html; charset=utf-8") : Err("No existe esa ronda.", 404));
+        // Solo para registrar una vez los informes que ya se habían enviado antes de las emisiones (no está en la interfaz).
+        g.MapPost("/api/rondas/{id:long}/emision/registrar", async (HttpContext ctx, long id, RegistrarDto d) =>
+        {
+            if (Adm(ctx) is not { } u) return Err(SoloAdm, 403);
+            if (string.IsNullOrWhiteSpace(d.Emitido) || !DateTime.TryParse(d.Emitido, CI, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out _)) return Err("Indique la fecha (emitido).");
+            var (ok, err, st) = await RegistrarExistente(id, d.Emitido, string.IsNullOrWhiteSpace(d.Cuenta) ? u.Cuenta : d.Cuenta.Trim(), string.IsNullOrWhiteSpace(d.Firma) ? NombreU(u) : d.Firma.Trim());
+            return err != null ? Err(err, st) : Results.Json(ok);
+        });
+        // Solo para anotar una vez un envío hecho antes del historial de envíos (no está en la interfaz).
+        g.MapPost("/api/rondas/{id:long}/envio/registrar", (HttpContext ctx, long id, RegistrarEnvioDto d) =>
+        {
+            if (Adm(ctx) is not { } u) return Err(SoloAdm, 403);
+            if (Rondas?.Una(id) == null) return Err("No existe esa ronda.", 404);
+            if (string.IsNullOrWhiteSpace(d.Enviado) || !DateTime.TryParse(d.Enviado, CI, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out _)) return Err("Indique la fecha (enviado).");
+            var ems = Rondas.Emisiones(id); var rev = d.Revision ?? (ems.Count > 0 ? Convert.ToInt32(ems[^1]["revision"], CI) : -1);
+            if (!ems.Any(e => Convert.ToInt32(e["revision"], CI) == rev)) return Err("Esa revisión no está emitida.", 409);
+            if (Rondas.Envios(id).Any(e => Convert.ToInt32(e["revision"], CI) == rev)) return Err($"La Rev. {rev} ya tiene envíos anotados.", 409);
+            Rondas.RegistrarEnvio(id, rev, d.Enviado, string.IsNullOrWhiteSpace(d.Cuenta) ? u.Cuenta : d.Cuenta.Trim(), string.IsNullOrWhiteSpace(d.Para) ? null : d.Para.Trim(), null,
+                null, null, null, true, true, string.IsNullOrWhiteSpace(d.Nota) ? null : d.Nota.Trim());
+            return Results.Json(new { ok = true, revision = rev });
+        });
+        // El informe general EMITIDO (congelado): la última revisión, o ?rev=N.
+        g.MapGet("/api/rondas/{id:long}/informe.pdf", (HttpContext ctx, long id, int? rev) =>
+        {
+            if (Adm(ctx) == null) return Err(SoloAdm, 403);
+            if (Rondas?.Una(id) == null) return Err("No existe esa ronda.", 404);
+            try { return PdfEmitido(id, rev) is { } p ? Results.File(p.Datos, "application/pdf", p.Archivo) : Err(rev == null ? SinEmitir : $"No existe la Rev. {rev}.", 409); }
+            catch (Exception e) { return Err(e.Message, 500); }
+        });
         g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>
         {
-            if (Adm(ctx) is not { } u) return Err(SoloAdm, 403);
-            try { return await Zip(id, Firma(u)) is { } z ? Archivo(z.Datos, "application/zip", z.Nombre) : Err("No existe esa ronda.", 404); }
+            if (Adm(ctx) == null) return Err(SoloAdm, 403);
+            try { return await Zip(id) is { } z ? Results.File(z.Datos, "application/zip", z.Nombre) : Err("No existe esa ronda.", 404); }
             catch (Exception e) { return Err("No se pudo armar la descarga: " + e.Message, 500); }
         });
         g.MapPost("/api/rondas/{id:long}/sharepoint", async (HttpContext ctx, long id) =>
@@ -473,7 +626,7 @@ public sealed class DocumentosRonda : BackgroundService
                 if (await GuardarAhora(id) is not { } x) return Err("No existe esa ronda.", 404);
                 var en = Enlaces(Rondas!.Una(id)!);
                 Bit(u.Cuenta, "ronda.sharepoint", id, $"guardar en SharePoint: {x.R.Escritos} archivo(s) nuevos o actualizados, {x.R.Retirados} retirados{(x.Subido ? "" : " (OneDrive todavía subiendo)")}");
-                return Results.Json(new { ok = true, carpeta = en?.Carpeta, informe = en?.Informe, archivos = x.R.Escritos, retirados = x.R.Retirados, subido = x.Subido });
+                return Results.Json(new { ok = true, carpeta = en?.Carpeta, archivos = x.R.Escritos, retirados = x.R.Retirados, subido = x.Subido });
             }
             catch (InvalidOperationException e) { return Err(e.Message, 409); }
             catch (Exception e) { return Err("No se pudo guardar en SharePoint: " + e.Message, 500); }
@@ -483,28 +636,30 @@ public sealed class DocumentosRonda : BackgroundService
             if (Adm(ctx) is not { } u) return Err(SoloAdm, 403);
             var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
             var sp = SharePointListo; var conEnlaces = sp && enlaces != false;
-            var c = ArmarCorreo(id, !conEnlaces && pdf != false, !conEnlaces && zip != false, string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre, conEnlaces ? Enlaces(r) : null);
-            if (c == null) return Err("No existe esa ronda.", 404);
-            // Logos: en el correo van incrustados (cid:); en la vista previa, como imagen dentro del HTML (igual en /ct y /cp).
+            var c = ArmarCorreo(id, !conEnlaces && pdf != false, !conEnlaces && zip != false, NombreU(u), conEnlaces);
+            if (c == null) return Err(SinEmitir, 409);
+            // Logos: en el correo van incrustados (cid:); en la vista previa, como imagen dentro del HTML.
             var html = c.Value.Html;
             foreach (var n in GestorCT.CorreoOutlook.Logos)
             {
-                var f = Path.Combine(AppContext.BaseDirectory, "comun", n);
-                if (File.Exists(f)) html = html.Replace($"src=\"cid:{n}\"", $"src=\"data:image/png;base64,{Convert.ToBase64String(File.ReadAllBytes(f))}\"");
+                var fl = Path.Combine(AppContext.BaseDirectory, "comun", n);
+                if (File.Exists(fl)) html = html.Replace($"src=\"cid:{n}\"", $"src=\"data:image/png;base64,{Convert.ToBase64String(File.ReadAllBytes(fl))}\"");
             }
             var k = html.IndexOf(GestorCT.CorreoOutlook.Marca, StringComparison.Ordinal);
             var mags = Secciones(id, null).Select(x => x.F.Titulo).ToList();
+            var (rv, mo, ca) = (c.Value.Rev, c.Value.Motivo, c.Value.Cambios);
             return Results.Json(new { asunto = c.Value.Asunto, antes = html[..k], despues = html[(k + GestorCT.CorreoOutlook.Marca.Length)..],
-                mensaje = Mensaje(conEnlaces, mags), mensajes = new { adjuntos = Mensaje(false, mags), enlaces = Mensaje(true, mags) },
-                adjuntos = new[] { NombreInforme(r), NombreZip(r) }, sharepoint = sp, enlaces = conEnlaces,
+                mensaje = Mensaje(conEnlaces, mags, rv, mo, ca), mensajes = new { adjuntos = Mensaje(false, mags, rv, mo, ca), enlaces = Mensaje(true, mags, rv, mo, ca) },
+                adjuntos = new[] { PdfEmitido(id)!.Value.Archivo, NombreZip(r) }, sharepoint = sp, enlaces = conEnlaces, revision = rv, propuesta = Propuesta(id),
                 local = ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });
         });
         g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, CorreoRondaDto c) =>
         {
             if (Adm(ctx) is not { } u) return Err(SoloAdm, 403);
             if (ctx.Connection.RemoteIpAddress is { } ip && !IPAddress.IsLoopback(ip))
-                return Err("«Enviar por correo» usa el Outlook de la PC donde corre TRAZA, así que solo funciona desde esa PC. Desde aquí, use «Descargar informe (PDF)» y «Descargar todo (.zip)» y adjúntelos.", 409);
+                return Err("«Enviar por correo» usa el Outlook de la PC donde corre TRAZA, así que solo funciona desde esa PC. Desde aquí, descargue el informe y el .zip y adjúntelos.", 409);
             var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
+            if (PdfEmitido(id) is not { } emitido) return Err(SinEmitir, 409);
             static List<string> Lista(string? s) => (s ?? "").Split([';', ',', '\n', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var correoOk = new System.Text.RegularExpressions.Regex(@"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$");
             var para = Lista(c.Para); var copia = Lista(c.Cc); var enviar = para.Count > 0;
@@ -517,30 +672,35 @@ public sealed class DocumentosRonda : BackgroundService
             if (enviar && !conEnlaces && !conPdf && !conZip) return Err("Elija al menos un adjunto.");
             try
             {
-                var remitente = string.IsNullOrWhiteSpace(u.Nombre) ? u.Cuenta : u.Nombre;
                 bool? subido = null;
                 if (conEnlaces) { var x = await GuardarAhora(id); subido = x?.Subido; }
-                var armado = ArmarCorreo(id, conPdf, conZip, remitente, conEnlaces ? Enlaces(r) : null)!.Value;
+                var armado = ArmarCorreo(id, conPdf, conZip, NombreU(u), conEnlaces)!.Value;
                 var mags = Secciones(id, null).Select(x => x.F.Titulo).ToList();
                 var mensaje = GestorCT.CorreoOutlook.Limpiar(c.MensajeHtml);
                 if (mensaje.Length == 0 && !string.IsNullOrWhiteSpace(c.Mensaje)) mensaje = "<p style=\"margin:0 0 8px\">" + WebUtility.HtmlEncode(c.Mensaje.Trim()).Replace("\r\n", "\n").Replace("\n\n", "</p><p style=\"margin:0 0 8px\">").Replace("\n", "<br>") + "</p>";
-                if (mensaje.Length == 0) mensaje = Mensaje(conEnlaces, mags);
+                if (mensaje.Length == 0) mensaje = Mensaje(conEnlaces, mags, armado.Rev, armado.Motivo, armado.Cambios);
                 var cuerpo = armado.Html.Replace(GestorCT.CorreoOutlook.Marca, mensaje);
                 var asunto = string.IsNullOrWhiteSpace(c.Asunto) ? armado.Asunto : c.Asunto.Trim();
                 var adjuntos = new List<string>(); var nombres = new List<string>();
                 if (conEnlaces) nombres.Add("enlaces a SharePoint");
                 var dir = Path.Combine(Path.GetTempPath(), "TRAZA correo", DateTime.Now.ToString("yyyyMMdd_HHmmss", CI) + "_" + id);
                 Directory.CreateDirectory(dir);
-                if (conPdf) { var fp = Path.Combine(dir, NombreInforme(r)); await File.WriteAllBytesAsync(fp, (await InformePdf(id, Firma(u)))!); adjuntos.Add(fp); nombres.Add(NombreInforme(r)); }
-                if (conZip) { var z = (await Zip(id, Firma(u)))!.Value; var fz = Path.Combine(dir, z.Nombre); await File.WriteAllBytesAsync(fz, z.Datos); adjuntos.Add(fz); nombres.Add(z.Nombre); }
+                if (conPdf) { var fp = Path.Combine(dir, emitido.Archivo); await File.WriteAllBytesAsync(fp, emitido.Datos); adjuntos.Add(fp); nombres.Add(emitido.Archivo); }
+                if (conZip) { var z = (await Zip(id))!.Value; var fz = Path.Combine(dir, z.Nombre); await File.WriteAllBytesAsync(fz, z.Datos); adjuntos.Add(fz); nombres.Add(z.Nombre); }
                 if (!enviar)
                 {
                     GestorCT.CorreoOutlook.AbrirBorrador(asunto, cuerpo, adjuntos);
-                    Bit(u.Cuenta, "ronda.correo", id, $"borrador en Outlook: {string.Join(" + ", nombres)}");
+                    Bit(u.Cuenta, "ronda.correo", id, $"borrador en Outlook (Rev. {emitido.Revision}): {string.Join(" + ", nombres)}");
                     return Results.Json(new { ok = true, enviado = false, adjuntos = nombres });
                 }
                 var salio = GestorCT.CorreoOutlook.Enviar(string.Join("; ", para), copia.Count > 0 ? string.Join("; ", copia) : null, asunto, cuerpo, adjuntos);
-                Bit(u.Cuenta, "ronda.correo", id, $"enviado a {string.Join(", ", para)}{(copia.Count > 0 ? " · CC " + string.Join(", ", copia) : "")}: {string.Join(" + ", nombres)}{(salio ? "" : " (quedó en la Bandeja de salida)")}");
+                try
+                {
+                    Rondas!.RegistrarEnvio(id, emitido.Revision, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CI), u.Cuenta, string.Join("; ", para),
+                        copia.Count > 0 ? string.Join("; ", copia) : null, conEnlaces ? "enlaces" : "adjuntos", string.Join(" + ", nombres), asunto, salio, false, null);
+                }
+                catch (Exception ex) { log.LogError(ex, "Ronda {id}: el correo salió pero no se pudo anotar en el historial de envíos", id); }
+                Bit(u.Cuenta, "ronda.correo", id, $"Rev. {emitido.Revision} enviada a {string.Join(", ", para)}{(copia.Count > 0 ? " · CC " + string.Join(", ", copia) : "")}: {string.Join(" + ", nombres)}{(salio ? "" : " (quedó en la Bandeja de salida)")}");
                 return Results.Json(new { ok = true, enviado = true, salio, para, cc = copia, adjuntos = nombres, subido });
             }
             catch (InvalidOperationException e) { return Err(e.Message, 500); }
@@ -548,3 +708,6 @@ public sealed class DocumentosRonda : BackgroundService
         });
     }
 }
+public sealed record EmitirDto(string? Motivo);
+public sealed record RegistrarDto(string? Emitido, string? Cuenta, string? Firma);
+public sealed record RegistrarEnvioDto(string? Enviado, string? Cuenta, int? Revision, string? Para, string? Nota);

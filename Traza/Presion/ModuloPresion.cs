@@ -642,7 +642,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                             (SELECT CHECKSUM_AGG(CHECKSUM(f.n, DATALENGTH(f.datos))) FROM fotos_prueba f WHERE f.prueba_id=p.id)) AS huella
                           FROM pruebas p LEFT JOIN rondas rd ON rd.id=p.ronda_id WHERE p.ronda_id=@ronda AND p.tid IS NOT NULL AND p.estado='aprobada') x WHERE rn=1 ORDER BY tag_nombre", new { ronda })
                         .Where(x => enRonda.Contains((string)x["tid"]!))
-                        .Select(x => new PruebaDoc((string)x["id"]!, (string?)x["tag_nombre"] ?? "Sin tag", (string)x["inicio"]!, Sha(versionDocs + "|" + (string?)x["huella"]))).ToList();
+                        .Select(x => new PruebaDoc((string)x["id"]!, (string?)x["tag_nombre"] ?? "Sin tag", (string)x["inicio"]!, Sha(versionDocs + "|" + (string?)x["huella"]), (string?)x["huella"])).ToList();
                 },
                 Documentos = async id =>
                 {

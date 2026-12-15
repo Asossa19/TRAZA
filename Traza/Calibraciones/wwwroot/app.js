@@ -184,7 +184,7 @@ async function inicio(v) {
     ${avisoPozos(d.pozos)}
     ${YO.admin
       ? `<section><div class="cabecera-tarjeta"><h3>Rondas</h3><a href="#/rondas" class="sub">Ver todas las rondas →</a></div>
-          <div class="rejilla">${rondasInicio.map(tarjetaRonda).join('') || '<div class="vacio">Todavía no hay rondas. Se crean en el Calendario.</div>'}</div></section>`
+          <div class="rejilla">${rondasInicio.map(tarjetaRonda).join('') || '<div class="vacio">Todavía no hay rondas. Se programan en TRAZA › Metrología.</div>'}</div></section>`
       : `<section><h3>Rondas abiertas</h3><div class="rejilla">${misRondas}</div></section>`}
     ${corrAprobar}
     ${porAprobar}
@@ -1120,7 +1120,7 @@ async function ronda(v, [id]) {
   const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
   v.innerHTML = `${migas('#/rondas', 'Rondas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
-      <span class="fila" id="docsRonda"></span></div>
+      <span class="fila"><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general (temperatura y presión), SharePoint y correo de esta ronda">Gestionar en Metrología ›</a></span></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
       <p class="sub">Cada prueba se guarda aquí al aprobarla (informe HTML + JSON original). ${r.estado === 'cerrada'
@@ -1129,8 +1129,8 @@ async function ronda(v, [id]) {
       ${archivos.length ? `<table><thead><tr><th>Archivo</th><th>Tamaño</th><th>Guardado</th><th></th></tr></thead><tbody>${archivos.map(a => `<tr><td class="mono">${esc(a.ruta.split('/').pop())}</td>
         <td>${fTam(a.bytes)}</td><td>${fFecha(a.modificado)}</td><td>${/\.(html|pdf)$/.test(a.ruta) ? `<a href="${urlArchivo(a.ruta)}" target="_blank">Abrir</a> · ` : ''}<a href="${urlArchivo(a.ruta, true)}">Descargar</a></td></tr>`).join('')}</tbody></table>`
         : '<div class="vacio">Todavía no hay pruebas aprobadas de esta ronda.</div>'}</section>`;
-  // Documentos de la ronda (15-12-2026): informe general con temperatura y presión, .zip, SharePoint y correo (ronda_documentos.js, igual en /cp).
-  DocumentosRonda.montar($('#docsRonda'), r.id);
+  // Metrología (15-12-2026): el informe general, SharePoint y el correo de la ronda se gestionan en TRAZA › Metrología; aquí queda la vista técnica.
+
 }
 // La vista «Archivo del servidor» se quitó (24-11-2026): los archivos de cada ronda están en su informe general.
 async function archivo() { location.replace('#/pruebas'); }

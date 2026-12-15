@@ -427,6 +427,47 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 14)
+        {
+            // Metrología, fase 2 (15-12-2026): emisiones del informe general de cada ronda. Cada revisión queda CONGELADA (su PDF se guarda
+            // aparte y no se regenera); una corrección posterior exige emitir la siguiente revisión con motivo. «pruebas» = las pruebas
+            // aprobadas que entraron (magnitud, id, tag y huella de sus datos), para avisar de cambios posteriores.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE gestion.ronda_emision (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_ronda_emision PRIMARY KEY,
+                    ronda_id bigint NOT NULL CONSTRAINT FK_ronda_emision_ronda REFERENCES gestion.ronda(id) ON DELETE CASCADE,
+                    revision int NOT NULL, emitido varchar(40) NOT NULL, emitido_por nvarchar(128) NOT NULL, firma nvarchar(200) NULL,
+                    motivo nvarchar(max) NULL, cambios nvarchar(max) NULL, archivo nvarchar(400) NOT NULL, sha_pdf varchar(64) NOT NULL,
+                    pruebas nvarchar(max) NULL, registrada bit NOT NULL CONSTRAINT DF_ronda_emision_registrada DEFAULT 0,
+                    CONSTRAINT UQ_ronda_emision UNIQUE (ronda_id, revision))",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (14, N'Rondas: emisiones del informe general (revisiones congeladas)')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
+        if (actual < 15)
+        {
+            // Metrología, fase 3 (15-12-2026): UNA lista general de destinatarios del informe general (Para o CC) y el historial de
+            // envíos de cada ronda (qué revisión, a quién, cuándo y quién). «registrado» = envío anterior a este historial, anotado a mano.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE gestion.ronda_destinatario (
+                    correo nvarchar(254) NOT NULL CONSTRAINT PK_ronda_destinatario PRIMARY KEY, copia bit NOT NULL CONSTRAINT DF_ronda_destinatario_copia DEFAULT 0,
+                    nombre nvarchar(200) NULL, agregado varchar(40) NULL, agregado_por nvarchar(128) NULL)",
+                @"INSERT INTO gestion.ronda_destinatario (correo, copia, nombre, agregado, agregado_por)
+                    VALUES (N'IPE_Automatizacion@Coopelesca.co.cr', 0, N'Automatización (IPE)', CONVERT(varchar(40), SYSUTCDATETIME(), 127) + 'Z', N'sistema')",
+                @"CREATE TABLE gestion.ronda_envio (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_ronda_envio PRIMARY KEY,
+                    ronda_id bigint NOT NULL CONSTRAINT FK_ronda_envio_ronda REFERENCES gestion.ronda(id) ON DELETE CASCADE,
+                    revision int NOT NULL, enviado varchar(40) NOT NULL, cuenta nvarchar(128) NOT NULL, para nvarchar(max) NULL, cc nvarchar(max) NULL,
+                    modo varchar(20) NULL, adjuntos nvarchar(max) NULL, asunto nvarchar(400) NULL, salio bit NOT NULL CONSTRAINT DF_ronda_envio_salio DEFAULT 1,
+                    registrado bit NOT NULL CONSTRAINT DF_ronda_envio_registrado DEFAULT 0, nota nvarchar(max) NULL)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (15, N'Rondas: destinatarios generales e historial de envíos del informe')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */
@@ -435,7 +476,8 @@ public sealed class AlmacenSqlServer : IAlmacen
           "catalogo.salud", "catalogo.excepcion_salud", "series.seguimiento", "series.pedido", "gestion.vista",
           "arquitectura.equipo", "arquitectura.tag_equipo",    // TRAZA T3: equipos y sensores cargados a mano
           "acceso.persona", "acceso.cambio",                   // TRAZA: lista central de usuarios
-          "gestion.ronda", "gestion.ronda_tag", "gestion.ronda_cambio", "gestion.ronda_importacion" };   // rondas compartidas (fase 1b)
+          "gestion.ronda", "gestion.ronda_tag", "gestion.ronda_cambio", "gestion.ronda_importacion",   // rondas compartidas (fase 1b)
+          "gestion.ronda_emision", "gestion.ronda_destinatario", "gestion.ronda_envio" };                                                    // emisiones del informe general (Metrología)
     // La copia por minuto (series.valor_seguimiento) no entra: puede ocupar GB y se reconstruye desde HISTORIAN03.
     public string Conexion => cs;
 

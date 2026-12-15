@@ -71,7 +71,7 @@
       ${centrales.map(c => `<section class="tarjeta hr-central"><div class="cabecera-tarjeta"><h3>${esc(c)}</h3><span class="sub">${resumenC(c)}</span></div>
         <div class="tabla-env"><table class="hr-tabla"><thead><tr><th style="width:34px"></th><th>Ronda</th><th>Unidades</th><th>Fechas</th><th>Estado</th><th>Avance (aprobadas)</th><th></th></tr></thead>
         <tbody>${aniosDe(c).map(a => bloqueAnio(c, a)).join('')}</tbody></table></div></section>`).join('')
-        || `<div class="tarjeta vacio">No hay rondas${central ? ' de ' + esc(central) : ''}${er ? ' con ese estado' : ''}. Las rondas se programan en el Calendario de rondas de TRAZA.</div>`}`;
+        || `<div class="tarjeta vacio">No hay rondas${central ? ' de ' + esc(central) : ''}${er ? ' con ese estado' : ''}. Las rondas se programan en TRAZA › Metrología.</div>`}`;
 
     const recordar = () => {
       const q = new URLSearchParams(Object.entries({ central, er, anios: [...aniosAb].join(','), abiertas: [...abiertas].join(',') }).filter(([k, x]) => x || k === 'anios'));

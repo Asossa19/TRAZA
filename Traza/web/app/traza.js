@@ -14,9 +14,11 @@ const AREAS = [
   { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor: nodos IDAS, IOServers, topics, equipos y sensores", icono: "arquitectura", vista: () => import("./vistas/arquitectura.js"), perfil: "admin" },
   { id: "graficas", titulo: "Gráficas", sub: "Historia, tiempo real, rangos largos, vistas guardadas y lista de seguimiento", icono: "graficas", vista: () => import("./vistas/graficas.js"), perfil: "admin" },
   { rotulo: "Herramientas" },
-  { id: "rondas", titulo: "Calendario de rondas", sub: "Paros de unidad: en cada ronda se verifican los sensores de temperatura y de presión", icono: "rondas", vista: () => import("./vistas/rondas.js"), perfil: "tecnico" },
-  { id: "calibraciones", titulo: "Verificaciones de temperatura", sub: "Sensores de temperatura, pruebas, rondas, patrones e informes", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
-  { id: "presion", titulo: "Verificaciones de presión", sub: "Gestor CP: transmisores y presostatos, sensores, pruebas con el Fluke 754, plantillas y patrones", icono: "presion", marco: "/cp/", perfil: "tecnico" },
+  // Metrología (15-12-2026): administra las rondas (calendario, avance, cierre, informe general, correo y SharePoint);
+  // Temperatura y Presión son sus subherramientas técnicas (sensores, pruebas, revisión, patrones). «menu» = texto corto en el menú.
+  { id: "rondas", titulo: "Metrología", sub: "Rondas de verificación: calendario, avance, cierre, informe general, correo y SharePoint", icono: "rondas", vista: () => import("./vistas/rondas.js"), perfil: "tecnico" },
+  { id: "calibraciones", titulo: "Verificaciones de temperatura", menu: "Temperatura", hijo: true, sub: "Metrología · sensores de temperatura, pruebas, revisión técnica y patrones", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
+  { id: "presion", titulo: "Verificaciones de presión", menu: "Presión", hijo: true, sub: "Metrología · transmisores y presostatos, pruebas con el Fluke 754, revisión técnica, plantillas y patrones", icono: "presion", marco: "/cp/", perfil: "tecnico" },
   { id: "taller", titulo: "Taller de nombres", sub: "Propuesta de nombres para el renombre futuro", icono: "taller", marco: "/taller", perfil: "dominio" },
   { id: "admin", titulo: "Administración", sub: "Usuarios y permisos, revisiones de HISTORIAN03 y bitácora de consultas", icono: "admin", vista: () => import("./vistas/admin.js"), perfil: "admin" },
 ];
@@ -44,7 +46,7 @@ function pintarMenu() {
   const limpias = visibles.filter((a, i) => !a.rotulo || (i > 0 && visibles.slice(i + 1).some(x => !x.rotulo)));
   $("#menu").innerHTML = limpias.map(a => a.rotulo
     ? `<div class="sep"></div><div class="rotulo">${esc(a.rotulo)}</div>`
-    : `<a href="#/${a.id}" data-area="${a.id}" title="${esc(a.titulo)}">${icono(a.icono)}<span>${esc(a.titulo)}</span></a>`).join("");
+    : `<a href="#/${a.id}" data-area="${a.id}" title="${esc(a.titulo)}"${a.hijo ? ' class="hijo"' : ""}>${icono(a.icono)}<span>${esc(a.menu || a.titulo)}</span></a>`).join("");
 }
 $("#plegar").addEventListener("click", () => {
   const p = document.documentElement.classList.toggle("plegada");
