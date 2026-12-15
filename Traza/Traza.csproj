@@ -11,6 +11,8 @@
     <AssemblyName>Traza</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
     <Version>1.1.0</Version>
+    <!-- La carpeta de producción (publicar) y los datos no son parte del proyecto: antes sus .json se colaban en cada publicación (publicar\publicar\…). -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);publicar\**;datos\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

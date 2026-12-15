@@ -464,7 +464,8 @@ app.MapGet("/api/rondas", (HttpContext ctx, int? anio, string? central) =>
     var a = anio ?? DateTime.Today.Year;
     var lista = rondas.Lista(string.IsNullOrWhiteSpace(central) ? null : central.Trim())
         .Where(r => string.CompareOrdinal((string)r["fin"]!, $"{a - 1}-12-01") >= 0 && string.CompareOrdinal((string)r["inicio"]!, $"{a + 1}-01-31") <= 0).ToList();
-    foreach (var r in lista) r["avance"] = rondas.Avance((long)r["id"]!);
+    var emitidas = rondas.UltimasEmisiones();   // Metrología: revisión vigente del informe general de cada ronda
+    foreach (var r in lista) { r["avance"] = rondas.Avance((long)r["id"]!); r["informe_rev"] = emitidas.TryGetValue((long)r["id"]!, out var em) ? em.Revision : null; }
     var vivos = store.TagsApi(null).Where(t => !t.Baja && !string.IsNullOrWhiteSpace(t.Central)).ToList();
     var centrales = vivos.Select(t => t.Central!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
     // Unidades de cada central (U1, U2… y COM), para marcar las que abarca una ronda.

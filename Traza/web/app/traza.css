@@ -1,4 +1,4 @@
-/* TRAZA · sistema de diseño del portal (T1).
+﻿/* TRAZA · sistema de diseño del portal (T1).
    Identidad propia: tinta azul petróleo y un acento verde azulado entre el verde (#007632) y el azul (#004F9F) de Coopelesca.
    Los tintes de Coopelesca aparecen en el acento, la marca y los gráficos. Tema claro y oscuro con las mismas variables. */
 :root {
@@ -569,3 +569,36 @@ svg.planta { height: min(80vh, 860px); }
 .exp-cambios li { margin: 2px 0; }
 /* Metrología fase 3: lista de destinatarios */
 .dest-fila { display: grid; grid-template-columns: 90px minmax(0, 1.3fr) minmax(0, 1fr) 34px; gap: 8px; margin-bottom: 6px; align-items: center; }
+/* Metrología (16-12-2026): Inicio con las rondas destacadas; ronda con Informe general (visor del PDF) y Tags y pruebas a doble columna */
+.met-rondas { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento-suave); }
+.met-cab h2 { margin: 0 8px 0 0; padding: 0; border: 0; font-size: 18px; line-height: 1; align-self: center; }
+.tabla-rondas td { padding-top: 12px; padding-bottom: 12px; vertical-align: middle; }
+.tabla-rondas .nom { font-size: 15px; }
+.tabla-rondas tr.fila { cursor: pointer; }
+.tabla-rondas tr.fila:hover td, .tabla-rondas tr.fila:focus td { background: var(--acento-suave); }
+.tabla-rondas tr.fila:focus { outline: none; }
+.tabla-rondas .ir { font-size: 20px; color: var(--tinta-3); text-align: right; }
+.tabla-rondas tr.fila:hover .ir { color: var(--acento); }
+.exp-volver .tecla { font-size: 10.5px; border: 1px solid var(--linea-f); border-radius: 4px; padding: 0 5px; margin-left: 4px; color: var(--tinta-3); }
+.exp-inf-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.exp-inf-cab h3 { margin: 0; }
+.exp-inf-cab .botones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 auto; justify-content: flex-end; }
+.exp-visor { margin-top: 12px; border: 1px solid var(--linea); border-radius: var(--radio); overflow: hidden; background: #525659; }
+.exp-visor iframe { display: block; width: 100%; height: 82vh; min-height: 560px; border: 0; background: #fff; }
+.exp-visor-vacio { margin-top: 12px; padding: 40px 0; }
+.exp-plegable > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+.exp-plegable > summary::-webkit-details-marker { display: none; }
+.exp-plegable > summary::before { content: "›"; font-size: 18px; color: var(--tinta-3); transition: transform .15s; }
+.exp-plegable[open] > summary::before { transform: rotate(90deg); }
+.exp-plegable > summary h3 { margin: 0; }
+.exp-plegable[open] > summary { margin-bottom: 10px; }
+.exp-mags .exp-tags { margin-top: 12px; }
+.exp-mags .exp-tags td { font-size: 12.5px; }
+/* Resumen de avance y resultados en la cabecera de la ronda */
+.exp-res { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; margin-top: 12px; }
+.exp-res-m { border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px 14px; background: var(--panel-2); }
+.exp-res-t { display: flex; align-items: center; gap: 10px; }
+.exp-res-t .barra-r { flex: 1 1 auto; }
+.exp-res-k { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 12.5px; color: var(--tinta-2); }
+.exp-res-k span { border-left: 3px solid var(--k, var(--linea-f)); padding-left: 7px; }
+.exp-res-k b { font-size: 15px; color: var(--tinta); margin-right: 3px; }

@@ -554,9 +554,10 @@ public sealed class DocumentosRonda : BackgroundService
         const string SoloAdm = "Solo los administradores pueden hacer esto.";
         const string SinEmitir = "El informe general de esta ronda todavía no se ha emitido. Cierre la ronda, revise el borrador y emítalo desde Metrología.";
 
+        // Ver el informe (documentos, PDF emitido y borrador): técnicos y administradores. Emitir, enviar y SharePoint: solo administradores.
         g.MapGet("/api/rondas/{id:long}/documentos", (HttpContext ctx, long id) =>
         {
-            if (Adm(ctx) == null) return Err(SoloAdm, 403);
+            if (f.Usuario(ctx) is not { } usr) return Err(SoloAdm, 403);
             var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
             var en = SharePointListo ? Enlaces(r) : null;
             var envios = Rondas!.Envios(id);
@@ -566,13 +567,13 @@ public sealed class DocumentosRonda : BackgroundService
                 envios = envios.Select(e => new { revision = Convert.ToInt32(e["revision"], CI), enviado = S(e, "enviado"), cuenta = S(e, "cuenta"), nombre = NombreDe(S(e, "cuenta")),
                     para = S(e, "para"), cc = S(e, "cc"), modo = S(e, "modo"), adjuntos = S(e, "adjuntos"), salio = S(e, "salio") is "1" or "True", registrado = S(e, "registrado") is "1" or "True", nota = S(e, "nota") }),
                 // La revisión vigente todavía no se envió (y hay una anterior que sí): se propone el reenvío a los mismos destinatarios.
-                sin_enviar = vigente != null && !envios.Any(e => Convert.ToInt32(e["revision"], CI) == vigente),
+                sin_enviar = vigente != null && !envios.Any(e => Convert.ToInt32(e["revision"], CI) == vigente), puede_editar = usr.Admin,
                 propuesta = Propuesta(id) });
         });
         // Borrador del informe general (ronda cerrada, antes de emitir): sin firma y con la marca «BORRADOR».
         g.MapGet("/api/rondas/{id:long}/borrador.html", (HttpContext ctx, long id) =>
         {
-            if (Adm(ctx) == null) return Err(SoloAdm, 403);
+            if (f.Usuario(ctx) == null) return Err(SoloAdm, 403);
             var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
             if (EstadoRonda(r) != "Ronda cerrada") return Err("El informe general se emite al cerrar la ronda.", 409);
             return Results.Content(HtmlBorrador(id)!, "text/html; charset=utf-8");
@@ -605,11 +606,18 @@ public sealed class DocumentosRonda : BackgroundService
             return Results.Json(new { ok = true, revision = rev });
         });
         // El informe general EMITIDO (congelado): la última revisión, o ?rev=N.
-        g.MapGet("/api/rondas/{id:long}/informe.pdf", (HttpContext ctx, long id, int? rev) =>
+        // ?ver=true: para mostrarlo dentro de la página (inline), sin descargarlo.
+        g.MapGet("/api/rondas/{id:long}/informe.pdf", (HttpContext ctx, long id, int? rev, bool? ver) =>
         {
-            if (Adm(ctx) == null) return Err(SoloAdm, 403);
+            if (f.Usuario(ctx) == null) return Err(SoloAdm, 403);
             if (Rondas?.Una(id) == null) return Err("No existe esa ronda.", 404);
-            try { return PdfEmitido(id, rev) is { } p ? Results.File(p.Datos, "application/pdf", p.Archivo) : Err(rev == null ? SinEmitir : $"No existe la Rev. {rev}.", 409); }
+            try
+            {
+                if (PdfEmitido(id, rev) is not { } p) return Err(rev == null ? SinEmitir : $"No existe la Rev. {rev}.", 409);
+                if (ver != true) return Results.File(p.Datos, "application/pdf", p.Archivo);
+                ctx.Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(p.Archivo)}";
+                return Results.File(p.Datos, "application/pdf");
+            }
             catch (Exception e) { return Err(e.Message, 500); }
         });
         g.MapGet("/api/rondas/{id:long}/descargar", async (HttpContext ctx, long id) =>

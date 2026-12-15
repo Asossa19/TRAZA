@@ -47,10 +47,13 @@ export default {
 /* Vuelve a pintar lo que esté a la vista (calendario o expediente) tras un cambio. */
 const recargar = () => rondaAbierta ? expediente(rondaAbierta, pestanaActual) : cargar();
 
+/* ---------- Inicio de Metrología (16-12-2026): las rondas del año arriba (la más reciente primero), después el calendario y los
+   destinatarios del informe general. Las rondas son la puerta de entrada: cada fila abre el expediente de la ronda. ---------- */
 async function calendario() {
     raiz.innerHTML = `
-      <div class="tarjeta" style="margin-bottom:16px">
-        <div class="filtros">
+      <div class="tarjeta met-rondas">
+        <div class="filtros met-cab">
+          <h2>Rondas</h2>
           <button class="boton-icono borde" id="r-ant" type="button" aria-label="Año anterior">‹</button>
           <b id="r-anio" style="font-size:16px;min-width:48px;text-align:center"></b>
           <button class="boton-icono borde" id="r-sig" type="button" aria-label="Año siguiente">›</button>
@@ -60,9 +63,9 @@ async function calendario() {
           <button class="boton primario oculto" id="r-nueva" type="button">${icono("mas")} Nueva ronda</button>
         </div>
         <div class="kpis compactos" id="r-kpis"></div>
-        <div id="r-linea"><div class="cargando">Cargando el calendario…</div></div>
+        <div id="r-lista"><div class="cargando">Cargando las rondas…</div></div>
       </div>
-      <div class="tarjeta"><h2>Rondas del año <span class="tenue" style="font-weight:400">· avance por magnitud (sensores probados / sensores de la ronda)</span></h2><div id="r-lista"></div></div>
+      <div class="tarjeta" style="margin-top:16px"><h2>Calendario <span class="tenue" style="font-weight:400">· una fila por central; cada barra es una ronda</span></h2><div id="r-linea"></div></div>
       <div class="tarjeta" style="margin-top:16px"><h2>Destinatarios del informe general <span class="tenue" style="font-weight:400">· una sola lista para todas las rondas</span></h2><div id="r-dest"><div class="cargando">Cargando…</div></div></div>`;
     pintarDestinatarios();
     $("#r-ant", raiz).onclick = () => { anio--; cargar(); };
@@ -80,43 +83,53 @@ function guardar() {
 async function cargar() {
   guardar(); $("#r-anio", raiz).textContent = anio;
   try { datos = await api(`/api/rondas?anio=${anio}`); pintar(); }
-  catch (e) { $("#r-linea", raiz).innerHTML = `<div class="aviso">${esc(e.message)}</div>`; $("#r-lista", raiz).innerHTML = ""; }
+  catch (e) { $("#r-lista", raiz).innerHTML = `<div class="aviso">${esc(e.message)}</div>`; $("#r-linea", raiz).innerHTML = ""; }
 }
+
+const INFORME = r => r.cerrada
+  ? (r.informe_rev != null ? `<span class="chip bien">Rev. ${r.informe_rev}</span>` : '<span class="chip g-media">Por emitir</span>')
+  : '<span class="tenue">Al cerrar</span>';
 
 function pintar() {
   const sel = $("#r-central", raiz);
   sel.innerHTML = `<option value="">Todas las centrales</option>` + datos.centrales.map(c => `<option ${c === central ? "selected" : ""}>${esc(c)}</option>`).join("");
   $("#r-nueva", raiz).classList.toggle("oculto", !datos.puede_editar);
   const ini = `${anio}-01-01`, fin = `${anio}-12-31`;
-  const lista = datos.rondas.filter(r => (!central || r.central === central) && r.fin >= ini && r.inicio <= fin).sort((a, b) => a.inicio.localeCompare(b.inicio) || a.central.localeCompare(b.central));
-  const n = e => lista.filter(r => r.estado === e).length;
-  $("#r-cuenta", raiz).textContent = `${fmt(lista.length)} ronda${lista.length === 1 ? "" : "s"} en ${anio}`;
+  const delAnio = datos.rondas.filter(r => (!central || r.central === central) && r.fin >= ini && r.inicio <= fin);
+  const n = e => delAnio.filter(r => r.estado === e).length;
+  $("#r-cuenta", raiz).textContent = `${fmt(delAnio.length)} ronda${delAnio.length === 1 ? "" : "s"} en ${anio}`;
   $("#r-kpis", raiz).innerHTML = [["en_curso", "En curso", "var(--acento)"], ["atrasada", "Atrasadas (sin cerrar)", "var(--alta)"], ["programada", "Programadas", "var(--baja)"], ["cerrada", "Cerradas", "var(--bien)"]]
     .map(([e, t, k]) => `<div class="kpi" style="--k:${k}"><div class="et">${t}</div><div class="n">${fmt(n(e))}</div></div>`).join("");
 
-  // Línea de tiempo del año: una fila por central, cada ronda es una barra en sus fechas.
+  // Lista: la más reciente arriba.
+  const lista = [...delAnio].sort((a, b) => b.inicio.localeCompare(a.inicio) || b.fin.localeCompare(a.fin) || a.central.localeCompare(b.central));
+  $("#r-lista", raiz).innerHTML = !lista.length ? `<div class="vacio">No hay rondas en ${anio}${central ? " para " + esc(central) : ""}.${datos.puede_editar ? " Use «Nueva ronda» para programar un paro." : ""}</div>` : `
+    <table class="tabla tabla-rondas"><thead><tr><th>Ronda</th><th style="width:200px">Fechas</th><th style="width:110px">Estado</th><th style="width:190px">Temperatura</th><th style="width:190px">Presión</th><th style="width:110px">Informe</th><th style="width:24px"></th></tr></thead><tbody>
+    ${lista.map(r => `<tr class="fila" data-id="${r.id}" tabindex="0"><td><b class="nom">${esc(nombreRonda(r))}</b>${r.tipo === "puntual" ? ` <span class="chip g-taller">puntual · ${r.tags.length} tags</span>` : ""}
+        <div class="tenue">${esc(r.tecnicos.join(", ") || "Todos los técnicos")}</div></td>
+      <td>${dia(r.inicio)} – ${dia(r.fin)}</td><td>${chipEstado(r)}</td><td>${avanceHtml(r.avance?.ct)}</td><td>${avanceHtml(r.avance?.cp)}</td>
+      <td>${INFORME(r)}</td><td class="ir">›</td></tr>`).join("")}</tbody></table>`;
+  raiz.querySelectorAll("#r-lista [data-id]").forEach(f => {
+    f.onclick = () => detalle(+f.dataset.id);
+    f.onkeydown = e => { if (e.key === "Enter") detalle(+f.dataset.id); };
+  });
+
+  // Calendario del año: una fila por central, cada ronda es una barra en sus fechas.
   const dias = (Date.UTC(anio + 1, 0, 1) - Date.UTC(anio, 0, 1)) / 864e5;
   const doy = iso => { const [y, m, d] = iso.split("-").map(Number); return Math.min(Math.max((Date.UTC(y, m - 1, d) - Date.UTC(anio, 0, 1)) / 864e5, 0), dias); };
-  const centrales = [...new Set([...(central ? [central] : datos.centrales), ...lista.map(r => r.central)])].sort();
+  const centrales = [...new Set([...(central ? [central] : datos.centrales), ...delAnio.map(r => r.central)])].sort();
   const hoy = new Date(), hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
   const marcaHoy = hoy.getFullYear() === anio ? `<span class="hoy-r" style="left:${(doy(hoyIso) + .5) / dias * 100}%" title="Hoy"></span>` : "";
   $("#r-linea", raiz).innerHTML = !centrales.length ? '<div class="vacio">No hay centrales en el catálogo.</div>' : `
     <div class="linea-r">
       <div class="fila-r cab"><div class="nom-r"></div><div class="pista-r">${MESES.map((m, i) => `<span class="mes-r" style="left:${doy(`${anio}-${String(i + 1).padStart(2, "0")}-01`) / dias * 100}%">${m}</span>`).join("")}</div></div>
       ${centrales.map(c => `<div class="fila-r"><div class="nom-r">${esc(c)}</div><div class="pista-r">${MESES.map((_, i) => `<span class="div-r" style="left:${doy(`${anio}-${String(i + 1).padStart(2, "0")}-01`) / dias * 100}%"></span>`).join("")}${marcaHoy}
-        ${lista.filter(r => r.central === c).map(r => { const a = doy(r.inicio < ini ? ini : r.inicio), b = doy(r.fin > fin ? fin : r.fin) + 1;
+        ${delAnio.filter(r => r.central === c).map(r => { const a = doy(r.inicio < ini ? ini : r.inicio), b = doy(r.fin > fin ? fin : r.fin) + 1;
           return `<button type="button" class="barra-ronda e-${r.estado}" data-id="${r.id}" style="left:${a / dias * 100}%;width:calc(${(b - a) / dias * 100}% + 2px)" title="${esc(nombreRonda(r))} · ${dia(r.inicio)} – ${dia(r.fin)} · ${esc((ESTADO[r.estado] || [r.estado])[0])}"></button>`; }).join("")}
       </div></div>`).join("")}
     </div>
-    <div class="leyenda-r tenue">${Object.entries(ESTADO).map(([e, [t]]) => `<span><i class="barra-ronda e-${e}"></i>${t}</span>`).join("")}<span>Haga clic en una barra para abrir el expediente de la ronda.</span></div>`;
+    <div class="leyenda-r tenue">${Object.entries(ESTADO).map(([e, [t]]) => `<span><i class="barra-ronda e-${e}"></i>${t}</span>`).join("")}<span>Haga clic en una barra para abrir la ronda.</span></div>`;
   raiz.querySelectorAll(".linea-r [data-id]").forEach(b => b.onclick = () => detalle(+b.dataset.id));
-
-  $("#r-lista", raiz).innerHTML = !lista.length ? `<div class="vacio">No hay rondas en ${anio}${central ? " para " + esc(central) : ""}.${datos.puede_editar ? " Use «Nueva ronda» para programar un paro." : ""}</div>` : `
-    <table class="tabla"><thead><tr><th>Ronda</th><th style="width:210px">Fechas</th><th style="width:110px">Estado</th><th style="width:210px">Temperatura</th><th style="width:210px">Presión</th><th>Técnicos</th></tr></thead><tbody>
-    ${lista.map(r => `<tr class="fila" data-id="${r.id}"><td><b>${esc(nombreRonda(r))}</b>${r.tipo === "puntual" ? ` <span class="chip g-taller">puntual · ${r.tags.length} tags</span>` : ""}</td>
-      <td>${dia(r.inicio)} – ${dia(r.fin)}</td><td>${chipEstado(r)}</td><td>${avanceHtml(r.avance?.ct)}</td><td>${avanceHtml(r.avance?.cp)}</td>
-      <td class="suave">${esc(r.tecnicos.join(", ") || "Todos")}</td></tr>`).join("")}</tbody></table>`;
-  raiz.querySelectorAll("#r-lista [data-id]").forEach(f => f.onclick = () => detalle(+f.dataset.id));
 }
 
 /* ---------- Ventana: ver la ronda (y, si es administrador, editarla) ---------- */
@@ -142,9 +155,11 @@ const MAG = [
 ];
 const EST_TAG = { pendiente: ["Sin prueba", ""], por_aprobar: ["Por aprobar", "g-media"], aprobada: ["Aprobada", "bien"], rechazada: ["Rechazada", "g-alta"] };
 const RES = { cumple: ["Cumple", "bien"], no_cumple: ["No cumple", "g-alta"] };
-const PESTANAS = [["resumen", "Resumen"], ["tags", "Tags y pruebas"], ["documentos", "Informe y distribución", true], ["historial", "Historial"]];
+// 16-12-2026: dos pestañas. «Informe general» (la principal: el PDF, sus acciones, envíos, versiones e historial) y «Tags y pruebas»
+// (temperatura y presión lado a lado, cada una con su avance). Las direcciones viejas (?pestana=documentos|resumen|historial) caen en «informe».
+const PESTANAS = [["informe", "Informe general"], ["tags", "Tags y pruebas"]];
 const PARA_DEFECTO = "IPE_Automatizacion@Coopelesca.co.cr";
-let pestanaActual = "resumen", exp = null;
+let pestanaActual = "informe", exp = null;
 
 /* Las API de los módulos responden {error} (el portal, {message}). */
 async function apiMod(url, { metodo = "GET", cuerpo } = {}) {
@@ -167,17 +182,24 @@ function cuentas(tags) {
     no_cumplen: tags.filter(t => t.estado_ronda === "aprobada" && t.resultado_ronda === "no_cumple").length };
 }
 
-function detalle(id) {   // desde el calendario: abre el expediente (el «Volver» regresa al mismo año y central)
+function detalle(id) {   // desde el Inicio: abre la ronda (Esc o «‹ Inicio» regresan al mismo año y central)
   const p = new URLSearchParams(); if (anio !== new Date().getFullYear()) p.set("anio", anio); if (central) p.set("central", central); p.set("ronda", id);
   location.hash = "#/rondas?" + p;
 }
+const urlInicio = () => { const p = new URLSearchParams(); if (anio !== new Date().getFullYear()) p.set("anio", anio); if (central) p.set("central", central); return "#/rondas" + (p.toString() ? "?" + p : ""); };
+// Esc dentro de una ronda vuelve al Inicio (las ventanas abiertas se cierran primero: atrapan su propio Esc).
+addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !rondaAbierta || !location.hash.startsWith("#/rondas") || document.querySelector(".modal")) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable=true]")) { e.target.blur(); return; }
+  location.hash = urlInicio();
+});
 
 async function expediente(id, pestana) {
-  pestanaActual = PESTANAS.some(p => p[0] === pestana) ? pestana : "resumen";
+  pestanaActual = PESTANAS.some(p => p[0] === pestana) ? pestana : "informe";
   raiz.innerHTML = '<div class="cargando">Cargando la ronda…</div>';
   let d;
   try { d = await api(`/api/rondas/${id}`); }
-  catch (e) { raiz.innerHTML = `<div class="aviso">${esc(e.message)}</div><p><a href="#/rondas">‹ Volver al calendario</a></p>`; return; }
+  catch (e) { raiz.innerHTML = `<div class="aviso">${esc(e.message)}</div><p><a href="#/rondas">‹ Volver al Inicio</a></p>`; return; }
   if (rondaAbierta !== id) return;
   const r = d.ronda, admin = !!d.puede_editar;
   const [mags] = await Promise.all([
@@ -186,20 +208,21 @@ async function expediente(id, pestana) {
   ]);
   if (rondaAbierta !== id) return;
   exp = { id, r, admin, mags };
-  if (pestanaActual === "documentos" && !admin) pestanaActual = "resumen";
-  const pv = new URLSearchParams(); if (anio !== new Date().getFullYear()) pv.set("anio", anio); if (central) pv.set("central", central);
   raiz.innerHTML = `
     <div class="tarjeta exp-cab">
-      <a class="exp-volver" href="#/rondas${pv.toString() ? "?" + pv : ""}">‹ Calendario de rondas</a>
+      <a class="exp-volver" href="${urlInicio()}" title="Volver al Inicio de Metrología (Esc)">‹ Inicio <span class="tecla">Esc</span></a>
       <div class="cab-prueba">
         <div><h2 class="exp-titulo">${esc(nombreRonda(r))} ${chipEstado(r)}</h2>
-          <div class="tenue">${dia(r.inicio)} – ${dia(r.fin)} · ${r.tipo === "puntual" ? `ronda puntual (${r.tags.length} tags)` : "ronda completa"} · ${r.unidad_gen ? "unidades " + esc(unidadesTxt(r.unidad_gen)) : "toda la central"}</div></div>
+          <div class="tenue">${dia(r.inicio)} – ${dia(r.fin)} · ${r.tipo === "puntual" ? `ronda puntual (${r.tags.length} tags)` : "ronda completa"} · ${r.unidad_gen ? "unidades " + esc(unidadesTxt(r.unidad_gen)) : "toda la central"} · técnicos: ${esc(r.tecnicos.join(", ") || "todos")}</div></div>
         ${admin ? `<div class="botones">
           <button class="boton" type="button" id="x-editar">Editar</button>
           ${r.cerrada ? '<button class="boton" type="button" id="x-reabrir">Reabrir</button>' : '<button class="boton primario" type="button" id="x-cerrar">Cerrar la ronda</button>'}
           <button class="boton-icono borde" type="button" id="x-borrar" title="Eliminar la ronda (solo si no tiene pruebas)" aria-label="Eliminar la ronda">${icono("borrar")}</button></div>` : ""}
       </div>
-      <div class="segmentos grande exp-pestanas" role="tablist">${PESTANAS.filter(p => !p[2] || admin).map(([k, t]) => `<button type="button" role="tab" data-p="${k}" aria-selected="${k === pestanaActual}">${t}</button>`).join("")}</div>
+      <div class="exp-res">${mags.map(m => { const k = cuentas(m.tags), pct = k.tags ? Math.round(100 * k.aprobadas / k.tags) : 0;
+        return `<div class="exp-res-m"><div class="exp-res-t"><b>${esc(m.titulo)}</b><span class="barra-r"><i style="width:${pct}%"></i></span><b>${pct} %</b><span class="tenue">${k.aprobadas}/${k.tags}</span></div>
+          <div class="exp-res-k"><span style="--k:var(--bien)"><b>${k.cumplen}</b> cumplen</span><span style="--k:var(--alta)"><b>${k.no_cumplen}</b> no cumplen</span><span style="--k:var(--media)"><b>${k.por_aprobar}</b> por aprobar</span><span><b>${k.pendientes + k.rechazadas}</b> sin prueba aprobada</span></div></div>`; }).join("")}</div>
+      <div class="segmentos grande exp-pestanas" role="tablist">${PESTANAS.map(([k, t]) => `<button type="button" role="tab" data-p="${k}" aria-selected="${k === pestanaActual}">${t}</button>`).join("")}</div>
     </div>
     <div id="x-cuerpo"></div>`;
   raiz.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { pestanaActual = b.dataset.p; raiz.querySelectorAll("[data-p]").forEach(x => x.setAttribute("aria-selected", String(x === b))); urlPestana(); pintarPestana(); });
@@ -217,138 +240,134 @@ async function expediente(id, pestana) {
 }
 function urlPestana() {
   const p = new URLSearchParams(location.hash.split("?")[1] || "");
-  pestanaActual === "resumen" ? p.delete("pestana") : p.set("pestana", pestanaActual);
+  pestanaActual === "informe" ? p.delete("pestana") : p.set("pestana", pestanaActual);
   history.replaceState(null, "", "#/rondas?" + p);
 }
 function pintarPestana() {
   const c = $("#x-cuerpo", raiz);
-  ({ resumen: pResumen, tags: pTags, documentos: pDocumentos, historial: pHistorial })[pestanaActual](c);
+  ({ informe: pInforme, tags: pTags })[pestanaActual](c);
 }
 
-/* ---------- Resumen: avance por magnitud y datos de la ronda ---------- */
-function pResumen(c) {
-  const { r, mags, id } = exp;
-  c.innerHTML = `<div class="exp-mags">${mags.map(m => {
-    const k = cuentas(m.tags), pct = k.tags ? Math.round(100 * k.aprobadas / k.tags) : 0;
-    return `<div class="tarjeta exp-mag">
-      <h3>${esc(m.titulo)}<a class="enlace-h3" href="${enArea(m.area, "ronda/" + id)}">Abrir en ${esc(m.titulo)} ${icono("derecha")}</a></h3>
-      ${m.error ? `<div class="aviso">${esc(m.error)}</div>` : !k.tags ? '<div class="vacio">Esta ronda no tiene tags de esta magnitud.</div>' : `
-      <div class="exp-avance"><span class="barra-r"><i style="width:${pct}%"></i></span><b>${pct} %</b><span class="tenue">${k.aprobadas} de ${k.tags} tags con prueba aprobada</span></div>
-      <div class="kpis compactos">
-        <div class="kpi"><div class="et">Tags</div><div class="n">${k.tags}</div></div>
-        <div class="kpi" style="--k:var(--bien)"><div class="et">Cumplen</div><div class="n">${k.cumplen}</div></div>
-        <div class="kpi" style="--k:var(--alta)"><div class="et">No cumplen</div><div class="n">${k.no_cumplen}</div></div>
-        <div class="kpi" style="--k:var(--media)"><div class="et">Por aprobar</div><div class="n">${k.por_aprobar}</div></div>
-        <div class="kpi"><div class="et">Sin prueba aprobada</div><div class="n">${k.pendientes + k.rechazadas}</div></div>
-      </div>
-      ${k.por_aprobar ? `<div class="exp-nota">${k.por_aprobar} prueba${k.por_aprobar === 1 ? "" : "s"} esperan la revisión técnica del ingeniero. <a href="${enArea(m.area, "ronda/" + id)}">Revisarlas en ${esc(m.titulo)} ›</a></div>` : ""}`}
-    </div>`;
-  }).join("")}</div>
-  <div class="tarjeta"><h3>Datos de la ronda</h3><table class="tabla exp-datos"><tbody>
-    <tr><td>Central</td><td><b>${esc(r.central)}</b> · ${r.unidad_gen ? esc(unidadesTxt(r.unidad_gen)) : "toda la central"}</td></tr>
-    <tr><td>Periodo</td><td>${dia(r.inicio)} – ${dia(r.fin)}</td></tr>
-    <tr><td>Tipo</td><td>${r.tipo === "puntual" ? `Puntual: ${r.tags.length} tags elegidos` : "Completa: todos los sensores de las unidades del paro"}${r.tipo === "completa" && (r.tags.length || r.excluidos?.length) ? ` <span class="tenue">(${r.tags.length} agregado${r.tags.length === 1 ? "" : "s"} y ${r.excluidos?.length || 0} quitado${r.excluidos?.length === 1 ? "" : "s"} a mano)</span>` : ""}</td></tr>
-    <tr><td>Técnicos</td><td>${esc(r.tecnicos.join(", ") || "Todos los técnicos")}</td></tr>
-    ${r.notas ? `<tr><td>Notas</td><td>${esc(r.notas)}</td></tr>` : ""}
-    <tr><td>Estado</td><td>${chipEstado(r)}${r.cerrada_en ? ` <span class="tenue">cerrada el ${fecha(r.cerrada_en)} por ${esc(r.cerrada_por || "—")}</span>` : ""}</td></tr>
-    <tr><td>Registro</td><td class="tenue">Creada ${fecha(r.creado)} por ${esc(r.creado_por || "—")}${r.modificado && r.modificado !== r.creado ? ` · último cambio ${fecha(r.modificado)} por ${esc(r.modificado_por || "—")}` : ""}</td></tr>
-  </tbody></table></div>`;
-}
-
-/* ---------- Tags y pruebas: las dos magnitudes en una sola lista ---------- */
-let filtroMag = "", filtroEst = "";
+/* ---------- Tags y pruebas: temperatura y presión lado a lado, con un filtro común (central, unidad, estado) ---------- */
+const FILTRO_EST = [["", "Todos los estados"], ["pendiente", "Sin prueba"], ["por_aprobar", "Por aprobar"], ["aprobada", "Aprobadas"], ["rechazada", "Rechazadas"], ["cumple", "Cumplen"], ["no_cumple", "No cumplen"]];
+let fCentral = "", fUnidad = "", fEstado = "";
 function pTags(c) {
-  const filas = exp.mags.flatMap(m => m.tags.map(t => ({ m, t })));
-  c.innerHTML = `<div class="tarjeta">
-    <div class="filtros">
-      <div class="segmentos" role="group" aria-label="Magnitud">${[["", "Todas"], ...MAG.map(m => [m.clave, m.titulo])].map(([k, t]) => `<button type="button" data-m="${k}" class="${filtroMag === k ? "activo" : ""}">${t}</button>`).join("")}</div>
-      <select class="campo" id="x-est" style="flex:0 1 220px" aria-label="Estado"><option value="">Todos los estados</option>
-        ${Object.entries(EST_TAG).map(([k, [t]]) => `<option value="${k}" ${filtroEst === k ? "selected" : ""}>${t}</option>`).join("")}<option value="no_cumple" ${filtroEst === "no_cumple" ? "selected" : ""}>No cumplen</option></select>
-      <span class="suave" id="x-n"></span>
-    </div>
-    <div id="x-tabla"></div>
-    <p class="tenue" style="margin:10px 0 0">Haga clic en un tag para abrir su prueba (o su ficha, si aún no tiene) en la herramienta de su magnitud. La aprobación de cada prueba se hace allí.</p></div>`;
+  const { r, mags, id } = exp;
+  const cen = t => t.central || r.central, uni = t => t.unidad_gen || "—";
+  const todas = mags.flatMap(m => m.tags);
+  const centrales = [...new Set(todas.map(cen))].sort(), unidades = [...new Set(todas.map(uni))].sort((a, b) => ordenU(a) - ordenU(b));
+  if (!centrales.includes(fCentral)) fCentral = ""; if (!unidades.includes(fUnidad)) fUnidad = "";
+  const opc = (l, v, todos) => `<option value="">${todos}</option>` + l.map(x => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("");
+  c.innerHTML = `<div class="tarjeta" style="margin-bottom:16px"><div class="filtros">
+      <select class="campo" id="f-cen" style="flex:0 1 200px" aria-label="Central">${opc(centrales, fCentral, "Todas las centrales")}</select>
+      <select class="campo" id="f-uni" style="flex:0 1 180px" aria-label="Unidad">${opc(unidades, fUnidad, "Todas las unidades")}</select>
+      <select class="campo" id="f-est" style="flex:0 1 200px" aria-label="Estado">${FILTRO_EST.map(([k, t]) => `<option value="${k}" ${k === fEstado ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <span class="suave" id="f-n"></span>
+      <span class="tenue" style="margin-left:auto">Clic en un tag: abre su prueba (o su ficha) en su herramienta; allí se aprueba.</span>
+    </div></div>
+    <div class="exp-mags" id="x-cols"></div>`;
   const pintar = () => {
-    const vis = filas.filter(({ m, t }) => (!filtroMag || m.clave === filtroMag) && (!filtroEst || (filtroEst === "no_cumple" ? t.estado_ronda === "aprobada" && t.resultado_ronda === "no_cumple" : t.estado_ronda === filtroEst)));
-    $("#x-n", c).textContent = `${vis.length} de ${filas.length} tags`;
-    $("#x-tabla", c).innerHTML = !vis.length ? '<div class="vacio">Ningún tag con ese filtro.</div>' : `<table class="tabla"><thead><tr><th style="width:110px">Magnitud</th><th>Tag</th><th style="width:70px">Unidad</th><th style="width:130px">Estado</th><th style="width:110px">Resultado</th><th style="width:175px">Prueba</th></tr></thead><tbody>
-      ${vis.map(({ m, t }) => `<tr class="fila" data-ir="${enArea(m.area, t.prueba_ronda ? "prueba/" + t.prueba_ronda : "tag/" + encodeURIComponent(t.tid))}">
-        <td>${esc(m.titulo)}</td><td><b class="mono">${esc(t.tag || t.tid)}</b>${t.agregado ? ' <span class="chip g-taller">agregado</span>' : ""}<div class="tenue">${esc(t.descripcion || "")}</div></td>
-        <td>${esc(t.unidad_gen || "—")}</td><td>${chipDe(EST_TAG, t.estado_ronda)}</td><td>${t.estado_ronda === "aprobada" ? chipDe(RES, t.resultado_ronda) : '<span class="tenue">—</span>'}</td>
-        <td>${t.fecha_ronda ? fecha(t.fecha_ronda) : '<span class="tenue">—</span>'}</td></tr>`).join("")}</tbody></table>`;
+    const base = t => (!fCentral || cen(t) === fCentral) && (!fUnidad || uni(t) === fUnidad);
+    const est = t => !fEstado || (fEstado === "cumple" || fEstado === "no_cumple" ? t.estado_ronda === "aprobada" && t.resultado_ronda === fEstado : t.estado_ronda === fEstado);
+    let vistos = 0, total = 0;
+    $("#x-cols", c).innerHTML = mags.map(m => {
+      const sub = m.tags.filter(base), vis = sub.filter(est); vistos += vis.length; total += m.tags.length;
+      const k = cuentas(sub), pct = k.tags ? Math.round(100 * k.aprobadas / k.tags) : 0;
+      return `<div class="tarjeta exp-mag">
+        <h3>${esc(m.titulo)}<a class="enlace-h3" href="${enArea(m.area, "ronda/" + id)}">Abrir en ${esc(m.titulo)} ${icono("derecha")}</a></h3>
+        ${m.error ? `<div class="aviso">${esc(m.error)}</div>` : !m.tags.length ? '<div class="vacio">Esta ronda no tiene tags de esta magnitud.</div>' : `
+        <div class="exp-avance"><span class="barra-r"><i style="width:${pct}%"></i></span><b>${pct} %</b><span class="tenue">${k.aprobadas} de ${k.tags} tags con prueba aprobada</span></div>
+        <div class="kpis compactos">
+          <div class="kpi"><div class="et">Tags</div><div class="n">${k.tags}</div></div>
+          <div class="kpi" style="--k:var(--bien)"><div class="et">Cumplen</div><div class="n">${k.cumplen}</div></div>
+          <div class="kpi" style="--k:var(--alta)"><div class="et">No cumplen</div><div class="n">${k.no_cumplen}</div></div>
+          <div class="kpi" style="--k:var(--media)"><div class="et">Por aprobar</div><div class="n">${k.por_aprobar}</div></div>
+          <div class="kpi"><div class="et">Sin prueba aprobada</div><div class="n">${k.pendientes + k.rechazadas}</div></div>
+        </div>
+        ${k.por_aprobar ? `<div class="exp-nota">${k.por_aprobar} prueba${k.por_aprobar === 1 ? "" : "s"} esperan la revisión técnica del ingeniero. <a href="${enArea(m.area, "ronda/" + id)}">Revisarlas en ${esc(m.titulo)} ›</a></div>` : ""}
+        ${!vis.length ? '<div class="vacio">Ningún tag con ese filtro.</div>' : `<table class="tabla exp-tags"><thead><tr><th>Tag</th><th style="width:105px">Estado</th><th style="width:95px">Resultado</th><th style="width:95px">Prueba</th></tr></thead><tbody>
+          ${vis.map(t => `<tr class="fila" data-ir="${enArea(m.area, t.prueba_ronda ? "prueba/" + t.prueba_ronda : "tag/" + encodeURIComponent(t.tid))}">
+            <td><b class="mono">${esc(t.tag || t.tid)}</b>${t.agregado ? ' <span class="chip g-taller">agregado</span>' : ""}<div class="tenue">${esc(uni(t))} · ${esc(t.descripcion || "")}</div></td>
+            <td>${chipDe(EST_TAG, t.estado_ronda)}</td><td>${t.estado_ronda === "aprobada" ? chipDe(RES, t.resultado_ronda) : '<span class="tenue">—</span>'}</td>
+            <td>${t.fecha_ronda ? dia(t.fecha_ronda.slice(0, 10)) : '<span class="tenue">—</span>'}</td></tr>`).join("")}</tbody></table>`}`}
+      </div>`;
+    }).join("");
+    $("#f-n", c).textContent = `${vistos} de ${total} tags`;
     c.querySelectorAll("[data-ir]").forEach(f => f.onclick = () => { location.hash = f.dataset.ir; });
   };
-  c.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { filtroMag = b.dataset.m; c.querySelectorAll("[data-m]").forEach(x => x.classList.toggle("activo", x === b)); pintar(); });
-  $("#x-est", c).onchange = e => { filtroEst = e.target.value; pintar(); };
+  $("#f-cen", c).onchange = e => { fCentral = e.target.value; pintar(); };
+  $("#f-uni", c).onchange = e => { fUnidad = e.target.value; pintar(); };
+  $("#f-est", c).onchange = e => { fEstado = e.target.value; pintar(); };
   pintar();
 }
 
-/* ---------- Informe y distribución (administradores) ----------
-   Fase 2 (15-12-2026): el informe general se EMITE (Rev. 0, 1, …) con la ronda cerrada; cada revisión queda congelada (servidor y
-   SharePoint) y se firma a nombre de quien la emite. Si algo cambia después (una prueba corregida, reemplazada…), se avisa y se emite la
-   revisión siguiente con motivo. El correo envía siempre la última revisión emitida. */
+/* ---------- Informe general (pestaña principal) ----------
+   Arriba: estado y acciones (PDF, .zip, SharePoint, correo); en medio, el PDF (la revisión vigente, otra elegida o el borrador);
+   abajo: envíos, versiones y, contraídos, los datos de la ronda y su historial. Los técnicos lo ven; emitir, enviar y SharePoint: administradores.
+   El informe se EMITE (Rev. 0, 1, …) con la ronda cerrada; cada revisión queda congelada y se firma a nombre de quien la emite. */
 const EST_INF = {
   abierta: ["Ronda abierta", ""], por_emitir: ["Por emitir", "g-media"], emitida: ["Emitido", "bien"], con_cambios: ["Cambios sin emitir", "g-alta"],
 };
-async function pDocumentos(c) {
+async function pInforme(c) {
   const { id, r } = exp;
-  c.innerHTML = '<div class="cargando">Consultando los documentos de la ronda…</div>';
+  c.innerHTML = '<div class="cargando">Consultando el informe de la ronda…</div>';
   let d;
   try { d = await apiMod(`/ct/api/rondas/${id}/documentos`); } catch (e) { c.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
-  if (pestanaActual !== "documentos" || exp?.id !== id) return;
-  const ig = d.informe_general, ems = ig.emisiones, ult = ems[ems.length - 1];
-  const filaRev = e => `<tr><td><b>Rev. ${e.revision}</b>${e === ult ? ' <span class="chip bien">vigente</span>' : ""}</td><td>${fecha(e.emitido)}</td><td>${esc(e.firma || e.emitido_por)}</td>
-    <td class="suave">${e.registrada ? "Informe ya enviado antes de las emisiones; registrado como Rev. 0 sin regenerarlo." : e.revision === 0 ? "Emisión original." : esc(e.motivo)}
-      ${e.cambios ? `<details><summary class="tenue">Cambios</summary><ul class="exp-cambios">${e.cambios.split("\n").map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</td>
-    <td><button class="boton" type="button" data-rev="${e.revision}">PDF</button></td></tr>`;
-  let bloque;
-  if (ig.estado === "abierta") bloque = `<p class="tenue">El informe general se emite con la ronda <b>cerrada</b>: ciérrela cuando estén aprobadas las pruebas, revise el borrador y emítalo.${ult ? ` La Rev. ${ult.revision} ya emitida se conserva; al volver a cerrar podrá emitir la Rev. ${ig.siguiente}.` : ""}</p>`;
-  else if (ig.estado === "por_emitir") bloque = `<p>La ronda está cerrada y su informe general todavía <b>no se ha emitido</b>. Revise el borrador y, si está correcto, emítalo: se firma a su nombre, queda congelado como <b>Rev. 0</b> y se publica en SharePoint.</p>
-    <div class="botones"><button class="boton" type="button" data-a="borrador">${icono("externo")} Ver borrador</button><button class="boton primario" type="button" data-a="emitir">Emitir Rev. 0</button></div>`;
+  if (pestanaActual !== "informe" || exp?.id !== id) return;
+  const adm = !!d.puede_editar, ig = d.informe_general, ems = ig.emisiones, ult = ems[ems.length - 1];
+  let bloque = "";
+  if (ig.estado === "abierta") bloque = `<p class="tenue">El informe general se emite con la ronda <b>cerrada</b>${adm ? ": ciérrela cuando estén aprobadas las pruebas, revise el borrador y emítalo" : ""}.${ult ? ` La Rev. ${ult.revision} ya emitida se conserva; al volver a cerrar se podrá emitir la Rev. ${ig.siguiente}.` : ""}</p>`;
+  else if (ig.estado === "por_emitir") bloque = `<p>La ronda está cerrada y su informe general todavía <b>no se ha emitido</b>. Abajo está el <b>borrador</b>${adm ? "; si está correcto, emítalo: se firma a su nombre, queda congelado como <b>Rev. 0</b> y se publica en SharePoint" : ""}.</p>`;
   else if (ig.estado === "con_cambios") bloque = `<div class="exp-alerta"><b>Hay cambios posteriores a la Rev. ${ult.revision}</b> que no están en el informe emitido:
-      <ul class="exp-cambios">${ig.cambios.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-      <div class="botones"><button class="boton" type="button" data-a="borrador">${icono("externo")} Ver borrador de la Rev. ${ig.siguiente}</button><button class="boton primario" type="button" data-a="emitir">Emitir Rev. ${ig.siguiente}</button></div></div>`;
-  else bloque = `<p class="tenue">El informe emitido está al día con las pruebas aprobadas. <a href="#" data-a="emitir">Emitir una nueva revisión</a> solo si hay que corregir algo del documento.</p>`;
-
+      <ul class="exp-cambios">${ig.cambios.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  if (ult && d.sin_enviar && ig.estado !== "con_cambios" && adm)
+    bloque += `<div class="exp-nota grande" style="margin:10px 0 0">La <b>Rev. ${ult.revision}</b> todavía no se ha enviado${d.envios.length ? ` (la Rev. ${d.envios[0].revision} sí)` : ""}. Se propone a ${esc(d.propuesta.origen)}: <b>${esc(d.propuesta.para)}</b>${d.propuesta.cc ? ` · CC ${esc(d.propuesta.cc)}` : ""}.</div>`;
+  const borrador = ig.estado === "por_emitir" || ig.estado === "con_cambios";
+  const acciones = `
+    ${adm && borrador ? `<button class="boton primario" type="button" data-a="emitir">Emitir Rev. ${ig.siguiente}</button>` : ""}
+    ${ult ? `<button class="boton" type="button" data-rev="${ult.revision}" title="Descargar el PDF de la Rev. ${ult.revision}">Descargar PDF</button>` : ""}
+    ${adm ? `<button class="boton" type="button" data-a="zip" title="El informe y el PDF y el Excel de cada prueba aprobada">Descargar .zip</button>` : ""}
+    ${adm && d.sharepoint ? `<button class="boton" type="button" data-a="sp" title="Pone al día la carpeta de la ronda en SharePoint y la abre">SharePoint</button><a class="boton" href="${esc(d.carpeta)}" target="_blank" rel="noopener" title="Abrir la carpeta de la ronda en SharePoint">${icono("externo")} Carpeta</a>` : ""}
+    ${adm ? `<button class="boton ${ult && d.sin_enviar && ig.estado !== "con_cambios" ? "primario" : ""}" type="button" data-a="correo" ${ult ? "" : 'disabled title="Disponible al emitir el informe"'}>Enviar por correo${ult && d.sin_enviar && d.envios.length ? " (reenvío)" : ""}</button>` : ""}
+    ${adm && ig.estado === "emitida" ? `<a href="#" class="tenue" data-a="emitir" style="margin-left:auto">Emitir una nueva revisión…</a>` : ""}`;
+  const fuente = ult ? `/ct/api/rondas/${id}/informe.pdf?rev=${ult.revision}&ver=true` : borrador ? `/ct/api/rondas/${id}/borrador.html` : null;
   c.innerHTML = `
     <div class="tarjeta exp-inf">
-      <h3>Informe general <span class="chip ${EST_INF[ig.estado][1]}">${EST_INF[ig.estado][0]}${ult && ig.estado !== "por_emitir" ? ` · Rev. ${ult.revision}` : ""}</span></h3>
+      <div class="exp-inf-cab"><h3>Informe general <span class="chip ${EST_INF[ig.estado][1]}">${EST_INF[ig.estado][0]}${ult && ig.estado !== "por_emitir" ? ` · Rev. ${ult.revision}` : ""}</span></h3>
+        <div class="botones">${acciones}</div></div>
       ${bloque}
-      ${ems.length ? `<table class="tabla" style="margin-top:12px"><thead><tr><th style="width:150px">Revisión</th><th style="width:170px">Emitido</th><th style="width:170px">Firma</th><th>Motivo</th><th style="width:80px"></th></tr></thead>
-        <tbody>${[...ems].reverse().map(filaRev).join("")}</tbody></table>` : ""}
-    </div>
-    <div class="exp-docs">
-      <div class="tarjeta exp-doc"><h3>Carpeta completa (.zip)</h3>
-        <p class="tenue">${ult ? `La Rev. ${ult.revision} del informe general y, por magnitud,` : "Por magnitud,"} el PDF y el Excel de cada prueba aprobada.</p>
-        <div class="mono exp-arch">${esc(d.zip)}</div>
-        <button class="boton" type="button" data-a="zip">Descargar .zip</button></div>
-      <div class="tarjeta exp-doc"><h3>SharePoint</h3>
-        ${d.sharepoint ? `<p class="tenue">DIPE › TRAZA › Verificaciones › ${esc(r.central)} › ${esc(r.nombre)}. Los documentos de cada prueba se ponen al día solos al aprobarla; el informe general llega al emitirlo.</p>
-        <div class="botones"><button class="boton" type="button" data-a="sp">Actualizar y abrir</button><a class="boton" href="${esc(d.carpeta)}" target="_blank" rel="noopener">${icono("externo")} Abrir la carpeta</a></div>`
-        : '<p class="aviso">La carpeta de SharePoint no está disponible en esta PC (sincronice la carpeta TRAZA de DIPE con OneDrive).</p>'}</div>
-      <div class="tarjeta exp-doc"><h3>Correo</h3>
-        <p class="tenue">Un solo correo con la ronda completa y la ${ult ? `<b>Rev. ${ult.revision}</b>` : "última revisión"} del informe general, con enlaces a SharePoint o adjuntos, desde su Outlook.</p>
-        <button class="boton primario" type="button" data-a="correo" ${ult ? "" : "disabled"}>Enviar por correo</button>
-        ${ult ? (ig.estado === "con_cambios" ? '<div class="tenue" style="margin-top:6px">Ojo: hay cambios sin emitir; el correo llevaría la revisión vigente.</div>' : "") : '<div class="tenue" style="margin-top:6px">Disponible al emitir el informe.</div>'}</div>
+      ${ig.estado === "con_cambios" ? `<div class="segmentos" style="margin-top:12px" role="group" aria-label="Documento a la vista">
+          <button type="button" class="activo" data-ver="${fuente}">Rev. ${ult.revision} emitida</button><button type="button" data-ver="/ct/api/rondas/${id}/borrador.html">Borrador de la Rev. ${ig.siguiente}</button></div>` : ""}
+      ${fuente ? `<div class="exp-visor"><iframe id="x-visor" src="${fuente}" title="Informe general"></iframe></div>`
+        : '<div class="vacio exp-visor-vacio">El informe general se verá aquí al cerrar la ronda.</div>'}
     </div>
     <div class="tarjeta" style="margin-top:16px"><h3>Envíos del informe</h3>
-      ${!d.envios.length ? '<div class="vacio">El informe de esta ronda todavía no se ha enviado.</div>' : `<table class="tabla"><thead><tr><th style="width:170px">Fecha</th><th style="width:90px">Revisión</th><th style="width:170px">Envió</th><th>Destinatarios</th><th style="width:150px">Forma</th></tr></thead><tbody>
+      ${!d.envios.length ? '<div class="vacio">El informe de esta ronda todavía no se ha enviado.</div>' : `<table class="tabla"><thead><tr><th style="width:170px">Fecha</th><th style="width:90px">Revisión</th><th style="width:170px">Envió</th><th>Destinatarios</th><th style="width:170px">Forma</th></tr></thead><tbody>
         ${d.envios.map(e => `<tr><td>${e.registrado ? dia(e.enviado.slice(0, 10)) : fecha(e.enviado)}</td><td><b>Rev. ${e.revision}</b></td><td>${esc(e.nombre || e.cuenta)}</td>
           <td>${e.para ? esc(e.para) + (e.cc ? `<div class="tenue">CC ${esc(e.cc)}</div>` : "") : '<span class="tenue">No registrados</span>'}${e.nota ? `<div class="tenue">${esc(e.nota)}</div>` : ""}${!e.salio ? '<div class="tenue">Quedó en la Bandeja de salida de Outlook.</div>' : ""}</td>
           <td>${e.registrado ? '<span class="tenue">Anotado a mano</span>' : e.modo === "enlaces" ? "Enlaces a SharePoint" : esc(e.adjuntos || "Adjuntos")}</td></tr>`).join("")}</tbody></table>`}
-    </div>`;
-  // Revisión vigente sin enviar: se propone el reenvío (a los mismos destinatarios del envío anterior, o a la lista general).
-  if (ult && d.sin_enviar && ig.estado !== "con_cambios")
-    c.querySelector(".exp-inf").insertAdjacentHTML("beforeend", `<div class="exp-nota grande" style="margin:12px 0 0">La <b>Rev. ${ult.revision}</b> todavía no se ha enviado${d.envios.length ? ` (la Rev. ${d.envios[0].revision} sí)` : ""}. Se propone a ${esc(d.propuesta.origen)}: <b>${esc(d.propuesta.para)}</b>${d.propuesta.cc ? ` · CC ${esc(d.propuesta.cc)}` : ""}.
-      <div class="botones"><button class="boton primario" type="button" data-a="correo">${d.envios.length ? "Preparar el reenvío" : "Preparar el envío"}</button></div></div>`);
+    </div>
+    <div class="tarjeta" style="margin-top:16px"><h3>Versiones del informe</h3>
+      ${!ems.length ? '<div class="vacio">Todavía no hay versiones emitidas.</div>' : `<table class="tabla"><thead><tr><th style="width:150px">Revisión</th><th style="width:170px">Emitido</th><th style="width:170px">Firma</th><th>Motivo</th><th style="width:150px"></th></tr></thead><tbody>
+        ${[...ems].reverse().map(e => `<tr><td><b>Rev. ${e.revision}</b>${e === ult ? ' <span class="chip bien">vigente</span>' : ""}</td><td>${fecha(e.emitido)}</td><td>${esc(e.firma || e.emitido_por)}</td>
+          <td class="suave">${e.registrada ? "Informe ya enviado antes de las emisiones; registrado como Rev. 0 sin regenerarlo." : e.revision === 0 ? "Emisión original." : esc(e.motivo)}
+            ${e.cambios ? `<details><summary class="tenue">Cambios</summary><ul class="exp-cambios">${e.cambios.split("\n").map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</td>
+          <td><div class="botones" style="display:flex;gap:6px"><button class="boton" type="button" data-ver="/ct/api/rondas/${id}/informe.pdf?rev=${e.revision}&ver=true" title="Ver arriba">Ver</button><button class="boton" type="button" data-rev="${e.revision}">Descargar</button></div></td></tr>`).join("")}</tbody></table>`}
+    </div>
+    <details class="tarjeta exp-plegable" style="margin-top:16px"><summary><h3>Datos de la ronda</h3></summary>${datosRonda(r)}</details>
+    <details class="tarjeta exp-plegable" style="margin-top:16px" id="x-hist"><summary><h3>Historial de la ronda</h3></summary><div class="cargando">Cargando…</div></details>`;
   const en = (a, fn) => c.querySelectorAll(`[data-a="${a}"]`).forEach(b => b.addEventListener("click", ev => { ev.preventDefault(); fn(ev); }));
-  en("borrador", () => window.open(`/ct/api/rondas/${id}/borrador.html`, "_blank", "noopener"));
   en("emitir", () => emitir(ig));
   c.querySelectorAll("[data-rev]").forEach(b => b.onclick = bajar(`/ct/api/rondas/${id}/informe.pdf?rev=${b.dataset.rev}`, d.informe, "Descargando…"));
-  en("zip", bajar(`/ct/api/rondas/${id}/descargar`, d.zip, "Preparando el .zip…"));
+  c.querySelectorAll("[data-ver]").forEach(b => b.onclick = () => {
+    const v = $("#x-visor", c); if (!v) return; v.src = b.dataset.ver;
+    c.querySelectorAll(".segmentos [data-ver]").forEach(x => x.classList.toggle("activo", x.dataset.ver === b.dataset.ver));
+    v.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  en("zip", bajar(`/ct/api/rondas/${id}/descargar`, d.zip, "Preparando…"));
   en("correo", () => abrirCorreo(id));
   en("sp", async ev => {
-    const sp = ev.currentTarget, txt = sp.textContent; sp.disabled = true; sp.textContent = "Guardando y subiendo…";
+    const sp = ev.currentTarget, txt = sp.textContent; sp.disabled = true; sp.textContent = "Subiendo…";
     try {
       const j = await apiMod(`/ct/api/rondas/${id}/sharepoint`, { metodo: "POST", cuerpo: {} });
       if (!j.subido) { avisar("Los documentos se guardaron, pero OneDrive todavía los está subiendo. Abra la carpeta en un momento.", "error"); return; }
@@ -357,6 +376,19 @@ async function pDocumentos(c) {
     } catch (e) { avisar(e.message, "error"); }
     finally { sp.disabled = false; sp.textContent = txt; }
   });
+  const hist = $("#x-hist", c);
+  hist.addEventListener("toggle", () => { if (hist.open && !hist.dataset.listo) { hist.dataset.listo = "1"; historial(hist); } });
+}
+function datosRonda(r) {
+  return `<table class="tabla exp-datos"><tbody>
+    <tr><td>Central</td><td><b>${esc(r.central)}</b> · ${r.unidad_gen ? esc(unidadesTxt(r.unidad_gen)) : "toda la central"}</td></tr>
+    <tr><td>Periodo</td><td>${dia(r.inicio)} – ${dia(r.fin)}</td></tr>
+    <tr><td>Tipo</td><td>${r.tipo === "puntual" ? `Puntual: ${r.tags.length} tags elegidos` : "Completa: todos los sensores de las unidades del paro"}${r.tipo === "completa" && (r.tags.length || r.excluidos?.length) ? ` <span class="tenue">(${r.tags.length} agregado${r.tags.length === 1 ? "" : "s"} y ${r.excluidos?.length || 0} quitado${r.excluidos?.length === 1 ? "" : "s"} a mano)</span>` : ""}</td></tr>
+    <tr><td>Técnicos</td><td>${esc(r.tecnicos.join(", ") || "Todos los técnicos")}</td></tr>
+    ${r.notas ? `<tr><td>Notas</td><td>${esc(r.notas)}</td></tr>` : ""}
+    <tr><td>Estado</td><td>${chipEstado(r)}${r.cerrada_en ? ` <span class="tenue">cerrada el ${fecha(r.cerrada_en)} por ${esc(r.cerrada_por || "—")}</span>` : ""}</td></tr>
+    <tr><td>Registro</td><td class="tenue">Creada ${fecha(r.creado)} por ${esc(r.creado_por || "—")}${r.modificado && r.modificado !== r.creado ? ` · último cambio ${fecha(r.modificado)} por ${esc(r.modificado_por || "—")}` : ""}</td></tr>
+  </tbody></table>`;
 }
 
 /* Emitir la revisión siguiente: Rev. 0 sin motivo; Rev. N con motivo obligatorio y la lista de cambios detectados. */
@@ -381,7 +413,7 @@ function emitir(ig) {
     try {
       const j = await apiMod(`/ct/api/rondas/${id}/emitir`, { metodo: "POST", cuerpo: { motivo } });
       cerrar(); avisar(`Rev. ${j.revision} emitida: ${j.archivo}${j.sharepoint ? " (también en SharePoint)" : ""}.`);
-      await expediente(id, "documentos");
+      await expediente(id, "informe");
       if (j.revision > 0 && confirm(`Se emitió la Rev. ${j.revision}. ¿Preparar el correo para reenviarla, con el motivo y los cambios?`)) abrirCorreo(id);
     } catch (x) { el.textContent = x.message; el.classList.remove("oculto"); b.disabled = false; b.textContent = `Emitir Rev. ${rev}`; }
   };
@@ -469,7 +501,7 @@ async function abrirCorreo(id) {
       try { localStorage.setItem(RECIENTES, JSON.stringify([...new Set([...(j.para || []), ...(j.cc || []), ...recientes].map(x => x.toLowerCase()))].slice(0, 25))); } catch { }
       avisar((j.salio === false ? "Correo listo: quedó en la Bandeja de salida de Outlook y saldrá en cuanto Outlook se conecte." : `Correo enviado a ${(j.para || []).join(", ")}${j.cc?.length ? " (CC " + j.cc.join(", ") + ")" : ""}.`)
         + (j.subido === false ? " Aviso: OneDrive todavía estaba subiendo los documentos; los enlaces funcionarán en cuanto termine." : ""));
-      if (exp?.id === id && pestanaActual === "documentos") pintarPestana();   // historial de envíos al día
+      if (exp?.id === id && pestanaActual === "informe") pintarPestana();   // historial de envíos al día
     } catch (e) { err(e.message); }
     finally { boton.disabled = false; boton.textContent = txt; }
   };
@@ -478,16 +510,15 @@ async function abrirCorreo(id) {
   f.cc.focus();
 }
 
-/* ---------- Historial de la ronda ---------- */
+/* ---------- Historial de la ronda (contraído al pie del Informe general; se carga al abrirlo) ---------- */
 const ACCION = { crear: "Creada", editar: "Editada", cerrar: "Cerrada", reabrir: "Reabierta", eliminar: "Eliminada", emitir: "Informe emitido", registrar: "Informe registrado", enviar: "Informe enviado", tag_agregado: "Tag agregado", tag_quitado: "Tag quitado", tag_restituido: "Tag restituido" };
-async function pHistorial(c) {
-  c.innerHTML = '<div class="cargando">Cargando el historial…</div>';
+async function historial(el) {
+  const caja = el.querySelector(".cargando") || el.appendChild(document.createElement("div"));
   let cs;
-  try { cs = await api(`/api/rondas/${exp.id}/cambios`); } catch (e) { c.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
-  if (pestanaActual !== "historial") return;
-  c.innerHTML = `<div class="tarjeta">${!cs.length ? '<div class="vacio">Sin cambios registrados.</div>' : `<table class="tabla"><thead><tr><th style="width:170px">Fecha</th><th style="width:130px">Cuenta</th><th style="width:140px">Acción</th><th>Detalle</th></tr></thead><tbody>
+  try { cs = await api(`/api/rondas/${exp.id}/cambios`); } catch (e) { caja.outerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
+  caja.outerHTML = `${!cs.length ? '<div class="vacio">Sin cambios registrados.</div>' : `<table class="tabla"><thead><tr><th style="width:170px">Fecha</th><th style="width:130px">Cuenta</th><th style="width:150px">Acción</th><th>Detalle</th></tr></thead><tbody>
     ${cs.map(x => `<tr><td>${fecha(x.cuando)}</td><td>${esc(x.cuenta)}</td><td><b>${esc(ACCION[x.accion] || x.accion)}</b></td><td class="suave">${esc(x.detalle || "")}</td></tr>`).join("")}</tbody></table>`}
-    <p class="tenue" style="margin:10px 0 0">Cambios del calendario (alta, edición, cierre, reapertura con su motivo y tags agregados o quitados).</p></div>`;
+    <p class="tenue" style="margin:10px 0 0">Alta, edición, cierre, reapertura con su motivo, tags agregados o quitados, emisiones y envíos del informe.</p>`;
 }
 
 /* ---------- Cerrar y reabrir (administradores) ---------- */
@@ -497,7 +528,7 @@ function cerrarRonda() {
   const pend = sin.reduce((s, [, k]) => s + k.pendientes + k.rechazadas, 0), porAp = sin.reduce((s, [, k]) => s + k.por_aprobar, 0);
   const { cuerpo, cerrar } = ventana("Cerrar la ronda " + nombreRonda(r));
   cuerpo.innerHTML = `<form class="form-eq" style="border:0;padding:0;background:none" novalidate>
-    <div class="ancho">Al cerrar la ronda ya no se registran pruebas en ella. Después, en «Informe y distribución», revise el borrador y emita el informe general.</div>
+    <div class="ancho">Al cerrar la ronda ya no se registran pruebas en ella. Después, en «Informe general», revise el borrador y emítalo.</div>
     <table class="tabla ancho"><thead><tr><th>Magnitud</th><th>Tags</th><th>Aprobados</th><th>Por aprobar</th><th>Sin prueba aprobada</th></tr></thead><tbody>
       ${sin.map(([t, k]) => `<tr><td>${esc(t)}</td><td>${k.tags}</td><td>${k.aprobadas}</td><td>${k.por_aprobar}</td><td>${k.pendientes + k.rechazadas}</td></tr>`).join("")}</tbody></table>
     ${porAp ? `<div class="aviso ancho">Hay ${porAp} prueba${porAp === 1 ? "" : "s"} por aprobar: revíselas antes de cerrar para que entren en el informe.</div>` : ""}
@@ -507,7 +538,7 @@ function cerrarRonda() {
   const f = $("form", cuerpo); f.querySelector("[data-cancelar]").onclick = cerrar;
   f.onsubmit = async e => {
     e.preventDefault(); const b = f.querySelector("[type=submit]"); b.disabled = true;
-    try { await api(`/api/rondas/${id}`, { metodo: "PUT", cuerpo: { ...pedido(r), cerrada: true } }); avisar("Ronda cerrada. Revise el borrador del informe general y emítalo."); cerrar(); pestanaActual = "documentos"; urlPestana(); recargar(); }
+    try { await api(`/api/rondas/${id}`, { metodo: "PUT", cuerpo: { ...pedido(r), cerrada: true } }); avisar("Ronda cerrada. Revise el borrador del informe general y emítalo."); cerrar(); pestanaActual = "informe"; urlPestana(); recargar(); }
     catch (x) { const el = $("#x-cerr", f); el.textContent = x.message; el.classList.remove("oculto"); b.disabled = false; }
   };
 }
