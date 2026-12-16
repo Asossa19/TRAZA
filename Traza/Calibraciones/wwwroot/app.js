@@ -176,7 +176,7 @@ async function inicio(v) {
       <td class="num">${c.al_dia}</td><td class="num">${c.por_vencer || ''}</td><td class="num">${c.vencido || ''}</td>
       <td class="num">${c.requiere_recal ? `<a href="#/tags?central=${esc(c.central)}&estado=requiere_recal" onclick="event.stopPropagation()" class="num-err">${c.requiere_recal}</a>` : ''}</td><td class="num">${c.sin_prueba}</td>
       ${YO.admin ? `<td class="num">${c.pendientes_aprobacion || ''}</td>` : ''}
-      <td>${r ? `${YO.admin ? `<a href="#/ronda/${r.id}" onclick="event.stopPropagation()" title="Informe general de la ronda"><b>${esc(r.nombre)}</b></a>` : esc(r.nombre)} ${chip(r.estado, EST_RONDA[r.estado])}<div class="sub">${fDia(r.inicio)} – ${fDia(r.fin)}</div>` : '<span class="tenue">—</span>'}</td>
+      <td>${r ? `<a href="#/ronda/${r.id}" onclick="event.stopPropagation()" title="Abrir la ronda"><b>${esc(r.nombre)}</b></a> ${chip(r.estado, EST_RONDA[r.estado])}<div class="sub">${fDia(r.inicio)} – ${fDia(r.fin)}</div>` : '<span class="tenue">—</span>'}</td>
       <td style="min-width:140px">${r ? (YO.admin ? avanceAprobado(r) : avance(r)) : ''}</td>
       <td>${fDia(c.proximo_vencimiento)}</td></tr>`;
   }).join('');
@@ -212,7 +212,7 @@ async function inicio(v) {
     ${porAprobar}
     <section class="tarjeta"><h3>Por central</h3><div class="tabla-env"><table>
       <thead><tr><th>Central</th><th class="num">Tags</th><th class="num">Con sensor</th><th class="num">Al día</th><th class="num">Por vencer</th><th class="num">Vencidos</th><th class="num" title="Última prueba aprobada no cumple">Volver a verificar</th>
-      <th class="num">Sin prueba</th>${YO.admin ? '<th class="num">Por aprobar</th>' : ''}<th>${YO.admin ? 'Ronda (clic: informe general)' : 'Ronda'}</th><th>Avance</th><th>Próx. vencimiento</th></tr></thead>
+      <th class="num">Sin prueba</th>${YO.admin ? '<th class="num">Por aprobar</th>' : ''}<th>Ronda</th><th>Avance</th><th>Próx. vencimiento</th></tr></thead>
       <tbody>${filas || '<tr><td colspan="12" class="vacio">Sin tags. ¿Ya se sincronizó con el Gestor de Tags?</td></tr>'}</tbody></table></div></section>
     ${d.mis_pruebas.length ? `<section class="tarjeta"><h3>Mis pruebas recientes</h3>${tablaPruebas(d.mis_pruebas)}</section>` : ''}`;
   clicFilas(v);
@@ -271,10 +271,13 @@ function textoProxima(t, rondas) {
   return `<div class="sub">${t.vence ? `Probar antes del ${fDia(t.vence)}` : 'Sin ronda programada'}</div>`;
 }
 async function tags(v, _, prm) {
-  const [centrales, lista, rondas] = await Promise.all([
+  const [centrales, todos, rondas] = await Promise.all([
     api('api/centrales'),
     api('api/tags?' + new URLSearchParams({ central: prm.central || '', q: prm.q || '', estado: prm.estado || '' })),
     api('api/rondas?cerradas=true')]);
+  // Filtro por unidad generadora (16-12-2026, igual en presión).
+  const unidades = [...new Set(todos.map(t => t.unidad_gen || 'sin'))].sort();
+  const lista = prm.unidad ? todos.filter(t => (t.unidad_gen || 'sin') === prm.unidad) : todos;
   const ronda = prm.ronda ? rondas.find(r => String(r.id) === prm.ronda) : null;
   tituloVista = prm.central ? `Verificación por tag · ${prm.central}` : 'Verificación por tag';
   let estRonda = null;
@@ -298,6 +301,7 @@ async function tags(v, _, prm) {
     ${ronda ? `<div class="aviso info">Ronda <b>${esc(ronda.nombre)}</b> (${fDia(ronda.inicio)} – ${fDia(ronda.fin)}): <b>${hechos}</b> de ${aplican} tags realizados · <b>${aprobados}</b> aprobados.</div>` : ''}
     <form class="filtros tarjeta" id="fTags">
       <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
+      <label>Unidad<select name="unidad"><option value="">Todas</option>${unidades.map(u => `<option value="${esc(u)}" ${u === prm.unidad ? 'selected' : ''}>${esc(u === 'sin' ? 'Sin unidad' : HistorialRondas.NOMBRE_U(u))}</option>`).join('')}</select></label>
       <label>Estado<select name="estado"><option value="">Todos</option>${Object.entries(EST_CAL).map(([k, t]) => `<option value="${k}" ${k === prm.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label style="flex:1;min-width:200px">Buscar<input name="q" value="${esc(prm.q || '')}" placeholder="Tag, descripción, ID o serie del sensor"></label>
       ${prm.ronda ? `<input type="hidden" name="ronda" value="${esc(prm.ronda)}">` : ''}
@@ -306,7 +310,7 @@ async function tags(v, _, prm) {
     <section class="tarjeta tabla-env"><table><thead><tr><th>ID</th><th>Tag</th>${prm.central ? '' : '<th>Central</th>'}<th>Sensor instalado</th><th>Última aprobada</th><th>Vence</th><th>Estado</th>${estRonda ? '<th>Ronda</th>' : ''}</tr></thead>
     <tbody>${filas || '<tr><td colspan="8" class="vacio">Sin resultados.</td></tr>'}</tbody></table></section>`;
   $('#fTags').onsubmit = e => { e.preventDefault(); location.hash = '#/tags?' + new URLSearchParams([...new FormData(e.target)].filter(([, x]) => x)); };
-  $('#fTags [name=central]').onchange = $('#fTags [name=estado]').onchange = () => $('#fTags').requestSubmit();
+  $('#fTags [name=central]').onchange = $('#fTags [name=estado]').onchange = $('#fTags [name=unidad]').onchange = () => $('#fTags').requestSubmit();
   clicFilas(v);
 }
 

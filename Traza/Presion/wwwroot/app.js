@@ -146,7 +146,7 @@ async function inicio(v) {
         <a class="kpi" href="#/tags?estado=${des[0]?.[2] || 'sin_prueba'}" title="${esc(des.map(x => `${x[0]} ${x[1]}`).join(' · '))}"><b>${sinAprob}</b><span>Sin prueba aprobada</span></a>
         ${YO.admin ? `<a class="kpi warn" href="#/pruebas?estado=recibida"><b>${d.pruebas_por_aprobar || 0}</b><span>Por aprobar</span></a>` : ''}
       </div>      ${pat}
-      ${n('por_mapear') ? `<p class="sub"><a href="#/presostatos?revision=sin_revisar">${n('por_mapear')} posibles presostatos sin revisar ›</a></p>` : ''}`;
+      ${n('por_mapear') ? `<p class="sub"><a href="#/tags?clase=candidato&revision=sin_revisar">${n('por_mapear')} posibles presostatos sin revisar ›</a></p>` : ''}`;
     })()}
     ${YO.admin && d.respaldo?.error ? `<div class="aviso err">El respaldo diario de la base falló: ${esc(d.respaldo.error)}</div>` : ""}${YO.admin && d.descartes_30d ? `<p class="sub">${d.descartes_30d} prueba(s) descartada(s) en la Estación en los últimos 30 días.</p>` : ""}
     <div class="rejilla" style="margin-top:14px">
@@ -195,13 +195,18 @@ async function ronda(v, [id]) { location.replace('#/rondas?ronda_id=' + encodeUR
 
 /* ================= Tags ================= */
 async function tags(v, _, p) {
-  const [lista, centrales] = await Promise.all([
+  if (p.clase === 'candidato') return candidatos(v, p);
+  const [todos, centrales] = await Promise.all([
     api('api/tags?' + new URLSearchParams(Object.entries({ central: p.central || '', clase: p.clase || '', estado: p.estado || '', q: p.q || '' }))),
     api('api/centrales')]);
+  // Filtro por unidad generadora (16-12-2026, igual en temperatura).
+  const unidades = [...new Set(todos.map(t => t.unidad_gen || 'sin'))].sort();
+  const lista = p.unidad ? todos.filter(t => (t.unidad_gen || 'sin') === p.unidad) : todos;
   v.innerHTML = `<div class="cabecera"><h2>Verificación por tag · presión</h2><span class="sub">${lista.length} tags</span>${botonHistorian()}</div>
     <form class="filtros" id="fTags" onsubmit="event.preventDefault()">
       ${sel('central', [['', 'Todas las centrales'], ...centrales.map(c => [c.central, c.central])], p.central)}
-      ${sel('clase', [['', 'Transmisores y presostatos'], ['transmisor', 'Transmisores (bar)'], ['presostato', 'Presostatos'], ['candidato', 'Candidatos']], p.clase)}
+      ${sel('unidad', [['', 'Todas las unidades'], ...unidades.map(u => [u, u === 'sin' ? 'Sin unidad' : HistorialRondas.NOMBRE_U(u)])], p.unidad)}
+      ${sel('clase', [['', 'Transmisores y presostatos'], ['transmisor', 'Transmisores (bar)'], ['presostato', 'Presostatos'], ['candidato', 'Candidatos (clasificar)']], p.clase)}
       ${sel('estado', [['', 'Cualquier estado'], ...Object.entries(EST).map(([k, x]) => [k, x[1]])], p.estado)}
       <input name="q" placeholder="Buscar tag, descripción o serie" value="${esc(p.q || '')}">
     </form>
@@ -337,15 +342,18 @@ async function instalar(t, tipo) {
 }
 
 /* ================= Presostatos (mapeo de candidatos) ================= */
-async function presostatos(v, _, p) {
+/* La pestaña Presostatos se quitó (16-12-2026): los candidatos se clasifican en «Verificación por tag», tipo «Candidatos». */
+async function presostatos(v, _, p) { location.replace('#/tags?' + new URLSearchParams({ ...p, clase: 'candidato' })); }
+async function candidatos(v, p) {
   const [lista, centrales] = await Promise.all([api('api/tags?clase=candidato&' + new URLSearchParams({ central: p.central || '', q: p.q || '' })), api('api/centrales')]);
   const rev = p.revision || 'sin_revisar';
   const filtro = { sin_revisar: t => t.es_presostato == null, si: t => t.es_presostato === 1, no: t => t.es_presostato === 0, todos: () => true }[rev] || (() => true);
   const filas = lista.filter(filtro);
-  v.innerHTML = `<div class="cabecera"><h2>Presostatos</h2><span class="sub">${filas.length} de ${lista.length} candidatos</span></div>
-    <div class="aviso">Candidatos: tags sin unidad con «PRES» en el nombre o la descripción. Un administrador los confirma aquí, o el técnico desde la Estación («Tags», columna «Tipo»); solo los presostatos confirmados se verifican.</div>
+  v.innerHTML = `<div class="cabecera"><h2>Verificación por tag · presión</h2><span class="sub">${filas.length} de ${lista.length} candidatos</span></div>
+    <div class="aviso">Candidatos: tags sin unidad con «PRES» en el nombre o la descripción. Un administrador los clasifica aquí, o el técnico desde la Estación («Tags», columna «Tipo»); solo los presostatos confirmados se verifican.</div>
     <form class="filtros" id="fPres" onsubmit="event.preventDefault()">
       ${sel('central', [['', 'Todas las centrales'], ...centrales.map(c => [c.central, c.central])], p.central)}
+      ${sel('clase', [['', 'Transmisores y presostatos'], ['transmisor', 'Transmisores (bar)'], ['presostato', 'Presostatos'], ['candidato', 'Candidatos (clasificar)']], 'candidato')}
       ${sel('revision', [['sin_revisar', 'Sin revisar'], ['si', 'Son presostato'], ['no', 'No son presostato'], ['todos', 'Todos']], rev)}
       <input name="q" placeholder="Buscar" value="${esc(p.q || '')}"></form>
     <table><thead><tr><th>Tag</th><th>Central</th><th>Descripción</th><th>Estado</th>${YO.admin ? '<th>¿Es presostato?</th>' : ''}</tr></thead>
@@ -356,7 +364,7 @@ async function presostatos(v, _, p) {
         <button data-t="${esc(t.tid)}" data-v="tr" title="En campo es un transmisor 4-20 mA (11-12-2026)">Transmisor</button>
         ${t.es_presostato != null ? `<button data-t="${esc(t.tid)}" data-v="null" title="Volver a «sin revisar»">↺</button>` : ''}</td>` : ''}</tr>`).join('')
       || `<tr><td colspan="5" class="vacio">Nada que mostrar.</td></tr>`}</tbody></table>`;
-  const f = $('#fPres'); f.querySelectorAll('select').forEach(s => s.onchange = () => filtrar('presostatos', f)); f.q.onchange = () => filtrar('presostatos', f);
+  const f = $('#fPres'); f.querySelectorAll('select').forEach(s => s.onchange = () => filtrar('tags', f)); f.q.onchange = () => filtrar('tags', f);
   v.querySelectorAll('button[data-t]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     try { await api(`api/tags/${encodeURIComponent(b.dataset.t)}/presostato`, { method: 'PUT', json: b.dataset.v === 'tr' ? { transmisor: true } : { es_presostato: JSON.parse(b.dataset.v) } }); b.closest('tr').remove(); }
