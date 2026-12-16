@@ -400,3 +400,8 @@ dialog.modal::backdrop { background: rgba(8, 20, 24, .45); }
 /* 15-12-2026: el informe de una prueba de temperatura sobre el mismo fondo claro que el de presión (.informe-marco). */
 .informe-panel { background: #eef1f4; padding: 14px 0; }
 @media print { .informe-panel { background: none; padding: 0; } }
+
+/* 16-12-2026: filtros y tablas sueltos en recuadro, como Inicio y Rondas (Verificación por tag, Sensores, Pruebas, Plantillas, Patrones) */
+#vista > form.filtros:not(.tarjeta) { background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-g, 10px); padding: 14px 18px; margin-bottom: 14px; }
+#vista > table, #eqPat > table, #eqPla > table { background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio-g, 10px); border-collapse: separate; border-spacing: 0; overflow: hidden; margin-bottom: 14px; }
+#vista > table tr:last-child td, #eqPat > table tr:last-child td, #eqPla > table tr:last-child td { border-bottom: 0; }

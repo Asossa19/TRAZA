@@ -76,7 +76,7 @@ function dialogo(titulo, cuerpo, { ok = 'Guardar', alGuardar, ancho } = {}) {
 }
 
 /* ---------- Enrutador ---------- */
-const RUTAS = { '': inicio, rondas, tags, tag, presostatos, sensores, sensor, pruebas, prueba, plantillas, patrones, ronda };
+const RUTAS = { '': inicio, rondas, tags, tag, presostatos, sensores, sensor, pruebas, prueba, plantillas, patrones, equipo, ronda };
 async function navegar() {
   const [ruta, qs] = (location.hash.replace(/^#\/?/, '') || '').split('?');
   const [nombre, ...resto] = ruta.split('/');
@@ -134,8 +134,8 @@ async function inicio(v) {
       const base = n('cumple') + n('por_vencer') + n('vencido') + n('no_cumple') + sinAprob;
       const des = [[n('sin_sensor'), 'sin sensor registrado', 'sin_sensor'], [n('sin_rango') + n('sin_disparo'), 'sin datos de placa', 'sin_rango'], [n('sin_prueba'), 'sin prueba', 'sin_prueba'],
         [n('por_aprobar'), 'con prueba por aprobar', 'por_aprobar'], [n('sin_veredicto'), 'sin veredicto', 'sin_veredicto']].filter(x => x[0]);
-      const pat = d.patrones_vencidos ? `<a class="aviso err" href="#/patrones" style="display:block">${d.patrones_vencidos} patrón${d.patrones_vencidos === 1 ? '' : 'es'} vencido${d.patrones_vencidos === 1 ? '' : 's'}${d.patrones_por_vencer ? ` y ${d.patrones_por_vencer} por vencer` : ''} ›</a>`
-        : d.patrones_por_vencer ? `<a class="aviso warn" href="#/patrones" style="display:block">${d.patrones_por_vencer} patrón${d.patrones_por_vencer === 1 ? '' : 'es'} vence${d.patrones_por_vencer === 1 ? '' : 'n'} en los próximos ${d.aviso_dias} días ›</a>` : '';
+      const pat = d.patrones_vencidos ? `<a class="aviso err" href="#/equipo" style="display:block">${d.patrones_vencidos} patrón${d.patrones_vencidos === 1 ? '' : 'es'} vencido${d.patrones_vencidos === 1 ? '' : 's'}${d.patrones_por_vencer ? ` y ${d.patrones_por_vencer} por vencer` : ''} ›</a>`
+        : d.patrones_por_vencer ? `<a class="aviso warn" href="#/equipo" style="display:block">${d.patrones_por_vencer} patrón${d.patrones_por_vencer === 1 ? '' : 'es'} vence${d.patrones_por_vencer === 1 ? '' : 'n'} en los próximos ${d.aviso_dias} días ›</a>` : '';
       // Mismo diseño que el tablero de temperatura (16-12-2026); presión no tiene vencimientos de tags.
       return `<div class="kpis">
         <a class="kpi info" href="#/tags"><b>${base}</b><span>Tags a verificar</span></a>
@@ -157,7 +157,7 @@ async function inicio(v) {
         ${d.pruebas_por_aprobar > (d.lista_por_aprobar || []).length ? `<p class="sub"><a href="#/pruebas?estado=recibida">Ver las ${d.pruebas_por_aprobar}</a></p>` : ''}</div>
       <div class="tarjeta"><h3>Vencimientos de patrones (próximos ${d.aviso_dias} días)</h3>
         <table><thead><tr><th>Patrón</th><th>Serie</th><th>Certificado</th><th>Vence</th></tr></thead><tbody>
-        ${(d.patrones_vencimiento || []).map(x => `<tr class="clic" onclick="irA('#/patrones')"><td>${esc(TIPO_PAT[x.tipo] || x.tipo)} ${esc([x.marca, x.modelo].filter(Boolean).join(' '))}</td><td>${esc(x.serie)}</td><td>${esc(x.certificado || '—')}</td>
+        ${(d.patrones_vencimiento || []).map(x => `<tr class="clic" onclick="irA('#/equipo')"><td>${esc(TIPO_PAT[x.tipo] || x.tipo)} ${esc([x.marca, x.modelo].filter(Boolean).join(' '))}</td><td>${esc(x.serie)}</td><td>${esc(x.certificado || '—')}</td>
           <td>${fDia(x.vence)} ${x.vence < d.hoy ? chip('vencido', 'Vencido') : chip('por_vencer', 'Por vencer')}</td></tr>`).join('') || '<tr><td colspan="4" class="vacio">Ningún patrón vence pronto.</td></tr>'}</tbody></table></div>
       ${(d.no_cumplen_recientes || []).length ? `<div class="tarjeta"><h3>No cumplieron (últimos 90 días)</h3>
         <table><thead><tr><th>Fecha</th><th>Tag</th><th>Error máx.</th><th>Estado</th></tr></thead><tbody>
@@ -687,7 +687,14 @@ async function prueba(v, [id]) {
 }
 
 /* ================= Plantillas ================= */
-async function plantillas(v) {
+/* Equipo (16-12-2026, como en temperatura): patrones y, debajo, las plantillas de puntos. Las direcciones viejas llevan aquí. */
+async function equipo(v, _, p) {
+  v.innerHTML = `<div id="eqPat"></div><div id="eqPla" style="margin-top:28px"></div>`;
+  await Promise.all([patrones(v.querySelector('#eqPat'), _, {}, true), plantillas(v.querySelector('#eqPla'), _, {}, true)]);
+  if (p.ver === 'plantillas') v.querySelector('#eqPla').scrollIntoView({ block: 'start' });
+}
+async function plantillas(v, _, p, dentro) {
+  if (!dentro) { location.replace('#/equipo?ver=plantillas'); return; }
   const lista = await api('api/plantillas');
   v.innerHTML = `<div class="cabecera"><h2>Plantillas de puntos</h2>${YO.admin ? '<button class="primario" id="bNueva">Nueva plantilla</button>' : ''}</div>
     <div class="aviso">Puntos en % del rango del sensor, en el orden de la prueba (suben y bajan). Cada tag usa la de por defecto salvo que se le asigne otra.</div>
@@ -712,7 +719,8 @@ async function plantillas(v) {
 }
 
 /* ================= Patrones ================= */
-async function patrones(v) {
+async function patrones(v, _, p, dentro) {
+  if (!dentro) { location.replace('#/equipo'); return; }
   const lista = await api('api/patrones');
   v.innerHTML = `<div class="cabecera"><h2>Patrones</h2>${YO.admin ? '<button class="primario" id="bNuevo">Registrar patrón</button>' : ''}</div>
     <div class="aviso">Calibradores (Fluke 754), módulos de presión 750P, bombas y manómetros, con su certificado. Una prueba real no se acepta con un patrón vencido.</div>
