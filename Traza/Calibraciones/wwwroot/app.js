@@ -91,6 +91,7 @@ async function navegar() {
   const v = $('#vista');
   const fn = RUTAS[nombre];
   if (!fn) { v.innerHTML = '<div class="vacio">Página no encontrada.</div>'; return; }
+  if (aVisor()) return;
   apilar(); tituloVista = '';
   try { await fn(v, resto.map(decodeURIComponent), params); }
   catch (e) { v.innerHTML = `<div class="aviso err">${esc(e.message)}</div>`; }
@@ -98,6 +99,27 @@ async function navegar() {
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', navegar);
+/* Visor de TRAZA (16-12-2026): las pruebas y los tags se abren en un visor del portal, la misma pantalla desde Metrología, Temperatura o Presión.
+   ?visor=1: esta página ES el visor (Volver en el primer paso, o Esc, lo cierran y se vuelve por donde se llegó).
+   Dentro del portal sin visor: ir a #/prueba/… o #/tag/… se pide al portal y esta pantalla queda como estaba. */
+const VISOR = new URLSearchParams(location.search).has('visor');
+const PORTAL_VISOR = (() => { try { return window.top !== window ? window.top.TRAZA_VISOR || null : null; } catch { return null; } })();
+let hashAnterior = null;
+function aVisor() {
+  const h = location.hash;
+  if (!VISOR && PORTAL_VISOR && hashAnterior !== null && /^#\/(prueba|tag)\//.test(h)) { history.replaceState(null, '', hashAnterior); PORTAL_VISOR.abrir('ct', h.slice(2)); return true; }
+  hashAnterior = h; return false;
+}
+function cerrarVisor() { try { window.parent.TRAZA_VISOR?.cerrar(); } catch { } }
+if (VISOR) {
+  document.head.insertAdjacentHTML('beforeend', '<style>header.barra { display: none !important; } main { padding-top: 18px; }</style>');
+  const f0 = window.fetch.bind(window);   // aprobar, corregir…: al cerrar el visor, el portal refresca lo de abajo
+  window.fetch = (u, o) => { const r = f0(u, o); if (o?.method && o.method !== 'GET') r.then(x => { if (x.ok) try { window.parent.TRAZA_VISOR.cambio = true; } catch { } }, () => { }); return r; };
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]') || document.querySelector('.migas .volver') || e.target.matches?.('textarea, input, select')) return;
+    cerrarVisor();
+  });
+}
 /* Esc = volver: hace lo mismo que el botón «← …» de la pantalla (o «‹ Volver» en los informes). Si hay un diálogo abierto,
    Esc solo lo cierra (lo hace el navegador). En la pestaña Pruebas, Esc cierra la última ronda o el último año abierto. */
 document.addEventListener('keydown', e => {
@@ -119,10 +141,10 @@ function apilar() {
   if (pila.length >= 2 && pila[pila.length - 2].hash === h) pila.pop();            // se volvió atrás
   else if (pila[pila.length - 1]?.hash !== h) pila.push({ hash: h, titulo: '' });  // pantalla nueva
 }
-function volverAtras(destino) { if (pila.length >= 2) history.back(); else location.hash = destino; }
+function volverAtras(destino) { if (VISOR && pila.length < 2) return cerrarVisor(); if (pila.length >= 2) history.back(); else location.hash = destino; }
 const migas = (destino, etiqueta) => {
   const prev = pila[pila.length - 2];
-  return `<div class="migas"><button type="button" class="volver" onclick="volverAtras('${esc(destino)}')" title="Volver">← ${esc(prev ? prev.titulo : etiqueta)}</button></div>`;
+  return `<div class="migas"><button type="button" class="volver" onclick="volverAtras('${esc(destino)}')" title="Volver">← ${esc(prev ? prev.titulo : VISOR ? "Volver" : etiqueta)}</button></div>`;
 };
 
 /* ================= Inicio / tablero ================= */
@@ -508,7 +530,7 @@ async function rondas(v, _, prm) {
     chipRonda: r => chip(r.estado, EST_RONDA[r.estado] || r.estado),
     porAprobar: p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, false),
-    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: pruebas aprobadas y archivos">Ver</a><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general, SharePoint y correo de la ronda">Metrología ›</a>`,
+    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: pruebas aprobadas y archivos">Ver</a>`,
     alAbrirFila: recordarListaPruebas,
     alRecordar: () => { if (pila.length) pila[pila.length - 1].hash = location.hash; },
   });
@@ -719,7 +741,7 @@ async function corregir(v, [id]) {
   };
   pintar();
 }
-/* Prueba (15-12-2026): MISMA vista que presión (/cp): título con el tag, estado, ‹ n de m ›, «Abrir aparte» y «Descargar PDF»;
+/* Prueba (15-12-2026): MISMA vista que presión (/cp): título con el tag, estado, ‹ n de m ›, «Descargar PDF» (16-12: sin «Abrir aparte»);
    debajo, la fila de acciones del ingeniero (Aprobar, Rechazar, Editar observaciones, Corregir, Anular / Restaurar); luego el
    informe (lo mismo que el PDF) y, plegados, los datos de la prueba (envíos, descartes, correcciones). */
 async function prueba(v, [id]) {
@@ -744,7 +766,7 @@ async function prueba(v, [id]) {
     <div class="cabecera"><h2>Prueba ${esc((TIPO[p.tipo] || p.tipo).toLowerCase())}${p.momento ? ' ' + esc(MOMENTO[p.momento] || p.momento) : ''} · ${esc(p.tag_nombre || 'sin tag')}</h2>${chipRes(p.resultado)} ${chipPr(p)}${p.simulada ? ' ' + chip('simulada', 'Simulada') : ''}
       ${nav ? `<span class="nav-pruebas no-imprimir"><button type="button" id="btnPruebaAnt" ${nav.ant ? '' : 'disabled'} title="Prueba anterior de la lista (tecla ←)" aria-label="Prueba anterior">‹</button>
         <span class="sub">${nav.i + 1} de ${nav.n}</span><button type="button" id="btnPruebaSig" ${nav.sig ? '' : 'disabled'} title="Prueba siguiente de la lista (tecla →)" aria-label="Prueba siguiente">›</button></span>` : ''}
-      <span class="fila no-imprimir"><a class="btn-informe" href="api/pruebas/${p.id}/informe.pdf" target="_blank" rel="noopener" title="El informe en PDF, en una pestaña nueva">Abrir aparte</a><a class="primario btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
+      <span class="fila no-imprimir"><a class="primario btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
     ${acciones.trim() ? `<div class="acciones no-imprimir">${acciones}</div>` : ''}
     ${previos.length ? `<div class="aviso warn no-imprimir">Antes de esta prueba se descartaron <b>${previos.length} prueba${previos.length > 1 ? 's' : ''} de este tag</b> en los 30 días previos
       (${previos.filter(x => x.resultado === 'no_cumple').length} con resultado “no cumple”): ver «Descartes» en los datos de la prueba, abajo.</div>` : ''}
@@ -947,7 +969,7 @@ async function ronda(v, [id]) {
   const archivos = d.archivos || [];
   v.innerHTML = `${migas('#/rondas', 'Rondas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
-      <span class="fila"><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general (temperatura y presión), SharePoint y correo de esta ronda">Gestionar en Metrología ›</a></span></div>
+      <span class="fila"></span></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
       <p class="sub">Cada prueba se guarda aquí al aprobarla. El cierre de la ronda y su informe general (temperatura y presión) se gestionan en TRAZA › Metrología.</p>

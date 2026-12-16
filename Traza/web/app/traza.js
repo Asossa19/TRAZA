@@ -131,6 +131,41 @@ addEventListener("message", e => {
   location.hash = "#/graficas" + (p.toString() ? "?" + p : "");
 });
 
+/* ---------------- Visor de pruebas y tags (16-12-2026) ----------------
+   Una sola pantalla de prueba o de tag (la de su herramienta, sin menús), abierta encima de lo que se esté viendo: Metrología,
+   Temperatura o Presión la piden igual. Esc, ✕, clic fuera o «Volver» en el primer paso la cierran y lo de abajo sigue como estaba;
+   si dentro se aprobó o corrigió algo, al cerrar se refresca lo de abajo. */
+window.TRAZA_VISOR = (() => {
+  let caja = null;
+  const v = {
+    cambio: false,
+    abierto: () => !!caja,
+    abrir(mag, ruta) {
+      if (!/^(ct|cp)$/.test(mag)) return;
+      v.cerrar(true); v.cambio = false;
+      caja = document.createElement("div"); caja.className = "visor";
+      caja.innerHTML = `<div class="visor-caja" role="dialog" aria-modal="true" aria-label="Prueba o tag">
+        <button class="visor-x boton-icono" type="button" title="Cerrar (Esc)" aria-label="Cerrar">${icono("cerrar")}</button>
+        <iframe title="Prueba o tag" data-mismo-origen="1" src="/${mag}/?visor=1&embebido=1&tema=${tema()}#/${ruta}"></iframe></div>`;
+      caja.addEventListener("mousedown", e => { if (e.target === caja) v.cerrar(); });
+      caja.querySelector(".visor-x").onclick = () => v.cerrar();
+      document.body.append(caja); document.body.classList.add("con-visor");
+      const f = caja.querySelector("iframe"); f.onload = () => { try { f.contentWindow.focus(); } catch { } };
+    },
+    cerrar(silencio) {
+      if (!caja) return;
+      caja.remove(); caja = null; document.body.classList.remove("con-visor");
+      if (!silencio) dispatchEvent(new CustomEvent("traza-visor-cerrado", { detail: { cambio: v.cambio } }));
+    },
+  };
+  addEventListener("keydown", e => { if (e.key === "Escape" && caja) { e.preventDefault(); e.stopImmediatePropagation(); v.cerrar(); } }, true);
+  // Lo de abajo, si era una herramienta (Temperatura o Presión), se vuelve a pintar en la misma posición.
+  addEventListener("traza-visor-cerrado", e => {
+    if (!e.detail.cambio) return;
+    for (const f of Object.values(marcos)) { try { const w = f.contentWindow, y = w.scrollY; Promise.resolve(w.navegar?.()).then(() => w.scrollTo(0, y)); } catch { } }
+  });
+  return v;
+})();
 /* ---------------- Búsqueda global (Ctrl+K, solo administradores) ---------------- */
 let paleta = null;
 function abrirBuscar() {

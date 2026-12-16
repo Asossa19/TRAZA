@@ -96,11 +96,37 @@ async function navegar() {
   document.querySelectorAll('#menu a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#/' + nombre ? 'page' : 'false'));
   const v = $('#vista'); const fn = RUTAS[nombre];
   if (!fn) { v.innerHTML = '<div class="vacio">Página no encontrada.</div>'; return; }
+  if (aVisor()) return;
+  if (VISOR) apilarV();
   try { await fn(v, resto.map(decodeURIComponent), params); }
   catch (e) { v.innerHTML = `<div class="aviso warn">${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', navegar);
-const volver = (destino, etiqueta) => `<div class="migas"><button type="button" class="volver" onclick="history.length > 1 ? history.back() : location.hash='${esc(destino)}'">← ${esc(etiqueta)}</button></div>`;
+/* Visor de TRAZA (16-12-2026): las pruebas y los tags se abren en un visor del portal, la misma pantalla desde Metrología, Temperatura o Presión.
+   ?visor=1: esta página ES el visor (Volver en el primer paso, o Esc, lo cierran y se vuelve por donde se llegó).
+   Dentro del portal sin visor: ir a #/prueba/… o #/tag/… se pide al portal y esta pantalla queda como estaba. */
+const VISOR = new URLSearchParams(location.search).has('visor');
+const PORTAL_VISOR = (() => { try { return window.top !== window ? window.top.TRAZA_VISOR || null : null; } catch { return null; } })();
+let hashAnterior = null;
+function aVisor() {
+  const h = location.hash;
+  if (!VISOR && PORTAL_VISOR && hashAnterior !== null && /^#\/(prueba|tag)\//.test(h)) { history.replaceState(null, '', hashAnterior); PORTAL_VISOR.abrir('cp', h.slice(2)); return true; }
+  hashAnterior = h; return false;
+}
+function cerrarVisor() { try { window.parent.TRAZA_VISOR?.cerrar(); } catch { } }
+if (VISOR) {
+  document.head.insertAdjacentHTML('beforeend', '<style>header.barra { display: none !important; } main { padding-top: 18px; }</style>');
+  const f0 = window.fetch.bind(window);   // aprobar, corregir…: al cerrar el visor, el portal refresca lo de abajo
+  window.fetch = (u, o) => { const r = f0(u, o); if (o?.method && o.method !== 'GET') r.then(x => { if (x.ok) try { window.parent.TRAZA_VISOR.cambio = true; } catch { } }, () => { }); return r; };
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]') || document.querySelector('.migas .volver') || e.target.matches?.('textarea, input, select')) return;
+    cerrarVisor();
+  });
+}
+const volver = (destino, etiqueta) => `<div class="migas"><button type="button" class="volver" onclick="volverA('${esc(destino)}')">← ${esc(VISOR && pilaV.length < 2 ? "Volver" : etiqueta)}</button></div>`;
+const pilaV = [];   // en el visor: pasos dados dentro (el primero cierra)
+function apilarV() { const h = location.hash; if (pilaV.length >= 2 && pilaV[pilaV.length - 2] === h) pilaV.pop(); else if (pilaV[pilaV.length - 1] !== h) pilaV.push(h); }
+function volverA(d) { if (VISOR) return pilaV.length < 2 ? cerrarVisor() : history.back(); history.length > 1 ? history.back() : location.hash = d; }
 const irA = h => { location.hash = h; };
 // Filtros en la dirección: cambiar un filtro reescribe el hash (así «volver» conserva la lista como estaba).
 function filtrar(base, form) {
@@ -166,7 +192,7 @@ async function rondas(v, _, p) {
     api, esc, fDia, fFecha, chip, chipRes, toast, admin: !!YO.admin, ruta: 'rondas', magnitud: 'presión', verSimuladas: YO.aprobar_simuladas,
     chipRonda, porAprobar: x => x.estado === 'recibida' || (YO.aprobar_simuladas && x.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, true),
-    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: tags y pruebas de presión">Ver</a><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general, SharePoint y correo de la ronda">Metrología ›</a>`,
+    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: tags y pruebas de presión">Ver</a>`,
   });
 }
 
@@ -176,7 +202,7 @@ async function ronda(v, [id]) {
   const d = await api('api/rondas/' + id); const r = d.ronda;
   v.innerHTML = `${volver('#/rondas', 'Rondas')}
     <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}
-      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener" title="El informe de presión de esta ronda, en una pestaña nueva">Informe de presión</a><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general (temperatura y presión), SharePoint y correo de esta ronda">Gestionar en Metrología ›</a></span></div>
+      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener" title="El informe de presión de esta ronda, en una pestaña nueva">Informe de presión</a></span></div>
     <p class="sub">El cierre de la ronda, su informe general (temperatura y presión), SharePoint y el correo se gestionan en Metrología.</p>
     <div class="tarjeta"><dl class="kv">
       <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${esc(HistorialRondas.unidadesTxt(r.unidad_gen))}</dd>
@@ -626,7 +652,7 @@ async function prueba(v, [id]) {
     <div class="cabecera"><h2>Prueba de ${esc(p.tipo)} · ${esc(p.tag_nombre || 'sin tag')}</h2>${chipRes(p.resultado)} ${chipPr(p)}${p.simulada ? ' ' + chip('simulada', 'Simulada') : ''}
       ${nav ? `<span class="nav-pruebas"><button type="button" id="btnPruebaAnt" ${nav.ant ? '' : 'disabled'} title="Prueba anterior de la lista (tecla ←)" aria-label="Prueba anterior">‹</button>
         <span class="sub">${nav.i + 1} de ${nav.n}</span><button type="button" id="btnPruebaSig" ${nav.sig ? '' : 'disabled'} title="Prueba siguiente de la lista (tecla →)" aria-label="Prueba siguiente">›</button></span>` : ''}
-      <span class="fila"><a class="btn-informe" href="api/pruebas/${p.id}/informe" target="_blank" rel="noopener" title="El informe en una pestaña nueva">Abrir aparte</a><a class="primario btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
+      <span class="fila"><a class="primario btn-informe" href="api/pruebas/${p.id}/informe.pdf?descargar=true">Descargar PDF</a></span></div>
     ${previos.length ? `<div class="aviso warn">Antes de esta prueba se descartaron <b>${previos.length} prueba(s) de este tag</b> en los 30 días previos: ver «Descartes» en los datos de la prueba, abajo.</div>` : ''}
     ${p.estado === 'anulada' ? `<div class="aviso err"><b>Prueba anulada</b> por ${esc(p.anulada_por || '')} el ${fFecha(p.anulada_el)} (estaba ${esc(EST_PR[p.estado_previo] || p.estado_previo || '')}). Motivo: ${esc(p.motivo_anulacion || '')}. No aparece en listas, rondas ni informes.</div>` : ''}
     ${YO.admin ? `<div class="acciones">${p.estado === 'anulada' ? '<button id="bRestaurar">Restaurar</button>' : `${revisable ? '<button class="ok" id="bAprobar">Aprobar</button>' : ''}${revisable || p.estado === 'aprobada' ? `<button class="peligro" id="bRechazar"${p.estado === 'aprobada' ? ' title="La prueba ya está aprobada: al rechazarla sale del informe general de su ronda"' : ''}>Rechazar</button>` : ''}

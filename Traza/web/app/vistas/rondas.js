@@ -187,6 +187,8 @@ function detalle(id) {   // desde el Inicio: abre la ronda (Esc o «‹ Inicio»
   location.hash = "#/rondas?" + p;
 }
 const urlInicio = () => { const p = new URLSearchParams(); if (anio !== new Date().getFullYear()) p.set("anio", anio); if (central) p.set("central", central); return "#/rondas" + (p.toString() ? "?" + p : ""); };
+// Al cerrar el visor tras aprobar o corregir algo, la ronda se vuelve a consultar (avance, KPIs, informe).
+addEventListener("traza-visor-cerrado", e => { if (e.detail.cambio && rondaAbierta && exp?.id === rondaAbierta && location.hash.startsWith("#/rondas")) expediente(exp.id, pestanaActual); });
 // Esc dentro de una ronda vuelve al Inicio (las ventanas abiertas se cierran primero: atrapan su propio Esc).
 addEventListener("keydown", e => {
   if (e.key !== "Escape" || !rondaAbierta || !location.hash.startsWith("#/rondas") || document.querySelector(".modal")) return;
@@ -263,7 +265,7 @@ function pTags(c) {
       <select class="campo" id="f-uni" style="flex:0 1 180px" aria-label="Unidad">${opc(unidades, fUnidad, "Todas las unidades")}</select>
       <select class="campo" id="f-est" style="flex:0 1 200px" aria-label="Estado">${FILTRO_EST.map(([k, t]) => `<option value="${k}" ${k === fEstado ? "selected" : ""}>${t}</option>`).join("")}</select>
       <span class="suave" id="f-n"></span>
-      <span class="tenue" style="margin-left:auto">Clic en un tag: abre su prueba (o su ficha) en su herramienta; allí se aprueba.</span>
+      <span class="tenue" style="margin-left:auto">Clic en un tag: abre su prueba (o su ficha) encima; Esc la cierra.</span>
     </div></div>
     <div class="exp-mags" id="x-cols"></div>`;
   const pintar = () => {
@@ -286,14 +288,14 @@ function pTags(c) {
         </div>
         ${k.por_aprobar ? `<div class="exp-nota">${k.por_aprobar} prueba${k.por_aprobar === 1 ? "" : "s"} esperan la revisión técnica del ingeniero. <a href="${enArea(m.area, "ronda/" + id)}">Revisarlas en ${esc(m.titulo)} ›</a></div>` : ""}
         ${!vis.length ? '<div class="vacio">Ningún tag con ese filtro.</div>' : `<table class="tabla exp-tags"><thead><tr><th>Tag</th><th style="width:105px">Estado</th><th style="width:95px">Resultado</th><th style="width:95px">Prueba</th></tr></thead><tbody>
-          ${vis.map(t => `<tr class="fila" data-ir="${enArea(m.area, t.prueba_ronda ? "prueba/" + t.prueba_ronda : "tag/" + encodeURIComponent(t.tid))}">
+          ${vis.map(t => `<tr class="fila" data-mag="${m.clave}" data-ir="${t.prueba_ronda ? "prueba/" + t.prueba_ronda : "tag/" + encodeURIComponent(t.tid)}" title="Abrir ${t.prueba_ronda ? "la prueba" : "el tag"}">
             <td><b class="mono">${esc(t.tag || t.tid)}</b>${t.agregado ? ' <span class="chip g-taller">agregado</span>' : ""}<div class="tenue">${esc(uni(t))} · ${esc(t.descripcion || "")}</div></td>
             <td>${chipDe(EST_TAG, t.estado_ronda)}</td><td>${t.estado_ronda === "aprobada" ? chipDe(RES, t.resultado_ronda) : '<span class="tenue">—</span>'}</td>
             <td>${t.fecha_ronda ? dia(t.fecha_ronda.slice(0, 10)) : '<span class="tenue">—</span>'}</td></tr>`).join("")}</tbody></table>`}`}
       </div>`;
     }).join("");
     $("#f-n", c).textContent = `${vistos} de ${total} tags`;
-    c.querySelectorAll("[data-ir]").forEach(f => f.onclick = () => { location.hash = f.dataset.ir; });
+    c.querySelectorAll("[data-ir]").forEach(f => f.onclick = () => window.TRAZA_VISOR.abrir(f.dataset.mag, f.dataset.ir));
   };
   $("#f-cen", c).onchange = e => { fCentral = e.target.value; pintar(); };
   $("#f-uni", c).onchange = e => { fUnidad = e.target.value; pintar(); };
