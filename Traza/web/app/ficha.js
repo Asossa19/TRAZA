@@ -100,7 +100,7 @@ function pintar(f, t, hallazgos, origen) {
           ${(origen?.equipos || []).map(e => `<div class="${e.clase === "sensor" ? "es-sensor" : "es-equipo"}">${e.clase === "sensor" ? "Sensor" : "Equipo"} <b>${esc(e.nombre)}</b> <span class="tenue">${esc(e.tipo)}${e.serie ? " · " + esc(e.serie) : ""}</span></div>`).join("")}
           <div class="mono">${esc(at.ItemName || "—")}</div></div>
         ${vigente && !t.es_sistema && !(origen?.equipos || []).length ? `<div class="proximo" style="margin-top:10px">Sin camino todavía: indique en Arquitectura de qué equipo o sensor sale este tag.</div>` : ""}</section>
-      <section id="sec-cal"><h3>Verificación</h3><div class="cargando">Consultando el Gestor CT…</div></section>
+      <section id="sec-cal"><h3>Verificación</h3><div class="cargando">Consultando Temperatura y Presión…</div></section>
 
       <section><h3>Historia <span class="chip">${fmt(versiones.length)} versiones</span></h3>
         ${versiones.map(x => `<details class="version"><summary>${fecha(x.desde, false)} → ${x.hasta ? fecha(x.hasta, false) : "<b>vigente</b>"}
@@ -218,7 +218,8 @@ async function calibracion(f, t) {
   try { c = await api("/api/calibraciones/tag/" + encodeURIComponent(t.tid)); }
   catch (e) {
     if (actual !== t.tid) return;
-    sec.innerHTML = `<h3>Verificación</h3>${e.status === 404 ? '<span class="tenue">El Gestor CT no lleva este tag (hoy lleva los sensores de temperatura).</span>' : `<div class="aviso">${esc(e.message)}</div>`}`;
+    if (e.status === 404) return presion(sec, t);   // no es de temperatura: quizá de presión
+    sec.innerHTML = `<h3>Verificación</h3><div class="aviso">${esc(e.message)}</div>`;
     return;
   }
   if (actual !== t.tid) return;
@@ -240,7 +241,7 @@ async function calibracion(f, t) {
       <div class="salud-cal-fila"><span class="tenue">Prueba del ${fecha(g.ultima_aprobada, false)}</span>
         <a class="boton" href="${urlInforme(g.ultima_aprobada_id)}" target="_blank" rel="noopener" title="Abre el informe en PDF en otra pestaña">📄 Ver informe (PDF)</a></div></div>`
     : `<p class="tenue">Todavía no tiene una prueba aprobada.</p>`;
-  sec.innerHTML = `<h3>Verificación ${chipCal(g.estado_cal)}<a class="enlace-h3" href="/ct/#/tags?central=${encodeURIComponent(g.central || "")}" target="_blank" rel="noopener">Verificaciones ${icono("externo")}</a></h3>
+  sec.innerHTML = `<h3>Verificación de temperatura ${chipCal(g.estado_cal)}<a class="enlace-h3" href="#" data-visor="ct" title="Abre la ficha de verificación del tag (Esc la cierra)">Temperatura ›</a></h3>
     ${salud}${avisoNuevas}
     <dl>
       <dt>Sensor</dt><dd>${inst ? `${esc(inst.tipo || "")} ${esc(inst.elemento || "")} · serie <span class="mono">${esc(inst.serie)}</span><br><span class="tenue">${esc([inst.fabricante, inst.modelo].filter(Boolean).join(" · "))}${inst.clase ? " · clase " + esc(inst.clase) : ""}</span>` : '<span class="tenue">Sin sensor instalado</span>'}</dd>
@@ -248,6 +249,7 @@ async function calibracion(f, t) {
       ${g.vence ? `<dt>Vence</dt><dd>${esc(g.vence)} <span class="tenue">${g.dias_para_vencer != null ? (g.dias_para_vencer < 0 ? `hace ${fmt(-g.dias_para_vencer)} días` : `en ${fmt(g.dias_para_vencer)} días`) : ""}</span></dd>` : ""}
     </dl>`;
   sec.querySelectorAll("[data-prueba]").forEach(b => b.onclick = () => abrirPrueba(b.dataset.prueba));
+  visorTag(sec, t.tid);
   // Gráficas pequeñas de la prueba vigente, dentro de la ficha; el clic abre la ventana grande con sus puntos.
   const lt = $('.graf-mini-lienzo[data-g="tiempo"]', sec), le = $('.graf-mini-lienzo[data-g="error"]', sec);
   if (lt) api("/api/calibraciones/prueba/" + encodeURIComponent(g.ultima_aprobada_id))
@@ -350,3 +352,32 @@ async function graficaPrueba(el, muestras, mini = false) {
 const num = (v, d = 1) => v == null ? "—" : (+v).toLocaleString("es-CR", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 $("#velo").addEventListener("click", cerrarFicha);
+
+/* Verificación de presión (16-12-2026): la ficha de TRAZA muestra, solo para consultar, lo que Presión sabe del tag
+   (sensor, rango técnico, última prueba aprobada). Se edita en Presión: el enlace abre su ficha en el visor. */
+const EST_CP = { cumple: ["Cumple", "bien"], no_cumple: ["No cumple", "g-alta"], por_aprobar: ["Por aprobar", "g-media"], sin_prueba: ["Sin prueba", ""],
+  sin_sensor: ["Sin sensor", ""], sin_rango: ["Sin rango", "g-media"], sin_disparo: ["Sin punto de disparo", "g-media"], no_aplica: ["No se verifica", ""],
+  por_mapear: ["Por revisar", ""], no_presostato: ["No es presostato", ""], sin_veredicto: ["Sin veredicto", ""] };
+async function presion(sec, t) {
+  let d = null;
+  try { const r = await fetch("/cp/api/tags/" + encodeURIComponent(t.tid), { credentials: "same-origin", cache: "no-store" }); if (r.ok) d = await r.json(); else if (r.status !== 404) throw new Error(`Error ${r.status}`); }
+  catch (e) { if (actual === t.tid) sec.innerHTML = `<h3>Verificación</h3><div class="aviso">${esc(e.message)}</div>`; return; }
+  if (actual !== t.tid) return;
+  if (!d) { sec.innerHTML = '<h3>Verificación</h3><span class="tenue">Este tag no se verifica en Temperatura ni en Presión.</span>'; return; }
+  const g = d.tag, ap = (d.pruebas || []).find(p => p.estado === "aprobada"), e = EST_CP[g.estado_cp] || [g.estado_cp, ""];
+  const sensor = g.sensor_id ? esc([g.sensor_marca, g.sensor_modelo].filter(Boolean).join(" ")) + (g.sensor_serie ? ` · serie <span class="mono">${esc(g.sensor_serie)}</span>` : "") : "";
+  sec.innerHTML = `<h3>Verificación de presión <span class="chip ${e[1]}">${esc(e[0])}</span><a class="enlace-h3" href="#" data-visor="cp" title="Abre la ficha de verificación del tag (Esc la cierra)">Presión ›</a></h3>
+    <dl>
+      <dt>Sensor</dt><dd>${sensor ? sensor :'<span class="tenue">Sin sensor registrado</span>'}</dd>
+      ${g.sensor_tipo === "presostato" ? `<dt>Disparo</dt><dd>${g.punto_disparo != null ? num(g.punto_disparo, 2) + " bar" : "—"}</dd>`
+        : `<dt>Rango técnico</dt><dd>${g.rango_min != null && g.rango_max != null ? `${num(g.rango_min, 2)} a ${num(g.rango_max, 2)} bar` : "—"}${(g.tolerancia_pct ?? g.exactitud_pct) != null ? ` · tolerancia ${num(g.tolerancia_pct ?? g.exactitud_pct, 2)} %` : ""}</dd>`}
+      <dt>Última aprobada</dt><dd>${ap ? `${fecha(ap.inicio, false)} · ${chipRes(ap.resultado)}${ap.error_max_pct != null ? ` <span class="tenue">error máx. ${num(ap.error_max_pct, 3)} %</span>` : ""} <a href="#" data-prueba-cp="${esc(ap.id)}">Ver prueba</a>` : '<span class="tenue">Todavía no tiene una prueba aprobada.</span>'}</dd>
+      ${!g.aplica && g.motivo_no_aplica ? `<dt>No se verifica</dt><dd>${esc(g.motivo_no_aplica)}</dd>` : ""}
+    </dl>`;
+  sec.querySelectorAll("[data-prueba-cp]").forEach(a => a.onclick = ev => { ev.preventDefault(); window.TRAZA_VISOR?.abrir("cp", "prueba/" + a.dataset.pruebaCp); });
+  visorTag(sec, t.tid);
+}
+// «Temperatura ›» / «Presión ›»: la ficha de verificación del tag en el visor, encima de la ficha de TRAZA.
+function visorTag(sec, tid) {
+  sec.querySelectorAll("[data-visor]").forEach(a => a.onclick = ev => { ev.preventDefault(); window.TRAZA_VISOR?.abrir(a.dataset.visor, "tag/" + encodeURIComponent(tid)); });
+}

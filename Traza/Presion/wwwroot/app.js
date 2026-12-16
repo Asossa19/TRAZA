@@ -139,7 +139,7 @@ async function inicio(v) {
   const d = await api('api/tablero'); const e = d.por_estado || {};
   const kpi = (n, t, h, cls = '') => `<a class="kpi ${cls}" href="${h}"><b>${n ?? 0}</b><span>${esc(t)}</span></a>`;
   v.innerHTML = `<div class="cabecera"><h2>Verificaciones de presión</h2>
-      ${botonHistorian()}${YO.admin ? '<button id="bSinc">Sincronizar con TRAZA</button>' : ''}</div>
+      ${botonHistorian()}</div>
     <div class="aviso ${d.sincronizacion.ok ? '' : 'warn'}">${esc(d.sincronizacion.mensaje)}${d.sincronizacion.ultima_ok ? ` · ${fFecha(d.sincronizacion.ultima_ok)}` : ''}</div>
     <div class="kpis">
       ${kpi(d.transmisores, 'Transmisores en bar', '#/tags?clase=transmisor')}
@@ -178,12 +178,8 @@ async function inicio(v) {
     <table><thead><tr><th>Central</th><th class="num">Transmisores</th><th class="num">Presostatos</th><th class="num">Candidatos sin revisar</th><th class="num">Con sensor</th></tr></thead>
     <tbody>${d.centrales.map(c => `<tr class="clic" onclick="irA('#/tags?central=${encodeURIComponent(c.central)}')"><td>${esc(c.central)}</td>
       <td class="num">${c.transmisores}</td><td class="num">${c.presostatos}</td><td class="num">${c.por_mapear}</td><td class="num">${c.con_sensor}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="vacio">Todavía no hay tags: sincronice con TRAZA.</td></tr>'}</tbody></table></div>
+      || '<tr><td colspan="5" class="vacio">Todavía no hay tags: se copian solos de TRAZA en un minuto.</td></tr>'}</tbody></table></div>
     <p class="sub">El rango y la tolerancia de cada prueba salen de la placa y la hoja técnica del sensor, no del Historian.</p>`;
-  $('#bSinc')?.addEventListener('click', async ev => {
-    ev.target.disabled = true;
-    try { const s = await api('api/tags/sincronizar', { method: 'POST' }); toast(s.mensaje, !s.ok); navegar(); } catch (x) { toast(x.message, true); ev.target.disabled = false; }
-  });
 }
 
 /* ================= Rondas (historial por central, año, ronda y unidad; vista común con temperatura) ================= */
@@ -229,7 +225,7 @@ async function tags(v, _, p) {
   const [lista, centrales] = await Promise.all([
     api('api/tags?' + new URLSearchParams(Object.entries({ central: p.central || '', clase: p.clase || '', estado: p.estado || '', q: p.q || '' }))),
     api('api/centrales')]);
-  v.innerHTML = `<div class="cabecera"><h2>Tags de presión</h2><span class="sub">${lista.length} tags</span>${botonHistorian()}</div>
+  v.innerHTML = `<div class="cabecera"><h2>Verificación por tag · presión</h2><span class="sub">${lista.length} tags</span>${botonHistorian()}</div>
     <form class="filtros" id="fTags" onsubmit="event.preventDefault()">
       ${sel('central', [['', 'Todas las centrales'], ...centrales.map(c => [c.central, c.central])], p.central)}
       ${sel('clase', [['', 'Transmisores y presostatos'], ['transmisor', 'Transmisores (bar)'], ['presostato', 'Presostatos'], ['candidato', 'Candidatos']], p.clase)}
@@ -254,7 +250,7 @@ async function tag(v, [tid]) {
     api('api/descartes?tid=' + encodeURIComponent(tid)).catch(() => [])]);
   const t = d.tag, inst = d.instalaciones.find(i => !i.hasta);
   const esTr = t.clase === 'transmisor';
-  v.innerHTML = `${volver('#/tags', 'Tags')}
+  v.innerHTML = `${volver('#/tags', 'Verificación por tag')}
     <div class="cabecera"><h2>${esc(t.tag)}</h2>${chipEst(t.estado_cp)}</div>
     <div class="rejilla">
       <div class="tarjeta"><h3>Tag</h3><dl class="kv">

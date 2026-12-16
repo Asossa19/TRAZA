@@ -133,7 +133,7 @@ document.addEventListener('keydown', e => {
 });
 /* Botón para volver: muestra el nombre de la pantalla de la que se vino ("← Tags · CHAZ", "← Sensores"…) y regresa a ella
    con sus filtros. Si la ficha se abrió desde un enlace directo, lleva a la lista correspondiente. */
-const TITULOS = { '': 'Inicio', tags: 'Tags', sensores: 'Sensores', pruebas: 'Pruebas', calendario: 'Calendario', usuarios: 'Usuarios', informe: 'Informe', equipo: 'Equipo', rondas: 'Rondas', archivo: 'Pruebas' };
+const TITULOS = { '': 'Inicio', tags: 'Verificación por tag', sensores: 'Sensores', pruebas: 'Pruebas', calendario: 'Calendario', usuarios: 'Usuarios', informe: 'Informe', equipo: 'Equipo', rondas: 'Rondas', archivo: 'Pruebas' };
 const pila = [];
 let tituloVista = '';
 function apilar() {
@@ -193,7 +193,7 @@ async function inicio(v) {
       <div style="margin:8px 0">${avance(r)}</div>
       <a href="#/tags?central=${esc(r.central)}&ronda=${r.id}">Ver tags hechos y pendientes →</a></div>`).join('') : '<div class="vacio">No hay rondas abiertas.</div>';
   v.innerHTML = `
-    <div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2><span class="sub">Intervalo: ${YO.intervalo_dias} días · aviso ${YO.aviso_dias} días antes</span></div>
+    <div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2><span class="sub">Vence: cada ${YO.intervalo_meses === 12 ? "año" : YO.intervalo_meses + " meses"} · aviso ${YO.aviso_dias} días antes</span></div>
     <div class="kpis">
       <div class="kpi info"><b>${t.total}</b><span>Tags a verificar</span></div>
       <div class="kpi ok"><b>${t.al_dia}</b><span>Al día</span></div>
@@ -276,7 +276,7 @@ async function tags(v, _, prm) {
     api('api/tags?' + new URLSearchParams({ central: prm.central || '', q: prm.q || '', estado: prm.estado || '' })),
     api('api/rondas?cerradas=true')]);
   const ronda = prm.ronda ? rondas.find(r => String(r.id) === prm.ronda) : null;
-  tituloVista = prm.central ? `Tags · ${prm.central}` : 'Tags';
+  tituloVista = prm.central ? `Verificación por tag · ${prm.central}` : 'Verificación por tag';
   let estRonda = null;
   if (ronda) estRonda = estadosRonda(await api('api/pruebas?' + new URLSearchParams({ central: ronda.central, simuladas: 'true', limite: 2000 })), ronda);
   const realizado = t => ['aprobada', 'por_aprobar'].includes(estRonda?.get(t.tid));
@@ -293,8 +293,8 @@ async function tags(v, _, prm) {
   const aprobados = estRonda ? lista.filter(t => t.estado_cal !== 'no_aplica' && estRonda.get(t.tid) === 'aprobada').length : 0;
   const aplican = lista.filter(t => t.estado_cal !== 'no_aplica' && enRonda(t)).length;
   v.innerHTML = `
-    <div class="cabecera"><h2>Tags de temperatura${prm.central ? ' · ' + esc(prm.central) : ''}</h2>
-      ${YO.admin ? '<button id="btnSincro">Sincronizar con el Gestor de Tags</button>' : ''}</div>
+    <div class="cabecera"><h2>Verificación por tag · temperatura${prm.central ? ' · ' + esc(prm.central) : ''}</h2>
+      <span class="sub">Los tags se copian solos del catálogo de TRAZA (se revisa cada minuto).</span></div>
     ${ronda ? `<div class="aviso info">Ronda <b>${esc(ronda.nombre)}</b> (${fDia(ronda.inicio)} – ${fDia(ronda.fin)}): <b>${hechos}</b> de ${aplican} tags realizados · <b>${aprobados}</b> aprobados.</div>` : ''}
     <form class="filtros tarjeta" id="fTags">
       <label>Central<select name="central"><option value="">Todas</option>${centrales.map(c => `<option ${c.central === prm.central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
@@ -307,8 +307,6 @@ async function tags(v, _, prm) {
     <tbody>${filas || '<tr><td colspan="8" class="vacio">Sin resultados.</td></tr>'}</tbody></table></section>`;
   $('#fTags').onsubmit = e => { e.preventDefault(); location.hash = '#/tags?' + new URLSearchParams([...new FormData(e.target)].filter(([, x]) => x)); };
   $('#fTags [name=central]').onchange = $('#fTags [name=estado]').onchange = () => $('#fTags').requestSubmit();
-  const bs = $('#btnSincro');
-  if (bs) bs.onclick = async () => { bs.disabled = true; try { const r = await api('api/tags/sincronizar', { method: 'POST' }); toast(r.mensaje, !r.ok); navegar(); } catch (e) { toast(e.message, true); } finally { bs.disabled = false; } };
   clicFilas(v);
 }
 

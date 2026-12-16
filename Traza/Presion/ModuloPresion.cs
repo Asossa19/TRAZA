@@ -902,7 +902,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public string Respaldos { get; set; } = "datos/cp/respaldos";   // carpeta de los respaldos diarios (.json.gz); relativa a la carpeta de TRAZA
         public int RespaldosConservar { get; set; } = 30;
     }
-    public sealed class GestorTagsCfg { public string Url { get; set; } = "http://localhost:5080"; public string Unidad { get; set; } = "bar"; public string BuscarPresostatos { get; set; } = "PRES"; public int SincronizarCadaMin { get; set; } = 60; }
+    public sealed class GestorTagsCfg { public string Url { get; set; } = "http://localhost:5080"; public string Unidad { get; set; } = "bar"; public string BuscarPresostatos { get; set; } = "PRES"; public int SincronizarCadaMin { get; set; } = 1; }
 
     public sealed record Usuario(string Cuenta, string Nombre, string Rol)
     {
@@ -1522,6 +1522,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public sealed record EstadoSincro(bool Ok, string? Ultima, string? UltimaOk, string Mensaje, int Tags);
         public EstadoSincro Estado { get; private set; } = new(false, null, null, "Todavía no se sincronizó.", 0);
         readonly SemaphoreSlim una = new(1, 1);
+        string? ultimaHuella;
         public async Task Sincronizar()
         {
             await una.WaitAsync();
@@ -1529,13 +1530,17 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             {
                 var o = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
                 var cli = http.CreateClient("gestor_cp"); var b = cfg.GestorTags.Url.TrimEnd('/') + "/api/v1/tags?incluirBajas=true&";
-                var bar = await cli.GetFromJsonAsync<RespuestaGestor>(b + "unidad=" + Uri.EscapeDataString(cfg.GestorTags.Unidad), o);
-                var pres = await cli.GetFromJsonAsync<RespuestaGestor>(b + "q=" + Uri.EscapeDataString(cfg.GestorTags.BuscarPresostatos), o);
+                var tBar = await cli.GetStringAsync(b + "unidad=" + Uri.EscapeDataString(cfg.GestorTags.Unidad));
+                var tPres = await cli.GetStringAsync(b + "q=" + Uri.EscapeDataString(cfg.GestorTags.BuscarPresostatos));
+                // 16-12-2026: se revisa cada minuto; si TRAZA no cambió nada, no se escribe en la base.
+                var huella = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(tBar + "\n" + tPres)));
+                if (huella == ultimaHuella && Estado.Ok) { Estado = Estado with { Ultima = Db.Ahora() }; return; }
+                var bar = JsonSerializer.Deserialize<RespuestaGestor>(tBar, o); var pres = JsonSerializer.Deserialize<RespuestaGestor>(tPres, o);
                 if (bar == null || pres == null || bar.Version != 1 || pres.Version != 1) throw new InvalidOperationException("Respuesta inesperada de TRAZA.");
                 var lista = bar.Tags.Select(t => (t, "transmisor")).ToList();
                 var ids = bar.Tags.Select(t => t.Id).ToHashSet();
                 lista.AddRange(pres.Tags.Where(t => string.IsNullOrWhiteSpace(t.Unidad) && !ids.Contains(t.Id)).Select(t => (t, "candidato")));
-                var (n, a, f) = db.GuardarTags(lista);
+                var (n, a, f) = db.GuardarTags(lista); ultimaHuella = huella;
                 var nt = lista.Count(x => x.Item2 == "transmisor");
                 Estado = new(true, Db.Ahora(), Db.Ahora(), $"{nt} transmisores en bar y {lista.Count - nt} candidatos a presostato ({n} nuevos, {a} actualizados, {f} ya no salen en TRAZA).", lista.Count);
                 log.LogInformation("Gestor CP · sincronización con TRAZA: {m}", Estado.Mensaje);
@@ -1553,7 +1558,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             while (!ct.IsCancellationRequested)
             {
                 await Sincronizar();
-                try { await Task.Delay(TimeSpan.FromMinutes(Math.Max(5, cfg.GestorTags.SincronizarCadaMin)), ct); } catch (OperationCanceledException) { }
+                try { await Task.Delay(TimeSpan.FromMinutes(Math.Max(1, cfg.GestorTags.SincronizarCadaMin)), ct); } catch (OperationCanceledException) { }
             }
         }
     }

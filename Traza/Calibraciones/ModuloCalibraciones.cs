@@ -240,7 +240,7 @@ g.MapGet("/api/yo", (HttpContext ctx) =>
 {
     var u = U(ctx);
     return Results.Json(new { cuenta = u.Cuenta, nombre = u.Nombre, correo = u.Correo, rol = u.Rol, admin = u.Admin, tecnico = u.Tecnico, owner = u.Rol == "owner",
-        intervalo_dias = cfg.IntervaloDias, aviso_dias = cfg.AvisoDias, desarrollo = dev, version = Ver.Servidor, aprobar_simuladas = cfg.PermitirAprobarSimuladas });
+        intervalo_meses = cfg.IntervaloMeses, aviso_dias = cfg.AvisoDias, desarrollo = dev, version = Ver.Servidor, aprobar_simuladas = cfg.PermitirAprobarSimuladas });
 });
 g.MapGet("/api/usuarios", (HttpContext ctx) => U(ctx).Admin ? Results.Json(db.Q("SELECT cuenta, nombre, correo, rol, creado, ultima FROM usuarios ORDER BY CASE rol WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'tecnico' THEN 2 ELSE 3 END, nombre")) : SoloAdmin());
 const string UsuariosEnTraza = "Los usuarios y sus perfiles se administran en TRAZA: Administración › Usuarios y permisos.";
@@ -972,7 +972,7 @@ namespace GestorCT
         public List<string> Owners { get; set; } = new();
         public Dictionary<string, string> Nombres { get; set; } = new();
         public GestorTagsCfg GestorTags { get; set; } = new();
-        public int IntervaloDias { get; set; } = 182;
+        public int IntervaloMeses { get; set; } = 12;   // 16-12-2026: la verificación de temperatura vence cada año (antes 182 días)
         public int AvisoDias { get; set; } = 30;
         public string VersionEstacionMinima { get; set; } = "1.0.0";
         // Solo para practicar sin el pozo real: permite aprobar o rechazar pruebas hechas con el simulador. En producción: false.
@@ -983,7 +983,7 @@ namespace GestorCT
         public string SharePointCarpeta { get; set; } = "";
         public string SharePointUrl { get; set; } = "";
     }
-    public sealed class GestorTagsCfg { public string Url { get; set; } = "http://localhost:5080"; public string Unidad { get; set; } = "°C"; public int SincronizarCadaMin { get; set; } = 60; }
+    public sealed class GestorTagsCfg { public string Url { get; set; } = "http://localhost:5080"; public string Unidad { get; set; } = "°C"; public int SincronizarCadaMin { get; set; } = 1; }
 
     public sealed record Usuario(string Cuenta, string Nombre, string Correo, string Rol)
     {
@@ -1295,7 +1295,7 @@ namespace GestorCT
                 else if (t["ultima_aprobada"] is string u && DateTime.TryParse(u, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var du))
                 {
                     var local = du.ToLocalTime().Date; dias = (int)(hoy - local).TotalDays;
-                    var v = local.AddDays(cfg.IntervaloDias); vence = v.ToString("yyyy-MM-dd"); faltan = (int)(v - hoy).TotalDays;
+                    var v = local.AddMonths(cfg.IntervaloMeses); vence = v.ToString("yyyy-MM-dd"); faltan = (int)(v - hoy).TotalDays;
                     estado = faltan < 0 ? "vencido" : faltan <= cfg.AvisoDias ? "por_vencer" : "al_dia";
                     // 02-12-2026: si la última prueba aprobada NO CUMPLE, el tag no está «al día» aunque la fecha esté vigente:
                     // requiere nueva verificación (o cambio de sensor) hasta que una prueba nueva cumpla. «vence» se sigue informando.
@@ -2077,21 +2077,26 @@ namespace GestorCT
         public sealed record EstadoSincro(bool Ok, string? Ultima, string? UltimaOk, string Mensaje, int Tags);
         public EstadoSincro Estado { get; private set; } = new(false, null, null, "Todavía no se sincronizó.", 0);
         readonly SemaphoreSlim una = new(1, 1);
+        string? ultimaHuella;
         public async Task Sincronizar()
         {
             await una.WaitAsync();
             try
             {
                 var url = cfg.GestorTags.Url.TrimEnd('/') + "/api/v1/tags?incluirBajas=true&unidad=" + Uri.EscapeDataString(cfg.GestorTags.Unidad);
-                var r = await http.CreateClient("gestor").GetFromJsonAsync<RespuestaGestor>(url, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                if (r == null || r.Version != 1) throw new InvalidOperationException("Respuesta inesperada del Gestor de Tags.");
-                var (n, a, f) = db.GuardarTags(r.Tags);
+                var texto = await http.CreateClient("gestor").GetStringAsync(url);
+                // 16-12-2026: se revisa cada minuto; si TRAZA no cambió nada, no se escribe en la base.
+                var huella = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(texto)));
+                if (huella == ultimaHuella && Estado.Ok) { Estado = Estado with { Ultima = Db.Ahora() }; return; }
+                var r = JsonSerializer.Deserialize<RespuestaGestor>(texto, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (r == null || r.Version != 1) throw new InvalidOperationException("Respuesta inesperada de TRAZA.");
+                var (n, a, f) = db.GuardarTags(r.Tags); ultimaHuella = huella;
                 Estado = new(true, Db.Ahora(), Db.Ahora(), $"{r.Tags.Count} tags ({n} nuevos, {a} actualizados, {f} fuera de alcance).", r.Tags.Count);
                 log.LogInformation("Sincronización con el Gestor de Tags: {m}", Estado.Mensaje);
             }
             catch (Exception e)
             {
-                Estado = Estado with { Ok = false, Ultima = Db.Ahora(), Mensaje = "No se pudo leer el Gestor de Tags: " + e.Message };
+                Estado = Estado with { Ok = false, Ultima = Db.Ahora(), Mensaje = "No se pudo leer TRAZA: " + e.Message };
                 log.LogWarning("Sincronización con el Gestor de Tags falló: {m}", e.Message);
             }
             finally { una.Release(); }
@@ -2101,7 +2106,7 @@ namespace GestorCT
             while (!ct.IsCancellationRequested)
             {
                 await Sincronizar();
-                try { await Task.Delay(TimeSpan.FromMinutes(Math.Max(5, cfg.GestorTags.SincronizarCadaMin)), ct); } catch (OperationCanceledException) { }
+                try { await Task.Delay(TimeSpan.FromMinutes(Math.Max(1, cfg.GestorTags.SincronizarCadaMin)), ct); } catch (OperationCanceledException) { }
             }
         }
     }

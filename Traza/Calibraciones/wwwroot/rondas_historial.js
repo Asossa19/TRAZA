@@ -104,15 +104,11 @@
             <span class="sub">${plural(ts.length, 'sensor', 'sensores')} · ${a} aprobados${pa ? ` · ${pa} por aprobar` : ''}${re ? ` · ${re} rechazados` : ''}${pe ? ` · ${pe} pendientes` : ''}</span>
             <span style="flex:1"></span>${barra(a, ts.length - pe, ts.length)}</div>${tablaTags(ts)}</div>`;
       }).join('');
-      // Administradores: agregar un tag de la central que no está en la ronda; los quitados a mano se pueden volver a agregar.
-      const quitados = (d.candidatos || []).filter(t => (r.excluidos || []).includes(t.tid));
+      // Administradores: agregar un tag de la central que no está en la ronda; los quitados a mano se vuelven a agregar desde la ventana «Agregar tags…».
       const gestion = m.admin && d.candidatos ? `<div class="hr-unidad hr-gestion"><div class="hr-unidad-cab" style="flex-wrap:wrap;gap:8px">
           <b>Tags de la ronda</b>
-          <select data-agregar-sel style="min-width:260px;max-width:420px"><option value="">Agregar un tag de ${esc(r.central)}…</option>
-            ${d.candidatos.map(t => `<option value="${esc(t.tid)}">${esc(t.tag)}${t.unidad_gen ? ' · ' + esc(t.unidad_gen) : ''}${(r.excluidos || []).includes(t.tid) ? ' (quitado)' : ''}${t.descripcion ? ' — ' + esc(String(t.descripcion).slice(0, 60)) : ''}</option>`).join('')}</select>
-          <button type="button" data-agregar>Agregar</button>
-          <span class="sub">Vale para temperatura y presión. Para quitar un tag sin pruebas en la ronda, use «Quitar» en su fila.</span></div>
-          ${quitados.length ? `<div class="sub" style="margin-top:6px">Quitados de esta ronda: ${quitados.map(t => `<span class="mono">${esc(t.tag)}</span> <button type="button" class="sec mini" data-reagregar="${esc(t.tid)}">Volver a agregar</button>`).join(' · ')}</div>` : ''}
+          <button type="button" class="primario" data-agregar>Agregar tags…</button>
+          <span class="sub">Elija uno o varios tags de ${esc(r.central)} que no están en la ronda. Para quitar un tag sin pruebas en la ronda, use «Quitar» en su fila.</span></div>
         </div>` : '';
       return `<div class="hr-detalle">
         ${gestion}
@@ -142,9 +138,7 @@
           };
           td.querySelectorAll('[data-quitar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); poner(b.dataset.quitar, 'quitar', b.dataset.nombre, b); });
           td.querySelectorAll('[data-reagregar]').forEach(b => b.onclick = ev => { ev.stopPropagation(); poner(b.dataset.reagregar, 'agregar', null, b); });
-          const sel = td.querySelector('[data-agregar-sel]');
-          td.querySelector('[data-agregar]')?.addEventListener('click', ev => { ev.stopPropagation(); poner(sel.value, 'agregar', sel.selectedOptions[0]?.text.split(' ')[0], ev.currentTarget); });
-          sel?.addEventListener('click', ev => ev.stopPropagation());
+          td.querySelector('[data-agregar]')?.addEventListener('click', ev => { ev.stopPropagation(); selectorTags(d.ronda, k, m, async () => { cargadas.delete(k); await abrir(k); }); });
         }
         td.querySelectorAll('tr[data-ir]').forEach(tr => tr.onclick = ev => { if (ev.target.closest('button')) return; ev.stopPropagation(); m.alAbrirFila?.(tr); location.hash = tr.dataset.ir; });
         m.alPintarDetalle?.(td);
@@ -169,5 +163,98 @@
     if (prm.ronda_id) v.querySelector(`[data-grupo="${CSS.escape(prm.ronda_id)}"]`)?.scrollIntoView({ block: 'center' });
   }
 
+
+  /* Selector de tags para una ronda (16-12-2026): ventana con los tags de la central que no están en la ronda, solo de la
+     herramienta abierta (temperatura en /ct, presión en /cp), con filtro por unidad, búsqueda y casillas para agregar uno o varios a la vez.
+     Cada tag se agrega con la API de su herramienta; todo queda en el calendario central de TRAZA. */
+  const MAGS = [['ct', 'Temperatura'], ['cp', 'Presión']];
+  async function selectorTags(r, id, m, alListo) {
+    if (!document.getElementById('st-estilo')) document.head.insertAdjacentHTML('beforeend', `<style id="st-estilo">
+      .st-dlg { width: min(1040px, 95vw); max-height: 88vh; overflow: hidden; padding: 0; border: 1px solid var(--linea-f); border-radius: 10px; background: var(--panel); color: var(--tinta); }
+      .st-dlg::backdrop { background: rgba(0,0,0,.55); }
+      .st-cuerpo { display: flex; flex-direction: column; max-height: 88vh; }
+      .st-cab, .st-pie { padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      .st-cab { border-bottom: 1px solid var(--linea); flex-wrap: nowrap; } .st-cab > * { flex-shrink: 0; } .st-pie { border-top: 1px solid var(--linea); }
+      .st-cab h3 { margin: 0 12px 0 0; font-size: 16px; }
+      .st-seg { display: inline-flex; border: 1px solid var(--linea-f); border-radius: 8px; overflow: hidden; }
+      .st-seg button { border: 0; border-radius: 0; background: transparent; padding: 6px 14px; }
+      .st-seg button.activo { background: var(--acento-suave, rgba(45,190,170,.18)); color: var(--acento, #2dbeaa); font-weight: 600; }
+      .st-lista { overflow: auto; flex: 1 1 auto; min-height: 240px; }
+      .st-lista table { width: 100%; } .st-lista td, .st-lista th { padding: 7px 12px; }
+      .st-lista tbody tr { cursor: pointer; } .st-lista tbody tr:hover td { background: var(--panel-2); }
+      .st-lista tr.sel td { background: var(--acento-suave, rgba(45,190,170,.12)); }
+      .st-lista thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+    </style>`);
+    const dlg = document.createElement('dialog'); dlg.className = 'st-dlg';
+    let mag = (m.magnitud || '').startsWith('pres') ? 'cp' : 'ct', unidad = '', q = '', listas = {}, elegidos = new Set();
+    dlg.innerHTML = `<div class="st-cuerpo">
+      <div class="st-cab"><h3>Agregar tags de ${MAGS.find(x => x[0] === mag)[1].toLowerCase()} a ${esc(r.nombre)}</h3>
+        <span class="sub" title="Una ronda es de una sola central">Central <b>${esc(r.central)}</b></span>
+        <select data-unidad aria-label="Unidad"></select>
+        <input data-q placeholder="Buscar tag o descripción" style="flex:1 1 120px;min-width:100px;flex-shrink:1">
+        <button type="button" class="sec" data-cerrar title="Cerrar (Esc)">✕</button></div>
+      <div class="st-lista" data-lista><div class="vacio">Cargando…</div></div>
+      <div class="st-pie"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-todos> Marcar todos los visibles</label>
+        <span class="sub" data-cuenta></span><span style="flex:1"></span>
+        <button type="button" class="sec" data-cancelar>Cancelar</button><button type="button" class="primario" data-ok disabled>Agregar</button></div></div>`;
+    document.body.append(dlg); dlg.showModal();
+    const $d = s => dlg.querySelector(s), clave = (k, tid) => k + '|' + tid;
+    const cerrar = () => { dlg.close(); dlg.remove(); };
+    dlg.addEventListener('close', () => dlg.remove());
+    $d('[data-cerrar]').onclick = $d('[data-cancelar]').onclick = cerrar;
+    async function cargar(k) {
+      if (listas[k]) return listas[k];
+      const res = await fetch(`/${k}/api/rondas/${id}/candidatos`, { credentials: 'same-origin', cache: 'no-store' });
+      const j = await res.json().catch(() => null); if (!res.ok) throw new Error(j?.error || `Error ${res.status}`);
+      return listas[k] = j || [];
+    }
+    function cuenta() {
+      const n = elegidos.size, porMag = MAGS.map(([k, nom]) => [nom, [...elegidos].filter(x => x.startsWith(k + '|')).length]).filter(x => x[1]);
+      $d('[data-cuenta]').textContent = n ? `${n} elegido${n === 1 ? '' : 's'}${porMag.length > 1 ? ' (' + porMag.map(([a, b]) => `${b} de ${a.toLowerCase()}`).join(', ') + ')' : ''}` : 'Ninguno elegido';
+      $d('[data-ok]').disabled = !n; $d('[data-ok]').textContent = n ? `Agregar ${n}` : 'Agregar';
+    }
+    async function pintar() {
+      dlg.querySelectorAll('[data-mag]').forEach(b => b.classList.toggle('activo', b.dataset.mag === mag));
+      let lista;
+      try { lista = await cargar(mag); } catch (e) { $d('[data-lista]').innerHTML = `<div class="aviso err">${esc(e.message)}</div>`; return; }
+      const us = [...new Set(lista.map(t => t.unidad_gen || ''))].sort((a, b) => ordenU(a) - ordenU(b));
+      if (!us.includes(unidad)) unidad = '';
+      $d('[data-unidad]').innerHTML = `<option value="">Todas las unidades</option>` + us.map(u => `<option value="${esc(u)}" ${u === unidad ? 'selected' : ''}>${esc(NOMBRE_U(u || null))}</option>`).join('');
+      const qq = q.toLowerCase(), vis = lista.filter(t => (!unidad || (t.unidad_gen || '') === unidad) && (!qq || `${t.tag} ${t.descripcion || ''}`.toLowerCase().includes(qq)));
+      $d('[data-lista]').innerHTML = !lista.length ? `<div class="vacio">Todos los tags de ${MAGS.find(x => x[0] === mag)[1].toLowerCase()} de ${esc(r.central)} ya están en la ronda.</div>`
+        : !vis.length ? '<div class="vacio">Ningún tag con ese filtro.</div>'
+        : `<table><thead><tr><th style="width:36px"></th><th>Tag</th><th style="width:130px">Unidad</th><th>Descripción</th></tr></thead><tbody>
+          ${vis.map(t => { const c = clave(mag, t.tid), on = elegidos.has(c), quitado = (r.excluidos || []).includes(t.tid);
+            return `<tr data-c="${esc(c)}" class="${on ? 'sel' : ''}"><td><input type="checkbox" ${on ? 'checked' : ''} aria-label="Elegir ${esc(t.tag)}"></td>
+              <td><b class="mono">${esc(t.tag)}</b>${quitado ? ' <span class="sub">(quitado de esta ronda)</span>' : ''}</td><td>${esc(NOMBRE_U(t.unidad_gen || null))}</td><td class="sub">${esc(t.descripcion || '')}</td></tr>`; }).join('')}</tbody></table>`;
+      dlg.querySelectorAll('tr[data-c]').forEach(tr => tr.onclick = () => {
+        const c = tr.dataset.c, on = !elegidos.has(c); on ? elegidos.add(c) : elegidos.delete(c);
+        tr.classList.toggle('sel', on); tr.querySelector('input').checked = on; cuenta(); marcarTodos();
+      });
+      marcarTodos(); cuenta();
+    }
+    const visibles = () => [...dlg.querySelectorAll('tr[data-c]')].map(tr => tr.dataset.c);
+    function marcarTodos() { const v = visibles(), cb = $d('[data-todos]'); cb.checked = v.length > 0 && v.every(c => elegidos.has(c)); cb.disabled = !v.length; }
+    $d('[data-todos]').onchange = e => { visibles().forEach(c => e.target.checked ? elegidos.add(c) : elegidos.delete(c)); pintar(); };
+    
+    $d('[data-unidad]').onchange = e => { unidad = e.target.value; pintar(); };
+    $d('[data-q]').oninput = e => { q = e.target.value.trim(); pintar(); };
+    $d('[data-ok]').onclick = async ev => {
+      const b = ev.currentTarget; b.disabled = true; let ok = 0; const errores = [];
+      for (const c of elegidos) {
+        const [k, tid] = c.split('|'); b.textContent = `Agregando ${ok + errores.length + 1} de ${elegidos.size}…`;
+        try {
+          const res = await fetch(`/${k}/api/rondas/${id}/tags`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tid, accion: 'agregar' }) });
+          if (!res.ok) { const j = await res.json().catch(() => null); throw new Error(j?.error || `Error ${res.status}`); }
+          ok++;
+        } catch (e) { errores.push(`${(listas[k] || []).find(t => t.tid === tid)?.tag || tid}: ${e.message}`); }
+      }
+      cerrar();
+      if (ok) m.toast?.(`${ok} tag${ok === 1 ? '' : 's'} agregado${ok === 1 ? '' : 's'} a la ronda.`);
+      if (errores.length) m.toast?.(errores.join(' · '), true);
+      await alListo?.();
+    };
+    pintar();
+  }
   window.HistorialRondas = { vista, unidadesTxt, unidadesDe, NOMBRE_U };
 })();
