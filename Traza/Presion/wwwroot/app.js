@@ -166,7 +166,7 @@ async function rondas(v, _, p) {
     api, esc, fDia, fFecha, chip, chipRes, toast, admin: !!YO.admin, ruta: 'rondas', magnitud: 'presión', verSimuladas: YO.aprobar_simuladas,
     chipRonda, porAprobar: x => x.estado === 'recibida' || (YO.aprobar_simuladas && x.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, true),
-    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Ficha de la ronda e informe general (solo pruebas aprobadas)">Abrir</a>`,
+    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: tags y pruebas de presión">Ver</a><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general, SharePoint y correo de la ronda">Metrología ›</a>`,
   });
 }
 

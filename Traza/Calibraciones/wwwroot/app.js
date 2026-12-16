@@ -508,8 +508,7 @@ async function rondas(v, _, prm) {
     chipRonda: r => chip(r.estado, EST_RONDA[r.estado] || r.estado),
     porAprobar: p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, false),
-    accionesRonda: r => YO.admin ? `<a class="btn-informe" href="#/ronda/${r.id}" title="Informe general de la ronda: solo pruebas aprobadas"><span aria-hidden="true">📄</span> Informe general</a>`
-      : `<a href="#/tags?central=${encodeURIComponent(r.central)}&ronda=${r.id}">Tags</a>`,
+    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: pruebas aprobadas y archivos">Ver</a><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general, SharePoint y correo de la ronda">Metrología ›</a>`,
     alAbrirFila: recordarListaPruebas,
     alRecordar: () => { if (pila.length) pila[pila.length - 1].hash = location.hash; },
   });
@@ -823,182 +822,11 @@ async function prueba(v, [id]) {
   f.central.onchange = cargar; cargar();
 }
 
-/* ================= Calendario y rondas (admins) ================= */
-async function calendario(v, _, prm) {
-  if (!YO.admin) { v.innerHTML = '<div class="aviso warn">Solo para administradores.</div>'; return; }
-  const mes = prm.mes || hoyISO().slice(0, 7);
-  const [d, todas, usuarios] = await Promise.all([api('api/calendario?mes=' + mes), api('api/rondas?cerradas=true'), api('api/usuarios')]);
-  const tecnicos = usuarios.filter(u => u.rol !== 'sin_acceso');
-  const [a, m] = mes.split('-').map(Number);
-  const primero = new Date(a, m - 1, 1), offset = (primero.getDay() + 6) % 7, dias = new Date(a, m, 0).getDate();
-  const iso = dd => `${a}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
-  const celdas = [];
-  for (let i = 0; i < offset; i++) celdas.push('<div class="fuera"></div>');
-  for (let dd = 1; dd <= dias; dd++) {
-    const di = iso(dd);
-    const rs = d.rondas.filter(r => r.inicio <= di && r.fin >= di);
-    const vs = d.vencen.filter(x => x.dia === di);
-    celdas.push(`<div class="${di === hoyISO() ? 'hoy' : ''}"><span class="num">${dd}</span>
-      ${rs.map(r => `<span class="ev ronda ${r.estado}" data-ronda="${r.id}" title="${esc(r.nombre)} · ${r.tipo === 'puntual' ? `puntual (${r.tags?.length || 0} tags) · ` : ''}${EST_RONDA[r.estado]}">${esc(r.central)} · ${esc(r.nombre)}</span>`).join('')}
-      ${vs.map(x => `<a class="ev vence" href="#/tags?central=${esc(x.central)}&estado=por_vencer" title="Vencen ${x.n} tags de ${esc(x.central)}">⚠ ${esc(x.central)}: vencen ${x.n}</a>`).join('')}</div>`);
-  }
-  while (celdas.length % 7) celdas.push('<div class="fuera"></div>');
-  const nom = primero.toLocaleDateString('es-CR', { month: 'long', year: 'numeric' });
-  const mov = n => { const x = new Date(a, m - 1 + n, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
-  // Plan anual: a inicio de año se fijan las dos rondas (semestres) de cada central. Se arma con las rondas que ya existen ese año.
-  const anio = Number(prm.anio) || new Date().getFullYear();
-  const centralesPlan = d.propuestas.map(p => p.central);
-  // Cada columna es un semestre: la 1.ª ronda empieza entre enero y junio, la 2.ª entre julio y diciembre. Las rondas se ubican
-  // por su fecha de inicio (no por el nombre), así una ronda nunca "desaparece" del plan ni se crea otra igual por error.
-  const SEM = [[`${anio}-01-01`, `${anio}-06-30`], [`${anio}-07-01`, `${anio}-12-31`]];
-  const semDe = f => f >= SEM[0][0] && f <= SEM[0][1] ? 0 : f >= SEM[1][0] && f <= SEM[1][1] ? 1 : -1;
-  const plan = Object.fromEntries(centralesPlan.map(c => {
-    const delAnio = todas.filter(r => r.central === c && r.inicio.startsWith(anio + '-')).sort((x, y) => x.inicio.localeCompare(y.inicio));
-    const comp = r => r.tipo !== 'puntual';   // las columnas S1/S2 son las rondas completas del semestre
-    const s = [delAnio.find(r => comp(r) && semDe(r.inicio) === 0), delAnio.find(r => comp(r) && semDe(r.inicio) === 1)];
-    s.extra = delAnio.filter(r => !s.includes(r));   // rondas adicionales del año (p. ej. una ronda puntual creada con "Programar ronda")
-    return [c, s];
-  }));
-  const celdaPlan = (c, i) => { const r = plan[c][i], [mn, mx] = SEM[i];
-    return `<td><div class="plan-celda"><input type="date" min="${mn}" max="${mx}" data-plan="${esc(c)}|${i}|ini" value="${esc(r?.inicio || '')}" aria-label="${esc(c)} ronda ${i + 1}: inicio">
-      <span class="tenue">→</span><input type="date" min="${mn}" data-plan="${esc(c)}|${i}|fin" value="${esc(r?.fin || '')}" aria-label="${esc(c)} ronda ${i + 1}: fin">
-      ${r ? `${chip(r.estado, EST_RONDA[r.estado])}<button type="button" class="icono" data-ronda="${r.id}" title="Editar: técnicos, notas, cerrar o eliminar">✎</button>` : '<span class="chip">Nueva</span>'}</div>
-      ${r && (r.tecnicos.length || r.notas) ? `<div class="sub">${r.tecnicos.length ? r.tecnicos.map(x => esc(tecnicos.find(u => u.cuenta === x)?.nombre || x)).join(', ') : ''}${r.tecnicos.length && r.notas ? ' · ' : ''}${esc(r.notas || '')}</div>` : ''}</td>`; };
-  // Rondas adicionales del año (completas extra o puntuales), cada una editable, y el botón "+" para agregar otra.
-  const extras = c => `<td><div class="plan-extras">${plan[c].extra.map(r => `<button type="button" class="ronda-extra" data-ronda="${r.id}" title="Editar la ronda">
-      <b>${esc(r.nombre)}</b> <span class="sub">${fDia(r.inicio)} – ${fDia(r.fin)}</span>
-      ${r.tipo === 'puntual' ? chip('info', `Puntual · ${r.tags.length} tag${r.tags.length === 1 ? '' : 's'}`) : chip('sin_prueba', 'Completa')} ${chip(r.estado, EST_RONDA[r.estado])}</button>`).join('')}
-      <button type="button" class="agregar-ronda" data-agregar="${esc(c)}" title="Agregar otra ronda (completa o puntual)">+ Agregar ronda</button></div></td>`;
-  v.innerHTML = `<div class="cabecera"><h2>Calendario de rondas</h2></div>
-    <section class="tarjeta" id="secPlan">
-      <div class="cabecera" style="margin-bottom:6px"><h3 style="margin:0">Plan del año</h3>
-        <a href="#/calendario?anio=${anio - 1}"><button type="button">‹</button></a><b>${anio}</b><a href="#/calendario?anio=${anio + 1}"><button type="button">›</button></a>
-        <span style="flex:1"></span><span class="sub" id="planEstado"></span><button class="primario" id="btnPlan">Guardar plan</button></div>
-      <div class="tabla-env"><table><thead><tr><th>Central</th><th>1.ª ronda (${anio}-S1 · enero a junio)</th><th>2.ª ronda (${anio}-S2 · julio a diciembre)</th><th>Otras rondas ${anio}</th></tr></thead><tbody>
-        ${d.propuestas.map(p => `<tr><td><b>${esc(p.central)}</b><div class="sub">${p.tags} tags${p.vencidos ? ` · <span style="color:var(--err)">${p.vencidos} vencidos</span>` : ''}${p.sin_prueba ? ` · ${p.sin_prueba} sin prueba` : ''}${p.primer_vencimiento ? ` · primer vencimiento ${fDia(p.primer_vencimiento)}` : ''}</div></td>
-          ${celdaPlan(p.central, 0)}${celdaPlan(p.central, 1)}${extras(p.central)}</tr>`).join('')}
-      </tbody></table></div></section>
-    <section class="tarjeta">
-      <div class="cabecera" style="margin-bottom:8px"><a href="#/calendario?mes=${mov(-1)}"><button>‹</button></a><h2 style="margin:0;text-transform:capitalize;flex:1;text-align:center">${esc(nom)}</h2><a href="#/calendario?mes=${mov(1)}"><button>›</button></a></div>
-      <div class="cal">${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(x => `<div class="dsem">${x}</div>`).join('')}${celdas.join('')}</div>
-    </section>`;
-  const editar = id => formRonda(todas.find(r => String(r.id) === String(id)), tecnicos);
-  v.querySelectorAll('[data-ronda]').forEach(x => x.onclick = () => editar(x.dataset.ronda));
-  // "+ Agregar ronda": nombre correlativo del año (CHAZ 2027-R3…), tipo puntual por defecto (las completas del semestre van en S1/S2).
-  v.querySelectorAll('[data-agregar]').forEach(x => x.onclick = () => {
-    const c = x.dataset.agregar, n = todas.filter(r => r.central === c && r.inicio.startsWith(anio + '-')).length + 1;
-    const ini = anio === new Date().getFullYear() && hoyISO() > `${anio}-01-01` ? hoyISO() : `${anio}-01-15`;
-    formRonda(null, tecnicos, { central: c, nombre: `${c} ${anio}-R${n}`, inicio: ini, tipo: 'puntual' });
-  });
-  // Plan anual: fin automático, aviso de cambios sin guardar y guardado de todas las filas de una vez.
-  const ctl = (c, i, k) => v.querySelector(`[data-plan="${CSS.escape(`${c}|${i}|${k}`)}"]`);
-  const marcar = () => { $('#planEstado').textContent = '● Cambios sin guardar'; $('#planEstado').style.color = 'var(--warn)'; };
-  v.querySelectorAll('[data-plan$="|ini"]').forEach(x => x.onchange = () => {
-    const [c, i] = x.dataset.plan.split('|');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(x.value)) ctl(c, i, 'fin').value = sumaDias(x.value, DIAS_RONDA);
-    marcar();
-  });
-  v.querySelectorAll('[data-plan$="|fin"]').forEach(x => x.onchange = marcar);
-  $('#btnPlan').onclick = async () => {
-    const cambios = [], errores = [];
-    for (const c of centralesPlan) for (const i of [0, 1]) {
-      const r = plan[c][i], ini = ctl(c, i, 'ini').value, fin = ctl(c, i, 'fin').value;
-      if (!ini && !fin) continue;
-      if (!ini || !fin) { errores.push(`${c} ronda ${i + 1}: falta ${ini ? 'el fin' : 'el inicio'}`); continue; }
-      if (fin < ini) { errores.push(`${c} ronda ${i + 1}: el fin es anterior al inicio`); continue; }
-      if (semDe(ini) !== i) { errores.push(`${c} ronda ${i + 1}: debe empezar entre el ${fDia(SEM[i][0])} y el ${fDia(SEM[i][1])}`); continue; }
-      if (r && r.inicio === ini && r.fin === fin) continue;
-      cambios.push({ r, o: r ? { central: c, nombre: r.nombre, inicio: ini, fin, tecnicos: r.tecnicos, notas: r.notas, cerrada: !!r.cerrada }
-        : { central: c, nombre: `${c} ${anio}-S${i + 1}`, inicio: ini, fin, tecnicos: [], notas: '' } });
-    }
-    if (errores.length) { toast(errores.join(' · '), true); return; }
-    if (!cambios.length) { toast('No hay cambios que guardar.'); return; }
-    const b = $('#btnPlan'); b.disabled = true;
-    try {
-      for (const { r, o } of cambios) r ? await api('api/rondas/' + r.id, { method: 'PUT', json: o }) : await api('api/rondas', { json: o });
-      toast(`Plan ${anio} guardado: ${cambios.length} ronda${cambios.length > 1 ? 's' : ''}.`); navegar();
-    } catch (e) { toast(e.message, true); b.disabled = false; }
-  };
-}
-/* Ronda: completa (todos los tags de la central) o puntual (solo los tags elegidos: repetir rechazadas, sensores cambiados,
-   tags que vencen antes…). Una ronda puntual cuenta su avance solo con sus tags, y en sus fechas solo esos tags están "en ronda". */
-async function formRonda(r, tecnicos, nueva = {}) {
-  const centrales = await api('api/centrales');
-  const semestre = f => { const d = new Date((f || hoyISO()) + 'T12:00:00'); return `${d.getFullYear()}-S${d.getMonth() < 6 ? 1 : 2}`; };
-  const ini = r?.inicio || nueva.inicio || hoyISO(), central = r?.central || nueva.central || centrales[0]?.central;
-  const tipo = r?.tipo || nueva.tipo || 'completa', elegidos = new Set(r?.tags || []);
-  const f = dialogo(r?.id ? 'Editar ronda' : 'Agregar ronda', `<div class="form">
-      <label class="obligatorio">Central<select name="central" ${r?.id ? 'disabled' : ''}>${centrales.map(c => `<option ${c.central === central ? 'selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
-      <fieldset><legend>Unidades del paro (ninguna = toda la central)</legend><span id="rUnid"></span></fieldset>
-      <label class="obligatorio">Nombre<input name="nombre" required maxlength="80" value="${esc(r?.nombre || nueva.nombre || `${central} ${semestre(ini)}`)}"></label>
-      <label class="obligatorio">Inicio<input type="date" name="inicio" required value="${esc(ini)}"></label>
-      <label class="obligatorio">Fin<input type="date" name="fin" required value="${esc(r?.fin || sumaDias(ini, DIAS_RONDA))}"></label>
-      <fieldset class="ancho"><legend>Tipo de ronda</legend>
-        <label class="check"><input type="radio" name="tipo" value="completa" ${tipo === 'completa' ? 'checked' : ''}> <b>Completa</b> · todos los tags de la central (las rondas semestrales)</label>
-        <label class="check"><input type="radio" name="tipo" value="puntual" ${tipo === 'puntual' ? 'checked' : ''}> <b>Puntual</b> · solo los tags que elija (repetir pruebas, sensores cambiados, vencimientos)</label>
-      </fieldset>
-      <fieldset class="ancho" id="rTags" hidden><legend>Tags de la ronda puntual <span class="sub" id="rCuenta"></span></legend>
-        <div class="fila" style="gap:6px;flex-wrap:wrap;margin-bottom:6px">
-          <span class="sub">Marcar:</span><button type="button" data-sel="rechazadas">Rechazadas</button><button type="button" data-sel="vencen">Vencidos y por vencer</button>
-          <button type="button" data-sel="sin_prueba">Sin prueba</button><button type="button" data-sel="ninguno">Ninguno</button>
-          <input type="search" id="rBuscar" placeholder="Buscar tag" style="flex:1;min-width:140px"></div>
-        <div class="lista-check" id="rLista"><span class="sub">Cargando tags…</span></div></fieldset>
-      <fieldset><legend>Técnicos asignados (ninguno = todos)</legend>${tecnicos.map(u => `<label class="check"><input type="checkbox" name="tec" value="${esc(u.cuenta)}" ${r?.tecnicos?.includes(u.cuenta) ? 'checked' : ''}> ${esc(u.nombre)}</label>`).join('') || '<span class="sub">No hay técnicos habilitados.</span>'}</fieldset>
-      <label class="ancho">Notas<textarea name="notas" maxlength="500">${esc(r?.notas || '')}</textarea></label>
-      ${r?.id ? `<label class="check ancho"><input type="checkbox" name="cerrada" ${r.cerrada ? 'checked' : ''}> Ronda cerrada (terminada)</label>` : ''}</div>
-      ${r?.id ? '<div class="acciones" style="justify-content:flex-start"><button type="button" class="peligro" id="btnBorrarRonda">Eliminar ronda</button></div>' : ''}`, {
-    ancho: 'min(860px, 96vw)',
-    alGuardar: async fd => {
-      const t = fd.get('tipo') || 'completa';
-      if (t === 'puntual' && !elegidos.size) throw new Error('Elija al menos un tag para la ronda puntual.');
-      const o = { central: r?.central || fd.get('central'), nombre: fd.get('nombre'), inicio: fd.get('inicio'), fin: fd.get('fin'), tecnicos: fd.getAll('tec'), notas: fd.get('notas'),
-        cerrada: fd.get('cerrada') === 'on', tipo: t, tags: t === 'puntual' ? [...elegidos] : [], unidad_gen: fd.getAll('ug').join(',') };
-      r?.id ? await api('api/rondas/' + r.id, { method: 'PUT', json: o }) : await api('api/rondas', { json: o });
-      toast('Ronda guardada.'); navegar();
-    }
-  });
-  // Lista de tags de la central con atajos para marcar (se carga al elegir "Puntual" o al cambiar de central).
-  let tags = [], rechazadas = new Set();
-  const cuenta = () => { $('#rCuenta').textContent = `· ${elegidos.size} elegido${elegidos.size === 1 ? '' : 's'}`; };
-  const pintar = () => {
-    const q = $('#rBuscar').value.trim().toLowerCase();
-    $('#rLista').innerHTML = tags.filter(t => !q || `${t.tag} ${t.descripcion}`.toLowerCase().includes(q)).map(t => `<label class="check"><input type="checkbox" data-tid="${esc(t.tid)}" ${elegidos.has(t.tid) ? 'checked' : ''}>
-      <span class="mono">${esc(t.tag)}</span> <span class="sub">${esc(t.descripcion || '')}</span> ${chipCal(t.estado_cal)}${rechazadas.has(t.tid) ? ' ' + chip('rechazada', 'Rechazada') : ''}</label>`).join('') || '<span class="sub">Sin tags.</span>';
-    cuenta();
-    $('#rLista').querySelectorAll('[data-tid]').forEach(x => x.onchange = () => { x.checked ? elegidos.add(x.dataset.tid) : elegidos.delete(x.dataset.tid); cuenta(); });
-  };
-  const cargar = async () => {
-    const c = r?.central || f.central.value;
-    const [ts, ps] = await Promise.all([api('api/tags?' + new URLSearchParams({ central: c })), api('api/pruebas?' + new URLSearchParams({ central: c, simuladas: 'true', limite: 2000 }))]);
-    tags = ts.filter(t => t.estado_cal !== 'no_aplica');
-    // Rechazada = la prueba más reciente del tag fue rechazada por el ingeniero (hay que repetirla).
-    const ult = new Map(); for (const p of ps) if (p.tid && !ult.has(p.tid)) ult.set(p.tid, p.estado);
-    rechazadas = new Set([...ult].filter(([, e]) => e === 'rechazada').map(([t]) => t));
-    pintar();
-  };
-  const verTipo = () => { const p = f.querySelector('[name=tipo]:checked')?.value === 'puntual'; $('#rTags').hidden = !p; if (p && !tags.length) cargar().catch(e => { $('#rLista').textContent = e.message; }); };
-  f.querySelectorAll('[name=tipo]').forEach(x => x.onchange = verTipo); verTipo();
-  $('#rBuscar').oninput = pintar;
-  f.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {
-    const s = b.dataset.sel;
-    if (s === 'ninguno') elegidos.clear();
-    for (const t of tags) if (s === 'rechazadas' ? rechazadas.has(t.tid) : s === 'vencen' ? ['vencido', 'por_vencer', 'requiere_recal'].includes(t.estado_cal) : s === 'sin_prueba' ? t.estado_cal === 'sin_prueba' : false) elegidos.add(t.tid);
-    pintar();
-  });
-  // 14-12-2026: unidades del paro (una o varias); las casillas son las unidades de la central elegida.
-  const marcadas = new Set(HistorialRondas.unidadesDe(r?.unidad_gen));
-  const pintarUnidades = () => {
-    const c = centrales.find(x => x.central === f.central.value), orden = u => u === 'COM' ? 900 : +u.slice(1) || 800;
-    const us = [...new Set([...HistorialRondas.unidadesDe(c?.unidades || 'U1,U2,COM'), ...marcadas])].sort((a, b) => orden(a) - orden(b));
-    $('#rUnid').innerHTML = us.map(u => `<label class="check" style="display:inline-flex;margin-right:16px"><input type="checkbox" name="ug" value="${esc(u)}" ${marcadas.has(u) ? 'checked' : ''}> ${esc(HistorialRondas.NOMBRE_U(u))}</label>`).join('');
-    $('#rUnid').querySelectorAll('input').forEach(x => x.onchange = () => x.checked ? marcadas.add(x.value) : marcadas.delete(x.value));
-  };
-  pintarUnidades();
-  if (!r?.id) f.central.onchange = () => { if (!nueva.nombre) f.nombre.value = `${f.central.value} ${semestre(f.inicio.value)}`; elegidos.clear(); tags = []; marcadas.clear(); pintarUnidades(); verTipo(); };
-  // Una ronda suele durar dos días: al elegir el inicio, el fin se propone dos días después (se puede cambiar).
-  f.inicio.oninput = f.inicio.onchange = () => { if (/^\d{4}-\d{2}-\d{2}$/.test(f.inicio.value)) f.fin.value = sumaDias(f.inicio.value, DIAS_RONDA); };
-  const bb = f.querySelector('#btnBorrarRonda');
-  if (bb) bb.onclick = async () => { if (!confirm('¿Eliminar la ronda?')) return; try { await api('api/rondas/' + r.id, { method: 'DELETE' }); $('#dlg').close(); toast('Ronda eliminada.'); navegar(); } catch (e) { $('#dlgErr').textContent = e.message; } };
+/* ================= Calendario (retirado el 16-12-2026) =================
+   Las rondas se programan, cierran y emiten en TRAZA › Metrología. Un enlace viejo a #/calendario lleva allá. */
+function calendario(v) {
+  v.innerHTML = `<div class="tarjeta vacio">Las rondas se programan en <b>TRAZA › Metrología</b>. <a href="/#/rondas" target="_top">Ir a Metrología ›</a></div>`;
+  try { window.top.location.hash = "#/rondas"; } catch { }
 }
 
 /* ================= Equipo: patrones de referencia y calibraciones del pozo ================= */
@@ -1117,15 +945,12 @@ async function ronda(v, [id]) {
   tituloVista = `Ronda ${r.nombre}`;
   document.title = `Informe general de ronda ${r.nombre}`;   // si se imprime con Ctrl+P, el PDF propone este nombre
   const archivos = d.archivos || [];
-  const general = archivos.find(a => a.ruta.endsWith('/Informe general de la ronda.html'));
   v.innerHTML = `${migas('#/rondas', 'Rondas')}
     <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
       <span class="fila"><a class="btn-informe" href="/#/rondas?ronda=${r.id}" target="_top" title="Cierre, informe general (temperatura y presión), SharePoint y correo de esta ronda">Gestionar en Metrología ›</a></span></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
-      <p class="sub">Cada prueba se guarda aquí al aprobarla (informe HTML + JSON original). ${r.estado === 'cerrada'
-        ? (general ? 'El informe general se guardó al cerrar la ronda y se actualiza si se aprueba otra prueba.' : 'El informe general se guarda en unos segundos.')
-        : 'El informe general se guarda al cerrar la ronda.'}</p>
+      <p class="sub">Cada prueba se guarda aquí al aprobarla. El cierre de la ronda y su informe general (temperatura y presión) se gestionan en TRAZA › Metrología.</p>
       ${archivos.length ? `<table><thead><tr><th>Archivo</th><th>Tamaño</th><th>Guardado</th><th></th></tr></thead><tbody>${archivos.map(a => `<tr><td class="mono">${esc(a.ruta.split('/').pop())}</td>
         <td>${fTam(a.bytes)}</td><td>${fFecha(a.modificado)}</td><td>${/\.(html|pdf)$/.test(a.ruta) ? `<a href="${urlArchivo(a.ruta)}" target="_blank">Abrir</a> · ` : ''}<a href="${urlArchivo(a.ruta, true)}">Descargar</a></td></tr>`).join('')}</tbody></table>`
         : '<div class="vacio">Todavía no hay pruebas aprobadas de esta ronda.</div>'}</section>`;
