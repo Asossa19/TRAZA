@@ -162,12 +162,12 @@ async function inicio(v) {
   const pendRonda = r => (r.n_por_aprobar ? ' ' + chip('recibida', `${r.n_por_aprobar} prueba${r.n_por_aprobar === 1 ? '' : 's'} por aprobar`) : '')
     + (r.n_corr_por_aprobar ? ' ' + chip('recibida', `${r.n_corr_por_aprobar} correcci${r.n_corr_por_aprobar === 1 ? 'ón' : 'ones'} por aprobar`) : '');
   const tarjetaRonda = r => `<div class="tarjeta ronda-ini">
-      <div class="fila"><b style="margin-right:auto;font-size:15px">${esc(r.nombre)}</b>${chip(r.estado, EST_RONDA[r.estado])}</div>
+      <div class="fila"><a href="#/ronda/${r.id}" style="margin-right:auto;font-size:15px;font-weight:700" title="Abrir la ronda">${esc(r.nombre)}</a>${chip(r.estado, EST_RONDA[r.estado])}</div>
       <div class="sub">${esc(r.central)} · ${fDia(r.inicio)} – ${fDia(r.fin)} · ${r.tipo === 'puntual' ? `Puntual · ${r.tags.length} tags` : 'Completa'}</div>
       <div style="margin:8px 0">${avanceAprobado(r)}</div>
       <div class="sub">${r.n_aprobadas} prueba${r.n_aprobadas === 1 ? '' : 's'} aprobada${r.n_aprobadas === 1 ? '' : 's'}${pendRonda(r)}</div>
-      <div class="ronda-ini-acc"><a class="btn-informe" href="#/ronda/${r.id}" title="Informe general de la ronda (PDF, correo, SharePoint)"><span aria-hidden="true">📄</span> Informe general</a>
-        <a href="#/pruebas?ronda_id=${r.id}">Pruebas</a><a href="#/tags?central=${esc(r.central)}&ronda=${r.id}">Tags</a></div></div>`;
+      <div class="ronda-ini-acc"><span style="flex:1"></span>
+        <a href="#/pruebas?ronda_id=${r.id}">Pruebas</a><a href="#/tags?central=${esc(r.central)}&ronda=${r.id}">Verificación por tag</a></div></div>`;
   const filas = d.centrales.map(c => {
     // Ronda de la central: la abierta si hay; si no, la última (cerrada). Clic → su informe general.
     const r = (YO.admin ? (todas.find(x => x.central === c.central && abierta(x)) || ultimaDe[c.central]) : null) || c.ronda;
@@ -963,10 +963,10 @@ async function ronda(v, [id]) {
   const d = await api(`api/rondas/${id}/informe`);
   const r = d.ronda;
   tituloVista = `Ronda ${r.nombre}`;
-  document.title = `Informe general de ronda ${r.nombre}`;   // si se imprime con Ctrl+P, el PDF propone este nombre
+  document.title = `Ronda ${r.nombre}`;   // si se imprime con Ctrl+P, el PDF propone este nombre
   const archivos = d.archivos || [];
   v.innerHTML = `${migas('#/rondas', 'Rondas')}
-    <div class="cabecera no-imprimir"><h2>Informe general · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
+    <div class="cabecera no-imprimir"><h2>Ronda ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
       <span class="fila"></span></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>

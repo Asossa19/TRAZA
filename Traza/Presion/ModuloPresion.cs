@@ -148,7 +148,10 @@ public static class ModuloPresion
                 patrones_vencidos = db.Q1<long>("SELECT COUNT(*) FROM patrones WHERE activo=1 AND vence < @hoy", new { hoy }),
                 patrones_por_vencer = db.Q1<long>("SELECT COUNT(*) FROM patrones WHERE activo=1 AND vence >= @hoy AND vence <= @aviso", new { hoy, aviso }),
                 sincronizacion = sincro.Estado,
-                rondas = db.Rondas(cfg, null).Where(r => (string?)r["estado"] != "cerrada").OrderBy(r => (string)r["inicio"]!).ToList(),
+                // 16-12-2026: como en temperatura, las abiertas y, de cada central, la última cerrada (las abiertas primero; luego la más reciente).
+                rondas = db.Rondas(cfg, null).GroupBy(r => (string?)r["central"]).SelectMany(g => g.Where(r => (string?)r["estado"] != "cerrada")
+                        .Concat(g.Where(r => (string?)r["estado"] == "cerrada").OrderByDescending(r => (string)r["inicio"]!).Take(1)))
+                    .OrderBy(r => (string?)r["estado"] == "cerrada" ? 1 : 0).ThenByDescending(r => (string)r["inicio"]!).ToList(),
                 rondas_conectadas = Centrales != null,
                 // Fase 4: listas del tablero (lo que espera al ingeniero, lo que vence y lo que no cumplió en los últimos 90 días).
                 lista_por_aprobar = db.Q("SELECT TOP 10 x.* FROM (" + Db.SqlPruebas + " WHERE p.estado='recibida') x ORDER BY x.recibida"),

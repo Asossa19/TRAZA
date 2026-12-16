@@ -168,12 +168,12 @@ async function inicio(v) {
         ${d.no_cumplen_recientes.map(p => `<tr class="clic" onclick="irA('#/prueba/${p.id}')"><td>${fFecha(p.inicio)}</td><td style="overflow-wrap:anywhere"><b>${esc(p.tag_nombre || '—')}</b><div class="sub">${esc(p.central || '')}</div></td>
           <td>${p.error_max_pct != null ? fSig(p.error_max_pct, 3) + ' %' : '—'}</td><td>${chipPr(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     </div>
-    <div class="tarjeta"><h3>Rondas abiertas</h3>
+    <div class="tarjeta"><h3>Rondas</h3>
     ${d.rondas_conectadas ? '' : '<div class="aviso warn">El calendario central de rondas no está conectado (TRAZA sin SQL Server): no se asignan rondas.</div>'}
     <table><thead><tr><th>Ronda</th><th>Fechas</th><th>Estado</th><th class="num">Presión probados</th><th class="num">Aprobados</th><th class="num">Por aprobar</th></tr></thead>
-    <tbody>${(d.rondas || []).map(r => `<tr class="clic" onclick="irA('#/ronda/${r.id}')"><td><b>${esc(rondaTxt(r))}</b>${r.tipo === 'puntual' ? ' <span class="sub">puntual</span>' : ''}</td>
+    <tbody>${(d.rondas || []).map(r => `<tr class="clic" onclick="irA('#/ronda/${r.id}')" title="Abrir la ronda"><td><a href="#/ronda/${r.id}"><b>${esc(rondaTxt(r))}</b></a>${r.tipo === 'puntual' ? ' <span class="sub">puntual</span>' : ''}</td>
       <td>${fDia(r.inicio)} – ${fDia(r.fin)}</td><td>${chipRonda(r)}</td><td class="num">${r.tags_probados} / ${r.tags_total}</td><td class="num">${r.tags_aprobados}</td><td class="num">${r.n_por_aprobar}</td></tr>`).join('')
-      || '<tr><td colspan="6" class="vacio">No hay rondas abiertas. Las rondas se programan en TRAZA › Metrología.</td></tr>'}</tbody></table></div>
+      || '<tr><td colspan="6" class="vacio">Todavía no hay rondas. Las rondas se programan en TRAZA › Metrología.</td></tr>'}</tbody></table></div>
     <div class="tarjeta"><h3>Por central</h3>
     <table><thead><tr><th>Central</th><th class="num">Transmisores</th><th class="num">Presostatos</th><th class="num">Candidatos sin revisar</th><th class="num">Con sensor</th></tr></thead>
     <tbody>${d.centrales.map(c => `<tr class="clic" onclick="irA('#/tags?central=${encodeURIComponent(c.central)}')"><td>${esc(c.central)}</td>
