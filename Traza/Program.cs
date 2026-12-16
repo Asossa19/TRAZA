@@ -246,6 +246,25 @@ if (app.Services.GetService<GestorCT.SincroTags>() is { } sct)
 revision.AlTerminarOk = actualizacion.AlTerminarRevision;
 GestorCP.ModuloPresion.BuscarNuevos = (por, ct) => actualizacion.Pedir(por, ct);
 GestorCP.ModuloPresion.EstadoBuscarNuevos = () => actualizacion.Actual;
+// Indicador de HISTORIAN03 en la cabecera (16-12-2026): conexión (se comprueba cada minuto), última lectura, tags nuevos y «Sincronizar ahora»
+// (lee HISTORIAN03 —máx. una vez por minuto—, detecta tags nuevos y copia a temperatura y presión; la Estación lo pide por /cp).
+_ = Task.Run(() => actualizacion.Vigilar(app.Lifetime.ApplicationStopping));
+object EstadoHistorian()
+{
+    var (con, comp, pausa) = actualizacion.Conexion();
+    var desc = store.TagsApi(null).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().Descripcion);
+    var nuevos = actualizacion.Recientes(14).Select(x => new { tid = x.Tid, nombre = x.Nombre, central = x.Central, unidad = x.Unidad,
+        descripcion = desc.GetValueOrDefault(x.Tid), asignado = x.Asignado.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") }).ToList();
+    return new { conexion = con, comprobado = comp, pausa_hasta = pausa, ultima_lectura = actualizacion.Actual.UltimaLectura, sincronizacion = actualizacion.Actual, nuevos };
+}
+GestorCP.ModuloPresion.EstadoHistorian = EstadoHistorian;
+app.MapGet("/api/historian/estado", (HttpContext ctx) => Results.Json(EstadoHistorian()));
+app.MapPost("/api/historian/sincronizar", async (HttpContext ctx) =>
+{
+    if (NoTecnico(ctx) is { } no) return no;
+    var error = await actualizacion.Pedir($"{P(ctx).Cuenta} desde la cabecera de TRAZA", ctx.RequestAborted);
+    return error != null ? Results.Json(new { code = "historian", message = error }, statusCode: 409) : Results.Json(EstadoHistorian());
+});
 // Rondas compartidas (fase 1b, 06-12-2026): el calendario de paros vive en la base de TRAZA (gestion.ronda). La primera vez se importan las
 // rondas que ya tenía Verificaciones (mismos ids); después CT y CP guardan solo una copia y la ronda_id de cada prueba.
 var rondas = new RondasCentrales(store.Conexion,

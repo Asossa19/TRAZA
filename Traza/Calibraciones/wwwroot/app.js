@@ -193,7 +193,7 @@ async function inicio(v) {
       <div style="margin:8px 0">${avance(r)}</div>
       <a href="#/tags?central=${esc(r.central)}&ronda=${r.id}">Ver tags hechos y pendientes →</a></div>`).join('') : '<div class="vacio">No hay rondas abiertas.</div>';
   v.innerHTML = `
-    <div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2><span class="sub">Vence: cada ${YO.intervalo_meses === 12 ? "año" : YO.intervalo_meses + " meses"} · aviso ${YO.aviso_dias} días antes</span></div>
+    <div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2></div>
     <div class="kpis">
       <div class="kpi info"><b>${t.total}</b><span>Tags a verificar</span></div>
       <div class="kpi ok"><b>${t.al_dia}</b><span>Al día</span></div>

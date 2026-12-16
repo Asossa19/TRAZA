@@ -3,7 +3,7 @@
 // Perfiles (lista central, 25-11-2026): administrador, todo; técnico, Verificaciones y el Taller; cualquier otra cuenta del dominio, el Taller.
 // Verificaciones y el Taller se muestran en un marco del mismo servidor, sin sus propios controles de usuario ni de tema.
 import { marca } from "./iconos.js";
-import { $, esc, fmt, api, icono, chipSalud, actualizarCuentas } from "./comun.js";
+import { $, esc, fmt, api, icono, chipSalud, actualizarCuentas, fecha, hace, avisar } from "./comun.js";
 import { abrirFicha, cerrarFicha } from "./ficha.js";
 
 /* ---------------- Áreas del portal ---------------- */
@@ -131,6 +131,68 @@ addEventListener("message", e => {
   location.hash = "#/graficas" + (p.toString() ? "?" + p : "");
 });
 
+/* ---------------- Indicador de HISTORIAN03 (16-12-2026) ----------------
+   Verde: responde · gris: no responde (¿VPN?) · ámbar: en pausa tras fallas · pulso: leyendo. Clic: última lectura, tags nuevos
+   y «Sincronizar ahora» (lee HISTORIAN03 —máx. una vez por minuto—, detecta tags nuevos y copia a temperatura y presión).
+   Los tags nuevos que este usuario no ha visto se cuentan sobre el indicador y se avisan al aparecer. */
+const HIST_TXT = { conectado: "Conectado", desconectado: "Sin conexión", pausa: "En pausa", leyendo: "Sincronizando…", comprobando: "Comprobando…", desactivado: "Desactivado" };
+let hist = null, histTimer = null, histVisto = localStorage.getItem("traza-hist-visto") || "", histAvisado = "";
+async function consultarHistorian() {
+  clearTimeout(histTimer);
+  try { hist = await api("/api/historian/estado"); } catch { hist = hist ? { ...hist, conexion: "desconectado" } : null; }
+  pintarHistorian();
+  histTimer = setTimeout(consultarHistorian, hist?.conexion === "leyendo" ? 3000 : 60000);
+}
+function pintarHistorian() {
+  if (!hist) return;
+  const b = $("#hist-btn"), n = $("#hist-n"), s = hist.sincronizacion || {};
+  b.dataset.estado = hist.conexion; $(".hist-txt", b).textContent = hist.conexion === "conectado" ? "Historian" : HIST_TXT[hist.conexion] || "Historian";
+  const sinVer = (hist.nuevos || []).filter(x => x.asignado > histVisto);
+  const error = s.ok === false && s.fin;
+  n.textContent = error && !sinVer.length ? "!" : String(sinVer.length); n.classList.toggle("oculto", !sinVer.length && !error);
+  b.title = `HISTORIAN03: ${HIST_TXT[hist.conexion] || hist.conexion}${hist.ultima_lectura ? ` · última lectura ${fecha(hist.ultima_lectura)}` : ""}${sinVer.length ? ` · ${sinVer.length} tag(s) nuevo(s)` : ""}`;
+  // Aviso evidente: una vez por tanda de tags nuevos.
+  const clave = sinVer.map(x => x.tid).join(",");
+  if (sinVer.length && clave !== histAvisado) { histAvisado = clave; avisar(`${sinVer.length} tag${sinVer.length === 1 ? "" : "s"} nuevo${sinVer.length === 1 ? "" : "s"} en el Historian. Clic en «Historian» para verlos.`); }
+  if (!$("#hist-panel").classList.contains("oculto")) pintarPanelHistorian();
+}
+function pintarPanelHistorian() {
+  const h = hist, s = h.sincronizacion || {}, p = $("#hist-panel");
+  const sinVer = new Set((h.nuevos || []).filter(x => x.asignado > histVisto).map(x => x.tid));
+  const puede = portal.yo?.tecnico || portal.yo?.admin;
+  p.innerHTML = `<div class="hist-cab"><i class="hist-luz" data-estado="${h.conexion}"></i><b>HISTORIAN03</b><span class="chip">${esc(HIST_TXT[h.conexion] || h.conexion)}</span></div>
+    <dl class="hist-datos">
+      <dt>Última lectura</dt><dd>${h.ultima_lectura ? `${fecha(h.ultima_lectura)} <span class="tenue">${hace(h.ultima_lectura)}</span>` : "—"}</dd>
+      <dt>Conexión</dt><dd>${h.comprobado ? `comprobada ${hace(h.comprobado)}` : "—"}${h.conexion === "desconectado" ? ' <span class="tenue">· ¿está conectada la VPN?</span>' : ""}${h.pausa_hasta ? ` <span class="tenue">· en pausa hasta las ${new Date(h.pausa_hasta).toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" })}</span>` : ""}</dd>
+      ${s.fin ? `<dt>Última sincronización</dt><dd>${fecha(s.fin)}${s.por ? ` <span class="tenue">· ${esc(s.por)}</span>` : ""}</dd>` : ""}
+    </dl>
+    ${s.en_curso || h.conexion === "leyendo" ? `<div class="hist-msj">${esc(s.paso || "Sincronizando…")}</div>`
+      : s.fin && s.ok === false ? `<div class="hist-msj error">${esc(s.mensaje)}</div>` : s.fin ? `<div class="hist-msj ok">${esc((s.mensaje || "").split(" Gestor")[0].split(" Verificaciones")[0])}</div>` : ""}
+    ${puede ? `<button class="boton primario" id="hist-sinc" type="button" ${h.conexion === "leyendo" ? "disabled" : ""}>${icono("refrescar")} Sincronizar ahora</button>
+      <p class="tenue hist-nota">Lee HISTORIAN03, detecta tags nuevos y actualiza TRAZA, Temperatura y Presión.</p>` : ""}
+    <div class="hist-nuevos"><h4>Tags nuevos <span class="tenue">(últimos 14 días)</span>${sinVer.size ? ` <span class="chip nuevo">${sinVer.size} sin ver</span>` : ""}</h4>
+      ${(h.nuevos || []).length ? `<ul>${h.nuevos.slice(0, 40).map(x => `<li class="${sinVer.has(x.tid) ? "sin-ver" : ""}"><a href="#" data-tid="${esc(x.tid)}"><b class="mono">${esc(x.nombre || x.tid)}</b></a>
+          <span class="tenue">${esc([x.central, x.unidad].filter(Boolean).join(" · "))}${x.descripcion ? " · " + esc(x.descripcion) : ""} · ${fecha(x.asignado, false)}</span></li>`).join("")}</ul>`
+        : '<div class="tenue">No hay tags nuevos en los últimos 14 días.</div>'}</div>`;
+  p.querySelectorAll("[data-tid]").forEach(a => a.onclick = async ev => { ev.preventDefault(); cerrarHistorian(); (await import("./ficha.js")).abrirFicha(a.dataset.tid); });
+  $("#hist-sinc", p)?.addEventListener("click", async ev => {
+    ev.currentTarget.disabled = true;
+    try { hist = await api("/api/historian/sincronizar", { metodo: "POST", cuerpo: {} }); avisar("Sincronizando con HISTORIAN03…"); }
+    catch (e) { avisar(e.message, "error"); }
+    consultarHistorian();
+  });
+}
+function abrirHistorian() {
+  const p = $("#hist-panel"); if (!hist) return;
+  pintarPanelHistorian(); p.classList.remove("oculto"); $("#hist-btn").setAttribute("aria-expanded", "true");
+  // Al abrir el panel, los tags nuevos quedan vistos (el contador se apaga; en la lista siguen resaltados hasta cerrarlo).
+  const ult = (hist.nuevos || []).map(x => x.asignado).sort().pop();
+  if (ult && ult > histVisto) { histVisto = ult; localStorage.setItem("traza-hist-visto", ult); $("#hist-n").classList.add("oculto"); }
+}
+function cerrarHistorian() { $("#hist-panel").classList.add("oculto"); $("#hist-btn").setAttribute("aria-expanded", "false"); }
+$("#hist-btn").addEventListener("click", e => { e.stopPropagation(); $("#hist-panel").classList.contains("oculto") ? abrirHistorian() : cerrarHistorian(); });
+document.addEventListener("click", e => { if (!e.target.closest(".hist-menu")) cerrarHistorian(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("#hist-panel").classList.contains("oculto")) { cerrarHistorian(); e.stopImmediatePropagation(); } }, true);
 /* ---------------- Visor de pruebas y tags (16-12-2026) ----------------
    Una sola pantalla de prueba o de tag (la de su herramienta, sin menús), abierta encima de lo que se esté viendo: Metrología,
    Temperatura o Presión la piden igual. Esc, ✕, clic fuera o «Volver» en el primer paso la cierran y lo de abajo sigue como estaba;
@@ -232,6 +294,7 @@ addEventListener("hashchange", mostrar);
   $("#usuario-btn").title = `${y.nombre} · ${y.owner ? "Owner" : NOMBRE_PERFIL[y.perfil] || y.perfil}`;
   $("#abrir-buscar").classList.toggle("oculto", !y.admin);
   $("#campana").classList.toggle("oculto", !y.admin);
+  consultarHistorian();
   pintarMenu(); pintarMenuUsuario();
   mostrar();
   if (y.admin && leerRuta().id !== "situacion") api("/api/situacion").then(actualizarCuentas).catch(() => { });

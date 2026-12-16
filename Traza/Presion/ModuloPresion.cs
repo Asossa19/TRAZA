@@ -31,6 +31,7 @@ public static class ModuloPresion
     /* «Buscar tags nuevos en el Historian» (11-12-2026): lo pone TRAZA (ActualizacionTags). Pedir devuelve null si arrancó, o el motivo. */
     public static Func<string, CancellationToken, Task<string?>>? BuscarNuevos { get; set; }
     public static Func<object>? EstadoBuscarNuevos { get; set; }
+    public static Func<object>? EstadoHistorian { get; set; }   // 16-12-2026: el indicador de la Estación (conexión, última lectura, tags nuevos)
     /* false si falta GestorCP:ConexionSql: TRAZA arranca igual, sin el módulo. */
     public static bool Activo { get; private set; }
 
@@ -214,6 +215,8 @@ public static class ModuloPresion
         // «Buscar tags nuevos en el Historian»: lee HISTORIAN03 (si no se leyó hace poco) y copia aquí enseguida. Técnicos también (Estación).
         g.MapGet("/api/historian/buscar", (HttpContext ctx) => !U(ctx).Tecnico ? SoloTec()
             : EstadoBuscarNuevos == null ? Err("La lectura de HISTORIAN03 no está disponible en esta instalación.", 503) : Results.Json(EstadoBuscarNuevos()));
+        g.MapGet("/api/historian/estado", (HttpContext ctx) => !U(ctx).Tecnico ? SoloTec()
+            : EstadoHistorian == null ? Err("El estado de HISTORIAN03 no está disponible en esta instalación.", 503) : Results.Json(EstadoHistorian()));
         g.MapPost("/api/historian/buscar", async (HttpContext ctx) =>
         {
             var u = U(ctx); if (!u.Tecnico) return SoloTec();

@@ -9,7 +9,7 @@ using Microsoft.Data.SqlClient;
 
 public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, HistorianCfg cfg, string conexionGestor)
 {
-    public static readonly TimeSpan Reciente = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan Reciente = TimeSpan.FromMinutes(1);   // 16-12-2026: hasta una lectura por minuto (antes 10)
     public ILogger? Log { get; set; }
     /* Copias a los gestores: las agrega Program cuando los módulos están activos. */
     public List<(string Nombre, Func<Task<(bool Ok, string Mensaje)>> Copiar)> Copias { get; } = new();
@@ -38,7 +38,7 @@ public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, Hist
         {
             var no = !cfg.Activo ? "La lectura de HISTORIAN03 está desactivada en esta instalación."
                 : gob.PausaHasta is { } h ? $"Las consultas a HISTORIAN03 están en pausa hasta las {h.ToLocalTime():HH:mm} ({Gobernador.FallasParaPausa} fallas seguidas). Pruebe después."
-                : !await RevisionCatalogo.Responde(cfg, gob, ct) ? "HISTORIAN03 no responde. ¿Está conectada la VPN?"
+                : !(responde = await RevisionCatalogo.Responde(cfg, gob, ct)).Value ? "HISTORIAN03 no responde. ¿Está conectada la VPN?"
                 : null;
             if (no != null) { lock (lk) actual = actual with { EnCurso = false, Paso = "", Fin = Fecha(DateTime.UtcNow), Ok = false, Mensaje = no }; return no; }
         }
@@ -61,7 +61,7 @@ public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, Hist
             }
             else if (leer)
             {
-                Paso("Leyendo HISTORIAN03 (≈1 min)…");
+                Paso("Leyendo HISTORIAN03…");
                 var antes = Vigentes();
                 propia = true;
                 try { await rev.Ejecutar(por, CancellationToken.None); } finally { propia = false; }
@@ -98,6 +98,35 @@ public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, Hist
         }
         Log?.LogInformation("Copia de tags a los gestores tras leer HISTORIAN03: {m}", string.Join(" ", l));
         return (ok, l);
+    }
+
+    /* ---- Indicador de conexión de la cabecera (16-12-2026) ----
+       Una sola comprobación por minuto para todo TRAZA (no una por pantalla): ¿responde HISTORIAN03 (puerto 1433, VPN)? */
+    bool? responde; DateTime? comprobado;
+    public (string Conexion, string? Comprobado, string? PausaHasta) Conexion()
+    {
+        var c = !cfg.Activo ? "desactivado" : actual.EnCurso || rev.EnCurso ? "leyendo" : gob.PausaHasta != null ? "pausa"
+            : responde == true ? "conectado" : responde == false ? "desconectado" : "comprobando";
+        return (c, Fecha(comprobado), Fecha(gob.PausaHasta));
+    }
+    public async Task Vigilar(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { if (cfg.Activo && gob.PausaHasta == null) { responde = await RevisionCatalogo.Responde(cfg, gob, ct); comprobado = DateTime.UtcNow; } }
+            catch (OperationCanceledException) { return; } catch { responde = false; comprobado = DateTime.UtcNow; }
+            try { await Task.Delay(TimeSpan.FromMinutes(1), ct); } catch (OperationCanceledException) { return; }
+        }
+    }
+    /* Tags nuevos: los que recibieron su TG- en los últimos días (sirve para la revisión diaria y para el botón). */
+    public List<(string Tid, DateTime Asignado, string? Nombre, string? Central, string? Unidad)> Recientes(int dias)
+    {
+        var l = new List<(string, DateTime, string?, string?, string?)>();
+        using var c = new SqlConnection(conexionGestor); c.Open();
+        using var k = new SqlCommand("SELECT TOP 200 t.tid, t.asignado, h.nombre, cl.central, cl.unidad FROM catalogo.tag t LEFT JOIN catalogo.tag_historian h ON h.num = t.num LEFT JOIN catalogo.clasificacion cl ON cl.num = t.num WHERE t.asignado >= DATEADD(day, -@d, SYSUTCDATETIME()) ORDER BY t.asignado DESC, t.num DESC", c);
+        k.Parameters.AddWithValue("@d", dias);
+        using var r = k.ExecuteReader(); while (r.Read()) l.Add((r.GetString(0), DateTime.SpecifyKind(r.GetDateTime(1), DateTimeKind.Utc), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4)));
+        return l;
     }
 
     HashSet<string> Vigentes()

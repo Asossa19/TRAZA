@@ -56,6 +56,7 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
         try
         {
             using var req = new HttpRequestMessage(new HttpMethod(metodo), ruta.TrimStart('/'));
+            req.Headers.Add("X-Traza-Estacion", "portal");   // TRAZA sabe que el pedido viene de la Estación (p. ej. «Sincronizar ahora … desde la Estación»)
             if (cuerpo != null) { req.Content = new ByteArrayContent(cuerpo); req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json"); }
             using var r = await C().SendAsync(req);
             return ((int)r.StatusCode, r.Content.Headers.ContentType?.ToString() ?? "application/json", await r.Content.ReadAsByteArrayAsync());
@@ -125,6 +126,7 @@ public sealed class ClienteAgentePozo(IHttpClientFactory http, ConfigAgentePozo 
         try
         {
             using var req = new HttpRequestMessage(new HttpMethod(metodo), ruta.TrimStart('/'));
+            req.Headers.Add("X-Traza-Estacion", "portal");   // TRAZA sabe que el pedido viene de la Estación (p. ej. «Sincronizar ahora … desde la Estación»)
             if (cuerpo != null) { req.Content = new ByteArrayContent(cuerpo); req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json"); }
             using var r = await C().SendAsync(req);
             return ((int)r.StatusCode, r.Content.Headers.ContentType?.ToString() ?? "application/json", await r.Content.ReadAsByteArrayAsync());
@@ -159,6 +161,7 @@ public sealed class ClienteAgente(IHttpClientFactory http, ConfigAgente cfg)
         try
         {
             using var req = new HttpRequestMessage(new HttpMethod(metodo), ruta.TrimStart('/'));
+            req.Headers.Add("X-Traza-Estacion", "portal");   // TRAZA sabe que el pedido viene de la Estación (p. ej. «Sincronizar ahora … desde la Estación»)
             if (cuerpo != null) req.Content = JsonContent.Create(cuerpo, options: new JsonSerializerOptions(JsonSerializerDefaults.Web));
             using var r = await http.CreateClient("agente754").SendAsync(req);
             var b = await r.Content.ReadAsByteArrayAsync();

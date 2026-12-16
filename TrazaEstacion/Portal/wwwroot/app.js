@@ -19,21 +19,62 @@ function toast(msg, err = false) {
   const t = $('#toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.hidden = false;
   clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, err ? 8000 : 3500);
 }
-/* «Buscar tags nuevos en el Historian» (11-12-2026): TRAZA lee HISTORIAN03 (como máximo una vez cada 10 min) y copia enseguida
-   los tags a presión (Gestor CP) y temperatura (Gestor CT). Al terminar se vuelve a dibujar la vista. */
-const botonHistorian = () => '<button class="bHist" title="TRAZA lee la configuración de HISTORIAN03 y trae los tags nuevos (como máximo una lectura cada 10 min)">Buscar tags nuevos en el Historian</button>';
-async function buscarHistorian(b) {
-  const txt = b.textContent; b.disabled = true;
-  const fin = (msg, err) => { b.disabled = false; b.textContent = txt; toast(msg, err); clearTimeout(toast.h); toast.h = setTimeout(() => $('#toast').hidden = true, 12000); };
-  try {
-    let e = await api('/api/cp/historian/buscar', { method: 'POST' });
-    for (let i = 0; (e.en_curso ?? e.enCurso) && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('/api/cp/historian/buscar'); }
-    if ((e.en_curso ?? e.enCurso)) return fin('TRAZA sigue trabajando: vuelva a abrir la lista en un rato.', true);
-    fin((e.nuevos?.length ? 'Nuevos: ' + e.nuevos.join(', ') + '. ' : '') + e.mensaje, e.ok === false);
-    if (b.isConnected) navegar();   // si sigue en la misma lista, se vuelve a dibujar con los tags nuevos
-  } catch (x) { fin(x.message, true); }
+/* Indicador «TRAZA» de la cabecera (16-12-2026): la Estación no habla con el Historian, habla con TRAZA.
+   Verde: TRAZA responde y HISTORIAN03 está conectado · ámbar: TRAZA responde pero HISTORIAN03 no (o en pausa) · gris: TRAZA no responde.
+   Clic: estado de TRAZA y de HISTORIAN03, última lectura, tags nuevos y «Sincronizar ahora» (TRAZA lee HISTORIAN03 —máx. una vez
+   por minuto—, detecta tags nuevos y actualiza temperatura y presión). Los tags nuevos sin ver se cuentan sobre el indicador. */
+const HIST_TXT = { conectado: 'Conectado', desconectado: 'Sin conexión (¿VPN?)', pausa: 'En pausa', leyendo: 'Sincronizando…', comprobando: 'Comprobando…', desactivado: 'Desactivado' };
+let HIST = null, histOk = null, histT = null, histVisto = localStorage.getItem('estacion-hist-visto') || '', histAvisado = '';
+const hace = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
+async function consultarTraza() {
+  clearTimeout(histT);
+  try { HIST = await api('/api/cp/historian/estado'); histOk = true; } catch { histOk = false; }
+  pintarTraza();
+  histT = setTimeout(consultarTraza, HIST?.conexion === 'leyendo' ? 3000 : 60000);
 }
-document.addEventListener('click', ev => { const b = ev.target.closest?.('.bHist'); if (b && !b.disabled) buscarHistorian(b); });
+function pintarTraza() {
+  const p = $('#punto-traza'), n = $('#hist-n'), b = $('#hist-btn'); if (!p) return;
+  const c = HIST?.conexion;
+  p.className = 'punto ' + (!histOk ? '' : c === 'conectado' ? 'ok' : c === 'leyendo' ? 'ok pulso' : 'ocupado');
+  const sinVer = histOk ? (HIST.nuevos || []).filter(x => x.asignado > histVisto) : [];
+  n.textContent = sinVer.length; n.hidden = !sinVer.length;
+  b.title = !histOk ? 'TRAZA no responde' : `TRAZA conectada · HISTORIAN03: ${HIST_TXT[c] || c}${sinVer.length ? ` · ${sinVer.length} tag(s) nuevo(s)` : ''}`;
+  const clave = sinVer.map(x => x.tid).join(',');
+  if (sinVer.length && clave !== histAvisado) { histAvisado = clave; toast(`${sinVer.length} tag${sinVer.length === 1 ? '' : 's'} nuevo${sinVer.length === 1 ? '' : 's'} en el Historian. Clic en «TRAZA» para verlos.`); }
+  if (!$('#hist-panel').hidden) pintarPanelTraza();
+}
+function pintarPanelTraza() {
+  const pn = $('#hist-panel');
+  if (!histOk) { pn.innerHTML = `<div class="hist-cab"><span class="punto"></span><b>TRAZA</b><span class="chip">Sin conexión</span></div><p class="sub">La Estación no pudo comunicarse con TRAZA. Las pruebas se siguen guardando en esta PC y se envían cuando vuelva la conexión.</p>`; return; }
+  const h = HIST, s = h.sincronizacion || {}, sinVer = new Set((h.nuevos || []).filter(x => x.asignado > histVisto).map(x => x.tid));
+  pn.innerHTML = `<div class="hist-cab"><span class="punto ok"></span><b>TRAZA</b><span class="chip">Conectada</span></div>
+    <dl class="hist-datos"><dt>HISTORIAN03 <span class="sub">(visto por TRAZA)</span></dt><dd><span class="punto ${h.conexion === 'conectado' || h.conexion === 'leyendo' ? 'ok' : 'ocupado'}"></span> ${esc(HIST_TXT[h.conexion] || h.conexion)}</dd>
+      <dt>Última lectura</dt><dd>${h.ultima_lectura ? `${fFecha(h.ultima_lectura)} <span class="sub">${hace(h.ultima_lectura)}</span>` : '—'}</dd>
+      ${s.fin ? `<dt>Última sincronización</dt><dd>${fFecha(s.fin)}${s.por ? ` <span class="sub">· ${esc(s.por)}</span>` : ''}</dd>` : ''}</dl>
+    ${s.en_curso || h.conexion === 'leyendo' ? `<div class="hist-msj">${esc(s.paso || 'Sincronizando…')}</div>` : s.fin && s.ok === false ? `<div class="hist-msj error">${esc(s.mensaje)}</div>` : ''}
+    ${YO?.tecnico ? `<button class="primario" id="hist-sinc" type="button" ${h.conexion === 'leyendo' ? 'disabled' : ''}>Sincronizar ahora</button>
+      <p class="sub">TRAZA lee HISTORIAN03, detecta tags nuevos y actualiza temperatura y presión.</p>` : ''}
+    <div class="hist-nuevos"><h4>Tags nuevos <span class="sub">(últimos 14 días)</span></h4>
+      ${(h.nuevos || []).length ? `<ul>${h.nuevos.slice(0, 40).map(x => `<li class="${sinVer.has(x.tid) ? 'sin-ver' : ''}"><b class="mono">${esc(x.nombre || x.tid)}</b>
+        <span class="sub">${esc([x.tid, x.central, x.unidad].filter(Boolean).join(' · '))} · ${fDia(x.asignado)}</span></li>`).join('')}</ul>` : '<div class="sub">No hay tags nuevos en los últimos 14 días.</div>'}</div>`;
+  $('#hist-sinc')?.addEventListener('click', async ev => {
+    ev.currentTarget.disabled = true;
+    try { await api('/api/cp/historian/buscar', { method: 'POST' }); toast('TRAZA está sincronizando con HISTORIAN03…'); }
+    catch (x) { toast(x.message, true); }
+    consultarTraza();
+  });
+}
+document.addEventListener('click', ev => {
+  if (ev.target.closest?.('#hist-btn')) {
+    const pn = $('#hist-panel'); pn.hidden = !pn.hidden;
+    if (!pn.hidden) {
+      pintarPanelTraza();
+      const ult = (HIST?.nuevos || []).map(x => x.asignado).sort().pop();
+      if (histOk && ult && ult > histVisto) { histVisto = ult; localStorage.setItem('estacion-hist-visto', ult); $('#hist-n').hidden = true; }
+    }
+  } else if (!ev.target.closest?.('.hist-menu')) { const pn = $('#hist-panel'); if (pn) pn.hidden = true; }
+});
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#hist-panel').hidden) { $('#hist-panel').hidden = true; ev.stopImmediatePropagation(); } }, true);
 const fFecha = iso => iso ? new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
 const fDia = iso => { if (!iso) return '—'; const d = iso.length === 10 ? new Date(iso + 'T12:00:00') : new Date(iso); return d.toLocaleDateString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
 const fNum = (v, d = 3) => v == null || !isFinite(v) ? '—' : Number(v).toFixed(d);
@@ -318,7 +359,7 @@ async function vRonda(v, id) {
 /* ================= Tags (cualquier tag de presión) ================= */
 async function vTags(v) {
   const centrales = await api('/api/cp/centrales');
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2><div class="fila">${botonHistorian()}${pestBanco('presion', '#/tags', '#/temperatura/tags')}</div></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2><div class="fila">${pestBanco('presion', '#/tags', '#/temperatura/tags')}</div></div>
     <div class="fila"><select id="tCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select>
     <select id="tTipo" style="max-width:220px"><option value="">Todos los tipos</option><option value="transmisor">Transmisores 4-20 mA</option><option value="presostato">Presostatos</option>
       <option value="revisar">Por revisar (¿presostato?)</option><option value="no">No son presostatos</option></select>
@@ -944,6 +985,7 @@ async function vEquipos(v) {
     $('#franjaDev').hidden = !INFO.desarrollo && !INFO.soloLectura;
     if (INFO.soloLectura) $('#franjaDev').textContent = 'Modo validación: lee TRAZA, no envía ni cambia nada' + (INFO.desarrollo ? ' (TRAZA de pruebas)' : ' (TRAZA de producción)');
     YO = await api('/api/cp/yo');
+    consultarTraza();
     $('#avatar').textContent = iniciales(YO.nombre);
     $('#nombre-sup').textContent = YO.nombre;
     $('#usuario-btn').title = `${YO.nombre} · ${ROL[YO.rol] || YO.rol}`;

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TRAZA Estación</title>
 <script>/* Tema antes de pintar: lo guardado o lo del sistema (igual que el portal TRAZA). */ (() => { const t = localStorage.getItem("traza-tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro"); document.documentElement.dataset.tema = t; })();</script>
-<link rel="stylesheet" href="estilos.css?v=11">
+<link rel="stylesheet" href="estilos.css?v=13">
 <link rel="icon" href="img/estacion.svg" type="image/svg+xml">
 </head>
 <body>
@@ -19,6 +19,8 @@
   </a>
   <nav class="menu-sup" id="menu" aria-label="Secciones"></nav>
   <div class="acciones-sup">
+    <div class="hist-menu"><button class="estado-754 hist-btn" id="hist-btn" type="button" title="Conexión con TRAZA"><span class="punto" id="punto-traza"></span><span>TRAZA</span><span class="hist-cuenta" id="hist-n" hidden></span></button>
+      <div class="hist-panel" id="hist-panel" hidden></div></div>
     <a class="estado-754" href="#/equipos" id="estado754" title="Agente del 754"><span class="punto" id="punto754"></span><span>754</span></a>
     <a class="estado-754" href="#/temperatura" id="estadoPozo" title="Agente del pozo"><span class="punto" id="puntoPozo"></span><span>Pozo</span></a>
     <button class="boton-icono sup" id="tema" type="button" aria-label="Cambiar entre tema claro y oscuro" title="Tema claro u oscuro"></button>
@@ -33,7 +35,7 @@
 <main id="vista" class="contenido" aria-live="polite"><div class="vacio">Cargando…</div></main>
 <dialog class="modal" id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="app.js?v=30"></script>
+<script src="app.js?v=32"></script>
 <script src="presion_cfg.js?v=5"></script>
 <script src="temperatura.js?v=13"></script>
 <script src="catalogo.js?v=2"></script>

@@ -239,3 +239,16 @@ tr.fila-rechazada td { background: color-mix(in srgb, var(--critica) 9%, transpa
 .kpis-ronda span { font-size: 11px; color: var(--tinta-3); }
 .cab-tabla { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 18px 6px; }
 .cab-tabla h2 { margin: 0; }
+/* Indicador «TRAZA» de la cabecera (16-12-2026) */
+.hist-menu { position: relative; }
+.hist-btn { position: relative; cursor: pointer; background: transparent; font: inherit; font-size: 12.5px; }
+.hist-cuenta { position: absolute; top: -7px; right: -7px; font-size: 10.5px; background: #e5534b; color: #fff; border-radius: 9px; padding: 0 5px; line-height: 16px; min-width: 16px; text-align: center; font-weight: 700; animation: hist-salto 1.2s ease-out 2; }
+@keyframes hist-salto { 30% { transform: scale(1.35); } }
+.punto.pulso { animation: hist-pulso 1s ease-in-out infinite; } @keyframes hist-pulso { 50% { opacity: .25; } }
+.hist-panel { position: fixed; right: 16px; top: 60px; width: 400px; max-height: 75vh; overflow: auto; background: var(--panel); color: var(--tinta); border: 1px solid var(--linea); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 14px 16px; z-index: 60; text-align: left; }
+.hist-cab { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.hist-datos { display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; margin: 0 0 10px; font-size: 12.5px; } .hist-datos dt { color: var(--tinta-3); } .hist-datos dd { margin: 0; }
+.hist-msj { font-size: 12.5px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2, rgba(127,127,127,.08)); margin-bottom: 10px; } .hist-msj.error { border-left: 3px solid #e5534b; }
+.hist-nuevos { margin-top: 12px; border-top: 1px solid var(--linea); padding-top: 10px; } .hist-nuevos h4 { margin: 0 0 6px; font-size: 13px; }
+.hist-nuevos ul { list-style: none; margin: 0; padding: 0; } .hist-nuevos li { padding: 6px 8px; border-radius: 6px; font-size: 12px; display: flex; flex-direction: column; gap: 1px; }
+.hist-nuevos li.sin-ver { background: rgba(95,211,194,.14); border-left: 3px solid #5fd3c2; }

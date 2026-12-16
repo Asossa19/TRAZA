@@ -23,20 +23,8 @@ function toast(msg, err = false) {
 const fFecha = iso => iso ? new Date(iso).toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
 const fDia = iso => { if (!iso) return '—'; const d = iso.length === 10 ? new Date(iso + 'T12:00:00') : new Date(iso); return d.toLocaleDateString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
 const fNum = (v, d = 3) => v == null || !isFinite(v) ? '—' : Number(v).toFixed(d);
-/* «Buscar tags nuevos en el Historian» (11-12-2026): lee HISTORIAN03 (si no se leyó hace menos de 10 min) y copia aquí enseguida. */
-async function buscarHistorian(b) {
-  const txt = b.textContent; b.disabled = true;
-  const fin = (msg, err) => { b.disabled = false; b.textContent = txt; toast(msg, err); clearTimeout(toast.h); toast.h = setTimeout(() => $('#toast').hidden = true, 12000); };
-  try {
-    let e = await api('api/historian/buscar', { method: 'POST' });
-    for (let i = 0; (e.en_curso ?? e.enCurso) && i < 200; i++) { b.textContent = e.paso || 'Buscando…'; await new Promise(r => setTimeout(r, 3000)); e = await api('api/historian/buscar'); }
-    if ((e.en_curso ?? e.enCurso)) return fin('Sigue trabajando: vuelva a abrir la página en un rato.', true);
-    fin((e.nuevos?.length ? 'Nuevos: ' + e.nuevos.join(', ') + '. ' : '') + e.mensaje, e.ok === false);
-    navegar();
-  } catch (x) { fin(x.message, true); }
-}
-const botonHistorian = () => YO.tecnico ? '<button id="bHist" title="Lee la configuración de HISTORIAN03 y trae los tags nuevos (como máximo una lectura cada 10 min)">Buscar tags nuevos en el Historian</button>' : '';
-document.addEventListener('click', ev => { const b = ev.target.closest?.('#bHist'); if (b && !b.disabled) buscarHistorian(b); });
+// 16-12-2026: «Buscar tags nuevos en el Historian» pasó al indicador «Historian» de la cabecera de TRAZA (la Estación lo sigue pidiendo por /api/historian/buscar).
+const botonHistorian = () => '';
 const fSig = (v, d = 3) => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + Number(v).toFixed(d);
 const fPct = v => v == null ? '—' : `${+(v * 100).toFixed(2)} %`;
 const fdObj = fd => Object.fromEntries([...fd.entries()].map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
@@ -138,7 +126,7 @@ function filtrar(base, form) {
 async function inicio(v) {
   const d = await api('api/tablero'); const e = d.por_estado || {};
   const kpi = (n, t, h, cls = '') => `<a class="kpi ${cls}" href="${h}"><b>${n ?? 0}</b><span>${esc(t)}</span></a>`;
-  v.innerHTML = `<div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2><span class="sub">Vence: cada año · aviso ${d.aviso_dias} días antes</span><span style="flex:1"></span>
+  v.innerHTML = `<div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2><span style="flex:1"></span>
       ${botonHistorian()}</div>
     ${d.sincronizacion.ok || !d.sincronizacion.ultima ? '' : `<div class="aviso warn">${esc(d.sincronizacion.mensaje)}</div>`}
     ${(() => {   // 16-12-2026: 5 indicadores que cuentan la historia de los sensores a verificar (transmisores y presostatos confirmados)
@@ -160,7 +148,7 @@ async function inicio(v) {
       </div>      ${pat}
       ${n('por_mapear') ? `<p class="sub"><a href="#/presostatos?revision=sin_revisar">${n('por_mapear')} posibles presostatos sin revisar ›</a></p>` : ''}`;
     })()}
-    ${YO.admin ? `<p class="sub">${d.respaldo?.error ? `<span class="chip vencido">Respaldo con error</span> ${esc(d.respaldo.error)}` : d.respaldo?.archivo ? `Último respaldo de la base: ${fFecha(d.respaldo.fecha)} (${esc(d.respaldo.archivo)}, ${Math.round(d.respaldo.bytes / 1024)} KB)` : "Respaldo diario de la base: todavía no hay ninguno"} · carpeta <span class="mono">${esc(d.respaldo?.carpeta || "—")}</span>${d.descartes_30d ? ` · ${d.descartes_30d} prueba(s) descartada(s) en la Estación en los últimos 30 días` : ""}.</p>` : ""}
+    ${YO.admin && d.respaldo?.error ? `<div class="aviso err">El respaldo diario de la base falló: ${esc(d.respaldo.error)}</div>` : ""}${YO.admin && d.descartes_30d ? `<p class="sub">${d.descartes_30d} prueba(s) descartada(s) en la Estación en los últimos 30 días.</p>` : ""}
     <div class="rejilla" style="margin-top:14px">
       <div class="tarjeta"><h3>Pruebas por aprobar${d.n_por_aprobar_viejas ? ` <span class="chip por_vencer">${d.n_por_aprobar_viejas} con más de 7 días</span>` : ''}</h3>
         <table><thead><tr><th>Recibida</th><th>Tag</th><th>Técnico</th><th>Resultado</th></tr></thead><tbody>
