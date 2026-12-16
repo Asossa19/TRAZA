@@ -82,7 +82,8 @@
     v.querySelector('#fHR select[name=er]').onchange = e => ir(central, e.target.value);
 
     // Detalle de una ronda: sus tags agrupados por unidad, cada uno con su prueba más reciente en la ronda.
-    const quitable = t => m.admin && !t.n_pruebas && t.estado_ronda === 'pendiente';
+    let editable = false;   // 16-12-2026: agregar y quitar tags solo en rondas no cerradas
+    const quitable = t => editable && !t.n_pruebas && t.estado_ronda === 'pendiente';
     const tablaTags = ts => `<table class="hr-tags"><thead><tr><th>Tag</th><th>Sensor</th><th>Prueba en la ronda</th><th>Resultado</th><th>Estado</th>${m.admin ? '<th></th>' : ''}</tr></thead><tbody>
       ${ts.map(t => `<tr class="clic" data-ir="${t.prueba_ronda ? '#/prueba/' + esc(t.prueba_ronda) : '#/tag/' + encodeURIComponent(t.tid)}">
         <td><span class="mono"><b>${esc(t.tag)}</b></span>${t.agregado ? ' <span class="chip info" title="Agregado a mano a esta ronda">agregado</span>' : ''}<div class="sub">${esc(t.descripcion || t.tid)}</div></td>
@@ -105,7 +106,7 @@
             <span style="flex:1"></span>${barra(a, ts.length - pe, ts.length)}</div>${tablaTags(ts)}</div>`;
       }).join('');
       // Administradores: agregar un tag de la central que no está en la ronda; los quitados a mano se vuelven a agregar desde la ventana «Agregar tags…».
-      const gestion = m.admin && d.candidatos ? `<div class="hr-unidad hr-gestion"><div class="hr-unidad-cab" style="flex-wrap:wrap;gap:8px">
+      const gestion = editable && d.candidatos ? `<div class="hr-unidad hr-gestion"><div class="hr-unidad-cab" style="flex-wrap:wrap;gap:8px">
           <b>Tags de la ronda</b>
           <button type="button" class="primario" data-agregar>Agregar tags…</button>
           <span class="sub">Elija uno o varios tags de ${esc(r.central)} que no están en la ronda. Para quitar un tag sin pruebas en la ronda, use «Quitar» en su fila.</span></div>
@@ -125,7 +126,8 @@
         if (k.startsWith('sin|')) { const [, c, a] = k.split('|'); td.innerHTML = m.tablaPruebas(sinRonda.filter(p => p.central === c && anioP(p) === a)); }
         else {
           const [d, cand] = await Promise.all([api('api/rondas/' + k), m.admin ? api('api/rondas/' + k + '/candidatos').catch(() => null) : null]);
-          d.candidatos = cand; td.innerHTML = detalleRonda(d);
+          editable = !!m.admin && d.ronda?.estado !== 'cerrada';
+          d.candidatos = editable ? cand : null; td.innerHTML = detalleRonda(d);
           // Agregar / quitar: se guarda y se vuelve a pintar el detalle (el avance de la fila de la ronda se ve al recargar la pestaña).
           const poner = async (tid, accion, nombre, boton) => {
             if (!tid) return;

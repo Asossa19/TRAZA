@@ -184,37 +184,14 @@ async function rondas(v, _, p) {
     api, esc, fDia, fFecha, chip, chipRes, toast, admin: !!YO.admin, ruta: 'rondas', magnitud: 'presión', verSimuladas: YO.aprobar_simuladas,
     chipRonda, porAprobar: x => x.estado === 'recibida' || (YO.aprobar_simuladas && x.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, true),
-    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: tags y pruebas de presión">Ver</a>`,
+    accionesRonda: r => `<a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Informe de presión de la ronda, en una pestaña nueva">Informe</a>`,
   });
 }
 
 /* ================= Ronda (del calendario central; aquí solo se ve el avance de presión) ================= */
 const EST_TR = { pendiente: ['info', 'Pendiente'], por_aprobar: ['por_vencer', 'Por aprobar'], aprobada: ['cumple', 'Aprobada'], rechazada: ['vencido', 'Rechazada'] };
-async function ronda(v, [id]) {
-  const d = await api('api/rondas/' + id); const r = d.ronda;
-  v.innerHTML = `${volver('#/rondas', 'Rondas')}
-    <div class="cabecera"><h2>Ronda ${esc(rondaTxt(r))}</h2>${chipRonda(r)}
-      <span class="fila"><a class="btn-informe" href="api/rondas/${r.id}/informe" target="_blank" rel="noopener" title="El informe de presión de esta ronda, en una pestaña nueva">Informe de presión</a></span></div>
-    <p class="sub">El cierre de la ronda, su informe general (temperatura y presión), SharePoint y el correo se gestionan en Metrología.</p>
-    <div class="tarjeta"><dl class="kv">
-      <dt>Fechas</dt><dd>${fDia(r.inicio)} – ${fDia(r.fin)}</dd><dt>Alcance</dt><dd>${r.tipo === 'puntual' ? 'Puntual (solo los tags elegidos)' : 'Completa'} · ${esc(HistorialRondas.unidadesTxt(r.unidad_gen))}</dd>
-      <dt>Técnicos</dt><dd>${esc((r.tecnicos || []).join(', ') || '—')}</dd>${r.notas ? `<dt>Notas</dt><dd>${esc(r.notas)}</dd>` : ''}
-      <dt>Presión</dt><dd>${r.tags_probados} de ${r.tags_total} tags probados · ${r.tags_aprobados} aprobados · ${r.n_por_aprobar} pruebas por aprobar</dd>
-      ${r.cerrada_por ? `<dt>Cerrada</dt><dd>${esc(r.cerrada_por)} · ${fFecha(r.cerrada_en)}</dd>` : ''}</dl>
-      <p class="sub">La ronda se crea, edita y cierra en TRAZA › Metrología; es la misma ronda para temperatura y presión.</p></div>
-    <div class="tarjeta"><h3>Tags de presión de la ronda</h3>
-    <table><thead><tr><th>Tag</th><th>Unidad</th><th>Sensor</th><th>En la ronda</th><th>Resultado</th></tr></thead>
-    <tbody>${d.tags.map(t => `<tr class="clic" onclick="irA('${t.prueba_ronda ? '#/prueba/' + t.prueba_ronda : '#/tag/' + encodeURIComponent(t.tid)}')">
-      <td><b>${esc(t.tag)}</b><div class="sub mono">${esc(t.tid)}</div></td><td>${esc(t.unidad_gen || '')}</td>
-      <td>${t.sensor_id ? esc(sensorTxt(t.sensor_marca, t.sensor_modelo, t.sensor_serie)) : '<span class="sub">sin sensor</span>'}</td>
-      <td>${chip(...(EST_TR[t.estado_ronda] || ['info', t.estado_ronda]))}</td><td>${chipRes(t.resultado_ronda)}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="vacio">La ronda no abarca tags de presión.</td></tr>'}</tbody></table></div>
-    ${d.pruebas.length ? `<div class="tarjeta"><h3>Pruebas de presión en la ronda</h3><table><thead><tr><th>Inicio</th><th>Tag</th><th>Técnico</th><th>Resultado</th><th>Estado</th></tr></thead>
-    <tbody>${d.pruebas.map(p => `<tr class="clic" onclick="irA('#/prueba/${p.id}')"><td>${fFecha(p.inicio)}</td><td>${esc(p.tag_nombre || '—')}</td><td>${esc(p.tecnico_nombre || p.tecnico)}</td>
-      <td>${chipRes(p.resultado)}</td><td>${chipPr(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
-  // Documentos de la ronda (15-12-2026): informe general con temperatura y presión, .zip, SharePoint y correo (ronda_documentos.js, igual en /ct).
-  // Metrología (15-12-2026): informe general, SharePoint y correo de la ronda se gestionan en TRAZA › Metrología.
-}
+/* Una sola vista de ronda (16-12-2026): todo enlace a una ronda abre la pestaña Rondas con esa ronda desplegada (igual que en /ct). */
+async function ronda(v, [id]) { location.replace('#/rondas?ronda_id=' + encodeURIComponent(id)); }
 
 /* ================= Tags ================= */
 async function tags(v, _, p) {

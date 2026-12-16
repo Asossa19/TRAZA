@@ -82,7 +82,7 @@ const fdObj = fd => Object.fromEntries([...fd.entries()].map(([k, v]) => [k, typ
 const numO = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
 
 /* ---------- Enrutador ---------- */
-const RUTAS = { '': inicio, tags, tag, sensores, sensor, pruebas, prueba, corregir, calendario, usuarios, informe, equipo, calpozo, rondas, ronda, archivo };
+const RUTAS = { '': inicio, tags, tag, sensores, sensor, pruebas, prueba, corregir, calendario, usuarios, informe, equipo, calpozo, rondas, ronda, "informe-ronda": rondaInforme, archivo };
 async function navegar() {
   const [ruta, qs] = (location.hash.replace(/^#\/?/, '') || '').split('?');
   const [nombre, ...resto] = ruta.split('/');
@@ -528,7 +528,7 @@ async function rondas(v, _, prm) {
     chipRonda: r => chip(r.estado, EST_RONDA[r.estado] || r.estado),
     porAprobar: p => p.estado === 'recibida' || (YO.aprobar_simuladas && p.estado === 'simulada'),
     tablaPruebas: ps => tablaPruebas(ps, false),
-    accionesRonda: r => `<a class="btn-informe" href="#/ronda/${r.id}" title="Vista técnica de la ronda: pruebas aprobadas y archivos">Ver</a>`,
+    accionesRonda: r => `<a class="btn-informe" href="#/informe-ronda/${r.id}" onclick="event.stopPropagation()" title="Informe de temperatura de la ronda (solo pruebas aprobadas) y archivos guardados">Informe</a>`,
     alAbrirFila: recordarListaPruebas,
     alRecordar: () => { if (pila.length) pila[pila.length - 1].hash = location.hash; },
   });
@@ -959,14 +959,16 @@ const avanceAprobado = r => {
   const t = r.tags_total || 0, a = r.tags_aprobados || 0;
   return `<div class="fila" title="${a} de ${t} tags con prueba aprobada"><div class="barra-avance" style="flex:1"><i style="width:${t ? 100 * a / t : 0}%"></i></div><span class="sub">${a}/${t}</span></div>`;
 };
-async function ronda(v, [id]) {
+/* Una sola vista de ronda (16-12-2026): todo enlace a una ronda abre la pestaña Rondas con esa ronda desplegada (tags, pruebas, agregar/quitar). */
+async function ronda(v, [id]) { location.replace('#/rondas?ronda_id=' + encodeURIComponent(id)); }
+async function rondaInforme(v, [id]) {
   const d = await api(`api/rondas/${id}/informe`);
   const r = d.ronda;
   tituloVista = `Ronda ${r.nombre}`;
   document.title = `Ronda ${r.nombre}`;   // si se imprime con Ctrl+P, el PDF propone este nombre
   const archivos = d.archivos || [];
-  v.innerHTML = `${migas('#/rondas', 'Rondas')}
-    <div class="cabecera no-imprimir"><h2>Ronda ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
+  v.innerHTML = `${migas('#/ronda/' + r.id, 'Ronda ' + r.nombre)}
+    <div class="cabecera no-imprimir"><h2>Informe de temperatura · ${esc(r.nombre)}</h2>${chip(r.estado, EST_RONDA[r.estado])}<span style="flex:1"></span>
       <span class="fila"></span></div>
     <div class="informe-ct">${GestorCTInformeRonda.html(d, { logo: 'comun/logo-coopelesca-electricidad.png', enlace: p => '#/prueba/' + p.id })}</div>
     <section class="tarjeta no-imprimir" style="margin-top:14px"><div class="cabecera-tarjeta"><h3>Archivos guardados en el servidor</h3><span class="sub mono">${esc(d.carpeta)}</span></div>
@@ -982,7 +984,7 @@ async function archivo() { location.replace('#/pruebas'); }
 
 /* ================= Informe imprimible (PDF desde el navegador) ================= */
 async function informe(v, _, prm) {
-  if (prm.ronda) { location.hash = '#/ronda/' + prm.ronda; return; }   // el informe de una ronda es el general (solo aprobadas)
+  if (prm.ronda) { location.hash = '#/informe-ronda/' + prm.ronda; return; }   // el informe de una ronda es el general (solo aprobadas)
   const cab = (titulo, sub) => `<div class="inf-cab"><div><h1>${esc(titulo)}</h1><div class="sub">${sub}</div></div>
     <div style="text-align:right"><b>COOPELESCA R.L.</b><div class="sub">Generación · Unidad de Automatización</div><div class="sub">Emitido: ${fFecha(new Date().toISOString())}</div></div></div>`;
   const pie = `<div class="inf-pie">Gestor de Verificaciones de Temperatura (Gestor CT) · Tolerancias según IEC 60751 · Incertidumbre expandida con k = 2 (GUM, JCGM 100).
