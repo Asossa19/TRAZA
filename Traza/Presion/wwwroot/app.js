@@ -48,7 +48,7 @@ const sel = (nombre, opciones, valor, extra = '') => `<select name="${nombre}" $
 const EST = {
   no_aplica: ['no_aplica', 'No se verifica'], por_mapear: ['recibida', 'Sin revisar'], no_presostato: ['no_aplica', 'No es presostato'],
   sin_sensor: ['sin_prueba', 'Sin sensor'], sin_rango: ['vencido', 'Falta rango de placa'], sin_disparo: ['vencido', 'Falta punto de disparo'],
-  sin_prueba: ['sin_prueba', 'Sin prueba'], por_aprobar: ['recibida', 'Por aprobar'], cumple: ['cumple', 'Cumple'], no_cumple: ['no_cumple', 'No cumple'],
+  sin_prueba: ['sin_prueba', 'Sin prueba'], por_aprobar: ['recibida', 'Por aprobar'], cumple: ['cumple', 'Al día'], por_vencer: ['por_vencer', 'Por vencer'], vencido: ['vencido', 'Vencido'], no_cumple: ['no_cumple', 'No cumple'],
   sin_veredicto: ['info', 'Sin veredicto'],
 };
 const chipEst = e => chip(...(EST[e] || ['info', e]));
@@ -138,20 +138,28 @@ function filtrar(base, form) {
 async function inicio(v) {
   const d = await api('api/tablero'); const e = d.por_estado || {};
   const kpi = (n, t, h, cls = '') => `<a class="kpi ${cls}" href="${h}"><b>${n ?? 0}</b><span>${esc(t)}</span></a>`;
-  v.innerHTML = `<div class="cabecera"><h2>Verificaciones de presión</h2>
+  v.innerHTML = `<div class="cabecera"><h2>${YO.admin ? 'Tablero de verificaciones' : 'Mi trabajo'}</h2><span class="sub">Vence: cada año · aviso ${d.aviso_dias} días antes</span><span style="flex:1"></span>
       ${botonHistorian()}</div>
-    <div class="aviso ${d.sincronizacion.ok ? '' : 'warn'}">${esc(d.sincronizacion.mensaje)}${d.sincronizacion.ultima_ok ? ` · ${fFecha(d.sincronizacion.ultima_ok)}` : ''}</div>
-    <div class="kpis">
-      ${kpi(d.transmisores, 'Transmisores en bar', '#/tags?clase=transmisor')}
-      ${kpi(e.por_mapear, 'Candidatos a presostato sin revisar', '#/presostatos?revision=sin_revisar')}
-      ${kpi(e.sin_sensor, 'Sin sensor registrado', '#/tags?estado=sin_sensor')}
-      ${kpi((e.sin_rango || 0) + (e.sin_disparo || 0), 'Sensores sin datos de placa', '#/tags?estado=sin_rango')}
-      ${kpi(e.sin_prueba, 'Sin prueba', '#/tags?estado=sin_prueba')}
-      ${kpi(d.pruebas_por_aprobar, 'Pruebas por aprobar', '#/pruebas?estado=recibida', d.pruebas_por_aprobar ? '' : 'ok')}
-      ${kpi(e.no_cumple, 'No cumplen', '#/tags?estado=no_cumple')}
-      ${kpi(d.patrones_vencidos, 'Patrones vencidos', '#/patrones', d.patrones_vencidos ? 'err' : 'ok')}
-      ${kpi(d.patrones_por_vencer, `Patrones que vencen en ${d.aviso_dias} días`, '#/patrones', d.patrones_por_vencer ? 'warn' : 'ok')}
-    </div>
+    ${d.sincronizacion.ok || !d.sincronizacion.ultima ? '' : `<div class="aviso warn">${esc(d.sincronizacion.mensaje)}</div>`}
+    ${(() => {   // 16-12-2026: 5 indicadores que cuentan la historia de los sensores a verificar (transmisores y presostatos confirmados)
+      const n = k => e[k] || 0, sinAprob = n('sin_sensor') + n('sin_rango') + n('sin_disparo') + n('sin_prueba') + n('por_aprobar') + n('sin_veredicto');
+      const base = n('cumple') + n('por_vencer') + n('vencido') + n('no_cumple') + sinAprob;
+      const des = [[n('sin_sensor'), 'sin sensor registrado', 'sin_sensor'], [n('sin_rango') + n('sin_disparo'), 'sin datos de placa', 'sin_rango'], [n('sin_prueba'), 'sin prueba', 'sin_prueba'],
+        [n('por_aprobar'), 'con prueba por aprobar', 'por_aprobar'], [n('sin_veredicto'), 'sin veredicto', 'sin_veredicto']].filter(x => x[0]);
+      const pat = d.patrones_vencidos ? `<a class="aviso err" href="#/patrones" style="display:block">${d.patrones_vencidos} patrón${d.patrones_vencidos === 1 ? '' : 'es'} vencido${d.patrones_vencidos === 1 ? '' : 's'}${d.patrones_por_vencer ? ` y ${d.patrones_por_vencer} por vencer` : ''} ›</a>`
+        : d.patrones_por_vencer ? `<a class="aviso warn" href="#/patrones" style="display:block">${d.patrones_por_vencer} patrón${d.patrones_por_vencer === 1 ? '' : 'es'} vence${d.patrones_por_vencer === 1 ? '' : 'n'} en los próximos ${d.aviso_dias} días ›</a>` : '';
+      // Mismo diseño que el tablero de temperatura (16-12-2026); presión no tiene vencimientos de tags.
+      return `<div class="kpis">
+        <a class="kpi info" href="#/tags"><b>${base}</b><span>Tags a verificar</span></a>
+        <a class="kpi ok" href="#/tags?estado=cumple"><b>${n('cumple')}</b><span>Al día</span></a>
+        <a class="kpi warn" href="#/tags?estado=por_vencer"><b>${n('por_vencer')}</b><span>Por vencer</span></a>
+        <a class="kpi err" href="#/tags?estado=vencido"><b>${n('vencido')}</b><span>Vencidos</span></a>
+        <a class="kpi err" href="#/tags?estado=no_cumple" title="Su última prueba aprobada NO cumple: hay que volver a verificar o cambiar el sensor"><b>${n('no_cumple')}</b><span>Requieren nueva verificación</span></a>
+        <a class="kpi" href="#/tags?estado=${des[0]?.[2] || 'sin_prueba'}" title="${esc(des.map(x => `${x[0]} ${x[1]}`).join(' · '))}"><b>${sinAprob}</b><span>Sin prueba aprobada</span></a>
+        ${YO.admin ? `<a class="kpi warn" href="#/pruebas?estado=recibida"><b>${d.pruebas_por_aprobar || 0}</b><span>Por aprobar</span></a>` : ''}
+      </div>      ${pat}
+      ${n('por_mapear') ? `<p class="sub"><a href="#/presostatos?revision=sin_revisar">${n('por_mapear')} posibles presostatos sin revisar ›</a></p>` : ''}`;
+    })()}
     ${YO.admin ? `<p class="sub">${d.respaldo?.error ? `<span class="chip vencido">Respaldo con error</span> ${esc(d.respaldo.error)}` : d.respaldo?.archivo ? `Último respaldo de la base: ${fFecha(d.respaldo.fecha)} (${esc(d.respaldo.archivo)}, ${Math.round(d.respaldo.bytes / 1024)} KB)` : "Respaldo diario de la base: todavía no hay ninguno"} · carpeta <span class="mono">${esc(d.respaldo?.carpeta || "—")}</span>${d.descartes_30d ? ` · ${d.descartes_30d} prueba(s) descartada(s) en la Estación en los últimos 30 días` : ""}.</p>` : ""}
     <div class="rejilla" style="margin-top:14px">
       <div class="tarjeta"><h3>Pruebas por aprobar${d.n_por_aprobar_viejas ? ` <span class="chip por_vencer">${d.n_por_aprobar_viejas} con más de 7 días</span>` : ''}</h3>
@@ -232,14 +240,14 @@ async function tags(v, _, p) {
       ${sel('estado', [['', 'Cualquier estado'], ...Object.entries(EST).map(([k, x]) => [k, x[1]])], p.estado)}
       <input name="q" placeholder="Buscar tag, descripción o serie" value="${esc(p.q || '')}">
     </form>
-    <table><thead><tr><th>Tag</th><th>Central</th><th>Descripción</th><th>Sensor</th><th>Rango técnico</th><th class="num">Tol.</th><th>Plantilla</th><th>Estado</th></tr></thead>
+    <table><thead><tr><th>Tag</th><th>Central</th><th>Descripción</th><th>Sensor</th><th>Rango técnico</th><th class="num">Tol.</th><th>Plantilla</th><th>Vence</th><th>Estado</th></tr></thead>
     <tbody>${lista.filter(t => p.clase || t.clase === 'transmisor' || t.es_presostato === 1).map(t => `<tr class="clic" onclick="irA('#/tag/${encodeURIComponent(t.tid)}')">
       <td><b>${esc(t.tag)}</b><div class="sub mono">${esc(t.tid)}</div></td><td>${esc(t.central)} ${t.unidad_gen ? `<span class="sub">${esc(t.unidad_gen)}</span>` : ''}</td>
       <td>${esc(t.descripcion)}</td><td>${t.sensor_id ? esc(sensorTxt(t.sensor_marca, t.sensor_modelo, t.sensor_serie)) : '—'}</td>
       <td>${t.sensor_tipo === 'presostato' ? `Disparo ${fNum(t.punto_disparo, 2)} bar` : rangoTxt(t.rango_min, t.rango_max)}</td>
       <td class="num">${t.tolerancia_pct ?? t.exactitud_pct ?? '—'}${(t.tolerancia_pct ?? t.exactitud_pct) != null ? ' %' : ''}</td>
-      <td>${t.clase === 'transmisor' ? esc(t.puntos_json ? 'Manual' : t.plantilla || 'Por defecto') : '—'}</td><td>${chipEst(t.estado_cp)}</td></tr>`).join('')
-      || '<tr><td colspan="8" class="vacio">Ningún tag con estos filtros.</td></tr>'}</tbody></table>
+      <td>${t.clase === 'transmisor' ? esc(t.puntos_json ? 'Manual' : t.plantilla || 'Por defecto') : '—'}</td><td>${t.vence ? `${fDia(t.vence)}<div class="sub">${t.dias_para_vencer < 0 ? `hace ${-t.dias_para_vencer} días` : `en ${t.dias_para_vencer} días`}</div>` : '—'}</td><td>${chipEst(t.estado_cp)}</td></tr>`).join('')
+      || '<tr><td colspan="9" class="vacio">Ningún tag con estos filtros.</td></tr>'}</tbody></table>
     <p class="sub">Sin filtro de clase se muestran los transmisores en bar y los candidatos confirmados como presostato. Los candidatos se revisan en «Presostatos».</p>`;
   const f = $('#fTags'); f.querySelectorAll('select').forEach(s => s.onchange = () => filtrar('tags', f));
   f.q.onchange = () => filtrar('tags', f);

@@ -78,6 +78,7 @@ public static class ModuloPresion
         if (!Activo) { app.Logger.LogWarning("Gestor CP desactivado: falta GestorCP:ConexionSql."); return; }
         var cfg = app.Services.GetRequiredService<Config>();
         var db = app.Services.GetRequiredService<Db>();
+        Db.VenceMeses = cfg.IntervaloMeses; Db.AvisoVence = cfg.AvisoDias;
         var sincro = app.Services.GetRequiredService<SincroTags>();
         var dev = cfg.Autenticacion == "Desarrollo";
         var JS = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
@@ -900,6 +901,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public Dictionary<string, string> Nombres { get; set; } = new();
         public GestorTagsCfg GestorTags { get; set; } = new();
         public int AvisoDias { get; set; } = 30;
+        public int IntervaloMeses { get; set; } = 12;   // 16-12-2026: la verificación de presión vence cada año, como la de temperatura
         public bool PermitirAprobarSimuladas { get; set; }
         public string NavegadorPdf { get; set; } = "";   // msedge.exe o chrome.exe para los informes PDF; vacío = se busca Edge y luego Chrome
         public string Respaldos { get; set; } = "datos/cp/respaldos";   // carpeta de los respaldos diarios (.json.gz); relativa a la carpeta de TRAZA
@@ -1056,6 +1058,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
     /* ======================= Base de datos ======================= */
     public sealed class Db(string cs)
     {
+        public static int VenceMeses = 12, AvisoVence = 30;
         readonly object wlock = new();
         public string Conexion => cs;
         SqlConnection Open() { var c = new SqlConnection(cs); c.Open(); return c; }
@@ -1107,7 +1110,21 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             if (central != null) w.Add("t.central=@central");
             if (tid != null) w.Add("t.tid=@tid");
             var r = Q(SqlTags + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY t.central, t.tag", new { central, tid });
-            foreach (var t in r) t["estado_cp"] = Estado(t);
+            var hoy = DateTime.Today;
+            foreach (var t in r)
+            {
+                var e = Estado(t);
+                // Vencimiento (16-12-2026): la última prueba aprobada vale un año (VenceMeses). Si cumple y ya venció o está por vencer, el estado lo dice.
+                if ((string?)t["ultima_estado"] == "aprobada" && t["ultima_inicio"] is string ui
+                    && DateTime.TryParse(ui, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var du))
+                {
+                    var v = du.ToLocalTime().Date.AddMonths(VenceMeses); var faltan = (int)(v - hoy).TotalDays;
+                    t["vence"] = v.ToString("yyyy-MM-dd"); t["dias_para_vencer"] = faltan;
+                    if (e == "cumple") e = faltan < 0 ? "vencido" : faltan <= AvisoVence ? "por_vencer" : "cumple";
+                }
+                else { t["vence"] = null; t["dias_para_vencer"] = null; }
+                t["estado_cp"] = e;
+            }
             return r;
         }
         /* no_aplica · por_mapear / no_presostato (candidatos) · sin_sensor · sin_rango / sin_disparo · sin_prueba · por_aprobar · cumple · no_cumple · sin_veredicto */

@@ -355,7 +355,7 @@ $("#velo").addEventListener("click", cerrarFicha);
 
 /* Verificación de presión (16-12-2026): la ficha de TRAZA muestra, solo para consultar, lo que Presión sabe del tag
    (sensor, rango técnico, última prueba aprobada). Se edita en Presión: el enlace abre su ficha en el visor. */
-const EST_CP = { cumple: ["Cumple", "bien"], no_cumple: ["No cumple", "g-alta"], por_aprobar: ["Por aprobar", "g-media"], sin_prueba: ["Sin prueba", ""],
+const EST_CP = { cumple: ["Al día", "bien"], por_vencer: ["Por vencer", "g-media"], vencido: ["Vencido", "g-alta"], no_cumple: ["No cumple", "g-alta"], por_aprobar: ["Por aprobar", "g-media"], sin_prueba: ["Sin prueba", ""],
   sin_sensor: ["Sin sensor", ""], sin_rango: ["Sin rango", "g-media"], sin_disparo: ["Sin punto de disparo", "g-media"], no_aplica: ["No se verifica", ""],
   por_mapear: ["Por revisar", ""], no_presostato: ["No es presostato", ""], sin_veredicto: ["Sin veredicto", ""] };
 async function presion(sec, t) {
@@ -372,6 +372,7 @@ async function presion(sec, t) {
       ${g.sensor_tipo === "presostato" ? `<dt>Disparo</dt><dd>${g.punto_disparo != null ? num(g.punto_disparo, 2) + " bar" : "—"}</dd>`
         : `<dt>Rango técnico</dt><dd>${g.rango_min != null && g.rango_max != null ? `${num(g.rango_min, 2)} a ${num(g.rango_max, 2)} bar` : "—"}${(g.tolerancia_pct ?? g.exactitud_pct) != null ? ` · tolerancia ${num(g.tolerancia_pct ?? g.exactitud_pct, 2)} %` : ""}</dd>`}
       <dt>Última aprobada</dt><dd>${ap ? `${fecha(ap.inicio, false)} · ${chipRes(ap.resultado)}${ap.error_max_pct != null ? ` <span class="tenue">error máx. ${num(ap.error_max_pct, 3)} %</span>` : ""} <a href="#" data-prueba-cp="${esc(ap.id)}">Ver prueba</a>` : '<span class="tenue">Todavía no tiene una prueba aprobada.</span>'}</dd>
+      ${g.vence ? `<dt>Vence</dt><dd>${esc(g.vence)} <span class="tenue">${g.dias_para_vencer < 0 ? `hace ${fmt(-g.dias_para_vencer)} días` : `en ${fmt(g.dias_para_vencer)} días`}</span></dd>` : ""}
       ${!g.aplica && g.motivo_no_aplica ? `<dt>No se verifica</dt><dd>${esc(g.motivo_no_aplica)}</dd>` : ""}
     </dl>`;
   sec.querySelectorAll("[data-prueba-cp]").forEach(a => a.onclick = ev => { ev.preventDefault(); window.TRAZA_VISOR?.abrir("cp", "prueba/" + a.dataset.pruebaCp); });
