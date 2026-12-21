@@ -1,0 +1,3 @@
+# TRAZA Estación · configuración del paquete. Se lee al instalar y en cada arranque.
+# Dirección del servidor de TRAZA (donde quedan las pruebas). La escribe armar_paquete.ps1 -TrazaUrl.
+TrazaUrl=

@@ -44,3 +44,11 @@ Fuente, tamaño, negrita, alineación, rotación (cable) y «achicar para que qu
 | 3 | Diseñador libre, plantillas personales, logo con aviso en etiquetas pequeñas · código de barras · el historial guarda el diseño usado (en producción 21-12-2026) |
 | 4 | El botón de la prueba pasa a ser atajo de la Etiquetadora (plantilla de verificación, directo) |
 | 5 | Registro de modelos de impresora cuando llegue otra Brady; cartuchos confirmados |
+
+## Pendiente (en pausa desde el 21-12-2026)
+1. Prueba física con la M511: tamaño, nitidez, lectura del QR y del código de barras, reimpresión.
+2. Fase 4, después de la prueba física.
+3. Fase 5: falta saber qué otros modelos Brady y cartuchos se usarán.
+4. Confirmar el tamaño mínimo de etiqueta para el logo (hoy 38 × 19 mm).
+
+**Cambio del 21-12-2026:** se imprime y reimprime solo desde la Estación. TRAZA irá en un servidor de TI, sin impresora; ahí quedan el diseñador y el historial.

@@ -237,8 +237,8 @@ GestorCT.ModuloCalibraciones.Mapear(app);
 // Gestor CP (/cp, verificaciones de presión): mismos roles que Verificaciones, desde la lista central.
 GestorCP.ModuloPresion.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
 GestorCP.ModuloPresion.Mapear(app);
-// Etiquetadora (fase 1, 16-12-2026): plantillas, datos de cada tag, vista previa e impresión en las Brady de esta PC (PLAN_ETIQUETADORA.md).
-ModuloEtiquetadora.Mapear(app, store.Conexion, app.Configuration["Etiquetadora:Impresora"], ctx => { var u = U(ctx); var p = P(ctx); return new(u.Cuenta, u.Nombre, p.Tecnico, p.Admin); },
+// Etiquetadora (fase 1, 16-12-2026): plantillas, datos de cada tag, vista previa, diseñador e historial; se imprime solo en la Estación (PLAN_ETIQUETADORA.md).
+ModuloEtiquetadora.Mapear(app, store.Conexion, ctx => { var u = U(ctx); var p = P(ctx); return new(u.Cuenta, u.Nombre, p.Tecnico, p.Admin); },
     tid => store.TagsApi(tid).FirstOrDefault(), () => store.TagsApi(null).GroupBy(x => x.Id).Select(g => g.First()));
 // «Buscar tags nuevos en el Historian» (11-12-2026): lee HISTORIAN03 y copia enseguida a CP y CT. Toda revisión que termina bien también copia.
 var actualizacion = new ActualizacionTags(revision, gobernador, hcfg, store.Conexion) { Log = app.Logger };

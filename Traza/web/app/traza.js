@@ -19,7 +19,7 @@ const AREAS = [
   { id: "rondas", titulo: "Metrología", sub: "Rondas de verificación: calendario, avance, cierre, informe general, correo y SharePoint", icono: "rondas", vista: () => import("./vistas/rondas.js"), perfil: "tecnico" },
   { id: "calibraciones", titulo: "Verificaciones de temperatura", menu: "Temperatura", hijo: true, sub: "Metrología · sensores de temperatura, pruebas, revisión técnica y patrones", icono: "calibraciones", marco: "/ct/", perfil: "tecnico" },
   { id: "presion", titulo: "Verificaciones de presión", menu: "Presión", hijo: true, sub: "Metrología · transmisores y presostatos, pruebas con el Fluke 754, revisión técnica, plantillas y patrones", icono: "presion", marco: "/cp/", perfil: "tecnico" },
-  { id: "etiquetadora", titulo: "Etiquetadora", sub: "Etiquetas de tags en las impresoras Brady: plantillas, vista previa e impresión", icono: "etiquetadora", vista: () => import("./vistas/etiquetadora.js"), perfil: "tecnico" },
+  { id: "etiquetadora", titulo: "Etiquetadora", sub: "Diseño de etiquetas de tags e historial; se imprimen desde la Estación", icono: "etiquetadora", vista: () => import("./vistas/etiquetadora.js"), perfil: "tecnico" },
   { id: "taller", titulo: "Taller de nombres", sub: "Propuesta de nombres para el renombre futuro", icono: "taller", marco: "/taller", perfil: "dominio" },
   { id: "admin", titulo: "Administración", sub: "Usuarios y permisos, revisiones de HISTORIAN03 y bitácora de consultas", icono: "admin", vista: () => import("./vistas/admin.js"), perfil: "admin" },
 ];

@@ -97,15 +97,16 @@
     const json = async (u, x) => (await pedir(u, x)).json();
     const post = (u, b) => ({ method: 'POST', body: JSON.stringify(b) });
 
-    raiz.innerHTML = `<div class="etq ${C.sub === 'tenue' ? 'etq-tz' : ''}"><nav class="etq-pest"><button data-p="imprimir" class="activa">Imprimir</button><button data-p="disenar">Diseñar</button><button data-p="historial">Historial</button></nav><div id="etq-cuerpo"></div></div>`;
+    raiz.innerHTML = `<div class="etq ${C.sub === 'tenue' ? 'etq-tz' : ''}"><nav class="etq-pest">${o.puedeImprimir ? '<button data-p="imprimir" class="activa">Imprimir</button>' : ''}<button data-p="disenar">Diseñar</button><button data-p="historial">Historial</button></nav><div id="etq-cuerpo"></div></div>`;
     raiz.querySelectorAll('.etq-pest button').forEach(b => b.onclick = () => ir(b.dataset.p));
-    try { [st.plantillas, st.imp, st.filtros] = await Promise.all([json(A + '/plantillas'), json(A + '/impresoras').catch(() => st.imp), json(A + '/filtros').catch(() => st.filtros)]); }
+    try { [st.plantillas, st.imp, st.filtros] = await Promise.all([json(A + '/plantillas'), o.puedeImprimir ? json(A + '/impresoras').catch(() => st.imp) : st.imp, json(A + '/filtros').catch(() => st.filtros)]); }
     catch (e) { $('#etq-cuerpo').innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
     st.plantilla = st.plantillas[0] || null;
     function ir(p) {
       st.pest = p; raiz.querySelectorAll('.etq-pest button').forEach(x => x.classList.toggle('activa', x.dataset.p === p));
       if (p === 'historial') historial(); else if (p === 'disenar') disenar(); else imprimir();
     }
+    if (!o.puedeImprimir) return ir('disenar');   // TRAZA: se imprime solo en la Estación (la impresora va en la PC del técnico)
     imprimir();
     if (o.tid) await agregar([o.tid], true);
 
@@ -233,7 +234,7 @@
       const box = $('#etq-previa'), ok = $('#etq-ok'), n = st.sel.length, yo = ++nPrevia;
       $('#etq-avisos').innerHTML = '';
       if (!n || !st.plantilla) { box.className = 'etq-previa ' + C.sub; box.textContent = 'Elija uno o varios tags y una plantilla.'; ok.disabled = true; $('#etq-campos').innerHTML = ''; return; }
-      ok.disabled = !o.puedeImprimir;
+      ok.disabled = false;
       if (n > 1) {
         box.className = '';
         box.innerHTML = `<div class="${C.sub}" style="margin-bottom:6px">${n} etiquetas · clic en una para corregir su texto. Las marcadas en naranja tienen algún aviso.</div><div class="etq-minis">${st.sel.map(t =>
@@ -296,7 +297,7 @@
 
     /* ================= Diseñar (etiquetadora_disenador.js) ================= */
     async function disenar() {
-      await window.EtiquetadoraDisenador.montar($('#etq-cuerpo'), { esc, C, A, pedir, json, post, CAMPOS, EJEMPLO, avisar: o.avisar,
+      await window.EtiquetadoraDisenador.montar($('#etq-cuerpo'), { esc, C, A, pedir, puedeImprimir: o.puedeImprimir, json, post, CAMPOS, EJEMPLO, avisar: o.avisar,
         alGuardar: async () => { st.plantillas = await json(A + '/plantillas'); st.plantilla = st.plantillas.find(p => p.id === st.plantilla?.id) || st.plantillas[0] || null; },
         usar: id => { st.plantilla = st.plantillas.find(p => p.id === id) || st.plantilla; ir('imprimir'); } });
     }
@@ -306,7 +307,7 @@
       const c = $('#etq-cuerpo');
       c.innerHTML = `<section class="${C.tarjeta} etq-hist"><h3>Historial de impresiones</h3><div class="${C.sub}">Cargando…</div></section>`;
       let l; try { l = await json(A + '/historial?limite=200'); } catch (e) { c.querySelector('.etq-hist').innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
-      c.querySelector('.etq-hist').innerHTML = `<h3>Historial de impresiones</h3><div class="${C.sub}" style="margin-bottom:8px">Lo impreso desde TRAZA y desde la Estación (las últimas 200). «Reimprimir» repite las mismas etiquetas, con el diseño y los datos que tenían.</div>
+      c.querySelector('.etq-hist').innerHTML = `<h3>Historial de impresiones</h3><div class="${C.sub}" style="margin-bottom:8px">Lo impreso desde TRAZA y desde la Estación (las últimas 200). ${o.puedeImprimir ? '«Reimprimir» repite las mismas etiquetas, con el diseño y los datos que tenían.' : 'Para imprimir o reimprimir, use la Etiquetadora de la Estación.'}</div>
         ${l.length ? `<table><thead><tr><th>Fecha</th><th>Quién</th><th>Desde</th><th>Plantilla</th><th>Etiquetas</th><th>Impresora</th><th></th></tr></thead><tbody>${l.map(x => `<tr data-id="${x.id}">
           <td>${fFecha(x.cuando)}</td><td>${esc(x.nombre || x.cuenta)}</td><td>${esc(x.origen || '')}</td><td>${esc(x.plantilla || '')}</td>
           <td><b>${x.cantidad}</b>${x.copias > 1 ? ` × ${x.copias} copias` : ''}<div class="mono">${esc((x.tags || []).join(', '))}${x.cantidad > (x.tags || []).length ? ` y ${x.cantidad - x.tags.length} más` : ''}</div></td>

@@ -12,20 +12,16 @@ using Microsoft.Data.SqlClient;
 public static partial class ModuloEtiquetadora
 {
     public sealed record Usuario(string Cuenta, string Nombre, bool Tecnico, bool Admin);
-    // tid = una etiqueta; tids = varias (fase 2). valores = correcciones de una etiqueta; valores_por_tag = las de cada una.
-    public sealed record PedidoEtiqueta(long PlantillaId, string? Tid, Dictionary<string, string?>? Valores, string? Impresora, int? Copias,
-        List<string>? Tids = null, Dictionary<string, Dictionary<string, string?>>? ValoresPorTag = null, PlantillaEtiqueta? Plantilla = null);
-    public sealed record PedidoReimprimir(string? Impresora, int? Copias);
-    public const int MaxEtiquetas = 300;
+    public sealed record PedidoEtiqueta(long PlantillaId, string? Tid, Dictionary<string, string?>? Valores,
+        PlantillaEtiqueta? Plantilla = null);
 
     static string cs = "";
-    static string impresoraPorDefecto = "M511";
     static (DateTime Hasta, HashSet<string> Temp, HashSet<string> Pres) magnitudes = (DateTime.MinValue, [], []);
 
-    public static void Mapear(WebApplication app, string conexion, string? impresora, Func<HttpContext, Usuario> usuario,
+    public static void Mapear(WebApplication app, string conexion, Func<HttpContext, Usuario> usuario,
         Func<string, TagApi?> tagPorId, Func<IEnumerable<TagApi>> todos)
     {
-        cs = conexion; if (!string.IsNullOrWhiteSpace(impresora)) impresoraPorDefecto = impresora;
+        cs = conexion;
         Esquema(app.Logger);
 
         // Plantillas: las oficiales y las personales del usuario (fase 3: diseñador y plantillas personales).
@@ -64,12 +60,7 @@ public static partial class ModuloEtiquetadora
         // Datos del tag para llenar la plantilla (catálogo + última verificación aprobada).
         app.MapGet("/api/etiquetas/datos/{tid}", (string tid) => Datos(app.Services, tagPorId, tid) is { } d ? Results.Json(d) : Results.Json(new { error = "No existe ese tag." }, statusCode: 404));
 
-        app.MapGet("/api/etiquetas/impresoras", () =>
-        {
-            var l = MotorEtiquetas.Impresoras();
-            return Results.Json(new { porDefecto = impresoraPorDefecto, impresoras = l.Where(i => MotorEtiquetas.EsEtiquetadora(i.Nombre) || i.Nombre == impresoraPorDefecto) });
-        });
-
+        // Imprimir y reimprimir: SOLO en la Estación (21-12-2026). La Brady va por USB en la PC del técnico y TRAZA pasa a un servidor.
         app.MapPost("/api/etiquetas/vista", (HttpContext ctx, PedidoEtiqueta p) =>
         {
             // plantilla = el diseño que se está editando, todavía sin guardar (fase 3).
@@ -82,32 +73,6 @@ public static partial class ModuloEtiquetadora
             return Results.File(png, "image/png");
         });
 
-        app.MapPost("/api/etiquetas/imprimir", async (HttpContext ctx, PedidoEtiqueta p) =>
-        {
-            var u = usuario(ctx);
-            if (!u.Tecnico) return Results.Json(new { error = "Solo técnicos y administradores imprimen etiquetas." }, statusCode: 403);
-            var pl = Plantillas(u.Cuenta, p.PlantillaId).FirstOrDefault();
-            if (pl == null) return Results.Json(new { error = "No existe esa plantilla." }, statusCode: 400);
-            var tids = p.Tids is { Count: > 0 } ? p.Tids : [p.Tid ?? ""];
-            if (tids.Count > MaxEtiquetas) return Results.Json(new { error = $"Como máximo {MaxEtiquetas} etiquetas por trabajo." }, statusCode: 400);
-            var ds = new List<Dictionary<string, string?>>();
-            foreach (var tid in tids)
-            {
-                var (_, d, error) = Preparar(app.Services, tagPorId, u.Cuenta, p with { Tid = tid, Valores = p.ValoresPorTag?.GetValueOrDefault(tid) ?? (tids.Count == 1 ? p.Valores : null) }, pl);
-                if (error != null) return Results.Json(new { error = $"{tid}: {error}" }, statusCode: 400);
-                ds.Add(d!);
-            }
-            var imp = string.IsNullOrWhiteSpace(p.Impresora) ? impresoraPorDefecto : p.Impresora!;
-            try
-            {
-                var avisos = await MotorEtiquetas.Imprimir(imp, pl, ds.Cast<IReadOnlyDictionary<string, string?>>().ToList(), p.Copias ?? 1,
-                    ds.Count == 1 ? $"{pl.Nombre} · {ds[0].GetValueOrDefault("tag") ?? tids[0]}" : $"{pl.Nombre} · {ds.Count} etiquetas");
-                Historial(u, pl, imp, p.Copias ?? 1, ds, "TRAZA");
-                return Results.Json(new { ok = true, avisos, cantidad = ds.Count });
-            }
-            catch (Exception ex) { return Results.Json(new { error = ex.Message }, statusCode: 409); }
-        });
-
         // Historial (fase 2): lo impreso desde TRAZA y desde la Estación, con reimpresión.
         app.MapGet("/api/etiquetas/historial", (int? limite) =>
         {
@@ -118,23 +83,6 @@ public static partial class ModuloEtiquetadora
                     tags = NombresTags(tagPorId, (string?)r.tags) }));
         });
         app.MapGet("/api/etiquetas/historial/{id:long}", (long id) => Impresion(id) is { } x ? Results.Json(x) : Results.Json(new { error = "No existe esa impresión." }, statusCode: 404));
-        app.MapPost("/api/etiquetas/historial/{id:long}/reimprimir", async (HttpContext ctx, long id, PedidoReimprimir r) =>
-        {
-            var u = usuario(ctx);
-            if (!u.Tecnico) return Results.Json(new { error = "Solo técnicos y administradores imprimen etiquetas." }, statusCode: 403);
-            if (Impresion(id) is not { } x) return Results.Json(new { error = "No existe esa impresión." }, statusCode: 404);
-            var pl = x.PlantillaDef ?? PlantillaDe(u.Cuenta, x.PlantillaId, x.Plantilla);
-            if (pl == null) return Results.Json(new { error = $"La plantilla «{x.Plantilla}» ya no existe." }, statusCode: 409);
-            var imp = string.IsNullOrWhiteSpace(r.Impresora) ? x.Impresora ?? impresoraPorDefecto : r.Impresora!;
-            try
-            {
-                var avisos = await MotorEtiquetas.Imprimir(imp, pl, x.Datos.Cast<IReadOnlyDictionary<string, string?>>().ToList(), r.Copias ?? x.Copias, $"Reimpresión · {pl.Nombre} · {x.Datos.Count} etiqueta(s)");
-                Historial(u, pl, imp, r.Copias ?? x.Copias, x.Datos, "TRAZA (reimpresión)");
-                return Results.Json(new { ok = true, avisos, cantidad = x.Datos.Count });
-            }
-            catch (Exception ex) { return Results.Json(new { error = ex.Message }, statusCode: 409); }
-        });
-
         // La Estación imprime en su propio proceso y deja aquí la constancia (historial único).
         app.MapPost("/api/etiquetas/historial", (HttpContext ctx, JsonElement b) =>
         {
@@ -165,9 +113,6 @@ public static partial class ModuloEtiquetadora
         return new ImpresionGuardada(r.id, (long?)r.plantilla_id ?? 0, r.plantilla, r.impresora, r.copias, ds,
             string.IsNullOrWhiteSpace((string?)r.plantilla_def) ? null : JsonSerializer.Deserialize<PlantillaEtiqueta>((string)r.plantilla_def, JsonEtiquetas.Opc));
     }
-    // La plantilla con la que se imprimió (por id; si se borró, una oficial con el mismo nombre).
-    static PlantillaEtiqueta? PlantillaDe(string cuenta, long id, string? nombre) =>
-        Plantillas(cuenta, id).FirstOrDefault() ?? Plantillas(cuenta).FirstOrDefault(p => p.Nombre == nombre);
     static string[] NombresTags(Func<string, TagApi?> tagPorId, string? tids) =>
         (tids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Take(6).Select(t => tagPorId(t)?.Tag ?? t).ToArray();
 
@@ -224,19 +169,6 @@ public static partial class ModuloEtiquetadora
                 AnchoMm = (float)r.ancho_mm, AltoMm = (float)r.alto_mm, Marco = r.marco,
                 Elementos = JsonSerializer.Deserialize<List<ElementoEtiqueta>>((string)r.elementos, JsonEtiquetas.Opc) ?? [],
             }).ToList();
-    }
-
-    static void Historial(Usuario u, PlantillaEtiqueta p, string imp, int copias, List<Dictionary<string, string?>> ds, string origen)
-    {
-        try
-        {
-            using var c = new SqlConnection(cs);
-            c.Execute(@"INSERT INTO etiquetas.impresion (cuando, cuenta, nombre, plantilla_id, plantilla, impresora, copias, cantidad, tags, datos, origen, plantilla_def)
-                        VALUES (SYSUTCDATETIME(), @Cuenta, @Nombre, @pid, @pn, @imp, @copias, @n, @tags, @datos, @origen, @def)",
-                new { u.Cuenta, u.Nombre, pid = p.Id, pn = p.Nombre, imp, copias, n = ds.Count, tags = string.Join(",", ds.Select(d => d.GetValueOrDefault("tid"))),
-                    datos = JsonSerializer.Serialize(ds), origen, def = JsonSerializer.Serialize(p, JsonEtiquetas.Opc) });
-        }
-        catch { /* el historial no impide imprimir */ }
     }
 
     /* ===== Datos de un tag ===== */

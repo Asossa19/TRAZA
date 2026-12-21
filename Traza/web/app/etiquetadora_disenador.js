@@ -10,7 +10,7 @@
   const copia = x => JSON.parse(JSON.stringify(x));
 
   async function montar(cont, x) {
-    const { esc, C, A, pedir, json, post, avisar, CAMPOS, EJEMPLO, alGuardar, usar } = x;
+    const { esc, C, A, pedir, json, post, avisar, CAMPOS, EJEMPLO, alGuardar, usar, puedeImprimir } = x;
     const $ = s => cont.querySelector(s);
     let info;
     const leerBorrador = () => { try { return JSON.parse(localStorage.getItem(BORRADOR)); } catch { return null; } };
@@ -21,7 +21,7 @@
     async function lista() {
       cont.innerHTML = `<div class="${C.sub}">Cargando…</div>`;
       try { info = await json(A + '/disenador'); }
-      catch (e) { cont.innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div><div class="${C.sub}">Para diseñar hace falta que TRAZA responda; imprimir sigue funcionando.</div>`; return; }
+      catch (e) { cont.innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div><div class="${C.sub}">Para diseñar hace falta que TRAZA responda.${puedeImprimir ? ' Imprimir sigue funcionando.' : ''}</div>`; return; }
       const b = leerBorrador();
       const ficha = p => `<article class="etd-ficha" data-id="${p.id}"><div class="etd-mini"><img alt=""></div><b>${esc(p.nombre)}</b>
         <span class="${C.sub}">${esc(p.descripcion || '')}${p.descripcion ? ' · ' : ''}${p.ancho_mm} × ${p.alto_mm} mm${!p.oficial && !p.editable ? ` · de ${esc(p.dueno)}` : ''}</span>
@@ -30,7 +30,7 @@
         ${p.editable ? '<button class="etq-link etq-err" data-a="eliminar">Eliminar</button>' : ''}</div></article>`;
       const grupo = (t, l, vacio) => l.length || vacio ? `<h3>${t}</h3>${l.length ? `<div class="etd-lista">${l.map(ficha).join('')}</div>` : `<div class="${C.sub}" style="margin-bottom:20px">${vacio}</div>`}` : '';
       cont.innerHTML = `<section class="${C.tarjeta} etq-c">
-        <div class="etd-cab"><span class="${C.sub}">Las oficiales las ven todos y solo las cambia un administrador. Las suyas aparecen solo en su lista${info.admin ? '; como administrador puede volver oficial cualquiera' : ''}.</span>
+        <div class="etd-cab"><span class="${C.sub}">Las oficiales las ven todos y solo las cambia un administrador. Las suyas aparecen solo en su lista${info.admin ? '; como administrador puede volver oficial cualquiera' : ''}.${puedeImprimir ? '' : ' Las etiquetas se imprimen desde la Estación.'}</span>
           <button class="${C.primario}" id="etd-nueva" type="button">Nueva plantilla</button></div>
         ${b ? `<div class="etd-borr"><span>Tiene un diseño sin guardar: <b>${esc(b.nombre || 'sin nombre')}</b></span><button class="etq-link" id="etd-seguir" type="button">Continuar</button><button class="etq-link" id="etd-tirar" type="button">Descartar</button></div>` : ''}
         ${grupo('Mis plantillas', info.plantillas.filter(p => !p.oficial && p.editable), 'Todavía no tiene plantillas propias: cree una nueva o duplique una oficial.')}
@@ -81,7 +81,7 @@
             <label>Ancho (mm)<input id="etd-w" type="number" step="0.1" min="8" max="200"></label><label>Alto (mm)<input id="etd-h" type="number" step="0.1" min="5" max="110"></label>
             <label class="todo etd-chk"><input id="etd-marco" type="checkbox"> Marco alrededor de la etiqueta</label></div>
           <h3 id="etd-tit"></h3><div class="etd-props" id="etd-props"></div>
-          <div class="etd-guardar"><button class="${C.primario}" id="etd-ok" type="button">Guardar</button><button class="etd-b" id="etd-usar" type="button">Guardar e imprimir</button></div></section></div>`;
+          <div class="etd-guardar"><button class="${C.primario}" id="etd-ok" type="button">Guardar</button>${puedeImprimir ? '<button class="etd-b" id="etd-usar" type="button">Guardar e imprimir</button>' : ''}</div></section></div>`;
       const lienzo = $('#etd-lienzo'), img = lienzo.querySelector('img');
       const apuntar = () => { try { localStorage.setItem(BORRADOR, foto); } catch { } };
 
@@ -235,7 +235,7 @@
       async function guardar() {
         if (!p.nombre.trim()) { $('#etd-nombre').focus(); avisar('Póngale nombre a la plantilla.', true); return null; }
         if (p.id && p.oficial && !confirm(`«${p.nombre}» es oficial: el cambio lo verán todos. ¿Guardar?`)) return null;
-        const bs = [$('#etd-ok'), $('#etd-usar')]; bs.forEach(b => b.disabled = true);
+        const bs = [$('#etd-ok'), $('#etd-usar')].filter(Boolean); bs.forEach(b => b.disabled = true);
         try {
           const r = await json(A + '/plantillas', post(0, p)); p.id = r.id; foto = JSON.stringify(p); soltarBorrador();
           await alGuardar(); avisar('Plantilla guardada.'); return r.id;
@@ -243,7 +243,7 @@
         finally { bs.forEach(b => b.disabled = false); }
       }
       $('#etd-ok').onclick = guardar;
-      $('#etd-usar').onclick = async () => { const id = await guardar(); if (id) usar(id); };
+      if (puedeImprimir) $('#etd-usar').onclick = async () => { const id = await guardar(); if (id) usar(id); };
       $('#etd-volver').onclick = () => lista();   // lo no guardado queda como borrador
       medidas(); pintar(); props();
       let ancho = $('#etd-mesa').clientWidth;

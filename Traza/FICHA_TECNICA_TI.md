@@ -2,13 +2,14 @@
 
 **Responsable:** Álvaro Sossa Rojas, Unidad de Automatización (equipo de Generación, jefatura Marco Leitón)
 **Solicitud en la mesa de servicio:** #500001123
-**Versión de esta ficha:** 24-11-2026.
+**Versión de esta ficha:** 21-12-2026.
+- Agrega la verificación de presión, el correo, SharePoint y las Estaciones en las PC de los técnicos; la base de datos pasa a SQL Server Standard.
 - Reemplaza a la del 23-11-2026, que pedía dos aplicaciones: el Gestor de Tags y el Gestor CT.
 - Ahora es **una sola aplicación**, TRAZA, que reúne a las dos.
 
 ## Qué es
 
-TRAZA es el portal interno de las señales de automatización de las centrales de generación. Lo usan los administradores de Automatización. Hace cinco cosas:
+TRAZA es el portal interno de las señales de automatización de las centrales de generación. Lo usan los administradores de Automatización. Hace siete cosas:
 
 - **Situación de los tags de AVEVA Historian (HISTORIAN03):**
   - lee una vez al día su configuración y la salud de los datos;
@@ -23,6 +24,8 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
 - **Calibraciones de temperatura** (antes «Gestor CT»):
   - sensores, pruebas, rondas, patrones e informes PDF;
   - las Estaciones, que son las PC conectadas al pozo de calibración, envían sus pruebas a TRAZA.
+- **Verificación de presión** (`/cp`): igual que la de temperatura, con el calibrador Fluke 754.
+- **Etiquetadora:** diseño de etiquetas para los tags. Se imprimen desde la Estación, no desde el servidor.
 - **Taller de nombres:** la propuesta de nombres para un renombre futuro.
 
 **TRAZA nunca escribe en HISTORIAN03.** Solo hace consultas SELECT, todas escritas de antemano en el código. Pasan por un «gobernador» que limita la cantidad y el ritmo, y que deja una bitácora de cada consulta.
@@ -33,7 +36,7 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
 |---|---|
 | Tecnología | ASP.NET Core **.NET 10** (LTS). Una sola aplicación (`Traza.exe`): web, API y tareas programadas |
 | Interfaz | Páginas HTML servidas por la misma aplicación. La biblioteca de gráficas (ECharts, Apache 2.0) va incluida: no necesita internet |
-| Bases de datos propias | **SQL Server 2017 o posterior** (Express alcanza). Son dos bases: **`GestorTags`** (tags, historia, gráficas; hoy unos 0,3 GB, de 3 a 6 GB por año con la copia de seguimiento y la caché, que tiene tope) y **`GestorCT`** (calibraciones; unos MB) |
+| Bases de datos propias | **SQL Server Standard o superior, 2022** (la versión con la que se desarrolla y prueba). Express no sirve a largo plazo: limita cada base a 10 GB. Son tres bases: **`GestorTags`** (tags, historia, gráficas; hoy unos 0,3 GB, de 3 a 6 GB por año con la copia de seguimiento y la caché, que tiene tope) **`GestorCT`** (temperatura; unos MB) y **`GestorCP`** (presión; unos MB) |
 | Conexión a HISTORIAN03 | **Solo lectura**, base `Runtime`, `ApplicationIntent=ReadOnly` y `Application Name=TRAZA`, para identificarla en los monitores |
 | Autenticación | Autenticación de Windows (Kerberos/NTLM) con las cuentas del dominio. Sin contraseñas propias |
 | Autorización | Lista central de TRAZA (Administración › Usuarios y permisos) para todo el portal, Calibraciones (`/ct`) y el Taller: Owner (en la configuración), Administrador y Técnico; cualquier otra cuenta del dominio entra solo al Taller. Opcional: perfiles por grupo de AD |
@@ -69,8 +72,8 @@ Reglas del gobernador:
 2. **Acceso de solo lectura a HISTORIAN03** (base `Runtime`) para esa cuenta: `db_datareader`, **sin** EXECUTE ni roles del Historian que permitan escribir.
    - Hoy, en desarrollo, se usa la cuenta del responsable (rol `aaUsers`), que puede ejecutar 197 procedimientos y escribir en 13 tablas de cliente. Por eso es importante que la cuenta de servicio sea de solo lectura.
 3. **SQL Server para las bases propias:**
-   - las bases `GestorTags` y `GestorCT` en una instancia de TI (2017 o posterior), o SQL Server Express en el servidor de la aplicación;
-   - la cuenta de servicio necesita `db_owner` sobre las dos, porque la aplicación crea y actualiza su propio esquema;
+   - las bases `GestorTags`, `GestorCT` y `GestorCP` en una instancia **SQL Server 2022 Standard o superior**;
+   - la cuenta de servicio necesita `db_owner` sobre las tres, porque la aplicación crea y actualiza su propio esquema;
    - informar la versión de SQL Server.
 4. **Servidor de aplicación:** Windows Server 2019 o posterior, con **Microsoft Edge** (para los informes PDF) y una de estas dos opciones:
    - **IIS** con el *ASP.NET Core Hosting Bundle 10.0* y la *Autenticación de Windows* habilitada (anónima deshabilitada).
@@ -82,22 +85,30 @@ Reglas del gobernador:
    - entrada TCP 443 desde la red interna y la VPN; incluye las PC de las Estaciones de calibración;
    - salida desde el servidor hacia HISTORIAN03 (TCP 1433) y hacia la instancia de SQL Server.
 7. **Carpeta de red para los respaldos diarios** y el archivo de informes de calibración, con escritura para la cuenta de servicio e incluida en el respaldo de TI.
-8. Opcional: grupos de AD para los perfiles (por ejemplo `GG_TRAZA_Administradores` y `GG_TRAZA_Tecnicos`). Se anotan en `appsettings.json`, sección `Acceso`; sus miembros reciben el perfil sin anotarlos uno por uno.
+8. **Envío de correo:** una cuenta o buzón (por ejemplo `traza@coopelesca.co.cr`) y el método que TI autorice: Microsoft Graph (`Mail.Send`, limitado a ese buzón) o SMTP interno. Hoy se envía con el Outlook del responsable, que no estará en el servidor.
+9. **SharePoint:** permiso de escritura para la aplicación en el sitio **DIPE**, carpeta `Documentos compartidos/TRAZA` (por ejemplo Microsoft Graph con `Sites.Selected`, solo ese sitio). Hoy se usa la carpeta que OneDrive sincroniza en la PC del responsable.
+10. **PC de los técnicos (Estación):**
+    - un administrador para instalar una vez los controladores firmados del Fluke 754, del cable FTDI y de la Brady M511;
+    - permitir que la Estación se ejecute desde la carpeta del usuario (`%LOCALAPPDATA%\TrazaEstacion`), si hay control de aplicaciones;
+    - que esas PC confíen en el certificado del servidor.
+11. Opcional: grupos de AD para los perfiles (por ejemplo `GG_TRAZA_Administradores` y `GG_TRAZA_Tecnicos`). Se anotan en `appsettings.json`, sección `Acceso`; sus miembros reciben el perfil sin anotarlos uno por uno.
 
 ## Lo que entrega el responsable
 
 - El paquete publicado (`publicar.ps1`): `Traza.exe`/`.dll`, `web.config` para IIS, las carpetas `web\`, `ct\` y `comun\`.
-- `appsettings.json` ajustado al servidor: conexión a las dos bases, servidor del Historian, carpetas de respaldos e informes, Owner y grupo de AD.
-- Los respaldos portátiles de las bases actuales, que se cargan y se verifican solos:
+- `appsettings.json` ajustado al servidor: conexión a las tres bases, servidor del Historian, carpetas de respaldos e informes, Owner y grupo de AD.
+- Los respaldos de las bases actuales. Los portátiles se cargan y se verifican solos:
   - `Traza.exe importar-respaldo <archivo>` para `GestorTags`;
-  - `Traza.exe ct-importar-respaldo <archivo>` para `GestorCT`.
-- La configuración de cada Estación de calibración, que pasa a apuntar a `https://<nombre DNS>/ct`.
+  - `Traza.exe ct-importar-respaldo <archivo>` para `GestorCT`;
+  - `Traza.exe cp-importar-respaldo <archivo>` para `GestorCP`.
+- La configuración de cada Estación de calibración, que pasa a apuntar a `https://<nombre DNS>`. Se reparte como un paquete con instalador.
 
 ## Datos que necesitamos de TI
 
 - Nombre del servidor, ruta física y opción elegida: IIS o servicio de Windows.
 - URL definitiva (nombre DNS) y certificado.
 - Cuenta de servicio, y confirmación del acceso de solo lectura a HISTORIAN03.
-- Instancia y versión de SQL Server para las bases `GestorTags` y `GestorCT`.
+- Instancia y versión de SQL Server para las tres bases.
 - Carpeta de red para los respaldos y los informes.
+- Buzón y método de envío de correo; método y permiso para SharePoint.
 - Nombre de los grupos de AD, si se crean.

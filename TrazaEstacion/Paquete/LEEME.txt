@@ -1,0 +1,30 @@
+TRAZA Estación · instalación en la PC del técnico
+=====================================================
+
+1. Extraiga el .zip completo (clic derecho > Extraer todo). No lo ejecute desde dentro del .zip.
+2. Con los equipos DESCONECTADOS, doble clic en «Instalar.cmd».
+   - Si faltan los controladores del 754, del pozo o de la etiquetadora, Windows pide permiso de
+     administrador. Si usted no es administrador, que alguien de TI escriba su usuario y contraseña
+     en esa ventana (o que ejecute después «Instalar controladores (TI).cmd»).
+3. Al terminar se abre TRAZA Estación en el navegador (http://localhost:5081).
+   Conecte los equipos por USB: el 754, el pozo (cable USB-serie) y la Brady M511.
+   En «Equipos» debe ver cada uno como conectado.
+
+Uso diario
+- «TRAZA Estación» (escritorio o menú Inicio) abre la Estación. Arranca sola al iniciar sesión en Windows.
+- «Detener TRAZA Estación» (menú Inicio) la cierra. Nunca durante una prueba.
+- «Cambiar dirección de TRAZA» (menú Inicio): solo si TI cambia la dirección del servidor. No hace falta reinstalar.
+- Para actualizar: extraiga el paquete nuevo y vuelva a ejecutar «Instalar.cmd». Las pruebas guardadas se conservan.
+
+Qué necesita
+- Windows 10 u 11 de 64 bits. No hace falta instalar .NET ni DPCTrack2: todo va incluido.
+- Estar en la red de Coopelesca (cable, Wi-Fi corporativa o VPN) para enviar las pruebas a TRAZA.
+  Sin red, las pruebas se guardan en la PC y se envían solas cuando TRAZA vuelve a responder.
+- Entrar a Windows con SU PROPIA cuenta: las pruebas quedan a nombre de quien abrió la sesión.
+  Esa cuenta debe tener perfil de técnico en TRAZA.
+
+Dónde queda
+- Programa y datos: %LOCALAPPDATA%\TrazaEstacion (app\, datos\, configuracion.txt).
+- La dirección de TRAZA está en configuracion.txt (TrazaUrl). Registros: datos\registro.
+- Los puertos COM del 754 y del pozo se detectan solos («auto»). Si hiciera falta, el COM del pozo
+  se puede elegir en Banco Temperatura > Conectar.
