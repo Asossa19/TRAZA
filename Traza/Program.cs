@@ -40,6 +40,8 @@ var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg
    procesar-cola                                         procesa los pedidos de rangos largos, ahora */
 /* probar-m365 [correo]                                  comprueba la conexión con SharePoint y el buzón de TRAZA (Microsoft Graph) */
 if (args.Length > 0 && args[0] == "probar-m365") { Environment.ExitCode = await Microsoft365.Probar(builder.Configuration, args.ElementAtOrDefault(1)); return; }
+/* revisar-servidor [--en-marcha]                        dice si este equipo tiene todo lo que TRAZA necesita (no cambia nada) */
+if (args.Length > 0 && args[0] == "revisar-servidor") { Environment.ExitCode = await RevisionServidor.Ejecutar(builder.Configuration, builder.Environment.EnvironmentName, Abs, hcfg, args.Contains("--en-marcha")); return; }
 /* TRAZA T6: comandos del módulo Verificaciones (ct-exportar, ct-importar-respaldo). */
 if (GestorCT.ModuloCalibraciones.EsComando(args)) { GestorCT.ModuloCalibraciones.Comando(args, builder.Configuration); return; }
 if (GestorCP.ModuloPresion.EsComando(args)) { GestorCP.ModuloPresion.Comando(args, builder.Configuration); return; }   // cp-exportar, cp-importar-respaldo
@@ -148,6 +150,9 @@ if (args.Length > 0 && args[0] is "importar" or "exportar" or "importar-respaldo
 
 // Etapa 6: si se registra como servicio de Windows (sc.exe create), corre como tal; en consola o IIS no cambia nada.
 builder.Host.UseWindowsService(o => o.ServiceName = "TRAZA");
+// Instalado como servicio sin indicar el entorno leería los valores de desarrollo: mejor no arrancar que trabajar sobre las bases de prueba.
+if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService() && RevisionServidor.BasesDePrueba(builder.Configuration))
+    throw new InvalidOperationException("TRAZA como servicio apunta a las bases de prueba. Defina ASPNETCORE_ENVIRONMENT=Produccion para el servicio.");
 var store = AbrirAlmacen();
 
 var dev = string.Equals(cfg.Autenticacion, "Desarrollo", StringComparison.OrdinalIgnoreCase);

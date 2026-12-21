@@ -41,5 +41,5 @@ $commit = (& git -C $repo rev-parse --short HEAD 2>$null)
 Set-Content (Join-Path $p 'instalador\version.txt') "$fecha · TRAZA Estación (commit $commit$(if (& git -C $repo status --short -- . 2>$null) { ' + cambios sin commit' }))" -Encoding UTF8
 
 $zip = Join-Path $Salida "TrazaEstacion_$fecha.zip"
-Push-Location $Salida; & tar.exe -a -c -f $zip TrazaEstacion; Pop-Location
+Push-Location $Salida; & "$env:SystemRoot\System32\tar.exe" -a -c -f $zip TrazaEstacion; Pop-Location
 Write-Host ("Paquete listo: {0} ({1:N0} MB)" -f $zip, ((Get-Item $zip).Length / 1MB)) -ForegroundColor Green

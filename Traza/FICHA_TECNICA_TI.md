@@ -79,8 +79,8 @@ Reglas del gobernador:
    - **IIS** con el *ASP.NET Core Hosting Bundle 10.0* y la *Autenticación de Windows* habilitada (anónima deshabilitada).
      - El grupo de aplicaciones va «Sin código administrado», con **Modo de inicio = AlwaysRunning** y **Tiempo de espera de inactividad = 0**, para que corran las tareas diarias.
      - La identidad del grupo es la cuenta de servicio.
-   - **Servicio de Windows** (la aplicación lo admite): `sc.exe create TRAZA binPath= "<ruta>\Traza.exe" start= delayed-auto obj= COOPELESCA\svc_traza password= ...`, con el puerto y el certificado que defina TI.
-5. **Nombre DNS interno** (por ejemplo `traza.coopelesca.local`), **certificado** para HTTPS y el SPN de Kerberos de la cuenta de servicio para ese nombre.
+   - **Servicio de Windows (recomendado)**: lo crea el instalador del paquete, con .NET incluido. La cuenta de servicio necesita el derecho «Iniciar sesión como servicio».
+5. **Nombre DNS interno** (por ejemplo `traza.coopelesca.local`), **certificado** para HTTPS emitido por una autoridad en la que confíen el servidor y las PC (sin eso TRAZA no arranca), con la llave privada legible para la cuenta de servicio, y el SPN de Kerberos de la cuenta de servicio para ese nombre.
 6. **Firewall:**
    - entrada TCP 443 desde la red interna y la VPN; incluye las PC de las Estaciones de calibración;
    - salida desde el servidor hacia HISTORIAN03 (TCP 1433) y hacia la instancia de SQL Server.
@@ -99,12 +99,9 @@ Reglas del gobernador:
 
 ## Lo que entrega el responsable
 
-- El paquete publicado (`publicar.ps1`): `Traza.exe`/`.dll`, `web.config` para IIS, las carpetas `web\`, `ct\` y `comun\`.
+- El paquete del servidor (`produccion\servidor\armar_paquete_servidor.ps1`): la aplicación, el instalador y la guía `LEEME_SERVIDOR.md`, con la mudanza y cómo volver atrás. `Traza.exe revisar-servidor` dice qué falta en el servidor.
 - `appsettings.json` ajustado al servidor: conexión a las tres bases, servidor del Historian, carpetas de respaldos e informes, Owner y grupo de AD.
-- Los respaldos de las bases actuales. Los portátiles se cargan y se verifican solos:
-  - `Traza.exe importar-respaldo <archivo>` para `GestorTags`;
-  - `Traza.exe ct-importar-respaldo <archivo>` para `GestorCT`;
-  - `Traza.exe cp-importar-respaldo <archivo>` para `GestorCP`.
+- Los respaldos de SQL Server de las tres bases (`.bak`), que conservan intacto el registro de actividad, y un programa que comprueba que llegaron idénticas.
 - La configuración de cada Estación de calibración, que pasa a apuntar a `https://<nombre DNS>`. Se reparte como un paquete con instalador.
 
 ## Datos que necesitamos de TI
