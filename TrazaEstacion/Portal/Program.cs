@@ -256,6 +256,8 @@ app.MapGet("/api/registro/{id}/json", (string id) => registro.Ruta(id, ".json") 
 app.MapGet("/api/registro/{id}/excel", (string id) => registro.Ruta(id, ".xlsx") is string r ? Results.File(r, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Path.GetFileName(r)) : Error("No existe el Excel.", 404));
 
 /* ================= Etiquetas (Brady M511; mismo código que la Estación de temperatura) ================= */
+// Etiquetadora (fase 1, 16-12-2026): la herramienta general de etiquetas (plantillas de TRAZA, motor compartido, impresora de esta PC).
+EtiquetadoraEstacion.Mapear(app, traza, datos, etiquetadora.Impresora);
 app.MapGet("/api/etiqueta/estado", () => Results.Ok(etiquetadora.Estado()));
 app.MapGet("/api/registro/{id}/etiqueta", (string id) =>
 {

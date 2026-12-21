@@ -183,6 +183,7 @@ const IC = {
   pruebas: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 12.5l2 2 4-4"/><path d="M8.5 17h7"/>',
   tags: '<path d="M4 6h10M4 12h7M4 18h6"/><circle cx="16.5" cy="15.5" r="3.5"/><path d="M19 18l2.5 2.5"/>',
   sensores: '<path d="M9 3h6v4H9z"/><path d="M12 7v9"/><circle cx="12" cy="18.5" r="2.5"/><path d="M5 11h3M16 11h3"/>',
+  etiquetadora: '<path d="M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5l8 8a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.4"/>',
   equipos: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
   sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   luna: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
@@ -200,6 +201,7 @@ const MENU = [
   ['#/temperatura', 'temperatura', 'Banco Temperatura', ''],
   ['#/tags', 'tags', 'Tags', ''],
   ['#/sensores', 'sensores', 'Sensores', ''],
+  ['#/etiquetadora', 'etiquetadora', 'Etiquetadora', ''],
   ['#/equipos', 'equipos', 'Equipos', ''],
 ];
 $('#menu').innerHTML = MENU.map(([h, ic, t, extra]) => `<a href="${h}" title="${esc(t)}">${icono(ic)}<span class="txt">${esc(t)}</span>${extra}</a>`).join('');
@@ -256,7 +258,7 @@ async function refrescarEncabezado() {
 const RUTAS = [
   [/^#?\/?$/, vInicio], [/^#\/tags$/, vTags], [/^#\/preparar\/([^?]+)$/, vPreparar],
   [/^#\/banco$/, vBanco], [/^#\/trabajo\/([^?]+)$/, vTrabajo], [/^#\/pruebas$/, vPruebas], [/^#\/pruebas\/lista$/, vPruebasLista], [/^#\/pruebas\/ronda\/(\d+)\/presion$/, vRonda],
-  [/^#\/ronda\/(\d+)$/, (v, id) => location.replace(rutaRonda(id, 'presion'))], [/^#\/prueba\/([^?]+)$/, vPrueba], [/^#\/equipos$/, vEquipos],
+  [/^#\/ronda\/(\d+)$/, (v, id) => location.replace(rutaRonda(id, 'presion'))], [/^#\/prueba\/([^?]+)$/, vPrueba], [/^#\/equipos$/, vEquipos], [/^#\/etiquetadora$/, vEtiquetadora],
 ];
 const params = () => new URLSearchParams(location.hash.split('?')[1] || '');
 async function navegar() {
