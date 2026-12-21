@@ -207,6 +207,15 @@ public static class Verificacion
         void Ver(string que, bool cumple, string detalle = "") { Console.WriteLine($"  {(cumple ? "OK   " : "FALLA")} {que}{(detalle != "" ? " · " + detalle : "")}"); ok &= cumple; }
         // SQL Server guarda datetime2(3) y la carga masiva trunca a milisegundos: se compara en milisegundos enteros.
         static long Ms(DateTime d) => (d.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerMillisecond;
+        // Lo que el respaldo no traía y la base conserva (respaldos anteriores al 21-12-2026: sin etiquetas ni registro de actividad) no es una diferencia.
+        b.Tablas.RemoveAll(t => (t.Nombre == Trazabilidad.Tabla || t.Nombre.StartsWith("etiquetas.")) && !a.Tablas.Any(x => x.Nombre == t.Nombre));
+        // El registro de actividad solo se agrega: si la base ya tenía el suyo, basta con que estén todos los del respaldo.
+        if (a.Tablas.FirstOrDefault(t => t.Nombre == Trazabilidad.Tabla) is { } ra && b.Tablas.FirstOrDefault(t => t.Nombre == Trazabilidad.Tabla) is { } rb && rb.Filas.Count > ra.Filas.Count)
+        {
+            HashSet<string> Uids(TablaExtra t) { var i = Array.IndexOf(t.Columnas, "uid"); return t.Filas.Select(f => f[i]!.GetValue<string>()).ToHashSet(); }
+            Ver("registro de actividad (todos los del respaldo)", Uids(ra).IsSubsetOf(Uids(rb)), $"{ra.Filas.Count} filas; la base tiene {rb.Filas.Count}");
+            a.Tablas.Remove(ra); b.Tablas.Remove(rb);
+        }
         Console.WriteLine("Verificación:");
         Ver("cantidades", a.Resumen() == b.Resumen(), b.Resumen());
         long MaxSeq(Contenido c) => c.Cambios.Count == 0 ? 0 : c.Cambios.Max(x => x.Seq);

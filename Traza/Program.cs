@@ -189,7 +189,14 @@ var rcfg = builder.Configuration.GetSection("Replica").Get<ReplicaCfg>() ?? new 
 builder.Services.AddSingleton(sp => new Replica(store.Conexion, gobernador, hcfg, rcfg, catDatos.RegistrarConsulta, sp.GetRequiredService<ILogger<Replica>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Replica>());
 
+// Trazabilidad (21-12-2026, Nucleo\Trazabilidad.cs): registro de quién hizo qué. Un solo punto para todo TRAZA.
+builder.Services.AddSingleton(sp => new Trazabilidad(store.Conexion, builder.Configuration["GestorCT:ConexionSql"], builder.Configuration["GestorCP:ConexionSql"],
+    Abs(builder.Configuration["Trazabilidad:Carpeta"] is { Length: > 0 } dirTraz ? dirTraz : "datos/trazabilidad"),
+    typeof(Users).Assembly.GetName().Version?.ToString(3) ?? "1.0.0", sp.GetRequiredService<ILogger<Trazabilidad>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Trazabilidad>());
+
 var app = builder.Build();
+var trazabilidad = app.Services.GetRequiredService<Trazabilidad>();
 var hub = app.Services.GetRequiredService<Hub>();
 var users = new Users(cfg, store);
 var J = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -219,7 +226,7 @@ app.Use(async (ctx, next) =>
         // /ct (Verificaciones) tiene su propio grupo y sus roles: los técnicos entran ahí desde la Estación aunque no sean de TRAZA.
         if (!string.IsNullOrWhiteSpace(cfg.GrupoPermitido) && !ctx.User.IsInRole(cfg.GrupoPermitido) && !ctx.Request.Path.StartsWithSegments(GestorCT.ModuloCalibraciones.Prefijo)
             && !ctx.Request.Path.StartsWithSegments(GestorCP.ModuloPresion.Prefijo))
-        { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para TRAZA."); return; }
+        { await trazabilidad.SinGrupo(ctx, users.Get(ctx.User.Identity!.Name ?? "")); ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Su cuenta no pertenece al grupo autorizado para TRAZA."); return; }
         cuenta = ctx.User.Identity!.Name;
     }
     var usuario = users.Get(cuenta ?? "");
@@ -228,6 +235,8 @@ app.Use(async (ctx, next) =>
     ctx.Items["perfil"] = acceso.De(dev ? null : ctx.User, usuario.Cuenta, usuario.Nombre, usuario.Correo);
     await next();
 });
+app.Use((ctx, next) => trazabilidad.Pedido(ctx, next));
+app.Lifetime.ApplicationStarted.Register(() => trazabilidad.RevisarRutas(app.Services.GetRequiredService<EndpointDataSource>().Endpoints));
 
 // TRAZA T6: módulo Verificaciones (el servidor del Gestor CT) bajo /ct, con su propia base. Desde el 25-11-2026 su rol sale de la
 // lista central: owner, admin (administrador), tecnico o sin_acceso (cualquier otra cuenta).

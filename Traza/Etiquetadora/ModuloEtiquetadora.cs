@@ -22,7 +22,7 @@ public static partial class ModuloEtiquetadora
         Func<string, TagApi?> tagPorId, Func<IEnumerable<TagApi>> todos)
     {
         cs = conexion;
-        Esquema(app.Logger);
+        Esquema(cs, app.Logger);
 
         // Plantillas: las oficiales y las personales del usuario (fase 3: diseñador y plantillas personales).
         app.MapGet("/api/etiquetas/plantillas", (HttpContext ctx) => { var u = usuario(ctx); return Results.Json(Plantillas(u.Cuenta, admin: u.Admin)); });
@@ -133,9 +133,10 @@ public static partial class ModuloEtiquetadora
         return (temp, pres);
     }
     /* ===== Base ===== */
-    static void Esquema(ILogger log)
+    /* También la llama el respaldo portátil: en una base recién creada estas tablas todavía no existen. */
+    public static void Esquema(string conexion, ILogger? log = null)
     {
-        using var c = new SqlConnection(cs); c.Open();
+        using var c = new SqlConnection(conexion); c.Open();
         c.Execute(@"IF SCHEMA_ID('etiquetas') IS NULL EXEC('CREATE SCHEMA etiquetas');
             IF OBJECT_ID('etiquetas.plantilla') IS NULL CREATE TABLE etiquetas.plantilla (
                 id bigint IDENTITY PRIMARY KEY, nombre nvarchar(120) NOT NULL, descripcion nvarchar(300) NULL,
@@ -154,7 +155,7 @@ public static partial class ModuloEtiquetadora
                 c.Execute(@"INSERT INTO etiquetas.plantilla (nombre, descripcion, oficial, ancho_mm, alto_mm, marco, elementos, orden, predefinida, creado_por)
                             VALUES (@Nombre, @Descripcion, 1, @AnchoMm, @AltoMm, @Marco, @el, @o, 1, 'sistema')",
                     new { p.Nombre, p.Descripcion, p.AnchoMm, p.AltoMm, p.Marco, el = JsonSerializer.Serialize(p.Elementos, JsonEtiquetas.Opc), o = orden++ });
-            log.LogInformation("Etiquetadora: se crearon las {n} plantillas predefinidas.", orden);
+            log?.LogInformation("Etiquetadora: se crearon las {n} plantillas predefinidas.", orden);
         }
     }
 

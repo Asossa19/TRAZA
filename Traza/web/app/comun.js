@@ -38,7 +38,7 @@ const SALUD = { ok: ["Bien", "bien"], calidad_mala: ["Calidad mala", "g-alta"], 
 export const chipSalud = s => s && SALUD[s] ? `<span class="chip ${SALUD[s][1]}">${SALUD[s][0]}</span>` : "";
 const ESTADO = { vigente: ["Vigente", "bien"], baja: ["De baja", "g-critica"], no_encontrado: ["Ficha sin tag", "g-media"], duplicado: ["Ficha duplicada", "g-media"], fusionado: ["Fusionado", "g-taller"] };
 export const chipEstado = s => s && ESTADO[s] ? `<span class="chip ${ESTADO[s][1]}">${ESTADO[s][0]}</span>` : `<span class="chip">${esc(s || "sin revisar")}</span>`;
-export const TIPO_ALERTA = { alta: "Alta", baja: "Baja", renombre: "Renombre", posible_renombre: "Posible renombre", configuracion: "Configuración", adquisicion: "Adquisición", salud: "Salud" };
+export const TIPO_ALERTA = { alta: "Alta", baja: "Baja", renombre: "Renombre", posible_renombre: "Posible renombre", configuracion: "Configuración", adquisicion: "Adquisición", salud: "Salud", trazabilidad: "Registro de actividad" };
 export const CLASIF = { ficha: "De la ficha", auto: "Automática", manual: "Manual", sistema: "Sistema" };
 
 /* Avisos breves abajo a la derecha. */

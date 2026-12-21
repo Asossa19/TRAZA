@@ -477,7 +477,9 @@ public sealed class AlmacenSqlServer : IAlmacen
           "arquitectura.equipo", "arquitectura.tag_equipo",    // TRAZA T3: equipos y sensores cargados a mano
           "acceso.persona", "acceso.cambio",                   // TRAZA: lista central de usuarios
           "gestion.ronda", "gestion.ronda_tag", "gestion.ronda_cambio", "gestion.ronda_importacion",   // rondas compartidas (fase 1b)
-          "gestion.ronda_emision", "gestion.ronda_destinatario", "gestion.ronda_envio" };                                                    // emisiones del informe general (Metrología)
+          "gestion.ronda_emision", "gestion.ronda_destinatario", "gestion.ronda_envio",
+          "etiquetas.plantilla", "etiquetas.impresion",         // Etiquetadora: plantillas e historial
+          Trazabilidad.Tabla };                                                    // emisiones del informe general (Metrología)
     // La copia por minuto (series.valor_seguimiento) no entra: puede ocupar GB y se reconstruye desde HISTORIAN03.
     public string Conexion => cs;
 
@@ -698,6 +700,7 @@ public sealed class AlmacenSqlServer : IAlmacen
     public Contenido Leer()
     {
         var r = new Contenido();
+        Trazabilidad.Esquema(cs); ModuloEtiquetadora.Esquema(cs);   // el respaldo las incluye; en una base recién creada todavía no existen
         using var c = Open(); using var t = c.BeginTransaction(IsolationLevel.Snapshot);
         using (var k = Cmd(c, t, "SELECT col, id, seq, at, [by], data FROM gestion.docs ORDER BY col, id")) using (var rd = k.ExecuteReader())
             while (rd.Read()) r.Docs.Add(new FilaDoc(rd.GetString(0), rd.GetString(1), rd.GetInt64(2), rd.GetDateTime(3), rd.IsDBNull(4) ? null : rd.GetString(4), rd.GetString(5)));
@@ -732,15 +735,20 @@ public sealed class AlmacenSqlServer : IAlmacen
     /* Carga todo el contenido conservando los números de secuencia y los IDs de tag (carga masiva). */
     public void Cargar(Contenido x, bool reemplazar)
     {
+        Trazabilidad.Esquema(cs); ModuloEtiquetadora.Esquema(cs);
         wlock.Wait();
         try
         {
             using var c = Open(); using var t = c.BeginTransaction();
             long hay; using (var k = Cmd(c, t, "SELECT (SELECT COUNT_BIG(*) FROM gestion.docs) + (SELECT COUNT_BIG(*) FROM gestion.cambios) + (SELECT COUNT_BIG(*) FROM catalogo.tag)")) hay = (long)k.ExecuteScalar()!;
             if (hay > 0 && !reemplazar) throw new InvalidOperationException("La base de SQL Server ya tiene datos. Use --reemplazar para borrarlos y cargar de nuevo.");
+            // Una base nueva ya trae destinatarios y plantillas de etiquetas por defecto: mandan los del respaldo.
+            if (hay == 0) foreach (var tabla in new[] { "gestion.ronda_destinatario", "etiquetas.plantilla" })
+                if (x.Tablas.Any(te => te.Nombre == tabla)) Exec(c, t, $"DELETE FROM {tabla}");
             if (reemplazar)
             {
-                foreach (var tabla in TablasCatalogo.Reverse()) Exec(c, t, $"DELETE FROM {tabla}");
+                foreach (var tabla in TablasCatalogo.Reverse()
+                    .Where(n => n != Trazabilidad.Tabla && (!n.StartsWith("etiquetas.") || x.Tablas.Any(te => te.Nombre == n)))) Exec(c, t, $"DELETE FROM {tabla}");
                 Exec(c, t, "DELETE FROM ingesta.foto; DELETE FROM catalogo.tag; DELETE FROM gestion.docs; DELETE FROM gestion.cambios; DELETE FROM gestion.usuarios;");
             }
 
@@ -781,11 +789,23 @@ public sealed class AlmacenSqlServer : IAlmacen
                             : dc.DataType == typeof(int) ? v.GetValue<int>()
                             : dc.DataType == typeof(long) ? v.GetValue<long>()
                             : dc.DataType == typeof(short) ? v.GetValue<short>()
+                            : dc.DataType == typeof(float) ? float.Parse(v.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)
                             : v.GetValue<string>();
                     }
                     dt.Rows.Add(row);
                 }
-                Masivo(c, t, te.Nombre, dt, SqlBulkCopyOptions.KeepIdentity);
+                // El registro de actividad solo admite agregar: si el destino ya tiene, entran los que faltan y toman un número nuevo.
+                var conservar = SqlBulkCopyOptions.KeepIdentity;
+                if (te.Nombre == Trazabilidad.Tabla)
+                {
+                    var ya = new HashSet<Guid>(); using (var k = Cmd(c, t, $"SELECT uid FROM {te.Nombre}")) using (var rd = k.ExecuteReader()) while (rd.Read()) ya.Add(rd.GetGuid(0));
+                    if (ya.Count > 0)
+                    {
+                        foreach (var fila in dt.Rows.Cast<DataRow>().Where(f => ya.Contains((Guid)f["uid"])).ToList()) dt.Rows.Remove(fila);
+                        dt.PrimaryKey = []; dt.Constraints.Clear(); dt.Columns.Remove("id"); conservar = SqlBulkCopyOptions.Default;
+                    }
+                }
+                Masivo(c, t, te.Nombre, dt, conservar);
             }
             t.Commit();
         }

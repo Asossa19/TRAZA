@@ -36,7 +36,7 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
 |---|---|
 | Tecnología | ASP.NET Core **.NET 10** (LTS). Una sola aplicación (`Traza.exe`): web, API y tareas programadas |
 | Interfaz | Páginas HTML servidas por la misma aplicación. La biblioteca de gráficas (ECharts, Apache 2.0) va incluida: no necesita internet |
-| Bases de datos propias | **SQL Server Standard o superior, 2022** (la versión con la que se desarrolla y prueba). Express no sirve a largo plazo: limita cada base a 10 GB. Son tres bases: **`GestorTags`** (tags, historia, gráficas; hoy unos 0,3 GB, de 3 a 6 GB por año con la copia de seguimiento y la caché, que tiene tope) **`GestorCT`** (temperatura; unos MB) y **`GestorCP`** (presión; unos MB) |
+| Bases de datos propias | **SQL Server Standard o superior, 2022** (la versión con la que se desarrolla y prueba; el registro de actividad usa tablas Ledger, que existen desde 2022). Express no sirve a largo plazo: limita cada base a 10 GB. Son tres bases: **`GestorTags`** (tags, historia, gráficas; hoy unos 0,3 GB, de 3 a 6 GB por año con la copia de seguimiento y la caché, que tiene tope) **`GestorCT`** (temperatura; unos MB) y **`GestorCP`** (presión; unos MB) |
 | Conexión a HISTORIAN03 | **Solo lectura**, base `Runtime`, `ApplicationIntent=ReadOnly` y `Application Name=TRAZA`, para identificarla en los monitores |
 | Autenticación | Autenticación de Windows (Kerberos/NTLM) con las cuentas del dominio. Sin contraseñas propias |
 | Autorización | Lista central de TRAZA (Administración › Usuarios y permisos) para todo el portal, Calibraciones (`/ct`) y el Taller: Owner (en la configuración), Administrador y Técnico; cualquier otra cuenta del dominio entra solo al Taller. Opcional: perfiles por grupo de AD |
