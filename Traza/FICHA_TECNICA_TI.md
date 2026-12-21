@@ -85,8 +85,12 @@ Reglas del gobernador:
    - entrada TCP 443 desde la red interna y la VPN; incluye las PC de las Estaciones de calibración;
    - salida desde el servidor hacia HISTORIAN03 (TCP 1433) y hacia la instancia de SQL Server.
 7. **Carpeta de red para los respaldos diarios** y el archivo de informes de calibración, con escritura para la cuenta de servicio e incluida en el respaldo de TI.
-8. **Envío de correo:** una cuenta o buzón (por ejemplo `traza@coopelesca.co.cr`) y el método que TI autorice: Microsoft Graph (`Mail.Send`, limitado a ese buzón) o SMTP interno. Hoy se envía con el Outlook del responsable, que no estará en el servidor.
-9. **SharePoint:** permiso de escritura para la aplicación en el sitio **DIPE**, carpeta `Documentos compartidos/TRAZA` (por ejemplo Microsoft Graph con `Sites.Selected`, solo ese sitio). Hoy se usa la carpeta que OneDrive sincroniza en la PC del responsable.
+8. **Aplicación registrada en Microsoft Entra ID** para TRAZA, con **certificado** (sin contraseña), para el correo y SharePoint por Microsoft Graph. TRAZA ya lo tiene programado; solo falta la identidad:
+   - **Correo:** un buzón (por ejemplo `traza@coopelesca.co.cr`) y el permiso de aplicación `Mail.Send` **limitado a ese buzón** (*RBAC for Applications* de Exchange Online). Las respuestas llegan a la persona que envía.
+   - Hoy se envía con el Outlook del responsable, que no estará en el servidor.
+9. **SharePoint:** para esa misma aplicación, `Sites.Selected` con **escritura solo en el sitio DIPE**. Los documentos van a `Documentos compartidos/TRAZA/Verificaciones`. Hoy se usa la carpeta que OneDrive sincroniza en la PC del responsable.
+   - Salida del servidor por TCP 443 a `login.microsoftonline.com` y `graph.microsoft.com`.
+   - Se comprueba con `Traza.exe probar-m365 <correo>`.
 10. **PC de los técnicos (Estación):**
     - un administrador para instalar una vez los controladores firmados del Fluke 754, del cable FTDI y de la Brady M511;
     - permitir que la Estación se ejecute desde la carpeta del usuario (`%LOCALAPPDATA%\TrazaEstacion`), si hay control de aplicaciones;
@@ -110,5 +114,5 @@ Reglas del gobernador:
 - Cuenta de servicio, y confirmación del acceso de solo lectura a HISTORIAN03.
 - Instancia y versión de SQL Server para las tres bases.
 - Carpeta de red para los respaldos y los informes.
-- Buzón y método de envío de correo; método y permiso para SharePoint.
+- Identificador del directorio (tenant) y de la aplicación, certificado instalado en el servidor, y buzón de TRAZA.
 - Nombre de los grupos de AD, si se crean.

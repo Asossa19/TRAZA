@@ -38,6 +38,8 @@ var hcfg = builder.Configuration.GetSection("Gestor:Historian").Get<HistorianCfg
    exportar-vivo <carpeta>                                guarda Live de todos los tags del catálogo (por lotes) como JSON (calibración y simulaciones) */
 /* copiar-seguimiento                                    copia de la lista de seguimiento, ahora (días que falten)
    procesar-cola                                         procesa los pedidos de rangos largos, ahora */
+/* probar-m365 [correo]                                  comprueba la conexión con SharePoint y el buzón de TRAZA (Microsoft Graph) */
+if (args.Length > 0 && args[0] == "probar-m365") { Environment.ExitCode = await Microsoft365.Probar(builder.Configuration, args.ElementAtOrDefault(1)); return; }
 /* TRAZA T6: comandos del módulo Verificaciones (ct-exportar, ct-importar-respaldo). */
 if (GestorCT.ModuloCalibraciones.EsComando(args)) { GestorCT.ModuloCalibraciones.Comando(args, builder.Configuration); return; }
 if (GestorCP.ModuloPresion.EsComando(args)) { GestorCP.ModuloPresion.Comando(args, builder.Configuration); return; }   // cp-exportar, cp-importar-respaldo
@@ -164,9 +166,10 @@ GestorCP.ModuloPresion.Registrar(builder, dev);                // Gestor CP (/cp
 // ronda en SharePoint (también automática al aprobar) y en el servidor (TRAZA_datos\documentos_rondas), el .zip y el correo.
 {
     var ctSec = builder.Configuration.GetSection("GestorCT");
+    var m365 = Microsoft365.Crear(builder.Configuration);   // correo y SharePoint por Microsoft Graph: apagado salvo configuración (servidor)
     var dirReportes = Abs(ctSec["Reportes"] is { Length: > 0 } repCt ? repCt : "datos/reportes");
     var dirDocs = builder.Configuration["Documentos:Carpeta"] is { Length: > 0 } dirDocsCfg ? Abs(dirDocsCfg) : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(dirReportes)!)!, "documentos_rondas");
-    builder.Services.AddSingleton(sp => new DocumentosRonda(sp.GetRequiredService<GestorCT.Pdf>(), dirDocs, ctSec["SharePointCarpeta"], ctSec["SharePointUrl"], sp.GetRequiredService<ILogger<DocumentosRonda>>()));
+    builder.Services.AddSingleton(sp => new DocumentosRonda(sp.GetRequiredService<GestorCT.Pdf>(), dirDocs, ctSec["SharePointCarpeta"], ctSec["SharePointUrl"], m365, sp.GetRequiredService<ILogger<DocumentosRonda>>()));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<DocumentosRonda>());
 }
 builder.Services.AddHostedService(sp => new Respaldos(store, Abs(cfg.Respaldos), cfg.RespaldosConservar, sp.GetRequiredService<ILogger<Respaldos>>()));

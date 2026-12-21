@@ -1,7 +1,7 @@
 ﻿// Gestor CT · «Enviar por correo» del informe general de una ronda: arma un BORRADOR en el Outlook de esta PC con los
 // adjuntos (PDF del informe general y .zip de la ronda) y lo muestra; la persona revisa, pone destinatarios y lo envía.
 // Sale de su propio buzón. Funciona porque TRAZA corre en la sesión de Windows del usuario (tarea «TRAZA · Portal 5080»).
-// Si TRAZA pasa a un servidor sin Outlook, esto se cambia por envío SMTP o Microsoft Graph (lo da TI).
+// En un servidor sin Outlook se envía con Microsoft Graph (Correo:Modo = Graph, Nucleo\Microsoft365.cs); la plantilla del correo es la misma.
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -19,7 +19,7 @@ namespace GestorCT
         /* Logos del encabezado: van como imágenes INCRUSTADAS en el correo (adjuntos ocultos con Content-ID), así se ven
            sin «descargar imágenes». La vista previa de TRAZA cambia «cid:» por «comun/» para mostrarlos desde el servidor. */
         public static readonly string[] Logos = ["traza-correo.png", "logo-coopelesca-electricidad.png"];
-        static string RutaLogo(string n) => new[] { Path.Combine(AppContext.BaseDirectory, "comun", n) }.Select(Path.GetFullPath).FirstOrDefault(File.Exists) ?? "";
+        internal static string RutaLogo(string n) => new[] { Path.Combine(AppContext.BaseDirectory, "comun", n) }.Select(Path.GetFullPath).FirstOrDefault(File.Exists) ?? "";
 
         /* Plantilla del correo del informe general de una ronda (HTML con estilos en línea y tablas, para que Outlook lo muestre igual).
            15-12-2026: un solo correo por ronda con las DOS magnitudes (temperatura y presión): indicadores y resultados por tag de cada una.

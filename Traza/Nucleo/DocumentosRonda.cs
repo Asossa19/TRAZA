@@ -42,11 +42,13 @@ public sealed class FuenteRonda
 
 public sealed class DocumentosRonda : BackgroundService
 {
-    readonly GestorCT.Pdf pdf; readonly string local; readonly string? spCarpeta, spUrl; readonly ILogger<DocumentosRonda> log;
-    public DocumentosRonda(GestorCT.Pdf pdf, string carpetaLocal, string? spCarpeta, string? spUrl, ILogger<DocumentosRonda> log)
+    readonly GestorCT.Pdf pdf; readonly string local; readonly string? spCarpeta, spUrl; readonly Microsoft365 m365; readonly ILogger<DocumentosRonda> log;
+    public DocumentosRonda(GestorCT.Pdf pdf, string carpetaLocal, string? spCarpeta, string? spUrl, Microsoft365 m365, ILogger<DocumentosRonda> log)
     {
         this.pdf = pdf; local = Path.GetFullPath(carpetaLocal); this.spCarpeta = string.IsNullOrWhiteSpace(spCarpeta) ? null : spCarpeta;
-        this.spUrl = string.IsNullOrWhiteSpace(spUrl) ? null : spUrl; this.log = log; Instancia = this;
+        this.spUrl = string.IsNullOrWhiteSpace(spUrl) ? null : spUrl; this.log = log; this.m365 = m365; Instancia = this;
+        if (m365.Problema != null) log.LogError("Correo o SharePoint por Microsoft 365: configuración incompleta ({p}).", m365.Problema);
+        else if (m365.SharePoint != null || m365.Correo != null) log.LogInformation("Microsoft 365: SharePoint {s}, correo {c}.", m365.SharePoint != null ? "directo" : "por OneDrive", m365.Correo is { } k ? "desde " + k.Buzon : "por Outlook");
     }
     public static DocumentosRonda? Instancia { get; private set; }
     /* Lo llaman los módulos al registrar en su bitácora algo de una prueba, una foto o una ronda (y el calendario central). */
@@ -62,7 +64,8 @@ public sealed class DocumentosRonda : BackgroundService
     List<FuenteRonda> Fuentes { get { lock (fuentes) return fuentes.ToList(); } }
     readonly SemaphoreSlim senal = new(0, 1), uno = new(1, 1);
     public void Avisar() { try { senal.Release(); } catch (SemaphoreFullException) { } }
-    public bool SharePointListo => spCarpeta != null && spUrl != null && Directory.Exists(spCarpeta);
+    public bool SharePointListo => m365.SharePoint != null ? m365.Problema == null : spCarpeta != null && spUrl != null && Directory.Exists(spCarpeta);
+    string SinSharePoint => m365.SharePoint != null ? "La conexión con SharePoint no está completa. Avise al administrador de TRAZA." : "La carpeta de SharePoint no está disponible en esta PC. Sincronice la carpeta TRAZA de DIPE con OneDrive.";
     public string CarpetaLocal => local;
     static readonly CultureInfo CI = CultureInfo.InvariantCulture;
 
@@ -276,8 +279,8 @@ public sealed class DocumentosRonda : BackgroundService
     }
 
     /* ================= Carpeta de la ronda en el servidor y en SharePoint ================= */
-    sealed record Destino(string Clave, string Raiz);
-    IEnumerable<Destino> Destinos() { yield return new("servidor", local); if (SharePointListo) yield return new("sharepoint", spCarpeta!); }
+    sealed record Destino(string Clave, IDeposito Dep);
+    IEnumerable<Destino> Destinos() { yield return new("servidor", new DepositoDisco(local)); if (SharePointListo) yield return new("sharepoint", m365.SharePoint ?? (IDeposito)new DepositoDisco(spCarpeta!)); }
     sealed class EstadoRondaDoc { public string Carpeta { get; set; } = ""; public string? Informe { get; set; } public string? HuellaInforme { get; set; } public Dictionary<string, string> Archivos { get; set; } = new(StringComparer.OrdinalIgnoreCase); }
     string ArchivoEstado(Destino d) => Path.Combine(local, "_estado", d.Clave + ".json");
     Dictionary<string, EstadoRondaDoc> LeerEstado(Destino d)
@@ -293,12 +296,12 @@ public sealed class DocumentosRonda : BackgroundService
     }
     static void Escribir(string f, byte[] b) { Directory.CreateDirectory(Path.GetDirectoryName(f)!); var tmp = f + ".tmp"; File.WriteAllBytes(tmp, b); File.Move(tmp, f, true); }
     /* Lo que deja de estar aprobado (o un informe con otro nombre) no se borra: pasa a <ronda>\Retirados\… con la fecha. */
-    static bool Retirar(string dir, string rel)
+    static async Task<bool> Retirar(IDeposito dep, string carpeta, string rel, HashSet<string> hay)
     {
-        var f = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar)); if (!File.Exists(f)) return false;
-        var destino = Path.Combine(dir, "Retirados", Path.GetDirectoryName(rel.Replace('/', Path.DirectorySeparatorChar)) ?? "",
-            $"{Path.GetFileNameWithoutExtension(f)} (retirado {DateTime.Now:yyyy-MM-dd HHmm}){Path.GetExtension(f)}");
-        Directory.CreateDirectory(Path.GetDirectoryName(destino)!); File.Move(f, destino, true); return true;
+        if (!hay.Contains(rel)) return false;
+        var i = rel.LastIndexOf('/');
+        await dep.Mover($"{carpeta}/{rel}", $"{carpeta}/Retirados/{rel[..(i + 1)]}{Path.GetFileNameWithoutExtension(rel)} (retirado {DateTime.Now:yyyy-MM-dd HHmm}){Path.GetExtension(rel)}");
+        return true;
     }
 
     public sealed record Resultado(int Escritos, int Retirados);
@@ -319,29 +322,27 @@ public sealed class DocumentosRonda : BackgroundService
             int esc = 0, ret = 0;
             var est = estados[d.Clave];
             if (!est.TryGetValue(clave, out var e)) e = new EstadoRondaDoc { Carpeta = carpeta };
-            var dir = Path.Combine(d.Raiz, carpeta);
             // Ronda renombrada: su carpeta se mueve con todo lo que tenía.
             if (!string.Equals(e.Carpeta, carpeta, StringComparison.OrdinalIgnoreCase))
             {
-                var viejo = Path.Combine(d.Raiz, e.Carpeta);
-                if (Directory.Exists(viejo) && !Directory.Exists(dir)) { Directory.CreateDirectory(Path.GetDirectoryName(dir)!); Directory.Move(viejo, dir); }
+                if (await d.Dep.HayCarpeta(e.Carpeta) && !await d.Dep.HayCarpeta(carpeta)) await d.Dep.Mover(e.Carpeta, carpeta);
                 e.Carpeta = carpeta;
             }
+            var hay = await d.Dep.Listar(carpeta);
             foreach (var rel in e.Archivos.Keys.ToList())
-                if (!esperados.ContainsKey(rel)) { if (Retirar(dir, rel)) ret++; e.Archivos.Remove(rel); }
+                if (!esperados.ContainsKey(rel)) { if (await Retirar(d.Dep, carpeta, rel, hay)) ret++; e.Archivos.Remove(rel); }
             foreach (var (rel, x) in esperados)
             {
-                var f = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
-                if (e.Archivos.TryGetValue(rel, out var h) && h == x.Huella && File.Exists(f)) continue;
+                if (e.Archivos.TryGetValue(rel, out var h) && h == x.Huella && hay.Contains(rel)) continue;
                 if (!docs.TryGetValue(x.Id, out var dd)) docs[x.Id] = dd = await x.F.Documentos(x.Id);
-                Escribir(f, x.Xlsx ? dd.Xlsx : dd.Pdf); e.Archivos[rel] = x.Huella; esc++;
+                await d.Dep.Escribir($"{carpeta}/{rel}", x.Xlsx ? dd.Xlsx : dd.Pdf); e.Archivos[rel] = x.Huella; esc++;
             }
             // Metrología (fase 2): el informe general ya no se regenera solo. Cada revisión EMITIDA está congelada: aquí solo se repone su
             // PDF si falta en la carpeta (nunca se reescribe ni se retira). El informe que dejó la versión anterior queda donde está.
             foreach (var em in emitidas)
             {
-                var fi = Path.Combine(dir, S(em, "archivo")); var m = Maestro(id, Convert.ToInt32(em["revision"], CI));
-                if (!File.Exists(fi) && File.Exists(m)) { Escribir(fi, File.ReadAllBytes(m)); esc++; }
+                var fi = S(em, "archivo"); var m = Maestro(id, Convert.ToInt32(em["revision"], CI));
+                if (!hay.Contains(fi) && File.Exists(m)) { await d.Dep.Escribir($"{carpeta}/{fi}", File.ReadAllBytes(m)); esc++; }
             }
             est[clave] = e; GuardarEstado(d, est);
             escritos = Math.Max(escritos, esc); retirados = Math.Max(retirados, ret);
@@ -369,11 +370,12 @@ public sealed class DocumentosRonda : BackgroundService
     public async Task<(Resultado R, bool Subido)?> GuardarAhora(long id)
     {
         var r = Rondas?.Una(id); if (r == null) return null;
-        if (!SharePointListo) throw new InvalidOperationException("La carpeta de SharePoint no está disponible en esta PC. Sincronice la carpeta TRAZA de DIPE con OneDrive.");
+        if (!SharePointListo) throw new InvalidOperationException(SinSharePoint);
         await uno.WaitAsync();
         Resultado res;
         try { res = await SincronizarRonda(r); }
         finally { uno.Release(); }
+        if (m365.SharePoint != null) return (res, true);   // directo: al terminar ya está en SharePoint
         var dir = Path.Combine([spCarpeta!, .. Segmentos(r)]);
         var rutas = Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + "Retirados" + Path.DirectorySeparatorChar)).ToList() : new();
         var subido = await Task.Run(() => EsperarSubida(rutas, TimeSpan.FromSeconds(90)));
@@ -475,13 +477,17 @@ public sealed class DocumentosRonda : BackgroundService
             var m = Maestro(id, rev);
             if (File.Exists(m)) return (null, $"Ya existe un PDF congelado de la Rev. {rev}; no se sobrescribe.", 409);
             Escribir(m, bytes);
-            foreach (var d in Destinos()) Escribir(Path.Combine([d.Raiz, .. Segmentos(r), archivo]), bytes);
+            // Si SharePoint falla ahora, la emisión sigue: el PDF congelado se repone en su carpeta en la siguiente pasada.
+            var enSharePoint = false;
+            foreach (var d in Destinos())
+                try { await d.Dep.Escribir(string.Join('/', [.. Segmentos(r), archivo]), bytes); enSharePoint |= d.Clave == "sharepoint"; }
+                catch (Exception e) when (d.Clave == "sharepoint") { log.LogWarning("Ronda {id}: el informe se emitió, pero todavía no llegó a SharePoint: {m}", id, e.Message); }
             var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
             var detalle = $"Rev. {rev} del informe general emitida y firmada por {nombre}{(motivo != null ? " · motivo: " + motivo : "")}{(cambios is { Count: > 0 } ? " · cambios: " + string.Join(" ", cambios) : "")}";
             Rondas.RegistrarEmision(id, rev, fecha.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CI), cuenta, nombre, motivo,
                 cambios is { Count: > 0 } ? string.Join("\n", cambios) : null, archivo, sha, JsonSerializer.Serialize(foto), false, detalle);
             foreach (var f in Fuentes) try { f.Bitacora(cuenta, "ronda.emitir", id.ToString(CI), detalle); } catch { }
-            return (new { ok = true, revision = rev, archivo, sharepoint = SharePointListo }, null, 200);
+            return (new { ok = true, revision = rev, archivo, sharepoint = enSharePoint }, null, 200);
         }
         finally { uno.Release(); }
     }
@@ -659,12 +665,12 @@ public sealed class DocumentosRonda : BackgroundService
             return Results.Json(new { asunto = c.Value.Asunto, antes = html[..k], despues = html[(k + GestorCT.CorreoOutlook.Marca.Length)..],
                 mensaje = Mensaje(conEnlaces, mags, rv, mo, ca), mensajes = new { adjuntos = Mensaje(false, mags, rv, mo, ca), enlaces = Mensaje(true, mags, rv, mo, ca) },
                 adjuntos = new[] { PdfEmitido(id)!.Value.Archivo, NombreZip(r) }, sharepoint = sp, enlaces = conEnlaces, revision = rv, propuesta = Propuesta(id),
-                local = ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });
+                buzon = m365.Correo?.Buzon, local = m365.Correo != null || ctx.Connection.RemoteIpAddress is not { } ip || IPAddress.IsLoopback(ip) });
         });
         g.MapPost("/api/rondas/{id:long}/correo", async (HttpContext ctx, long id, CorreoRondaDto c) =>
         {
             if (Adm(ctx) is not { } u) return Err(SoloAdm, 403);
-            if (ctx.Connection.RemoteIpAddress is { } ip && !IPAddress.IsLoopback(ip))
+            if (m365.Correo == null && ctx.Connection.RemoteIpAddress is { } ip && !IPAddress.IsLoopback(ip))
                 return Err("«Enviar por correo» usa el Outlook de la PC donde corre TRAZA, así que solo funciona desde esa PC. Desde aquí, descargue el informe y el .zip y adjúntelos.", 409);
             var r = Rondas?.Una(id); if (r == null) return Err("No existe esa ronda.", 404);
             if (PdfEmitido(id) is not { } emitido) return Err(SinEmitir, 409);
@@ -675,9 +681,10 @@ public sealed class DocumentosRonda : BackgroundService
             if (malos.Count > 0) return Err("Revise estas direcciones: " + string.Join(", ", malos));
             if (para.Count + copia.Count > 30) return Err("Demasiados destinatarios (máximo 30).");
             var conEnlaces = c.Enlaces == true;
-            if (conEnlaces && !SharePointListo) return Err("La carpeta de SharePoint no está disponible en esta PC. Envíe con adjuntos o sincronice la carpeta TRAZA de DIPE con OneDrive.", 409);
+            if (conEnlaces && !SharePointListo) return Err(SinSharePoint + " También puede enviarlo con adjuntos.", 409);
             bool conPdf = !conEnlaces && c.Pdf != false, conZip = !conEnlaces && c.Zip != false;
             if (enviar && !conEnlaces && !conPdf && !conZip) return Err("Elija al menos un adjunto.");
+            if (m365.Correo != null && !enviar) return Err("Indique al menos un destinatario.");
             try
             {
                 bool? subido = null;
@@ -701,7 +708,10 @@ public sealed class DocumentosRonda : BackgroundService
                     Bit(u.Cuenta, "ronda.correo", id, $"borrador en Outlook (Rev. {emitido.Revision}): {string.Join(" + ", nombres)}");
                     return Results.Json(new { ok = true, enviado = false, adjuntos = nombres });
                 }
-                var salio = GestorCT.CorreoOutlook.Enviar(string.Join("; ", para), copia.Count > 0 ? string.Join("; ", copia) : null, asunto, cuerpo, adjuntos);
+                var salio = true;
+                if (m365.Correo is { } buzon)
+                    await buzon.Enviar(para, copia, asunto, cuerpo, adjuntos, ctx.Items["u"] is Usuario { Correo.Length: > 0 } yo ? (yo.Correo, NombreU(u)) : null);
+                else salio = GestorCT.CorreoOutlook.Enviar(string.Join("; ", para), copia.Count > 0 ? string.Join("; ", copia) : null, asunto, cuerpo, adjuntos);
                 try
                 {
                     Rondas!.RegistrarEnvio(id, emitido.Revision, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CI), u.Cuenta, string.Join("; ", para),

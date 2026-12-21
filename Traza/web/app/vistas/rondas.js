@@ -468,9 +468,9 @@ async function abrirCorreo(id) {
       <span class="correo-nota">Escriba en el recuadro punteado; el resto del correo lo arma TRAZA.</span>
     </div>
     <div class="correo-hoja"></div>
-    <p class="tenue" style="margin:8px 0">Destinatarios propuestos: ${esc(v.propuesta?.origen || "la lista general")}. Se envía desde su cuenta con Outlook, sin abrirlo, y queda en sus Elementos enviados y en el historial de envíos de la ronda. Separe varias direcciones con «;».</p>
+    <p class="tenue" style="margin:8px 0">Destinatarios propuestos: ${esc(v.propuesta?.origen || "la lista general")}. ${v.buzon ? `Sale del buzón ${esc(v.buzon)}, las respuestas le llegan a usted y queda en el historial de envíos de la ronda.` : "Se envía desde su cuenta con Outlook, sin abrirlo, y queda en sus Elementos enviados y en el historial de envíos de la ronda."} Separe varias direcciones con «;».</p>
     <span class="error oculto" id="x-cerr"></span>
-    <div class="botones"><button class="boton primario" type="submit">Enviar</button><button class="boton" type="button" data-borrador title="Abre este correo como borrador en Outlook, con los adjuntos">Abrir en Outlook</button><button class="boton" type="button" data-cancelar>Cancelar</button></div>
+    <div class="botones"><button class="boton primario" type="submit">Enviar</button>${v.buzon ? "" : `<button class="boton" type="button" data-borrador title="Abre este correo como borrador en Outlook, con los adjuntos">Abrir en Outlook</button>`}<button class="boton" type="button" data-cancelar>Cancelar</button></div>
   </form>`;
   const f = $("form", cuerpo), err = t => { const e = $("#x-cerr", f); e.textContent = t; e.classList.remove("oculto"); };
   let editor;
@@ -508,7 +508,7 @@ async function abrirCorreo(id) {
     finally { boton.disabled = false; boton.textContent = txt; }
   };
   f.onsubmit = e => { e.preventDefault(); enviar(false, f.querySelector("[type=submit]")); };
-  f.querySelector("[data-borrador]").onclick = e => enviar(true, e.currentTarget);
+  f.querySelector("[data-borrador]")?.addEventListener("click", e => enviar(true, e.currentTarget));
   f.cc.focus();
 }
 
