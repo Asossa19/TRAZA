@@ -18,4 +18,12 @@ Fecha (UTC), cuenta, nombre, perfil, acción, objeto, resultado (correcto, recha
 
 ## Fases
 1. Registro de acciones: hecha. 2. Valores antes y después: hecha.
-3. En el servidor de TI: cuenta de servicio con permisos mínimos, copia fuera del servidor, verificación automática de integridad y consulta preparada para auditoría.
+3. Copia diaria fuera de la base y revisión automática: hecha (ver abajo). Falta, con el servidor de TI: cuenta de servicio con permisos mínimos y carpeta de red para la copia.
+
+## Copia y revisión diaria
+Una vez al día TRAZA pide a SQL Server que recalcule todo el registro y lo compare con las huellas de los días anteriores (`sp_verify_database_ledger`), copia los registros nuevos y guarda la huella de hoy.
+- Carpeta: `Trazabilidad:Copia`; por defecto `TRAZA_datos\trazabilidad\<base>`. `huellas.jsonl` es la cadena de huellas: **no borrarla ni editarla**.
+- Si algo no coincide: alerta para los administradores y `ALTERADO` en `huellas.jsonl`.
+- La protección es completa solo cuando esa carpeta está en otra máquina, con otros permisos.
+
+Consulta para auditoría: `produccion/consulta_trazabilidad.sql`.

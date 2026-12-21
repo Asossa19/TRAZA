@@ -121,7 +121,7 @@ public sealed class Trazabilidad : BackgroundService
 
     /* ===== Estado ===== */
     public const string Tabla = "trazabilidad.evento";
-    readonly string cs; readonly Dictionary<string, string?> bases; readonly string archivo, version; readonly ILogger log;
+    readonly string cs; readonly Dictionary<string, string?> bases; readonly string archivo, copia, version; readonly ILogger log;
     readonly Func<string, Usuario, string> rutaDoc;
     readonly SemaphoreSlim candado = new(1, 1);                                     // archivo de pendientes
     readonly ConcurrentDictionary<string, DateTime> vistos = new(), negados = new();
@@ -129,11 +129,11 @@ public sealed class Trazabilidad : BackgroundService
     volatile bool lista, hayPendientes; bool avisado; DateTime? fallaDesde;
     static readonly TimeSpan Inactividad = TimeSpan.FromMinutes(30), RepetirNegado = TimeSpan.FromMinutes(10);
 
-    public Trazabilidad(string conexion, string? ct, string? cp, string carpeta, string version, ILogger<Trazabilidad> log)
+    public Trazabilidad(string conexion, string? ct, string? cp, string carpeta, string copia, string version, ILogger<Trazabilidad> log)
     {
         // Espera corta: si la base no responde, la persona no debe quedar esperando por el registro.
         string Corta(string c) => new SqlConnectionStringBuilder(c) { ConnectTimeout = 4 }.ConnectionString;
-        cs = Corta(conexion); this.version = version; this.log = log; rutaDoc = Paths.Me;
+        cs = Corta(conexion); this.version = version; this.copia = copia; this.log = log; rutaDoc = Paths.Me;
         bases = new() { ["GT"] = cs, ["CT"] = string.IsNullOrWhiteSpace(ct) ? null : Corta(ct), ["CP"] = string.IsNullOrWhiteSpace(cp) ? null : Corta(cp) };
         Directory.CreateDirectory(carpeta); archivo = Path.Combine(carpeta, "trazabilidad_pendiente.jsonl");
         hayPendientes = File.Exists(archivo);
@@ -429,6 +429,11 @@ public sealed class Trazabilidad : BackgroundService
         while (!ct.IsCancellationRequested)
         {
             try { await Pendientes(); } catch (Exception e) { log.LogWarning("Trazabilidad: siguen registros pendientes ({m}).", e.Message); }
+            if (lista && DateTime.UtcNow >= proximaCopia)
+            {
+                try { await CopiaDiaria(); proximaCopia = DateTime.UtcNow.AddMinutes(30); }
+                catch (Exception e) { proximaCopia = DateTime.UtcNow.AddHours(1); log.LogWarning("Trazabilidad: no se pudo hacer la copia y revisión diaria ({m}); se reintenta en 1 h.", e.Message); }
+            }
             foreach (var (k, v) in vistos) if (DateTime.UtcNow - v > TimeSpan.FromDays(1)) vistos.TryRemove(k, out _);
             try { await Task.Delay(TimeSpan.FromSeconds(30), ct); } catch (OperationCanceledException) { }
         }
@@ -455,6 +460,66 @@ public sealed class Trazabilidad : BackgroundService
             fallaDesde = null; avisado = false;
         }
         finally { candado.Release(); }
+    }
+
+    /* ===== Copia fuera de la base y revisión de integridad (fase 3, 21-12-2026) =====
+       Una vez al día: 1) SQL Server recalcula el registro completo y lo compara con las huellas de los días anteriores, guardadas FUERA de la
+       base; 2) se copian a un archivo los registros nuevos; 3) se guarda la huella de hoy. La carpeta se elige con Trazabilidad:Copia.
+       Cada base tiene su subcarpeta (por la huella de su primer bloque): una base cargada de cero empieza otra cadena y se avisa. */
+    DateTime proximaCopia = DateTime.UtcNow.AddMinutes(1);
+    sealed record Huella(string Fecha, string Resultado, JsonNode? Digest, string? Archivo, int Filas, string? Sha256);
+    async Task CopiaDiaria()
+    {
+        var hoy = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        await using var c = new SqlConnection(cs); await c.OpenAsync();
+        var raiz = await c.ExecuteScalarAsync<byte[]?>("SELECT transactions_root_hash FROM sys.database_ledger_blocks WHERE block_id = 0");
+        if (raiz == null)   // primera vez: pedir la huella cierra el primer bloque
+        {
+            if (await c.ExecuteScalarAsync<string?>("EXEC sys.sp_generate_database_ledger_digest", commandTimeout: 120) == null) return;
+            raiz = await c.ExecuteScalarAsync<byte[]?>("SELECT transactions_root_hash FROM sys.database_ledger_blocks WHERE block_id = 0");
+            if (raiz == null) return;
+        }
+        var clave = Convert.ToHexStringLower(raiz)[..12]; var dir = Path.Combine(copia, clave); var otras = Directory.Exists(copia) && Directory.EnumerateDirectories(copia).Any(d => Path.GetFileName(d) != clave);
+        var nueva = !Directory.Exists(dir); Directory.CreateDirectory(dir);
+        var libro = Path.Combine(dir, "huellas.jsonl");
+        var previas = File.Exists(libro) ? (await File.ReadAllLinesAsync(libro)).Where(l => l.Trim().Length > 0).Select(l => JsonSerializer.Deserialize<Huella>(l)!).ToList() : [];
+        if (previas.Any(h => h.Fecha.StartsWith(hoy))) return;
+
+        var resultado = "correcto";
+        try
+        {
+            var digests = new JsonArray(previas.Where(h => h.Resultado == "correcto" && h.Digest != null).Select(h => h.Digest!.DeepClone()).ToArray());
+            if (digests.Count > 0) await c.ExecuteAsync("EXEC sys.sp_verify_database_ledger @d", new { d = digests.ToJsonString(Json1) }, commandTimeout: 900);
+        }
+        catch (SqlException x) when (x.Number != -2 && x.Class < 20 && x.Number is not (229 or 297 or 300))   // tiempo agotado, conexión o permisos: no es una alteración
+        {
+            resultado = "ALTERADO: " + x.Message;
+            log.LogCritical("Trazabilidad: el registro de actividad NO coincide con las huellas guardadas: {m}", x.Message);
+            await Aviso("El registro de actividad de TRAZA fue alterado", "La revisión diaria no coincide con las huellas guardadas fuera de la base. No use --reemplazar ni borre nada: avise al responsable. " + Corta(x.Message, 500));
+            if (c.State != System.Data.ConnectionState.Open) await c.OpenAsync();
+        }
+        if (nueva && otras) await Aviso("El registro de actividad de TRAZA empezó de nuevo", "La base es otra o se volvió a crear. Es normal después de una mudanza; si no hubo una, avise al responsable.");
+
+        // Registros nuevos desde la última copia, en orden. Lo recién escrito (menos de 1 minuto) espera a mañana.
+        long desde = previas.Select(h => h.Archivo).Where(a => a != null).Select(a => long.Parse(Regex.Match(a!, @"-(\d+)\.jsonl").Groups[1].Value, CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max();
+        string? nombre = null, sha = null; var filas = 0; var hasta = desde;
+        var tmp = Path.Combine(dir, "copia.tmp");
+        await using (var fs = File.Create(tmp)) await using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionLevel.Optimal)) await using (var w = new StreamWriter(gz))
+            await foreach (var f in c.QueryUnbufferedAsync($"SELECT * FROM {Tabla} WHERE id > @desde AND registrado < DATEADD(minute, -1, SYSUTCDATETIME()) ORDER BY id", new { desde }, commandTimeout: 300))
+            {
+                var o = new JsonObject(); foreach (var (n, v) in (IDictionary<string, object?>)f) o[n] = v is DateTime d ? d.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : Celda(v);
+                await w.WriteLineAsync(o.ToJsonString(Json1)); hasta = (long)((IDictionary<string, object?>)f)["id"]!; filas++;
+            }
+        if (filas > 0)
+        {
+            nombre = $"registro_{hoy}_{desde + 1}-{hasta}.jsonl.gz"; File.Move(tmp, Path.Combine(dir, nombre), true);
+            await using var fs = File.OpenRead(Path.Combine(dir, nombre)); sha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(fs));
+        }
+        else File.Delete(tmp);
+        var digest = await c.ExecuteScalarAsync<string?>("EXEC sys.sp_generate_database_ledger_digest", commandTimeout: 120);
+        var linea = new Huella(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), resultado, digest == null ? null : JsonNode.Parse(digest), nombre, filas, sha);
+        await File.AppendAllTextAsync(libro, JsonSerializer.Serialize(linea, Json1) + "\n");
+        log.LogInformation("Trazabilidad: revisión diaria {r}; {n} registros copiados a {d}.", resultado == "correcto" ? "correcta" : "CON ALTERACIONES", filas, dir);
     }
 
     /* Al arrancar: rutas que escriben y todavía no tienen regla (se anotan igual, pero sin el valor anterior). */

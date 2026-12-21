@@ -820,10 +820,17 @@ public sealed class AlmacenSqlServer : IAlmacen
     }
 
     /* Respaldo portátil en JSON comprimido: se restaura con "importar-respaldo" en cualquier versión de SQL Server. */
+    public const string Compartido = "sin_registro_de_actividad";
     public string? Respaldar(string dir)
     {
         var f = Path.Combine(dir, $"gestor_{DateTime.Now:yyyyMMdd_HHmm}.json.gz");
         if (File.Exists(f)) return null;
-        Respaldo.Escribir(Leer(), f, "SqlServer"); return f;
+        var x = Leer();
+        // Versión para la copia compartida (SharePoint): sin el registro de actividad de las personas. Primero esta: si falla, se reintenta todo.
+        var comp = Path.Combine(dir, Compartido); Directory.CreateDirectory(comp);
+        var evento = x.Tablas.FirstOrDefault(t => t.Nombre == Trazabilidad.Tabla); if (evento != null) x.Tablas.Remove(evento);
+        Respaldo.Escribir(x, Path.Combine(comp, Path.GetFileName(f)), "SqlServer");
+        if (evento != null) x.Tablas.Add(evento);
+        Respaldo.Escribir(x, f, "SqlServer"); return f;
     }
 }

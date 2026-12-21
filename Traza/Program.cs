@@ -192,6 +192,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Replica>());
 // Trazabilidad (21-12-2026, Nucleo\Trazabilidad.cs): registro de quién hizo qué. Un solo punto para todo TRAZA.
 builder.Services.AddSingleton(sp => new Trazabilidad(store.Conexion, builder.Configuration["GestorCT:ConexionSql"], builder.Configuration["GestorCP:ConexionSql"],
     Abs(builder.Configuration["Trazabilidad:Carpeta"] is { Length: > 0 } dirTraz ? dirTraz : "datos/trazabilidad"),
+    builder.Configuration["Trazabilidad:Copia"] is { Length: > 0 } copTraz ? Abs(copTraz) : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Abs(cfg.Respaldos).TrimEnd('/', '\\'))!)!, "trazabilidad"),   // en producción: TRAZA_datos\trazabilidad
     typeof(Users).Assembly.GetName().Version?.ToString(3) ?? "1.0.0", sp.GetRequiredService<ILogger<Trazabilidad>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Trazabilidad>());
 
@@ -1029,11 +1030,13 @@ public sealed class Respaldos : BackgroundService
                 // Un archivo con fecha futura (hecho con el reloj adelantado) no cuenta: si contara, se respaldaría en cada revisión.
                 var ultimo = Archivos().Select(x => x.LastWriteTimeUtc).Where(t => t <= ahora.AddHours(1)).Select(t => (DateTime?)t).Max();
                 var edad = ultimo is null ? (TimeSpan?)null : ahora - ultimo.Value;
-                if (edad is null || edad >= Cada)
+                if (edad is null || edad >= Cada || !Directory.Exists(Path.Combine(dir, AlmacenSqlServer.Compartido)))
                 {
                     var f = store.Respaldar(dir);
                     if (f != null) log.LogInformation("Respaldo creado: {f}", f);
                     foreach (var old in Archivos().OrderByDescending(x => x.Name).Skip(keep)) old.Delete();
+                    var comp = new DirectoryInfo(Path.Combine(dir, AlmacenSqlServer.Compartido));
+                    if (comp.Exists) foreach (var old in comp.GetFiles("gestor_*.json.gz").OrderByDescending(x => x.Name).Skip(keep)) old.Delete();
                 }
                 else if (primero)
                     log.LogInformation("Último respaldo hace {h:0.0} h; el próximo se hace cuando pasen 24 h (se revisa cada 30 min).", Math.Max(0, edad.Value.TotalHours));

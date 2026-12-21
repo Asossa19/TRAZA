@@ -1,7 +1,9 @@
 ﻿# Copia de seguridad fuera de esta PC: lleva a SharePoint (carpeta DIPE sincronizada por OneDrive) los respaldos diarios
-# de las verificaciones y los envíos originales de la Estación.
+# de TRAZA y de las verificaciones, y los envíos originales de la Estación.
 #
 #   Origen (Documents\TRAZA_datos)                      -> Destino (DIPE - Documentos\TRAZA\Respaldos)
+#   tags\respaldos\sin_registro_de_actividad\gestor_* -> traza   (base principal: tags, rondas, permisos, informes emitidos y etiquetas.
+#                                                         El registro de actividad de las personas NO va a SharePoint)
 #   calibraciones\respaldos\gestorct_*.json.gz          -> temperatura
 #   presion\respaldos\gestorcp_*.json.gz                -> presion
 #   estacion\datos\temperatura  (lo que envió la Estación) -> estacion\temperatura
@@ -27,7 +29,7 @@ if ($Instalar) {
     $quien = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskPath '\TRAZA\' -TaskName 'TRAZA · Copia a SharePoint' -Action $accion -Trigger $alEntrar, $cada4h `
         -Settings $ajustes -Principal $quien -Force `
-        -Description 'Copia (sin borrar nada) los respaldos de GestorCT/GestorCP y los envíos de la Estación a SharePoint DIPE\TRAZA\Respaldos.' | Out-Null
+        -Description 'Copia (sin borrar nada) los respaldos de GestorTags/GestorCT/GestorCP y los envíos de la Estación a SharePoint DIPE\TRAZA\Respaldos.' | Out-Null
     Write-Host 'Tarea «\TRAZA\TRAZA · Copia a SharePoint» lista: al iniciar sesión (+10 min) y cada 4 horas.'
     exit 0
 }
@@ -38,6 +40,7 @@ function Anotar($t) { $l = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $t; Add
 if (-not (Test-Path -LiteralPath (Split-Path $Destino -Parent))) { Anotar "ERROR: no existe la carpeta de SharePoint $(Split-Path $Destino -Parent) (¿OneDrive sin sincronizar?)"; exit 1 }
 
 $trabajos = @(
+    @{ De = "$Datos\tags\respaldos\sin_registro_de_actividad"; A = "$Destino\traza"; Filtro = 'gestor_*.json.gz'; Sub = $false },
     @{ De = "$Datos\calibraciones\respaldos"; A = "$Destino\temperatura";          Filtro = 'gestorct_*.json.gz'; Sub = $false },
     @{ De = "$Datos\presion\respaldos";       A = "$Destino\presion";              Filtro = 'gestorcp_*.json.gz'; Sub = $false },
     @{ De = "$Datos\estacion\datos\temperatura"; A = "$Destino\estacion\temperatura"; Filtro = '*';               Sub = $true },
@@ -56,7 +59,7 @@ foreach ($t in $trabajos) {
 }
 
 # Comprobación: el respaldo más reciente de cada base tiene que estar en SharePoint con el mismo tamaño.
-foreach ($p in @(@("$Datos\calibraciones\respaldos", "$Destino\temperatura", 'gestorct_*.json.gz'), @("$Datos\presion\respaldos", "$Destino\presion", 'gestorcp_*.json.gz'))) {
+foreach ($p in @(@("$Datos\tags\respaldos\sin_registro_de_actividad", "$Destino\traza", 'gestor_*.json.gz'), @("$Datos\calibraciones\respaldos", "$Destino\temperatura", 'gestorct_*.json.gz'), @("$Datos\presion\respaldos", "$Destino\presion", 'gestorcp_*.json.gz'))) {
     $u = Get-ChildItem $p[0] -Filter $p[2] -File | Sort-Object LastWriteTime | Select-Object -Last 1
     if (-not $u) { continue }
     $d = Get-Item -LiteralPath (Join-Path $p[1] $u.Name) -ErrorAction SilentlyContinue
