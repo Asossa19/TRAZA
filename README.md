@@ -260,6 +260,7 @@ Las bases se mudan con respaldos de SQL Server (`.bak`) y se comprueban con `hue
 | [Plan de trazabilidad](Traza/PLAN_TRAZABILIDAD.md) · [Plan de la Etiquetadora](Traza/PLAN_ETIQUETADORA.md) | Planes por fases |
 | [Estación](TrazaEstacion/Portal/LEEME.md) · [Agente 754](TrazaEstacion/Agente754/LEEME.md) · [Agente del pozo](TrazaEstacion/AgentePozo/LEEME.md) | Programa de los técnicos |
 | [Medición de carga en HISTORIAN03](docs/PLAN_MEDICION_HISTORIAN.md) · [Piloto de réplica](docs/DISENO_PILOTO_REPLICA_CUBU.md) | Cuidado del servidor del Historian |
+| [Insumos para la revisión de TI](docs/entrega_ti/LEEME.md) | Código, prompts del desarrollo y reglas permanentes, para TI y Ciberseguridad |
 | [Presentación para TI](docs/presentacion_ti/TRAZA_presentacion_TI.html) | Resumen visual del proyecto |
 
 ---
