@@ -14,7 +14,7 @@ public static class EtiquetadoraEstacion
 {
     static readonly JsonSerializerOptions Snake = new(JsonSerializerDefaults.Web) { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
-    public static void Mapear(WebApplication app, ClienteTraza traza, string carpetaDatos, string impresoraPorDefecto)
+    public static void Mapear(WebApplication app, ClienteTraza traza, CatalogoTags catalogo, string carpetaDatos, string impresoraPorDefecto)
     {
         var cache = Path.Combine(carpetaDatos, "etiquetas_plantillas.json");
 
@@ -56,7 +56,15 @@ public static class EtiquetadoraEstacion
         async Task<Dictionary<string, string?>> DatosCon(string? tid, JsonElement? valores)
         {
             var d = new Dictionary<string, string?>();
-            if (!string.IsNullOrWhiteSpace(tid)) { try { d = await Datos(tid) is { } x ? new(x) : d; } catch { } d.TryAdd("tid", tid); }
+            if (!string.IsNullOrWhiteSpace(tid))
+            {
+                // 28-12-2026: los datos del tag salen de la lista de esta PC (sirve aunque TRAZA no responda); de TRAZA, los de la verificación.
+                if (catalogo.Tag(tid) is { } t)
+                    foreach (var (k, val) in new (string, string?)[] { ("tid", t.Tid), ("tag", t.Tag), ("descripcion", t.Descripcion), ("central", t.Central), ("unidad", t.Unidad) })
+                        d[k] = val;
+                try { if (await Datos(tid) is { } x) foreach (var (k, val) in x) if (!string.IsNullOrWhiteSpace(val) || !d.ContainsKey(k)) d[k] = val; } catch { }
+                d.TryAdd("tid", tid);
+            }
             if (valores is { ValueKind: JsonValueKind.Object } v)
                 foreach (var kv in v.EnumerateObject()) if (CamposEtiqueta.Lista.Any(c => c.Clave == kv.Name)) d[kv.Name] = kv.Value.ValueKind == JsonValueKind.String ? kv.Value.GetString()?.Trim() : null;
             return d;
@@ -92,8 +100,10 @@ public static class EtiquetadoraEstacion
         app.MapPost("/api/etiquetadora/plantillas/{id:long}/eliminar", (HttpContext ctx, long id) => Escribir(ctx, $"api/etiquetas/plantillas/{id}/eliminar"));
         app.MapPost("/api/etiquetadora/plantillas/{id:long}/oficial", (HttpContext ctx, long id) => Escribir(ctx, $"api/etiquetas/plantillas/{id}/oficial"));
         app.MapGet("/api/etiquetadora/plantillas", async () => Results.Json(await Plantillas(), Snake));
-        app.MapGet("/api/etiquetadora/tags", (HttpContext ctx) => Puente(ctx, "api/etiquetas/tags"));
-        app.MapGet("/api/etiquetadora/filtros", (HttpContext ctx) => Puente(ctx, "api/etiquetas/filtros"));
+        // 28-12-2026: búsqueda y filtros sobre la lista de tags de esta PC (CatalogoTags.cs), no en TRAZA.
+        app.MapGet("/api/etiquetadora/tags", (string? q, string? central, string? unidad, string? magnitud, int? limite) => Results.Json(catalogo.Buscar(q, central, unidad, magnitud, limite)));
+        app.MapGet("/api/etiquetadora/filtros", () => Results.Json(catalogo.Filtros()));
+        app.MapGet("/api/etiquetadora/lista", () => Results.Json(catalogo.EstadoLista()));
         app.MapGet("/api/etiquetadora/historial", (HttpContext ctx) => Puente(ctx, "api/etiquetas/historial"));
         app.MapGet("/api/etiquetadora/datos/{tid}", (HttpContext ctx, string tid) => Puente(ctx, "api/etiquetas/datos/" + Uri.EscapeDataString(tid)));
         // Rondas y sus tags (de temperatura y de presión) para «Tags de una ronda».
@@ -101,7 +111,8 @@ public static class EtiquetadoraEstacion
         app.MapGet("/api/etiquetadora/rondas/{id:long}/{mag}", (HttpContext ctx, long id, string mag) => Puente(ctx, (mag == "presion" ? "cp" : "ct") + "/api/rondas/" + id));
         app.MapGet("/api/etiquetadora/impresoras", () =>
         {
-            var l = MotorEtiquetas.Impresoras().Where(i => MotorEtiquetas.EsEtiquetadora(i.Nombre) || i.Nombre == impresoraPorDefecto);
+            // 28-12-2026: se consultan solo las de etiquetas (las de red, como la virtual de la Cooperativa, tardaban segundos).
+            var l = MotorEtiquetas.Impresoras(n => MotorEtiquetas.EsEtiquetadora(n) || n == impresoraPorDefecto);
             return Results.Json(new { porDefecto = impresoraPorDefecto, impresoras = l }, Snake);
         });
         app.MapPost("/api/etiquetadora/vista", async (HttpContext ctx, JsonElement p) =>

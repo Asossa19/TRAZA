@@ -24,13 +24,14 @@ function toast(msg, err = false) {
    Clic: estado de TRAZA y de HISTORIAN03, última lectura, tags nuevos y «Sincronizar ahora» (TRAZA lee HISTORIAN03 —máx. una vez
    por minuto—, detecta tags nuevos y actualiza temperatura y presión). Los tags nuevos sin ver se cuentan sobre el indicador. */
 const HIST_TXT = { conectado: 'Conectado', desconectado: 'Sin conexión (¿VPN?)', pausa: 'En pausa', leyendo: 'Sincronizando…', comprobando: 'Comprobando…', desactivado: 'Desactivado' };
-let HIST = null, histOk = null, histT = null, histVisto = localStorage.getItem('estacion-hist-visto') || '', histAvisado = '';
+let LISTA = null, HIST = null, histOk = null, histT = null, histVisto = localStorage.getItem('estacion-hist-visto') || '', histAvisado = '';
 const hace = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
 async function consultarTraza() {
   clearTimeout(histT);
   try { HIST = await api('/api/cp/historian/estado'); histOk = true; } catch { histOk = false; }
+  try { LISTA = await api('/api/etiquetadora/lista'); } catch { }   // 28-12-2026: lista de tags de esta PC (Etiquetadora)
   pintarTraza();
-  histT = setTimeout(consultarTraza, HIST?.conexion === 'leyendo' ? 3000 : 60000);
+  histT = setTimeout(consultarTraza, HIST?.conexion === 'leyendo' || LISTA?.actualizando ? 3000 : 60000);
 }
 function pintarTraza() {
   const p = $('#punto-traza'), n = $('#hist-n'), b = $('#hist-btn'); if (!p) return;
@@ -50,10 +51,11 @@ function pintarPanelTraza() {
   pn.innerHTML = `<div class="hist-cab"><span class="punto ok"></span><b>TRAZA</b><span class="chip">Conectada</span></div>
     <dl class="hist-datos"><dt>HISTORIAN03 <span class="sub">(visto por TRAZA)</span></dt><dd><span class="punto ${h.conexion === 'conectado' || h.conexion === 'leyendo' ? 'ok' : 'ocupado'}"></span> ${esc(HIST_TXT[h.conexion] || h.conexion)}</dd>
       <dt>Última lectura</dt><dd>${h.ultima_lectura ? `${fFecha(h.ultima_lectura)} <span class="sub">${hace(h.ultima_lectura)}</span>` : '—'}</dd>
-      ${s.fin ? `<dt>Última sincronización</dt><dd>${fFecha(s.fin)}${s.por ? ` <span class="sub">· ${esc(s.por)}</span>` : ''}</dd>` : ''}</dl>
+      ${s.fin ? `<dt>Última sincronización</dt><dd>${fFecha(s.fin)}${s.por ? ` <span class="sub">· ${esc(s.por)}</span>` : ''}</dd>` : ''}
+      ${LISTA ? `<dt>Tags en esta PC</dt><dd>${LISTA.actualizando ? 'Actualizando…' : LISTA.total ? `${LISTA.total.toLocaleString('es-CR')} <span class="sub">${LISTA.actualizado ? 'actualizada ' + hace(LISTA.actualizado) : ''}</span>` : '—'}${LISTA.error ? ` <span class="sub" title="${esc(LISTA.error)}">(no se pudo actualizar)</span>` : ''}</dd>` : ''}</dl>
     ${s.en_curso || h.conexion === 'leyendo' ? `<div class="hist-msj">${esc(s.paso || 'Sincronizando…')}</div>` : s.fin && s.ok === false ? `<div class="hist-msj error">${esc(s.mensaje)}</div>` : ''}
     ${YO?.tecnico ? `<button class="primario" id="hist-sinc" type="button" ${h.conexion === 'leyendo' ? 'disabled' : ''}>Sincronizar ahora</button>
-      <p class="sub">TRAZA lee HISTORIAN03, detecta tags nuevos y actualiza temperatura y presión.</p>` : ''}
+      <p class="sub">TRAZA lee HISTORIAN03, detecta tags nuevos y actualiza temperatura y presión; después esta PC actualiza su lista de tags.</p>` : ''}
     <div class="hist-nuevos"><h4>Tags nuevos <span class="sub">(últimos 14 días)</span></h4>
       ${(h.nuevos || []).length ? `<ul>${h.nuevos.slice(0, 40).map(x => `<li class="${sinVer.has(x.tid) ? 'sin-ver' : ''}"><b class="mono">${esc(x.nombre || x.tid)}</b>
         <span class="sub">${esc([x.tid, x.central, x.unidad].filter(Boolean).join(' · '))} · ${fDia(x.asignado)}</span></li>`).join('')}</ul>` : '<div class="sub">No hay tags nuevos en los últimos 14 días.</div>'}</div>`;

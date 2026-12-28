@@ -36,6 +36,9 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Registro>());
 builder.Services.AddSingleton<BancoPresion>();
 builder.Services.AddSingleton<BancoTemperatura>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BancoTemperatura>());
+// Etiquetadora en la Estación (28-12-2026): lista de tags de esta PC, copia de la de TRAZA (CatalogoTags.cs).
+builder.Services.AddSingleton(sp => new CatalogoTags(datos, sp.GetRequiredService<ClienteTraza>(), sp.GetRequiredService<ILogger<CatalogoTags>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CatalogoTags>());
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -50,6 +53,7 @@ var banco = app.Services.GetRequiredService<BancoPresion>();
 var temp = app.Services.GetRequiredService<BancoTemperatura>();
 var pozo = app.Services.GetRequiredService<ClienteAgentePozo>();
 var httpF = app.Services.GetRequiredService<IHttpClientFactory>();
+var catalogo = app.Services.GetRequiredService<CatalogoTags>();
 registro.UsarExcel("presion", ExcelPresion.Escribir);
 // Excel de la prueba de temperatura: el mismo generador que la Estación anterior y el portal TRAZA (GestorCT\Comun\InformeExcel.cs).
 var logoCt = new[] { Path.Combine(AppContext.BaseDirectory, "comun", "logo-coopelesca-electricidad.png") }.FirstOrDefault(File.Exists);
@@ -103,6 +107,8 @@ async Task PuenteCp(HttpContext ctx, string ruta)
     byte[]? cuerpo = null;
     if (ctx.Request.Method != "GET") { using var ms = new MemoryStream(); await ctx.Request.Body.CopyToAsync(ms); cuerpo = ms.ToArray(); }
     var (status, tipo, bytes) = await traza.Reenviar(ctx.Request.Method, "cp/api/" + ruta + ctx.Request.QueryString, cuerpo);
+    // 28-12-2026: «Sincronizar ahora» también actualiza la lista de tags de esta PC (al terminar TRAZA, o enseguida si no pudo empezar).
+    if (ctx.Request.Method == "POST" && ruta == "historian/buscar") catalogo.DespuesDeSincronizar(status is >= 200 and < 300);
     ctx.Response.StatusCode = status; ctx.Response.ContentType = tipo;
     await ctx.Response.Body.WriteAsync(bytes);
 }
@@ -257,7 +263,7 @@ app.MapGet("/api/registro/{id}/excel", (string id) => registro.Ruta(id, ".xlsx")
 
 /* ================= Etiquetas (Brady M511; mismo código que la Estación de temperatura) ================= */
 // Etiquetadora (fase 1, 16-12-2026): la herramienta general de etiquetas (plantillas de TRAZA, motor compartido, impresora de esta PC).
-EtiquetadoraEstacion.Mapear(app, traza, datos, etiquetadora.Impresora);
+EtiquetadoraEstacion.Mapear(app, traza, catalogo, datos, etiquetadora.Impresora);
 app.MapGet("/api/etiqueta/estado", () => Results.Ok(etiquetadora.Estado()));
 app.MapGet("/api/registro/{id}/etiqueta", (string id) =>
 {

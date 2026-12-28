@@ -139,11 +139,12 @@ public static partial class MotorEtiquetas
         return avisos;
     }
 
-    /* Impresoras instaladas en Windows, con su estado y el tamaño de la etiqueta puesta. */
-    public static List<ImpresoraInfo> Impresoras(string? soloEsta = null)
+    /* Impresoras instaladas en Windows, con su estado y el tamaño de la etiqueta puesta. «cuales» elige por el nombre ANTES de
+       consultar cada una (28-12-2026): consultar una impresora de red tarda segundos, y solo interesan las de etiquetas. */
+    public static List<ImpresoraInfo> Impresoras(Func<string, bool>? cuales = null)
     {
         var l = new List<ImpresoraInfo>();
-        var nombres = soloEsta != null ? [soloEsta] : PrinterSettings.InstalledPrinters.Cast<string>().ToList();
+        var nombres = PrinterSettings.InstalledPrinters.Cast<string>().Where(n => cuales == null || cuales(n)).ToList();
         foreach (var n in nombres)
         {
             try
