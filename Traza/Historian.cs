@@ -21,6 +21,7 @@ public sealed class HistorianCfg
     public string Base { get; set; } = "Runtime";
     public string Simulacion { get; set; } = "";        // carpeta con fotos JSON que reemplaza al Historian (pruebas)
     public int RevisarCadaMin { get; set; } = 15;       // cada cuánto se revisa si toca la revisión diaria
+    public int ReintentoSinConexionMin { get; set; } = 5;   // 28-12-2026: sin conexión (VPN apagada), cada cuánto se vuelve a probar (mínimo 5)
     // DateCreated de Tag y TagHistory viene en hora local del servidor (UTC−6, comprobado el 23-11-2026: las altas
     // se concentran entre 7 y 17 h). El Gestor guarda todo en UTC.
     public string ZonaHoraria { get; set; } = "Central America Standard Time";

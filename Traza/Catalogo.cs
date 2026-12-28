@@ -817,7 +817,7 @@ public sealed class RevisionCatalogo
 
 /* Tarea de fondo: cada 15 min revisa si la revisión de configuración o la de salud tienen más de 24 h (hora real, no cuenta
    el reposo de la PC) y si HISTORIAN03 responde (VPN). Si toca, corre primero la de configuración y después la de salud.
-   Sin reintentos en ciclo: la siguiente ventana es en 15 min. */
+   Sin reintentos en ciclo: la siguiente ventana es en 15 min (5 min si HISTORIAN03 no respondió, desde el 28-12-2026). */
 public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, ServicioSeries series, Seguimiento seg, Gobernador gob, HistorianCfg cfg, ILogger<TareasCatalogo> log) : BackgroundService
 {
     static bool Toca(DateTime? ultimo) => ultimo == null || DateTime.UtcNow - ultimo.Value >= TimeSpan.FromHours(24);
@@ -835,7 +835,7 @@ public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, Se
                 if (cfg.Activo && gob.PausaHasta == null && (tocaConfig || tocaSalud || tocaCopia))
                 {
                     var responde = await RevisionCatalogo.Responde(cfg, gob, ct);
-                    if (responde != respondia) log.LogInformation(responde ? "HISTORIAN03 responde: se lanzan las revisiones diarias pendientes." : "HISTORIAN03 no responde (¿VPN apagada?): se vuelve a probar cada {m} min.", cfg.RevisarCadaMin);
+                    if (responde != respondia) log.LogInformation(responde ? "HISTORIAN03 responde: se lanzan las revisiones diarias pendientes." : "HISTORIAN03 no responde (¿VPN apagada?): se vuelve a probar cada {m} min.", Math.Max(5, cfg.ReintentoSinConexionMin));
                     respondia = responde;
                     if (responde)
                     {
@@ -855,7 +855,9 @@ public sealed class TareasCatalogo(RevisionCatalogo rev, RevisionSalud salud, Se
             // Etapa 4: tope de la caché de gráficas (no consulta HISTORIAN03).
             try { var b = series.Limpiar(cfg.CacheMaxFilas); if (b > 0) log.LogInformation("Caché de gráficas: se borraron {n} filas de los tramos menos usados.", b); }
             catch (Exception e) { log.LogWarning("Caché de gráficas: {m}", e.Message); }
-            try { await Task.Delay(TimeSpan.FromMinutes(Math.Max(5, cfg.RevisarCadaMin)), ct); } catch (OperationCanceledException) { return; }
+            // 28-12-2026: sin conexión se vuelve a probar a los 5 min (antes 15), para que las revisiones pendientes empiecen poco después de encender la VPN.
+            var espera = respondia == false ? Math.Max(5, cfg.ReintentoSinConexionMin) : Math.Max(5, cfg.RevisarCadaMin);
+            try { await Task.Delay(TimeSpan.FromMinutes(espera), ct); } catch (OperationCanceledException) { return; }
         }
     }
 }

@@ -1,7 +1,7 @@
 // TRAZA · medición de carga y salud de HISTORIAN03 (26-11-2026, docs\PLAN_MEDICION_HISTORIAN.md).
 // - Sondeo: una vez por minuto (aprobado por el usuario) lee de Live los tags de sistema del Historian (plantilla salud_historian,
 //   38 tags, < 1 s) y guarda una fila en operacion.salud_historian. No consulta si la lectura está desactivada o el gobernador en pausa;
-//   si falla, no reintenta en ciclo: vuelve a probar a los RevisarCadaMin minutos. Se conservan 90 días.
+//   si falla, no reintenta en ciclo: vuelve a probar a los ReintentoSinConexionMin minutos (5). Se conservan 90 días.
 // - En la bitácora queda un resumen por hora (cantidad, duración media y fallas); cada error queda además por separado.
 // - Indicadores: carga de TRAZA (horas-tag por tipo, duración, fallas, espera por cupo) frente a la carga total del Historian
 //   (SysTagHoursQueried) y su salud. Solo leen la base de TRAZA.
@@ -54,7 +54,7 @@ public sealed class SaludHistorian(string cs, Gobernador gob, HistorianCfg cfg, 
                 {
                     // El gobernador ya dejó el error en la bitácora. Sin reintentos en ciclo: se vuelve a probar más tarde.
                     lock (lk) { ultimoError = e.Message; ultimoErrorEn = ahora; nError++; }
-                    siguienteIntento = ahora.AddMinutes(Math.Max(5, cfg.RevisarCadaMin));
+                    siguienteIntento = ahora.AddMinutes(Math.Max(5, cfg.ReintentoSinConexionMin));   // 28-12-2026: cada 5 min (antes 15)
                     log.LogWarning("Sondeo de salud de HISTORIAN03: {m}. Se vuelve a probar a las {h:HH:mm}.", e.Message, siguienteIntento.ToLocalTime());
                 }
             }
