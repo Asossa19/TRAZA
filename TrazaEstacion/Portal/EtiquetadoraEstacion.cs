@@ -77,6 +77,12 @@ public static class EtiquetadoraEstacion
                 catch (Exception ex) { app.Logger.LogWarning("No se pudo leer {r}: {m}", rutaUlt, ex.Message); return []; }
             }
         }
+        // Sin tag (etiqueta rápida): en «Últimas impresiones» se muestra el primer texto de la etiqueta.
+        static string TextoLibre(PlantillaEtiqueta pl)
+        {
+            var t = pl.Elementos.Select(e => e.Texto?.Trim()).FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "(sin texto)";
+            return t.Length > 40 ? t[..40] + "…" : t;
+        }
         void Recordar(PlantillaEtiqueta pl, string imp, int copias, List<Dictionary<string, string?>> ds)
         {
             try
@@ -87,7 +93,7 @@ public static class EtiquetadoraEstacion
                     l.Insert(0, new Impresion
                     {
                         Id = (l.Count == 0 ? 0 : l.Max(x => x.Id)) + 1, Cuando = DateTime.UtcNow, PlantillaId = pl.Id, Plantilla = pl.Nombre, Impresora = imp, Copias = copias,
-                        Cantidad = ds.Count, Tags = [.. ds.Select(d => d.GetValueOrDefault("tag") ?? d.GetValueOrDefault("tid") ?? "(sin tag)")], Datos = ds, PlantillaDef = pl,
+                        Cantidad = ds.Count, Tags = [.. ds.Select(d => d.GetValueOrDefault("tag") ?? d.GetValueOrDefault("tid") ?? TextoLibre(pl))], Datos = ds, PlantillaDef = pl,
                     });
                     if (l.Count > Ultimas) l.RemoveRange(Ultimas, l.Count - Ultimas);
                     Directory.CreateDirectory(carpeta);
@@ -202,7 +208,10 @@ public static class EtiquetadoraEstacion
         // Una etiqueta (tid) o varias (tids, con valores_por_tag): un solo trabajo en la cola de Windows.
         app.MapPost("/api/etiquetadora/imprimir", async (JsonElement p) =>
         {
-            if (PlantillaDe(p) is not { } pl) return Mal(SinPlantilla);
+            // 28-12-2026: «Etiqueta rápida» manda el diseño sin guardar (plantilla), como la vista previa.
+            var pl = p.TryGetProperty("plantilla", out var bo) && bo.ValueKind == JsonValueKind.Object ? bo.Deserialize<PlantillaEtiqueta>(Snake) : PlantillaDe(p);
+            if (pl == null) return Mal(SinPlantilla);
+            if (MotorEtiquetas.Revisar(pl, false) is { } malo) return Mal(malo);
             var tids = p.TryGetProperty("tids", out var ts) && ts.ValueKind == JsonValueKind.Array ? ts.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : [Txt(p, "tid") ?? ""];
             if (tids.Count == 0) tids = [""];
             if (tids.Count > 300) return Mal("Como máximo 300 etiquetas por trabajo.");

@@ -169,6 +169,7 @@ Menú **Etiquetadora** (`#/etiquetadora`): imprimir, diseñar y últimas impresi
 - **Datos de verificación** (sensor, serie, fecha, vence, resultado): se piden a TRAZA (`/ct/api/tags` y `/cp/api/tags`) al momento de la vista previa o la impresión. Si TRAZA no responde, se usa la copia `datos\etiquetas\verificacion.json` y sale un aviso amarillo con la fecha de la copia. Solo se muestran los de una prueba **aprobada**.
 - **Siempre el nombre actual del tag**; el QR lleva solo texto.
 - **Últimas impresiones:** las últimas 50 en `datos\etiquetas\ultimas.json`, para reimprimir. No es un historial de trazabilidad.
+- **Etiqueta rápida** (botón en «1 · Tags»): hasta 3 renglones de texto libre, sin tag y sin plantilla. Letra «Auto» o fija y negrita por renglón; tamaño de etiqueta, margen, alineación, marco, línea bajo el renglón 1, mayúsculas, QR (renglón 1 o todo el texto) y `{hoy}` para la fecha. Recuerda lo último usado en esa PC. No se guarda como plantilla; queda en las últimas impresiones.
 
 ## Carpetas (`datos\`)
 | Ruta | Contenido |

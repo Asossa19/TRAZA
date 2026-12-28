@@ -69,6 +69,16 @@
 .etq-modal-cab { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--linea); position: sticky; top: 0; background: var(--lienzo, #0d1517); z-index: 5; } .etq-modal-cab h3 { margin: 0; font-size: 15px; }
 .etq-cerrar { border: 0; background: transparent; color: inherit; font-size: 24px; line-height: 1; cursor: pointer; opacity: .7; } .etq-cerrar:hover { opacity: 1; }
 .etq-modal-cuerpo { padding: 16px 18px; }
+.etq-modal.etq-modal-chico { width: min(1000px, 96vw); }
+.etq-rap { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.2fr); gap: 18px; align-items: start; }
+@media (max-width: 800px) { .etq-rap { grid-template-columns: 1fr; } }
+.etq-rap-form { display: flex; flex-direction: column; gap: 10px; } .etq-rap-form > label, .etq-rap-ops > label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.etq-rap-form input:not([type=checkbox]), .etq-rap-form select { width: 100%; box-sizing: border-box; }
+.etq-rap-cab, .etq-rap-fila { display: grid; grid-template-columns: minmax(0, 1fr) 84px 26px; gap: 6px; align-items: center; }
+.etq-rap-cab { font-size: 11.5px; opacity: .7; margin-bottom: -4px; } .etq-rap-cab span:last-child { text-align: center; font-weight: 700; }
+.etq-rap-fila select { width: 100%; box-sizing: border-box; } .etq-rap-neg { display: grid; place-items: center; cursor: pointer; }
+.etq-rap-acc { grid-column: 1 / -1; display: flex; gap: 16px; flex-wrap: wrap; }
+.etq-rap-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; } .etq-rap-ops > label.etq-chk { flex-direction: row; align-items: center; gap: 7px; }
 .etq-lista label.marca, .etq-lista button.marca { background: var(--etq-suave); outline: 1px solid var(--etq-acento); }
 .etq-tit { display: flex; gap: 10px; align-items: center; } .etq-tit span { margin-right: auto; } .etq-tit .etq-link { font-size: 11.5px; text-transform: none; letter-spacing: 0; }
 .etq-tit { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .6; }
@@ -126,7 +136,7 @@
     /* ================= Imprimir ================= */
     function imprimir() {
       $('#etq-cuerpo').innerHTML = `<div class="etq-grid">
-        <section class="${C.tarjeta} etq-c etq-c1"><h3>1 · Tags</h3>
+        <section class="${C.tarjeta} etq-c etq-c1"><div class="etq-h3"><h3>1 · Tags</h3><button class="etq-mas" id="etq-rapida" type="button" title="Imprimir un texto cualquiera, sin tag y sin plantilla">✎ Etiqueta rápida</button></div>
           <div id="etq-elegir"></div>
           <div class="etq-sel"><div class="etq-sel-cab"><b id="etq-n"></b><button class="etq-link" id="etq-limpiar" type="button">Quitar todos</button></div><div class="etq-chips" id="etq-chips"></div></div></section>
         <section class="${C.tarjeta} etq-c"><div class="etq-h3"><h3>2 · Plantilla</h3><button class="etq-mas" id="etq-mas" type="button" title="Crear, duplicar, editar o borrar plantillas">＋ Más</button></div><div class="etq-pls" id="etq-pls"></div></section>
@@ -139,6 +149,7 @@
       $('#etq-limpiar').onclick = () => { st.sel = []; st.valores = {}; st.actual = null; cambio(); };
       $('#etq-ok').onclick = mandar;
       $('#etq-mas').onclick = disenar;
+      $('#etq-rapida').onclick = rapida;
       impresoras($('#etq-imp'), $('#etq-estimp'));
       elegir(); cambio(); ultimas();
     }
@@ -342,6 +353,110 @@
         (r.avisos || []).forEach(a => o.avisar(a, true));
       } catch (e) { o.avisar(e.message, true); }
       b.disabled = false; ultimas();
+    }
+
+    /* ================= Etiqueta rápida (28-12-2026): un texto cualquiera, sin tag y sin plantilla ================= */
+    // Hasta 3 renglones; la letra se achica sola para que quepa. No se guarda como plantilla; queda en «Últimas impresiones» para reimprimir.
+    function rapida() {
+      const imp = (st.imp.impresoras || []).find(i => i.nombre === st.imp.por_defecto && i.instalada);
+      const cart = imp?.ancho_mm ? `${imp.ancho_mm}x${imp.alto_mm}` : '25.4x12.7';
+      const tam = [...new Set([cart, '25.4x12.7', '25.4x25.4', '38.1x19.1', '50.8x25.4'])];
+      const d = document.createElement('dialog'); d.className = 'etq-modal etq-modal-chico ' + (C.sub === 'tenue' ? 'etq-tz' : '');
+      d.innerHTML = `<div class="etq-modal-cab"><h3>Etiqueta rápida</h3><button type="button" class="etq-cerrar" title="Cerrar" aria-label="Cerrar">×</button></div>
+        <div class="etq-modal-cuerpo etq"><div class="etq-rap">
+          <div class="etq-rap-form">
+            <div class="${C.sub}">Escriba lo que quiera imprimir. No hace falta elegir un tag ni una plantilla. Con la letra en «Auto», se achica sola para que quepa.</div>
+            <div class="etq-rap-cab"><span>Texto</span><span>Letra</span><span title="Negrita">N</span></div>
+            ${[0, 1, 2].map(i => `<div class="etq-rap-fila">
+              <input data-l="${i}" maxlength="120" aria-label="Renglón ${i + 1}" placeholder="${i === 0 ? 'Renglón 1 · por ejemplo: VÁLVULA DE ALIVIO' : `Renglón ${i + 1} (opcional)`}" ${i === 0 ? 'autofocus' : ''}>
+              <select data-pt="${i}" aria-label="Tamaño de letra del renglón ${i + 1}"><option value="">Auto</option>${[4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28].map(n => `<option value="${n}">${n} pt</option>`).join('')}</select>
+              <label class="etq-rap-neg" title="Negrita"><input type="checkbox" data-n="${i}" ${i === 0 ? 'checked' : ''} aria-label="Renglón ${i + 1} en negrita"></label></div>`).join('')}
+            <div class="etq-rap-ops">
+              <label>Tamaño de la etiqueta<select data-o="tam">${tam.map(t => { const [w, h] = t.split('x'); return `<option value="${t}">${w.replace('.', ',')} × ${h.replace('.', ',')} mm${t === cart && imp ? ' (cartucho puesto)' : ''}</option>`; }).join('')}</select></label>
+              <label>Margen<select data-o="margen"><option value="">Auto</option>${[0.5, 1, 1.5, 2, 2.5, 3, 4].map(n => `<option value="${n}">${String(n).replace('.', ',')} mm</option>`).join('')}</select></label>
+              <label>Alineación<select data-o="al"><option value="izq">Izquierda</option><option value="centro" selected>Centro</option><option value="der">Derecha</option></select></label>
+              <label>Código QR<select data-o="qr"><option value="">Sin QR</option><option value="1">Con el renglón 1</option><option value="todo">Con todo el texto</option></select></label>
+              <label class="etq-chk"><input type="checkbox" data-o="marco"> Con marco</label>
+              <label class="etq-chk"><input type="checkbox" data-o="sep"> Línea bajo el renglón 1</label>
+              <label class="etq-chk"><input type="checkbox" data-o="mayus"> Todo en mayúsculas</label>
+              <div class="etq-rap-acc"><button type="button" class="etq-link" id="etq-rap-hoy" title="Escribe {hoy} donde está el cursor: se imprime la fecha del día">📅 Insertar la fecha de hoy</button><button type="button" class="etq-link" id="etq-rap-limpiar">Borrar todo</button></div>
+            </div></div>
+          <div class="etq-rap-vista"><div class="etq-previa" id="etq-rap-previa"><span class="${C.sub}">Escriba el texto para ver la etiqueta.</span></div><div class="etq-avisos" id="etq-rap-avisos"></div>
+            <div class="etq-imprimir"><label>Impresora <select id="etq-rap-imp"></select></label><label>Copias <input id="etq-rap-cop" type="number" min="1" max="20" value="1"></label>
+              <button class="${C.primario}" id="etq-rap-ok" type="button" disabled>Imprimir</button></div><div class="${C.sub}" id="etq-rap-est"></div></div>
+        </div></div>`;
+      document.body.appendChild(d);
+      const q = s => d.querySelector(s);
+      q('.etq-cerrar').onclick = () => d.close();
+      d.addEventListener('close', () => d.remove());
+      impresoras(q('#etq-rap-imp'), q('#etq-rap-est'));
+      // El diseño se arma aquí. Los renglones con texto se reparten el alto (dentro del margen) según su letra:
+      // con «Auto» el primero pesa más y la letra se achica para que quepa; con un tamaño fijo se usa ese y, si no cabe, se avisa.
+      const diseno = () => {
+        const [w, h] = q('[data-o=tam]').value.split('x').map(Number), al = q('[data-o=al]').value;
+        const mSel = q('[data-o=margen]').value, m = mSel ? Math.min(+mSel, h / 2 - 1, w / 2 - 1) : Math.max(0.8, Math.min(w, h) * 0.06);
+        const mayus = q('[data-o=mayus]').checked, qr = q('[data-o=qr]').value, sep = q('[data-o=sep]').checked;
+        const ls = [0, 1, 2].map(i => { const t = q(`[data-l="${i}"]`).value.trim(); return { t: mayus ? t.toUpperCase().replace('{HOY}', '{hoy}') : t, pt: +q(`[data-pt="${i}"]`).value || 0, neg: q(`[data-n="${i}"]`).checked, i }; }).filter(x => x.t);
+        const alto = h - 2 * m, elementos = [];
+        // QR a la izquierda (cuadrado, centrado en el alto); el texto ocupa el resto.
+        let x0 = m;
+        if (qr && ls.length) {
+          const lado = Math.min(alto, (w - 2 * m) * 0.42);   // a lo más el 42 % del ancho: el texto siempre tiene lugar
+          elementos.push({ tipo: 'qr', texto: qr === 'todo' ? ls.map(x => x.t).join(' ') : ls[0].t, x: m, y: m + (alto - lado) / 2, w: lado, h: lado }); x0 = m + lado + Math.max(0.6, m);
+        }
+        const ancho = w - x0 - m, sepH = sep && ls.length > 1 ? 0.6 : 0;
+        const pesos = ls.map((x, k) => x.pt || (k === 0 ? 10 : 6.5)), suma = pesos.reduce((a, b) => a + b, 0);
+        let y = m;
+        ls.forEach((x, k) => {
+          const hh = (alto - sepH) * pesos[k] / suma, auto = Math.min(36, hh / 0.3528 * 0.8);
+          elementos.push({ tipo: 'texto', texto: x.t, x: x0, y, w: ancho, h: hh, pt: x.pt || auto, pt_min: x.pt || 3.5, negrita: x.neg, alinear: al, lineas: ls.length === 1 ? 3 : 2 });
+          y += hh;
+          if (k === 0 && sepH) { elementos.push({ tipo: 'linea', x: x0, y: y + sepH / 2, w: ancho, h: 0, grosor: 0.2 }); y += sepH; }
+        });
+        return { id: 0, nombre: 'Etiqueta rápida', ancho_mm: w, alto_mm: h, marco: q('[data-o=marco]').checked, elementos };
+      };
+      let turno = 0, h;
+      const ver = async () => {
+        const p = diseno(), n = ++turno, box = q('#etq-rap-previa');
+        q('#etq-rap-ok').disabled = !p.elementos.length; q('#etq-rap-avisos').innerHTML = '';
+        if (!p.elementos.length) { box.innerHTML = `<span class="${C.sub}">Escriba el texto para ver la etiqueta.</span>`; return; }
+        try {
+          const r = await pedir(A + '/vista', post(0, { plantilla: p }));
+          if (n !== turno) return;
+          const k = Math.min(14, 420 / p.ancho_mm);
+          box.innerHTML = `<img src="${URL.createObjectURL(await r.blob())}" alt="Vista previa" style="width:${p.ancho_mm * k}px;height:${p.alto_mm * k}px"><div class="${C.sub}">${String(p.ancho_mm).replace('.', ',')} × ${String(p.alto_mm).replace('.', ',')} mm · tamaño real ampliado</div>`;
+          const av = decodeURIComponent(r.headers.get('X-Avisos') || '').split('\n').filter(Boolean), letra = +r.headers.get('X-Letra-Min');
+          if (letra && letra < 4) av.push(`La letra más pequeña queda en ${letra.toFixed(1)} pt: puede costar leerla. Acorte el texto o use una etiqueta más grande.`);
+          q('#etq-rap-avisos').innerHTML = av.map(a => `<div class="${C.aviso}">${esc(a)}</div>`).join('');
+        } catch (e) { if (n === turno) box.innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; }
+      };
+      d.querySelectorAll('[data-l]').forEach(i => i.oninput = () => { clearTimeout(h); h = setTimeout(ver, 250); });
+      d.querySelectorAll('[data-o], [data-pt], [data-n]').forEach(i => i.onchange = () => { guardar(); ver(); });
+      // Se recuerda lo último que se usó en esta PC (textos y opciones), para repetir una etiqueta parecida.
+      const ctrls = [...d.querySelectorAll('[data-l], [data-pt], [data-n], [data-o]')];
+      const clave = c => c.dataset.l != null ? 'l' + c.dataset.l : c.dataset.pt != null ? 'pt' + c.dataset.pt : c.dataset.n != null ? 'n' + c.dataset.n : 'o' + c.dataset.o;
+      function guardar() { try { localStorage.setItem('etq-rapida', JSON.stringify(Object.fromEntries(ctrls.map(c => [clave(c), c.type === 'checkbox' ? c.checked : c.value])))); } catch { } }
+      try {
+        const g = JSON.parse(localStorage.getItem('etq-rapida') || 'null');
+        if (g) ctrls.forEach(c => { const v = g[clave(c)]; if (v === undefined) return; if (c.type === 'checkbox') c.checked = !!v; else if (c.tagName !== 'SELECT' || [...c.options].some(op => op.value === v)) c.value = v; });
+      } catch { }
+      d.querySelectorAll('[data-l]').forEach(i => i.addEventListener('input', guardar));
+      let ultimo = q('[data-l="0"]');
+      d.querySelectorAll('[data-l]').forEach(i => i.addEventListener('focus', () => ultimo = i));
+      q('#etq-rap-hoy').onclick = () => {
+        const i = ultimo, a = i.selectionStart ?? i.value.length, b = i.selectionEnd ?? a;
+        i.value = (i.value.slice(0, a) + '{hoy}' + i.value.slice(b)).slice(0, 120); i.focus(); i.setSelectionRange(a + 5, a + 5); guardar(); ver();
+      };
+      q('#etq-rap-limpiar').onclick = () => { d.querySelectorAll('[data-l]').forEach(i => i.value = ''); guardar(); ver(); q('[data-l="0"]').focus(); };
+      q('#etq-rap-ok').onclick = async ev => {
+        const p = diseno(); if (!p.elementos.length) return; ev.target.disabled = true;
+        try {
+          const r = await json(A + '/imprimir', post(0, { plantilla: p, tid: null, impresora: q('#etq-rap-imp').value, copias: +q('#etq-rap-cop').value || 1 }));
+          o.avisar('Etiqueta enviada a la impresora.'); (r.avisos || []).forEach(a => o.avisar(a, true));
+          ultimas(); d.close();
+        } catch (e) { o.avisar(e.message, true); ev.target.disabled = false; }
+      };
+      d.showModal(); ver();
     }
 
     /* ================= Plantillas: «Más» abre el diseñador (etiquetadora_disenador.js) en una ventana ================= */
