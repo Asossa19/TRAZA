@@ -47,15 +47,31 @@
 @media (max-width: 1300px) { .etq-grid { grid-template-columns: 1fr 1fr; } .etq-vista { grid-column: 1 / -1; } }
 .etq h3 { margin: 0 0 10px; font-size: 14px; } .etq .etq-c { min-width: 0; margin: 0; }
 .etq input[type=search], .etq select.ancho, .etq-campos input { width: 100%; box-sizing: border-box; }
-.etq-modo { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
-.etq-modo button { border: 1px solid var(--etq-linea); background: transparent; color: inherit; border-radius: 14px; padding: 4px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
-.etq-modo button.activa { border-color: var(--etq-acento); color: var(--etq-acento); }
 .etq-filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; } .etq-filtros .todo { grid-column: 1 / -1; }
 .etq-filtros label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
-.etq-lista { display: flex; flex-direction: column; gap: 1px; max-height: 320px; overflow: auto; border: 1px solid var(--etq-linea); border-radius: 8px; margin: 6px 0; }
+.etq-lista { display: flex; flex-direction: column; gap: 1px; max-height: 360px; overflow: auto; border: 1px solid var(--etq-linea); border-radius: 8px; margin: 6px 0; }
 .etq-lista label, .etq-lista button { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: transparent; border: 0; padding: 6px 8px; color: inherit; cursor: pointer; font: inherit; font-size: 12.5px; }
 .etq-lista label:hover, .etq-lista button:hover { background: var(--etq-suave); }
 .etq-lista span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.etq-filtros label.etq-chk { flex-direction: row; align-items: center; gap: 7px; font-size: 12.5px; }
+.etq-busca { display: flex; flex-direction: column; gap: 6px; }
+.etq-fija { height: 340px; max-height: none; margin: 0; overflow-x: hidden; }
+.etq-fija span > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.etq-h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; } .etq-h3 h3 { margin: 0; }
+.etq-mas { border: 1px solid var(--etq-acento); background: transparent; color: var(--etq-acento); border-radius: 14px; padding: 3px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.etq-mas:hover { background: color-mix(in srgb, var(--etq-acento) 14%, transparent); }
+.etq-x { position: absolute; top: 2px; right: 2px; z-index: 2; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--etq-linea); background: var(--panel, #172225); color: inherit; font-size: 14px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; opacity: .85; }
+.etq-x:hover { opacity: 1; color: #e5534b; border-color: #e5534b; }
+.etq-una { position: relative; padding: 10px; } .etq-una .etq-x { top: -4px; right: -4px; }
+.etq-hist { margin-top: 16px; }
+.etq-modal { width: min(1380px, 96vw); max-height: 92vh; padding: 0; border: 1px solid var(--etq-linea, var(--linea)); border-radius: 14px; background: var(--lienzo, #0d1517); color: var(--tinta, inherit); box-shadow: var(--sombra); }
+.etq-modal::backdrop { background: rgba(5, 15, 18, .6); }
+.etq-modal-cab { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--linea); position: sticky; top: 0; background: var(--lienzo, #0d1517); z-index: 5; } .etq-modal-cab h3 { margin: 0; font-size: 15px; }
+.etq-cerrar { border: 0; background: transparent; color: inherit; font-size: 24px; line-height: 1; cursor: pointer; opacity: .7; } .etq-cerrar:hover { opacity: 1; }
+.etq-modal-cuerpo { padding: 16px 18px; }
+.etq-lista label.marca, .etq-lista button.marca { background: var(--etq-suave); outline: 1px solid var(--etq-acento); }
+.etq-tit { display: flex; gap: 10px; align-items: center; } .etq-tit span { margin-right: auto; } .etq-tit .etq-link { font-size: 11.5px; text-transform: none; letter-spacing: 0; }
+.etq-tit { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .6; }
 .etq-sel { margin-top: 10px; border-top: 1px solid var(--etq-linea); padding-top: 10px; }
 .etq-sel-cab { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; } .etq-sel-cab b { margin-right: auto; }
 .etq-chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 160px; overflow: auto; }
@@ -69,6 +85,7 @@
 .etq-previa { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px; border-radius: 10px; background: var(--etq-suave); min-height: 120px; justify-content: center; }
 .etq-previa img, .etq-mini img { background: #fff; border-radius: 4px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
 .etq-minis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; max-height: 520px; overflow: auto; padding: 4px; }
+.etq-mini { position: relative; }
 .etq-mini { display: flex; flex-direction: column; gap: 4px; align-items: center; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px; color: inherit; cursor: pointer; font: inherit; font-size: 11px; }
 .etq-mini img { width: 100%; aspect-ratio: 2 / 1; object-fit: contain; } .etq-mini:hover { border-color: var(--etq-linea); }
 .etq-mini.activa { border-color: var(--etq-acento); } .etq-mini.aviso-et img { outline: 2px solid #e8a23a; } .etq-mini .nom { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Consolas, monospace; }
@@ -87,7 +104,7 @@
     estilos();
     const C = Object.assign({ tarjeta: 'tarjeta', sub: 'tenue', primario: 'boton primario', aviso: 'aviso', avisoMal: 'aviso' }, o.cls || {});
     const A = o.api;
-    const st = { pest: 'imprimir', modo: 'uno', sel: [], datos: {}, plantillas: [], plantilla: null, valores: {}, actual: null, imp: { por_defecto: 'M511', impresoras: [] }, filtros: { centrales: [], unidades: [] }, rondas: null };
+    const st = { pest: 'imprimir', sel: [], datos: {}, plantillas: [], plantilla: null, valores: {}, actual: null, imp: { por_defecto: 'M511', impresoras: [] }, filtros: { centrales: [], unidades: [] }, rondas: null };
     let nPrevia = 0; // turno de la vista previa (descarta respuestas viejas)
     const $ = s => raiz.querySelector(s);
     const pedir = async (url, opc = {}) => {
@@ -98,37 +115,32 @@
     const json = async (u, x) => (await pedir(u, x)).json();
     const post = (u, b) => ({ method: 'POST', body: JSON.stringify(b) });
 
-    raiz.innerHTML = `<div class="etq ${C.sub === 'tenue' ? 'etq-tz' : ''}"><nav class="etq-pest">${o.puedeImprimir ? '<button data-p="imprimir" class="activa">Imprimir</button>' : ''}<button data-p="disenar">Diseñar</button><button data-p="ultimas">Últimas impresiones</button></nav><div id="etq-cuerpo"></div></div>`;
-    raiz.querySelectorAll('.etq-pest button').forEach(b => b.onclick = () => ir(b.dataset.p));
+    // 28-12-2026: una sola página (tags, plantilla y vista previa; abajo las últimas impresiones). El diseñador se abre en una ventana desde «Más».
+    raiz.innerHTML = `<div class="etq ${C.sub === 'tenue' ? 'etq-tz' : ''}"><div id="etq-cuerpo"></div></div>`;
     try { [st.plantillas, st.imp, st.filtros] = await Promise.all([json(A + '/plantillas'), o.puedeImprimir ? json(A + '/impresoras').catch(() => st.imp) : st.imp, json(A + '/filtros').catch(() => st.filtros)]); }
     catch (e) { $('#etq-cuerpo').innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
     st.plantilla = st.plantillas[0] || null;
-    function ir(p) {
-      st.pest = p; raiz.querySelectorAll('.etq-pest button').forEach(x => x.classList.toggle('activa', x.dataset.p === p));
-      if (p === 'ultimas') ultimas(); else if (p === 'disenar') disenar(); else imprimir();
-    }
-    if (!o.puedeImprimir) return ir('disenar');   // TRAZA: se imprime solo en la Estación (la impresora va en la PC del técnico)
     imprimir();
     if (o.tid) await agregar([o.tid], true);
 
     /* ================= Imprimir ================= */
     function imprimir() {
       $('#etq-cuerpo').innerHTML = `<div class="etq-grid">
-        <section class="${C.tarjeta} etq-c"><h3>1 · Tags</h3>
-          <div class="etq-modo"><button data-m="uno">Un tag</button><button data-m="varios">Varios con filtros</button><button data-m="ronda">Tags de una ronda</button></div>
+        <section class="${C.tarjeta} etq-c etq-c1"><h3>1 · Tags</h3>
           <div id="etq-elegir"></div>
           <div class="etq-sel"><div class="etq-sel-cab"><b id="etq-n"></b><button class="etq-link" id="etq-limpiar" type="button">Quitar todos</button></div><div class="etq-chips" id="etq-chips"></div></div></section>
-        <section class="${C.tarjeta} etq-c"><h3>2 · Plantilla</h3><div class="etq-pls" id="etq-pls"></div></section>
+        <section class="${C.tarjeta} etq-c"><div class="etq-h3"><h3>2 · Plantilla</h3><button class="etq-mas" id="etq-mas" type="button" title="Crear, duplicar, editar o borrar plantillas">＋ Más</button></div><div class="etq-pls" id="etq-pls"></div></section>
         <section class="${C.tarjeta} etq-c etq-vista"><h3>3 · Vista previa e impresión</h3>
           <div id="etq-previa"></div><div class="etq-avisos" id="etq-avisos"></div><div class="etq-campos" id="etq-campos"></div>
           <div class="etq-imprimir"><label>Impresora <select id="etq-imp"></select></label><label>Copias <input id="etq-copias" type="number" min="1" max="20" value="1"></label>
             <button class="${C.primario}" id="etq-ok" type="button" disabled>Imprimir</button></div>
-          <div class="${C.sub}" id="etq-estimp"></div></section></div>`;
-      raiz.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { st.modo = b.dataset.m; elegir(); });
+          <div class="${C.sub}" id="etq-estimp"></div></section></div>
+        <section class="${C.tarjeta} etq-hist" id="etq-ult"></section>`;
       $('#etq-limpiar').onclick = () => { st.sel = []; st.valores = {}; st.actual = null; cambio(); };
       $('#etq-ok').onclick = mandar;
+      $('#etq-mas').onclick = disenar;
       impresoras($('#etq-imp'), $('#etq-estimp'));
-      elegir(); cambio();
+      elegir(); cambio(); ultimas();
     }
     function impresoras(sel, est) {
       const l = st.imp.impresoras || [];
@@ -138,62 +150,93 @@
         est.innerHTML = !i ? 'No se encontró ninguna impresora de etiquetas instalada en esta PC.' : i.mensaje ? `<span class="etq-err">${esc(i.mensaje)}</span>` : `${esc(i.nombre)} lista · cartucho de ${i.ancho_mm} × ${i.alto_mm} mm`; };
       sel.onchange = pinta; pinta();
     }
-    const fila = t => `<b class="mono">${esc(t.tag)}</b><span class="${C.sub}">${esc([t.tid, t.central, t.unidad].filter(Boolean).join(' · '))}${t.descripcion ? ' · ' + esc(t.descripcion) : ''}</span>`;
-    const opciones = (l, v, todas) => `<option value="">${todas}</option>` + l.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+    function fila(t) { return `<b class="mono">${esc(t.tag)}</b><span class="${C.sub}">${esc([t.tid, t.central, t.unidad].filter(Boolean).join(' · '))}${t.descripcion ? ' · ' + esc(t.descripcion) : ''}</span>`; }
+    // Atajo rápido: los últimos 8 tags elegidos con «Un tag», guardados en este navegador.
+    function recientes(t) {
+      let l = []; try { l = JSON.parse(localStorage.getItem('etq-recientes') || '[]'); } catch { }
+      if (t?.tid) { l = [t, ...l.filter(x => x.tid !== t.tid)].slice(0, 8); try { localStorage.setItem('etq-recientes', JSON.stringify(l)); } catch { } }
+      return l;
+    }
+    function opciones(l, v, todas) { return `<option value="">${todas}</option>` + l.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join(''); }
 
-    // Paso 1: cómo se eligen los tags.
+    // Paso 1 (28-12-2026): un solo buscador. Filtros arriba (central, unidad, herramienta y ronda) y debajo una lista fija
+    // con casillas: se marcan algunos o todos y quedan elegidos al momento (abajo, los elegidos). Sin texto ni filtros: los usados hace poco.
     async function elegir() {
-      raiz.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('activa', b.dataset.m === st.modo));
       const c = $('#etq-elegir');
-      if (st.modo === 'uno') {
-        c.innerHTML = `<input id="etq-q" type="search" placeholder="Buscar tag por nombre, TG- o descripción…" autocomplete="off"><div class="etq-lista" id="etq-res" hidden></div>`;
-        let h; $('#etq-q').oninput = e => { clearTimeout(h); h = setTimeout(async () => {
-          const q = e.target.value.trim(), r = $('#etq-res'); if (q.length < 2) { r.hidden = true; return; }
-          const l = await json(A + '/tags?' + new URLSearchParams({ q }));
-          r.hidden = false; r.innerHTML = l.length ? l.map(t => `<button type="button" data-tid="${esc(t.tid)}"><span>${fila(t)}</span></button>`).join('') : `<div class="${C.sub}" style="padding:8px">Sin resultados.</div>`;
-          r.querySelectorAll('[data-tid]').forEach(b => b.onclick = () => { r.hidden = true; $('#etq-q').value = ''; agregar([b.dataset.tid], true); });
-        }, 200); };
-        $('#etq-q').focus();
-      } else if (st.modo === 'varios') {
-        c.innerHTML = `<div class="etq-filtros">
-          <label>Central<select id="etq-fc" class="ancho">${opciones(st.filtros.centrales, '', 'Todas')}</select></label>
-          <label>Unidad<select id="etq-fu" class="ancho">${opciones(st.filtros.unidades, '', 'Todas')}</select></label>
-          <label>Herramienta<select id="etq-fm" class="ancho"><option value="">Todas</option><option value="temperatura">Temperatura</option><option value="presion">Presión</option></select></label>
-          <label>Texto<input id="etq-ft" type="search" placeholder="Nombre, TG- o descripción"></label></div>
-          <div class="etq-sel-cab"><span class="${C.sub}" id="etq-fn"></span><button class="etq-link" id="etq-todos" type="button">Marcar todos</button></div>
-          <div class="etq-lista" id="etq-fl"></div>
-          <button class="${C.primario}" id="etq-add" type="button" disabled>Agregar marcados</button>`;
-        const buscar = async () => {
-          const q = { central: $('#etq-fc').value, unidad: $('#etq-fu').value, magnitud: $('#etq-fm').value, q: $('#etq-ft').value.trim(), limite: 1000 };
-          const l = q.central || q.unidad || q.magnitud || q.q.length >= 2 ? await json(A + '/tags?' + new URLSearchParams(q)) : [];
-          $('#etq-fn').textContent = l.length ? `${l.length} tag${l.length === 1 ? '' : 's'}${l.length >= 1000 ? ' (los primeros 1000)' : ''}` : 'Elija al menos un filtro.';
-          $('#etq-fl').innerHTML = l.map(t => `<label><input type="checkbox" value="${esc(t.tid)}" ${st.sel.includes(t.tid) ? 'checked disabled' : ''}><span>${fila(t)}</span></label>`).join('');
-          const act = () => $('#etq-add').disabled = !$('#etq-fl').querySelector('input:checked:not(:disabled)');
-          $('#etq-fl').onchange = act; act();
-        };
-        let h; ['#etq-fc', '#etq-fu', '#etq-fm'].forEach(s => $(s).onchange = buscar); $('#etq-ft').oninput = () => { clearTimeout(h); h = setTimeout(buscar, 250); };
-        $('#etq-todos').onclick = () => { $('#etq-fl').querySelectorAll('input:not(:disabled)').forEach(i => i.checked = true); $('#etq-fl').onchange?.(); };
-        $('#etq-add').onclick = () => agregar([...$('#etq-fl').querySelectorAll('input:checked:not(:disabled)')].map(i => i.value)).then(buscar);
-        buscar();
-      } else {
-        c.innerHTML = `<div class="${C.sub}">Cargando rondas…</div>`;
-        try { st.rondas ??= (await json(o.rondas)).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))); }
-        catch (e) { c.innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
-        c.innerHTML = `<div class="etq-filtros"><label class="todo">Ronda<select id="etq-r" class="ancho">${st.rondas.map(r => `<option value="${r.id}">${esc(r.nombre)} · ${esc(r.central)}${r.estado === 'cerrada' ? ' (cerrada)' : ''}</option>`).join('')}</select></label>
-          <label>Herramienta<select id="etq-rm" class="ancho"><option value="ambas">Temperatura y presión</option><option value="temperatura">Temperatura</option><option value="presion">Presión</option></select></label>
-          <label>Cuáles<select id="etq-ra" class="ancho"><option value="aprobados">Solo con prueba aprobada</option><option value="todos">Todos los tags de la ronda</option></select></label></div>
-          <button class="${C.primario}" id="etq-rok" type="button" ${st.rondas.length ? '' : 'disabled'}>Agregar los tags de la ronda</button><div class="${C.sub}" id="etq-rmsg"></div>`;
-        $('#etq-rok').onclick = async () => {
-          const id = $('#etq-r').value, m = $('#etq-rm').value, solo = $('#etq-ra').value === 'aprobados';
-          const mags = m === 'ambas' ? ['temperatura', 'presion'] : [m];
-          try {
-            const ls = await Promise.all(mags.map(x => json(o.rondaTags(id, x)).then(d => d.tags || []).catch(() => [])));
-            const tids = ls.flat().filter(t => !solo || t.estado_ronda === 'aprobada').map(t => t.tid);
-            $('#etq-rmsg').textContent = tids.length ? '' : solo ? 'La ronda no tiene tags con prueba aprobada.' : 'La ronda no tiene tags.';
-            if (tids.length) await agregar(tids);
-          } catch (e) { $('#etq-rmsg').textContent = e.message; }
-        };
+      const f = st.filtroUno ??= { central: '', unidad: '', magnitud: '', ronda: '', aprobados: true };
+      c.innerHTML = `<div class="etq-filtros">
+          <label>Central<select id="etq-uc" class="ancho">${opciones(st.filtros.centrales, f.central, 'Todas')}</select></label>
+          <label>Unidad<select id="etq-uu" class="ancho">${opciones(st.filtros.unidades, f.unidad, 'Todas')}</select></label>
+          <label>Herramienta<select id="etq-um" class="ancho"><option value="">Todas</option><option value="temperatura" ${f.magnitud === 'temperatura' ? 'selected' : ''}>Temperatura</option><option value="presion" ${f.magnitud === 'presion' ? 'selected' : ''}>Presión</option></select></label>
+          <label>Ronda<select id="etq-ur" class="ancho"><option value="">Ninguna</option></select></label>
+          <label class="todo etq-chk" id="etq-uap" hidden><input type="checkbox" id="etq-ua" ${f.aprobados ? 'checked' : ''}> Solo los tags con prueba aprobada en la ronda</label></div>
+        <div class="etq-busca"><input id="etq-q" type="search" placeholder="Buscar tag por nombre, TG- o descripción…" autocomplete="off">
+          <div class="etq-lista etq-fija" id="etq-res"></div></div>`;
+      const q = $('#etq-q'), r = $('#etq-res'), selR = $('#etq-ur');
+      let turno = 0, h, vistos = {}, lista = [];
+      const rondaTags = {};   // ronda|herramienta -> tags (se piden a TRAZA una vez)
+
+      // Rondas: se piden a TRAZA al abrir; si no responde, el filtro queda solo con «Ninguna».
+      const pintarRondas = () => { selR.innerHTML = '<option value="">Ninguna</option>' + (st.rondas || []).map(x => `<option value="${x.id}" ${String(x.id) === f.ronda ? 'selected' : ''}>${esc(x.nombre)} · ${esc(x.central)}${x.estado === 'cerrada' ? ' (cerrada)' : ''}</option>`).join(''); $('#etq-uap').hidden = !f.ronda; };
+      pintarRondas();
+      if (!st.rondas) json(o.rondas).then(l => { st.rondas = l.sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))); pintarRondas(); }).catch(() => { st.rondas = []; selR.title = 'TRAZA no respondió: no se pudieron traer las rondas.'; });
+
+      async function deRonda() {
+        const ron = (st.rondas || []).find(x => String(x.id) === f.ronda);
+        const mags = f.magnitud ? [f.magnitud] : ['temperatura', 'presion'];
+        const ls = await Promise.all(mags.map(m => rondaTags[f.ronda + '|' + m] ??= json(o.rondaTags(f.ronda, m)).then(d => d.tags || []).catch(() => [])));
+        const texto = q.value.trim().toUpperCase(), vist = new Set();
+        return ls.flat().filter(t => !vist.has(t.tid) && vist.add(t.tid))
+          .filter(t => !f.aprobados || t.estado_ronda === 'aprobada')
+          .map(t => ({ tid: t.tid, tag: t.tag, central: ron?.central, unidad: t.unidad_gen, descripcion: t.descripcion }))
+          .filter(t => (!f.central || t.central === f.central) && (!f.unidad || t.unidad === f.unidad) && (!texto || `${t.tid} ${t.tag} ${t.descripcion}`.toUpperCase().includes(texto)))
+          .sort((a, b) => String(a.tag).localeCompare(String(b.tag)));
       }
+
+      const casilla = t => `<label data-tid="${esc(t.tid)}"><input type="checkbox" tabindex="-1" ${st.sel.includes(t.tid) ? 'checked' : ''}><span>${fila(t)}</span></label>`;
+      const tit = (s, todos) => `<div class="etq-tit"><span>${s}</span>${todos ? '<button type="button" class="etq-link" data-todos>Marcar todos</button><button type="button" class="etq-link" data-ninguno>Desmarcar</button>' : ''}</div>`;
+      async function mostrar() {
+        const n = ++turno, texto = q.value.trim(), hayFiltro = f.central || f.unidad || f.magnitud;
+        let l, cab;
+        if (f.ronda) { l = await deRonda(); cab = `${l.length} tag${l.length === 1 ? '' : 's'} de la ronda${f.aprobados ? ' con prueba aprobada' : ''}`; }
+        else {
+          l = await json(A + '/tags?' + new URLSearchParams({ central: f.central, unidad: f.unidad, magnitud: f.magnitud, q: texto, limite: texto || hayFiltro ? 1000 : 60 })).catch(() => []);
+          cab = texto || hayFiltro ? (l.length >= 1000 ? 'Los primeros 1000 tags' : `${l.length} tag${l.length === 1 ? '' : 's'}`) : 'Todos los tags (escriba o use un filtro)';
+        }
+        if (n !== turno) return;
+        l.forEach(t => vistos[t.tid] = t);
+        const rec = !texto && !hayFiltro && !f.ronda ? recientes() : [];
+        rec.forEach(t => vistos[t.tid] = t);
+        lista = l.filter(t => !rec.some(x => x.tid === t.tid));
+        r.innerHTML = (rec.length ? tit('Usados hace poco') + rec.map(casilla).join('') : '')
+          + (l.length ? tit(cab, texto || hayFiltro || f.ronda) + lista.map(casilla).join('') : `<div class="${C.sub}" style="padding:8px">${f.ronda && f.aprobados ? 'La ronda no tiene tags con prueba aprobada (con estos filtros).' : 'Sin resultados.'}</div>`);
+        r.hidden = false;
+        r.querySelectorAll('label[data-tid]').forEach(b => { b.onmousedown = ev => { ev.preventDefault(); marcar(b); }; b.onclick = ev => ev.preventDefault(); });
+        r.querySelector('[data-todos]')?.addEventListener('mousedown', ev => { ev.preventDefault(); poner(lista.map(t => t.tid), true); });
+        r.querySelector('[data-ninguno]')?.addEventListener('mousedown', ev => { ev.preventDefault(); poner(lista.map(t => t.tid), false); });
+      }
+      // Marcar = queda elegido; desmarcar = se quita. La lista sigue abierta para marcar más.
+      function marcar(b) { const tid = b.dataset.tid, si = !st.sel.includes(tid); if (si) recientes(vistos[tid]); poner([tid], si); }
+      async function poner(tids, si) {
+        if (si) await agregar(tids);
+        else { const fuera = new Set(tids); st.sel = st.sel.filter(x => !fuera.has(x)); tids.forEach(t => delete st.valores[t]); if (fuera.has(st.actual)) st.actual = st.sel[0] || null; cambio(); }
+        r.querySelectorAll('label[data-tid]').forEach(b => b.querySelector('input').checked = st.sel.includes(b.dataset.tid));
+      }
+      st.refrescarLista = () => { if (!r.hidden) r.querySelectorAll('label[data-tid]').forEach(b => b.querySelector('input').checked = st.sel.includes(b.dataset.tid)); };
+
+      q.oninput = () => { clearTimeout(h); h = setTimeout(mostrar, 150); };
+      q.onkeydown = e => {
+        const bs = [...r.querySelectorAll('label[data-tid]')], i = bs.findIndex(b => b.classList.contains('marca'));
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault(); if (!bs.length) return;
+          const j = e.key === 'ArrowDown' ? Math.min(bs.length - 1, i + 1) : Math.max(0, i - 1);
+          bs.forEach(b => b.classList.remove('marca')); bs[j].classList.add('marca'); bs[j].scrollIntoView({ block: 'nearest' });
+        }
+        if (e.key === 'Enter') { const m = r.querySelector('.marca') || (bs.length === 1 ? bs[0] : null); if (m) { e.preventDefault(); marcar(m); } }
+      };
+      [['#etq-uc', 'central'], ['#etq-uu', 'unidad'], ['#etq-um', 'magnitud'], ['#etq-ur', 'ronda']].forEach(([s, k]) => $(s).onchange = e => { f[k] = e.target.value; $('#etq-uap').hidden = !f.ronda; mostrar(); });
+      $('#etq-ua').onchange = e => { f.aprobados = e.target.checked; mostrar(); };
+      mostrar();
     }
 
     async function agregar(tids, reemplazar) {
@@ -206,15 +249,18 @@
       cambio();
     }
 
+    // Quitar un tag de la selección: desde su «×» abajo de la lista o desde la «×» de su etiqueta en la vista previa.
+    function quitar(t) { st.sel = st.sel.filter(x => x !== t); delete st.valores[t]; if (st.actual === t) st.actual = st.sel[0] || null; cambio(); }
+
     function cambio() {
       const n = st.sel.length;
       $('#etq-n').textContent = n ? `${n} etiqueta${n === 1 ? '' : 's'} para imprimir` : 'Todavía no hay tags elegidos';
       $('#etq-limpiar').hidden = !n;
       $('#etq-chips').innerHTML = st.sel.map(t => `<span class="etq-chip" title="${esc(st.datos[t]?.descripcion || '')}">${esc(st.datos[t]?.tag || t)}<button type="button" data-q="${esc(t)}" title="Quitar">×</button></span>`).join('');
-      $('#etq-chips').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { st.sel = st.sel.filter(x => x !== b.dataset.q); delete st.valores[b.dataset.q]; if (st.actual === b.dataset.q) st.actual = st.sel[0] || null; cambio(); });
+      $('#etq-chips').querySelectorAll('[data-q]').forEach(b => b.onclick = () => quitar(b.dataset.q));
       if (n === 1) st.actual = st.sel[0];
       $('#etq-ok').textContent = n > 1 ? `Imprimir ${n} etiquetas` : 'Imprimir';
-      plantillas(); previa();
+      plantillas(); previa(); st.refrescarLista?.();
     }
 
     // Paso 2: plantillas con miniatura (con el primer tag elegido o con un ejemplo).
@@ -239,7 +285,7 @@
       if (n > 1) {
         box.className = '';
         box.innerHTML = `<div class="${C.sub}" style="margin-bottom:6px">${n} etiquetas · clic en una para corregir su texto. Las marcadas en naranja tienen algún aviso.</div><div class="etq-minis">${st.sel.map(t =>
-          `<button type="button" class="etq-mini ${t === st.actual ? 'activa' : ''}" data-t="${esc(t)}"><img alt="" loading="lazy"><span class="nom">${esc(st.datos[t]?.tag || t)}</span></button>`).join('')}</div>`;
+          `<div role="button" tabindex="0" class="etq-mini ${t === st.actual ? 'activa' : ''}" data-t="${esc(t)}"><button type="button" class="etq-x" data-x="${esc(t)}" title="Quitar esta etiqueta" aria-label="Quitar esta etiqueta">×</button><img alt="" loading="lazy"><span class="nom">${esc(st.datos[t]?.tag || t)}</span></div>`).join('')}</div>`;
         const io = new IntersectionObserver(es => es.forEach(async e => {
           if (!e.isIntersecting) return; io.unobserve(e.target);
           const t = e.target.dataset.t;
@@ -251,7 +297,8 @@
             if (av) { e.target.classList.add('aviso-et'); e.target.title = av; }
           } catch { }
         }), { root: box.querySelector('.etq-minis') });
-        box.querySelectorAll('.etq-mini').forEach(b => { io.observe(b); b.onclick = () => { st.actual = b.dataset.t; box.querySelectorAll('.etq-mini').forEach(x => x.classList.toggle('activa', x === b)); campos(); }; });
+        box.querySelectorAll('[data-x]').forEach(x => x.onclick = ev => { ev.stopPropagation(); quitar(x.dataset.x); });
+        box.querySelectorAll('.etq-mini').forEach(b => { io.observe(b); b.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); b.click(); } }; b.onclick = () => { st.actual = b.dataset.t; box.querySelectorAll('.etq-mini').forEach(x => x.classList.toggle('activa', x === b)); campos(); }; });
         campos(); return;
       }
       const t = st.sel[0];
@@ -260,7 +307,8 @@
         if (yo !== nPrevia) return;
         const url = URL.createObjectURL(await r.blob()), k = Math.min(18, 540 / st.plantilla.ancho_mm);
         box.className = 'etq-previa';
-        box.innerHTML = `<img src="${url}" alt="Vista previa" style="width:${st.plantilla.ancho_mm * k}px;height:${st.plantilla.alto_mm * k}px"><div class="${C.sub}">${st.plantilla.ancho_mm} × ${st.plantilla.alto_mm} mm · tamaño real ampliado</div>`;
+        box.innerHTML = `<div class="etq-una"><button type="button" class="etq-x" data-x="${esc(t)}" title="Quitar esta etiqueta" aria-label="Quitar esta etiqueta">×</button><img src="${url}" alt="Vista previa" style="width:${st.plantilla.ancho_mm * k}px;height:${st.plantilla.alto_mm * k}px"></div><div class="${C.sub}">${st.plantilla.ancho_mm} × ${st.plantilla.alto_mm} mm · tamaño real ampliado</div>`;
+        box.querySelector('[data-x]').onclick = () => quitar(t);
         const avisos = decodeURIComponent(r.headers.get('X-Avisos') || '').split('\n').filter(Boolean), letra = +r.headers.get('X-Letra-Min');
         if (letra && letra < 4) avisos.push(`La letra más pequeña queda en ${letra.toFixed(1)} pt: puede costar leerla.`);
         $('#etq-avisos').innerHTML = avisos.map(a => `<div class="${C.aviso}">${esc(a)}</div>`).join('');
@@ -293,22 +341,29 @@
         o.avisar(n > 1 ? `${r.cantidad || n} etiquetas enviadas a la impresora.` : 'Etiqueta enviada a la impresora.');
         (r.avisos || []).forEach(a => o.avisar(a, true));
       } catch (e) { o.avisar(e.message, true); }
-      b.disabled = false;
+      b.disabled = false; ultimas();
     }
 
-    /* ================= Diseñar (etiquetadora_disenador.js) ================= */
+    /* ================= Plantillas: «Más» abre el diseñador (etiquetadora_disenador.js) en una ventana ================= */
     async function disenar() {
-      await window.EtiquetadoraDisenador.montar($('#etq-cuerpo'), { esc, C, A, pedir, puedeImprimir: o.puedeImprimir, json, post, CAMPOS, EJEMPLO, avisar: o.avisar,
+      const d = document.createElement('dialog'); d.className = 'etq-modal ' + (C.sub === 'tenue' ? 'etq-tz' : '');
+      d.innerHTML = `<div class="etq-modal-cab"><h3>Plantillas</h3><button type="button" class="etq-cerrar" title="Cerrar" aria-label="Cerrar">×</button></div><div class="etq-modal-cuerpo etq"></div>`;
+      document.body.appendChild(d);
+      const cerrar = () => { d.close(); };
+      d.querySelector('.etq-cerrar').onclick = cerrar;
+      d.addEventListener('close', () => { d.remove(); plantillas(); previa(); });
+      d.showModal();
+      await window.EtiquetadoraDisenador.montar(d.querySelector('.etq-modal-cuerpo'), { esc, C, A, pedir, puedeImprimir: o.puedeImprimir, json, post, CAMPOS, EJEMPLO, avisar: o.avisar,
         alGuardar: async () => { st.plantillas = await json(A + '/plantillas'); st.plantilla = st.plantillas.find(p => p.id === st.plantilla?.id) || st.plantillas[0] || null; },
-        usar: id => { st.plantilla = st.plantillas.find(p => p.id === id) || st.plantilla; ir('imprimir'); } });
+        usar: id => { st.plantilla = st.plantillas.find(p => p.id === id) || st.plantilla; cerrar(); } });
     }
 
-    /* ================= Últimas impresiones de esta PC (28-12-2026: no es un historial; solo sirve para reimprimir) ================= */
+    /* ================= Últimas impresiones de esta PC, abajo (28-12-2026: no es un historial; solo sirve para reimprimir) ================= */
     async function ultimas() {
-      const c = $('#etq-cuerpo');
-      c.innerHTML = `<section class="${C.tarjeta} etq-hist"><h3>Últimas impresiones</h3><div class="${C.sub}">Cargando…</div></section>`;
-      let l; try { l = await json(A + '/ultimas'); } catch (e) { c.querySelector('.etq-hist').innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
-      c.querySelector('.etq-hist').innerHTML = `<h3>Últimas impresiones</h3><div class="${C.sub}" style="margin-bottom:8px">Las últimas 50 impresiones de esta PC, para volver a imprimirlas. «Reimprimir» repite las mismas etiquetas, con el diseño y los datos que tenían.</div>
+      const c = $('#etq-ult'); if (!c) return;
+      if (!c.innerHTML) c.innerHTML = `<h3>Últimas impresiones</h3><div class="${C.sub}">Cargando…</div>`;
+      let l; try { l = await json(A + '/ultimas'); } catch (e) { c.innerHTML = `<h3>Últimas impresiones</h3><div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
+      c.innerHTML = `<h3>Últimas impresiones</h3><div class="${C.sub}" style="margin-bottom:8px">Las últimas 50 impresiones de esta PC, para volver a imprimirlas. «Reimprimir» repite las mismas etiquetas, con el diseño y los datos que tenían.</div>
         ${l.length ? `<table><thead><tr><th>Fecha</th><th>Plantilla</th><th>Etiquetas</th><th>Impresora</th><th></th></tr></thead><tbody>${l.map(x => `<tr data-id="${x.id}">
           <td>${fFecha(x.cuando)}</td><td>${esc(x.plantilla || '')}</td>
           <td><b>${x.cantidad}</b>${x.copias > 1 ? ` × ${x.copias} copias` : ''}<div class="mono">${esc((x.tags || []).join(', '))}${x.cantidad > (x.tags || []).length ? ` y ${x.cantidad - x.tags.length} más` : ''}</div></td>

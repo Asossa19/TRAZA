@@ -254,6 +254,21 @@ async function refrescarEncabezado() {
     $('#estado754').title = !ag.conectado ? 'Agente del 754: sin conexión' : ag.estado?.ocupado ? `Agente del 754: ocupado (${ag.estado.operacion})`
       : cable ? `754: cable conectado (${com}). Se confirma con «Identificar el 754».` : `754 desconectado: el agente está en marcha, pero no hay cable en ${com}.`;
   } catch { }
+  refrescarImpresora();
+}
+
+// 28-12-2026: la impresora de etiquetas en el encabezado, junto al 754 y el pozo. Verde: Windows la ve conectada;
+// gris: instalada pero apagada o sin cable; rojo: no está instalada en esta PC. (Si falta el cartucho, se confirma en la prueba física.)
+async function refrescarImpresora() {
+  const p = $('#puntoEtq'), a = $('#estadoEtq'); if (!p) return;
+  try {
+    const e = await api('/api/etiqueta/estado');
+    a.querySelector('span:last-child').textContent = e.impresora || 'Etiquetas';
+    p.className = 'punto ' + (!e.lista ? 'mal' : e.conectada === false ? '' : 'ok');
+    a.title = !e.lista ? `Impresora de etiquetas: ${e.mensaje || 'no disponible'}`
+      : e.conectada === false ? e.mensaje || `${e.impresora}: sin conexión`
+      : `${e.impresora} conectada${e.anchoMm ? ` · cartucho de ${e.anchoMm} × ${e.altoMm} mm` : ''}. Clic para abrir la Etiquetadora.`;
+  } catch { p.className = 'punto mal'; a.title = 'Impresora de etiquetas: no se pudo consultar.'; }
 }
 
 /* ---------- Router ---------- */

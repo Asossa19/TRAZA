@@ -312,10 +312,12 @@ public static partial class MotorEtiquetas
             new() { Texto = "{tag}", X = 1.3f, Y = 0.9f, W = 22.8f, H = 5.4f, Pt = 8.5f, Negrita = true, Lineas = 2 },
             new() { Texto = "Verificado: {fecha_verificacion}", X = 1.3f, Y = 6.6f, W = 22.8f, H = 2.4f, Pt = 6f },
             new() { Texto = "Vence: {vence}", X = 1.3f, Y = 9.0f, W = 22.8f, H = 2.6f, Pt = 6.5f, Negrita = true } ] },
-        new() { Nombre = "Identificación del tag", Descripcion = "Nombre, TG-, central, unidad y descripción", Elementos = [
-            new() { Texto = "{tag}", X = 1f, Y = 0.7f, W = 23.4f, H = 5.6f, Pt = 9f, Negrita = true, Lineas = 2 },
-            new() { Texto = "{tid} · {central} {unidad}", X = 1f, Y = 6.5f, W = 23.4f, H = 2.6f, Pt = 6f },
-            new() { Texto = "{descripcion}", X = 1f, Y = 9.2f, W = 23.4f, H = 2.8f, Pt = 6f } ] },
+        // 28-12-2026 (pedido del usuario): sin la línea de TG-, central y unidad; la descripción en medio (hasta 2 renglones, se achica
+        // para que quepa) y «Vence» al final.
+        new() { Nombre = "Identificación del tag", Descripcion = "Nombre, descripción y vencimiento", Elementos = [
+            new() { Texto = "{tag}", X = 1f, Y = 0.6f, W = 23.4f, H = 5.4f, Pt = 9f, Negrita = true, Lineas = 2 },
+            new() { Texto = "{descripcion}", X = 1f, Y = 6.1f, W = 23.4f, H = 3.6f, Pt = 6f, PtMin = 3.5f, Lineas = 2 },
+            new() { Texto = "Vence: {vence}", X = 1f, Y = 9.8f, W = 23.4f, H = 2.4f, Pt = 6f, Negrita = true } ] },
         new() { Nombre = "Cable y bornera", Descripcion = "Nombre del tag repetido, para envolver un cable (tamaño de cartucho por confirmar)", Elementos = [
             new() { Texto = "{tag}", X = 0.8f, Y = 0.6f, W = 23.8f, H = 5.4f, Pt = 9f, Negrita = true, Alinear = "centro", Lineas = 2 },
             new() { Tipo = "linea", X = 0.8f, Y = 6.35f, W = 23.8f, H = 0, Grosor = 0.15f },
