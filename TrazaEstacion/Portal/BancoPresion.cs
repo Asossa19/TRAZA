@@ -57,6 +57,7 @@ public sealed class TrabajoPresion
     public string? Respaldo754 { get; set; }
     public List<string> Pruebas { get; set; } = [];             // ids del registro local
     public DateTime? Cerrado { get; set; }
+    public bool CierreAutomatico { get; set; }                  // 28-12-2026: se terminó solo al recibir TRAZA su última prueba
     public string? MotivoAnulado { get; set; }
     public string NombreEn754 => NombreCargado ?? (Cargado != null ? "G1-" + Clave754 : Clave754);
 }
@@ -86,8 +87,38 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         File.WriteAllText(tmp, JsonSerializer.Serialize(Trabajos, OpLocal), Encoding.UTF8);
         File.Move(tmp, f, true);
     }
-    public List<TrabajoPresion> Lista(bool todos) { lock (lk) return Trabajos.Where(t => todos || t.Estado is "preparado" or "cargado").OrderByDescending(t => t.Creado).ToList(); }
-    public TrabajoPresion? Buscar(string id) { lock (lk) return Trabajos.FirstOrDefault(t => t.Id == id); }
+    public List<TrabajoPresion> Lista(bool todos) { TerminarCompletos(); lock (lk) return Trabajos.Where(t => todos || t.Estado is "preparado" or "cargado").OrderByDescending(t => t.Creado).ToList(); }
+    public TrabajoPresion? Buscar(string id) { TerminarCompletos(); lock (lk) return Trabajos.FirstOrDefault(t => t.Id == id); }
+
+    /* 28-12-2026: el trabajo se termina solo cuando TRAZA recibió la última prueba que le faltaba (antes había que pulsar
+       «Terminar trabajo» y se olvidaba). Solo verificación: al recibirse esa prueba. Ajustable: al recibirse la As-left, o la
+       As-found si cumple (no hizo falta ajustar). Si después la revisión técnica de TRAZA la rechaza, se prepara un trabajo nuevo. */
+    public static List<string> Fases(TrabajoPresion t) =>
+        P(t.Config, "fases").ValueKind == JsonValueKind.Array ? P(t.Config, "fases").EnumerateArray().Select(x => x.GetString() ?? "").ToList() : ["verificacion"];
+    public static bool Completo(TrabajoPresion t, IEnumerable<EntradaRegistro> mias)
+    {
+        var rec = mias.Where(e => e.TrabajoId == t.Id && e.Estado == "recibida").ToList();
+        if (rec.Count == 0) return false;
+        var fases = Fases(t);
+        if (fases.Contains("as_left"))
+            return rec.Any(e => e.Fase == "as_left") || rec.Any(e => e.Fase == "as_found" && (e.ResultadoServidor ?? e.Resultado) == "cumple");
+        return fases.All(f => rec.Any(e => e.Fase == f));
+    }
+    void TerminarCompletos()
+    {
+        var reg = registro.Lista();   // fuera del candado propio: el registro tiene el suyo
+        lock (lk)
+        {
+            var listos = Trabajos.Where(t => t.Estado is "preparado" or "cargado" && Completo(t, reg)).ToList();
+            if (listos.Count == 0) return;
+            foreach (var t in listos)
+            {
+                t.Estado = "cerrado"; t.Cerrado = reg.Where(e => e.TrabajoId == t.Id && e.Recibida != null).Max(e => e.Recibida) ?? DateTime.Now; t.CierreAutomatico = true;
+                log.LogInformation("Trabajo de presión {tag} terminado solo: TRAZA recibió su prueba.", t.Tag);
+            }
+            Guardar();
+        }
+    }
     public string? Foto(string id, int n) => Directory.Exists(Path.Combine(dir, "trabajos", id)) ? Directory.GetFiles(Path.Combine(dir, "trabajos", id), $"foto_{n}.*").FirstOrDefault() : null;
 
     static string? S(JsonElement o, string p) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

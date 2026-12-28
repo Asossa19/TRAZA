@@ -95,6 +95,15 @@ const chipRonda = r => chip(...(EST_RONDA[r.estado] || ['info', r.estado]));
 const EST_TAG_RONDA = { pendiente: ['info', 'Pendiente'], por_aprobar: ['por_aprobar', 'Enviada, por aprobar'], aprobada: ['aprobada', 'Aprobada'], rechazada: ['rechazada', 'Rechazada'] };
 const EST_TRAB = { preparado: ['info', 'Preparado'], cargado: ['cargado', 'En el 754'], cerrado: ['ok', 'Terminado'], anulado: ['anulado', 'Anulado'] };
 const chipTrab = t => chip(...(EST_TRAB[t.estado] || ['info', t.estado])) + (t.simulada ? ' ' + chip('sim', 'Práctica') : '');
+/* Qué le falta a un trabajo de presión abierto (28-12-2026). prueba: id de la prueba registrada que falta enviar (o que TRAZA no aceptó). */
+function siguienteTrab(t, reg) {
+  const mias = reg.filter(e => e.trabajoId === t.id && e.estado !== 'descartada');
+  const porEnviar = mias.filter(e => ['sin_enviar', 'pendiente', 'enviando', 'rechazada'].includes(e.estado)).sort((a, b) => new Date(b.inicio) - new Date(a.inicio))[0];
+  if (porEnviar) return { prueba: porEnviar.id, texto: 'Revisar y enviar' };
+  const fases = t.config?.fases || ['verificacion'];
+  if (fases.includes('as_left') && mias.some(e => e.fase === 'as_found' && e.estado === 'recibida') && !mias.some(e => e.fase === 'as_left')) return { texto: 'Registrar As-left' };
+  return { texto: t.estado === 'preparado' ? 'Abrir' : 'Registrar resultado' };
+}
 const TIPO = { transmisor: 'Transmisor 4-20 mA', presostato: 'Presostato' };
 // Patrones de Gestor CP: se muestran por su descripción (p. ej. «Patrón Alta Presión»), luego equipo, serie y rango.
 const TIPO_PATRON = { calibrador: 'Calibrador', modulo_presion: 'Módulo de presión', bomba: 'Bomba', manometro: 'Manómetro', otro: 'Otro' };
@@ -320,7 +329,7 @@ async function vInicio(v) {
     ${trab.length ? `<div class="aviso info">${trab.length} trabajo(s) abierto(s) en el banco Presión. <a href="#/banco">Ir al banco</a></div>` : ''}
     ${pb?.activo ? `<div class="aviso info">Prueba de temperatura en curso: <b>${esc(pb.trabajo?.tag || 'prueba libre')}</b>, punto ${pb.actual + 1} de ${pb.puntos.length}. <a href="#/temperatura">Ver la prueba</a></div>`
       : pt?.ficha ? `<div class="aviso info">Banco Temperatura: tiene preparado <b>${esc(pt.libre ? 'una prueba libre' : pt.tag)}</b>. <a href="#/temperatura">Ir a la prueba</a></div>` : ''}
-    <div class="panel"><div class="cabecera"><h2>Mis rondas en curso</h2><div class="fila"><a class="boton" href="#/tags">Otro tag de presión…</a><a class="boton" href="#/temperatura/tags">Otro tag de temperatura…</a></div></div>
+    <div class="panel"><div class="cabecera"><h2>Mis rondas en curso</h2><div class="fila"><a class="boton" href="#/tags">Otro tag de presión…</a><a class="boton" href="#/tags/temperatura">Otro tag de temperatura…</a><button onclick="pruebaLibre()" title="Verificar en el pozo un sensor que no está instalado en un tag (repuesto o sensor nuevo)">Prueba libre (sensor sin tag)…</button></div></div>
       <div class="sub" style="margin-bottom:8px">Clic en la ronda para abrirla en «Mis pruebas»; clic en «Presión» o «Temperatura» para ir directo a ese banco.</div>
       ${mias.length ? `<div class="rejilla ancha">${mias.map(tarjeta).join('')}</div>` : '<div class="vacio">No tiene rondas en curso asignadas. Para probar un tag use «Otro tag (fuera de ronda)».</div>'}
     </div>
@@ -378,7 +387,7 @@ async function vRonda(v, id) {
 /* ================= Tags (cualquier tag de presión) ================= */
 async function vTags(v) {
   const centrales = await api('/api/cp/centrales');
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2><div class="fila">${pestBanco('presion', '#/tags', '#/temperatura/tags')}</div></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de presión</h2><div class="fila">${pestBanco('presion', '#/tags', '#/tags/temperatura')}</div></div>
     <div class="fila"><select id="tCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select>
     <select id="tTipo" style="max-width:220px"><option value="">Todos los tipos</option><option value="transmisor">Transmisores 4-20 mA</option><option value="presostato">Presostatos</option>
       <option value="revisar">Por revisar (¿presostato?)</option><option value="no">No son presostatos</option></select>
@@ -514,14 +523,20 @@ async function vPreparar(v, tid) {
 /* ================= Banco Presión ================= */
 async function vBanco(v) {
   const verTodos = params().get('todos') === '1';
-  const [trab, ag, lect] = await Promise.all([api('/api/presion/trabajos' + (verTodos ? '?todos=true' : '')), api('/api/754/estado'), api('/api/presion/lectura')]);
+  const [trab, ag, lect, reg] = await Promise.all([api('/api/presion/trabajos' + (verTodos ? '?todos=true' : '')), api('/api/754/estado'), api('/api/presion/lectura'), api('/api/registro')]);
   const prep = trab.filter(t => t.estado === 'preparado'), carg = trab.filter(t => t.estado === 'cargado'), otros = trab.filter(t => t.estado === 'cerrado' || t.estado === 'anulado');
   const e = ag.estado, ins = e?.instrumento;
   const filaT = (t, check) => `<tr>${check ? `<td><input type="checkbox" class="selCarga" value="${t.id}" data-sim="${t.simulada ? 1 : 0}"></td>` : ''}
       <td><a href="#/trabajo/${t.id}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(TIPO[t.tipo])} · ${esc(t.sensor)}</div></td>
       <td><code>${esc(t.nombreEn754)}</code></td><td>${t.fueraRonda ? 'Fuera de ronda' : esc(t.ronda || (t.simulada ? '—' : ''))}</td>
       <td>${chipTrab(t)}${t.pruebas.length ? ` <span class="sub">${t.pruebas.length} prueba(s)</span>` : ''}</td><td class="sub">${fFecha(t.cargado || t.creado)}</td>
-      <td style="text-align:right"><a class="boton" href="#/trabajo/${t.id}">${t.estado === 'cargado' ? 'Registrar resultado' : 'Abrir'}</a></td></tr>`;
+      <td style="text-align:right">${t.estado === 'cerrado' || t.estado === 'anulado' ? `<a class="boton" href="#/trabajo/${t.id}">Abrir</a>` : botonTrab(t)}</td></tr>`;
+  // 28-12-2026: el botón dice lo que toca hacer. Cuando TRAZA recibe la última prueba, el trabajo se termina solo y sale de la lista.
+  const botonTrab = t => {
+    const s = siguienteTrab(t, reg);
+    return s.prueba ? `<a class="boton primario" href="#/prueba/${s.prueba}">Revisar y enviar</a>`
+      : `<a class="boton${t.estado === 'cargado' ? ' primario' : ''}" href="#/trabajo/${t.id}">${s.texto}</a>`;
+  };
   v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Banco Presión · Fluke 754</h2>
       <div class="fila"><button onclick="irRondaEnCurso('presion')" title="Abre su ronda en curso (Mis pruebas, pestaña Presión)">Seleccionar tag…</button><a class="boton" href="#/banco${verTodos ? '' : '?todos=1'}">${verTodos ? 'Solo abiertos' : 'Ver terminados'}</a></div></div>
     ${!ag.conectado ? `<div class="aviso mal">Agente del 754 sin conexión: ${esc(ag.error)}<br>Para trabajar con el 754, inicie <code>TrazaEstacion\\Agente754\\iniciar.ps1</code>. La práctica (simulada) funciona sin él.</div>`
@@ -619,6 +634,7 @@ async function vTrabajo(v, id) {
   const sugerido = rParam != null ? resultados.find(r => String(r.indice) === rParam) : resultados.find(r => r.trabajo === t.id);
   const fases = c.fases, faseSig = fases.find(f => !mias.some(e => e.fase === f && e.estado !== 'descartada')) || fases[fases.length - 1];
   const abierto = t.estado === 'preparado' || t.estado === 'cargado';
+  const sig = siguienteTrab(t, reg);
   const pasos = [['Preparado', true], ['En el 754', t.estado !== 'preparado'], ['Resultado registrado', mias.length > 0], ['Enviado', mias.some(e => e.estado === 'recibida')]];
   // Puntos de la plantilla en el orden de la prueba (el sentido sale del orden, igual que en Gestor CP).
   const fr = c.plantilla?.puntos || [0, .25, .5, .75, 1, .75, .5, .25, 0];
@@ -645,11 +661,15 @@ async function vTrabajo(v, id) {
     ${t.estado === 'preparado' ? `<div class="aviso info">Falta cargar la tarea al 754. <button class="primario chico" id="bCargarUno">Cargar este trabajo</button></div>` : ''}
     ${t.estado === 'cargado' && !t.simulada ? `<div class="aviso info">En el 754: Tareas → <code>${esc(t.nombreEn754)}</code>. Conecte el módulo 750P, la bomba y el sensor${t.tipo === 'transmisor' ? (s.lazo_754 === false ? ' (el transmisor tiene su propia fuente: el 754 solo mide los mA)' : ' (el 754 alimenta el lazo, 24 V: si arriba no aparece LOOP, habilite «Alimentación bucle» en el SETUP del 754)') : ''}, haga la prueba y guárdela. Luego lea los resultados.</div>` : ''}
     ${t.estado === 'anulado' ? `<div class="aviso">Anulado: ${esc(t.motivoAnulado)}</div>` : ''}
+    ${t.estado === 'cerrado' ? `<div class="aviso ok">${t.cierreAutomatico ? 'TRAZA recibió la prueba: el trabajo se terminó solo' : 'Trabajo terminado'}${t.cerrado ? ` el ${fFecha(t.cerrado)}` : ''}. Si la revisión técnica la rechaza, prepare un trabajo nuevo para repetirla.</div>` : ''}
+    ${abierto && sig.prueba ? `<div class="aviso info">La prueba está registrada pero todavía no llegó a TRAZA. <a class="boton primario chico" href="#/prueba/${sig.prueba}">Revisar y enviar</a></div>` : ''}
+    ${abierto && mias.some(e => e.estado !== 'descartada') && !sig.prueba ? `<div class="aviso info"><b>${sig.texto === 'Registrar As-left' ? 'Falta la As-left (cómo se dejó).' : 'Falta otra prueba.'}</b> Regístrela abajo; el trabajo se termina solo cuando TRAZA la reciba.
+      Si no hará más pruebas, <button class="primario chico" id="bCerrar">Terminar trabajo</button></div>` : ''}
     ${mias.length ? `<h3>Pruebas de este trabajo</h3><table><thead><tr><th>Fase</th><th>Fecha</th><th>Captura</th><th>Resultado</th><th>Envío</th></tr></thead><tbody>${mias.map(e => `<tr class="clic" onclick="irA('#/prueba/${e.id}')">
       <td>${esc(FASE[e.fase] || e.fase)}</td><td>${fFecha(e.inicio)}</td><td>${e.captura === '754' ? 'Del 754' : 'A mano'}</td><td>${chipRes(e.resultado)}</td><td>${chipReg(e)}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${abierto ? `<div class="acciones">${mias.length ? '<button id="bCerrar">Terminar trabajo</button>' : ''}<button class="peligro" id="bAnular">Anular…</button></div>` : ''}
+    ${abierto ? `<div class="acciones" style="justify-content:flex-end"><button class="peligro" id="bAnular" title="Para un trabajo que no se hará">Anular trabajo…</button></div>` : ''}
     </div>
-    ${abierto ? `<form class="panel" id="fRes"><h2>Registrar resultado</h2>
+    ${abierto && !sig.prueba ? `<form class="panel" id="fRes"><h2>${sig.texto === 'Registrar As-left' ? 'Registrar la As-left' : 'Registrar resultado'}</h2>
       ${t.estado === 'preparado' ? '<div class="aviso">El trabajo no está cargado en el 754: el resultado se registrará a mano.</div>' : ''}
       <div class="campos">
         <div><label>Fase</label><select name="fase">${fases.map(f => `<option value="${f}" ${f === faseSig ? 'selected' : ''}>${esc(FASE[f])}</option>`).join('')}</select></div>
@@ -811,7 +831,7 @@ async function vPruebas(v) {
       sinEnviar.length ? `<a href="#/pruebas/lista?estado=sin_enviar">${sinEnviar.length} sin enviar</a>` : '', pend.length ? `<a href="#/pruebas/lista?estado=pendiente">${pend.length} pendiente(s) de llegar a TRAZA</a>` : '',
       rech.length ? `<a href="#/pruebas/lista?estado=rechazada">${rech.length} rechazada(s) por la PC</a>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
     <div id="avisoRevIngMP"></div>
-    <div class="panel"><div class="cabecera"><h2>Mis pruebas (en esta PC)</h2><div class="fila"><a class="boton" href="#/pruebas/lista">Todas en una lista…</a></div></div>
+    <div class="panel"><div class="cabecera"><h2>Mis pruebas (en esta PC)</h2><div class="fila"><button onclick="pruebaLibre()" title="Verificar en el pozo un sensor que no está instalado en un tag (repuesto o sensor nuevo)">Prueba libre (sensor sin tag)…</button><a class="boton" href="#/pruebas/lista">Todas en una lista…</a></div></div>
       <div class="sub">Por ronda, como en el Inicio. Clic en una ronda para ver sus tags (y preparar) y sus pruebas, con una pestaña por banco.</div></div>
     <div class="panel"><h2>Rondas en curso</h2>${curso.length ? `<div class="rejilla ancha">${curso.map(tarjeta).join('')}</div>` : '<div class="vacio">No tiene rondas en curso.</div>'}</div>
     <div class="panel"><h2>Rondas pasadas</h2>${pasadas.length ? `<div class="rejilla ancha">${pasadas.map(tarjeta).join('')}</div>` : '<div class="vacio">Todavía no hay rondas pasadas con pruebas suyas.</div>'}</div>

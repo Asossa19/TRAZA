@@ -1,7 +1,7 @@
 /* TRAZA Estación · catálogo de temperatura (Gestor CT). Fase 5, etapa R3 (2026-12-09).
    Lo que la Estación de temperatura anterior tenía para los sensores y los tags (GestorCT\Estacion\wwwroot\paginas.js, app.js y preparar.js):
      #/sensores y #/sensores/<id>   catálogo de sensores (agrupado por tipo), ficha, alta y edición;
-     #/temperatura/tag/<tid>        ficha del tag: sensor instalado, historial de pruebas con su informe y sensores que tuvo;
+     #/tags/temperatura/<tid>       ficha del tag: sensor instalado, historial de pruebas con su informe y sensores que tuvo;
      cambio de sensor de un tag (instalaciones), informe de una prueba guardada en TRAZA y etiquetas sueltas (tag, sensor o texto libre).
    Los datos viven en TRAZA (Gestor CT): esta página los lee y escribe a través del portal (/api/ct/…, con lista de rutas permitidas). */
 'use strict';
@@ -196,7 +196,7 @@ async function vSensores(v) {
 async function vSensor(v, id) {
   const d = await ct('sensores/' + id), s = d.sensor, inst = d.instalaciones.find(i => !i.hasta);
   const dd = (k, t, u = '') => s[k] != null && s[k] !== '' ? `<dt>${t}</dt><dd>${esc(s[k])}${u}</dd>` : '';
-  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(nombreSensor(s))} · ${serieHtml(s)} <span class="sub">n.º ${s.id}</span></h2><div class="sub">${inst ? `Instalado en <a href="#/temperatura/tag/${enc(inst.tid)}">${esc(inst.tag)}</a> · ${esc(inst.central)}` : 'Libre (sin tag)'}</div></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(nombreSensor(s))} · ${serieHtml(s)} <span class="sub">n.º ${s.id}</span></h2><div class="sub">${inst ? `Instalado en <a href="#/tags/temperatura/${enc(inst.tid)}">${esc(inst.tag)}</a> · ${esc(inst.central)}` : 'Libre (sin tag)'}</div></div>
       <div class="fila"><a class="boton" href="#/sensores">← Sensores</a><button id="fsEditar">Editar datos…</button><button id="fsEtq">🏷 Etiqueta</button>
         ${inst ? '' : `<a class="boton primario" href="#/temperatura/preparar/libre?sensor=${s.id}">Prueba libre con este sensor</a>`}</div></div>
     <div class="rejilla-temp">
@@ -204,7 +204,7 @@ async function vSensor(v, id) {
         ${dd('clase', 'Clase IEC 60751')}${dd('r_cable_ohm', 'R de cable', ' Ω')}${dd('cable_m', 'Largo del cable', ' m')}${s.diametro_vaina_mm ? `<dt>Diámetro de vaina</dt><dd>${esc(/^na$/i.test(s.diametro_vaina_mm) ? 'NA' : s.diametro_vaina_mm + ' mm')}</dd>` : ''}
         ${s.longitud_pulg ? `<dt>Longitud total</dt><dd>${esc(conPulg(s.longitud_pulg))}</dd>` : ''}${s.insercion_pulg ? `<dt>Inserción en la funda</dt><dd>${esc(conPulg(s.insercion_pulg))}</dd>` : ''}
         ${dd('material_vaina', 'Material vaina/funda')}${dd('cabezal', 'Cabezal')}${s.rango_min != null || s.rango_max != null ? `<dt>Rango</dt><dd>${s.rango_min ?? '—'} a ${s.rango_max ?? '—'} °C</dd>` : ''}${dd('notas', 'Notas')}</dl></div>
-      <div><h3 style="margin-top:0">Dónde estuvo instalado</h3>${d.instalaciones.length ? `<table><tbody>${d.instalaciones.map(i => `<tr class="clic" onclick="irA('#/temperatura/tag/${enc(i.tid)}')">
+      <div><h3 style="margin-top:0">Dónde estuvo instalado</h3>${d.instalaciones.length ? `<table><tbody>${d.instalaciones.map(i => `<tr class="clic" onclick="irA('#/tags/temperatura/${enc(i.tid)}')">
         <td><b>${esc(i.tag)}</b><div class="sub">${esc(i.central)}</div></td><td>${fDia(i.desde)}</td><td>${i.hasta ? fDia(i.hasta) : chip('ok', 'Actual')}</td></tr>`).join('')}</tbody></table>` : '<div class="vacio">Nunca se instaló en un tag (sensor libre).</div>'}</div>
     </div></div>
     <div class="panel tabla"><h3 style="margin-top:0">Pruebas de este sensor</h3>${tablaPruebasServ(d.pruebas)}</div>`;
@@ -216,4 +216,4 @@ async function vSensor(v, id) {
   enlazarInformes(v);
 }
 
-RUTAS.push([/^#\/temperatura\/tag\/([^?]+)$/, vTempTag], [/^#\/sensores$/, vSensores], [/^#\/sensores\/(\d+)$/, vSensor]);
+RUTAS.push([/^#\/tags\/temperatura\/([^?]+)$/, vTempTag], [/^#\/temperatura\/tag\/([^?]+)$/, (v, tid) => location.replace("#/tags/temperatura/" + tid)], [/^#\/sensores$/, vSensores], [/^#\/sensores\/(\d+)$/, vSensor]);

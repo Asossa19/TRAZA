@@ -1,5 +1,5 @@
 /* TRAZA Estación · banco Temperatura (pozo Fluke 9143, Gestor CT). Fase 5, etapa R2 (2026-12-09).
-   Vistas: #/temperatura (pozo, trabajo, prueba en vivo), #/temperatura/ronda/<id>, #/temperatura/tags y #/temperatura/preparar/<tid | libre?sensor=>.
+   Vistas: #/temperatura (pozo, trabajo, prueba en vivo), #/temperatura/ronda/<id>, #/tags/temperatura (lista de tags, bajo «Tags») y #/temperatura/preparar/<tid | libre?sensor=>.
    La página habla con el portal: /api/pozo/… (agente del pozo), /api/ct/… (Gestor CT) y /api/temperatura/… (trabajo). La prueba la ejecuta
    el agente: cambiar de página, cerrar el navegador o reiniciar el portal NO la interrumpe. */
 'use strict';
@@ -312,7 +312,7 @@ async function vTempRonda(v, id) {
   const pintar = () => {
     const q = filtro.toLowerCase().split(/\s+/).filter(Boolean);
     const l = tags.filter(t => (!unidad || (t.unidad_gen || 'Comunes') === unidad) && q.every(w => `${t.tid} ${t.tag} ${t.descripcion || ''} ${t.sensor_serie || ''}`.toLowerCase().includes(w)));
-    $('#tagsRondaT').innerHTML = l.length ? l.map(t => { const u = ult.get(t.tid)?.estado; return `<tr><td><a href="#/temperatura/tag/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
+    $('#tagsRondaT').innerHTML = l.length ? l.map(t => { const u = ult.get(t.tid)?.estado; return `<tr><td><a href="#/tags/temperatura/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
       <td>${t.sensor_id ? esc(t.sensor_modelo || 'Sensor ' + t.sensor_id) + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'} · clase ${esc(t.sensor_clase || '—')}</div>` : '<span class="sub">Sin sensor</span>'}</td>
       <td>${u ? chip(...EST[u]) : chip('info', 'Pendiente')}${!u && prac.has(t.tid) ? `<div class="sub">${chip('sim', 'Práctica')} ${fDia(new Date(prac.get(t.tid)).toISOString())} · no cuenta: el pozo estaba simulado</div>` : ''}</td><td>${t.vence ? fDia(t.vence) : '—'}</td>
       <td style="text-align:right">${t.sensor_id && r.estado !== 'cerrada' ? `<button class="${!u || u === 'rechazada' ? 'primario' : ''}" onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`; }).join('')
@@ -337,7 +337,7 @@ async function vTempRonda(v, id) {
 /* ================= Tags de temperatura (cualquier tag; fuera de ronda pide motivo) ================= */
 async function vTempTags(v) {
   const centrales = await ct('centrales').catch(() => []);
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de temperatura (Gestor CT)</h2><div class="fila">${botonHistorian()}${pestBanco('temperatura', '#/tags', '#/temperatura/tags')}<button id="bLibre">Prueba libre (sensor sin tag)…</button><a class="boton" href="#/temperatura">← Banco</a></div></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Tags de temperatura (Gestor CT)</h2><div class="fila">${pestBanco('temperatura', '#/tags', '#/tags/temperatura')}</div></div>
     <div class="fila"><select id="tcCentral" style="max-width:200px"><option value="">Todas las centrales</option>${centrales.map(c => `<option>${esc(c.central ?? c)}</option>`).join('')}</select>
     <input type="search" id="tcBuscar" placeholder="Buscar tag, descripción, TG- o serie…" style="max-width:360px"></div>
     <div class="sub" style="margin-top:6px">Si el tag no está en una de sus rondas en curso, la prueba queda «fuera de ronda» y pide el motivo.</div></div>
@@ -347,18 +347,19 @@ async function vTempTags(v) {
     const c = $('#tcCentral').value, q = $('#tcBuscar').value.trim();
     // 09-12-2026: al entrar se muestran todos los tags; la central y la búsqueda solo filtran.
     const ts = await ct('tags?' + new URLSearchParams({ central: c, q }));
-    $('#tcLista').innerHTML = ts.length ? ts.map(t => `<tr><td><a href="#/temperatura/tag/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td><td>${esc(t.central || '')} ${esc(t.unidad_gen || '')}</td>
+    $('#tcLista').innerHTML = ts.length ? ts.map(t => `<tr><td><a href="#/tags/temperatura/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td><td>${esc(t.central || '')} ${esc(t.unidad_gen || '')}</td>
       <td>${t.sensor_id ? esc(t.sensor_modelo || '') + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'}</div>` : '<span class="sub">Sin sensor</span>'}</td><td>${esc(t.estado_cal || '')}</td>
       <td style="text-align:right">${t.sensor_id && t.estado_cal !== 'no_aplica' ? `<button onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
   };
   $('#tcCentral').onchange = buscar; $('#tcBuscar').oninput = () => { clearTimeout(h); h = setTimeout(buscar, 300); };
   await buscar();
-  $('#bLibre').onclick = async () => {
+}
+/* Prueba libre (sensor sin tag): desde el 28-12-2026 se ofrece en Inicio y en Mis pruebas (antes estaba en la lista de tags). */
+async function pruebaLibre() {
     const ss = await ct('sensores?libres=true').catch(() => []);
     dialogo('Prueba libre: sensor sin tag', `<div class="sub">Para probar un sensor que no está instalado en un tag (repuesto, sensor nuevo).</div>
       <label>Sensor</label><select name="s">${ss.filter(s => s.tipo === 'RTD').map(s => `<option value="${s.id}">${esc([s.fabricante, s.modelo].filter(Boolean).join(' ') || s.elemento || 'Sensor')} · ${s.serie ? 'S/N ' + esc(s.serie) : 'n.º ' + s.id} · clase ${esc(s.clase || '—')}</option>`).join('')}</select>`,
       { ok: 'Preparar', alAceptar: async fd => { if (!fd.get('s')) throw new Error('No hay sensores libres de tipo RTD.'); irA('#/temperatura/preparar/libre?sensor=' + fd.get('s')); } });
-  };
 }
 
 /* ================= Preparar: ficha obligatoria del sensor ================= */
@@ -409,7 +410,7 @@ async function vTempPreparar(v, tid) {
   const tr = est?.trabajo, vigente = tr?.ficha && s && (libre ? tr.libre && tr.sensorId === s.id : !tr.libre && tr.tid === tid);
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Preparar prueba · ${libre ? 'prueba libre (sensor sin tag)' : esc(tag.tag)} ${libre ? '' : fuera ? chip('aviso', 'Fuera de ronda') : chip('ok', 'Ronda ' + (asig.ronda?.nombre || ''))}</h2>
       <div class="sub">${libre ? 'Para un sensor que no está instalado en un tag (repuesto, sensor nuevo).' : `${esc(tid)} · ${esc(tag.central || '')} ${esc(tag.unidad_gen || '')} · ${esc(tag.descripcion || '')}`}</div></div>
-      <div class="fila">${libre ? '' : `<a class="boton" href="#/temperatura/tag/${enc(tid)}">Ficha del tag</a>`}<a class="boton" href="#/temperatura">← Banco Temperatura</a></div></div>
+      <div class="fila">${libre ? '' : `<a class="boton" href="#/tags/temperatura/${enc(tid)}">Ficha del tag</a>`}<a class="boton" href="#/temperatura">← Banco Temperatura</a></div></div>
     <div class="sub">Antes de probar, complete la <b>ficha del sensor</b> que va a poner en el pozo. Sin la ficha no se puede iniciar la prueba.</div>
     ${vigente ? `<div class="aviso ok" style="margin-top:8px">✔ Este ${libre ? 'sensor' : 'tag'} ya tiene la ficha lista (guardada a las ${new Date(tr.ficha.preparada).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' })}). <a href="#/temperatura">Ir a la prueba →</a> Si algo cambió, corríjala abajo y vuelva a guardarla.</div>` : ''}</div>
     <form id="fFicha" novalidate>
@@ -581,6 +582,6 @@ function cargarInformeCt() {
 
 /* ================= Registro en el router y arranque ================= */
 RUTAS.push([/^#\/temperatura$/, vTemperatura], [/^#\/pruebas\/ronda\/(\d+)\/temperatura$/, vTempRonda],
-  [/^#\/temperatura\/ronda\/(\d+)$/, (v, id) => location.replace(rutaRonda(id, 'temperatura'))],[/^#\/temperatura\/tags$/, vTempTags], [/^#\/temperatura\/preparar\/([^?]+)$/, vTempPreparar]);
+  [/^#\/temperatura\/ronda\/(\d+)$/, (v, id) => location.replace(rutaRonda(id, 'temperatura'))],[/^#\/tags\/temperatura$/, vTempTags], [/^#\/temperatura\/tags$/, () => location.replace("#/tags/temperatura")], [/^#\/temperatura\/preparar\/([^?]+)$/, vTempPreparar]);
 ct('yo').then(y => { YO_CT = y; }).catch(() => { });
 conectarStream();
