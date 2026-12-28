@@ -25,7 +25,6 @@ TRAZA es el portal interno de las señales de automatización de las centrales d
   - sensores, pruebas, rondas, patrones e informes PDF;
   - las Estaciones, que son las PC conectadas al pozo de calibración, envían sus pruebas a TRAZA.
 - **Verificación de presión** (`/cp`): igual que la de temperatura, con el calibrador Fluke 754.
-- **Etiquetadora:** diseño de etiquetas para los tags. Se imprimen desde la Estación, no desde el servidor.
 - **Taller de nombres:** la propuesta de nombres para un renombre futuro.
 
 **TRAZA nunca escribe en HISTORIAN03.** Solo hace consultas SELECT, todas escritas de antemano en el código. Pasan por un «gobernador» que limita la cantidad y el ritmo, y que deja una bitácora de cada consulta.

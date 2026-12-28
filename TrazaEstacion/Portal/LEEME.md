@@ -2,7 +2,7 @@
 
 Página local del técnico en **http://localhost:5081** (solo esta PC; hasta el corte R6 del 09-12 estuvo en la 5082). Es la fase 3 del plan de verificación de presión (2026-12-04): «TRAZA Estación» = portal + agentes.
 
-- **Común:** rondas, tags, ficha con fotos, bandeja de envío con huella SHA-256 (*Mis pruebas*), etiquetas Brady M511 y *Equipos*.
+- **Común:** rondas, tags, ficha con fotos, bandeja de envío con huella SHA-256 (*Mis pruebas*), **Etiquetadora** (Brady M511) y *Equipos*.
 - **Banco Presión:** el Fluke 754, a través de su agente (`..\Agente754`, http://127.0.0.1:5091, proceso x86 aparte).
 - **Temperatura:** sigue en la Estación de 5081 (`GestorCT\Estacion`). Pasa a este portal en la fase 5, sin prueba del pozo en curso.
 - Habla con TRAZA (módulo `/cp`) con la **cuenta de Windows** de quien usa la PC. No usa contraseñas ni base de datos propia: guarda archivos en `datos\`.
@@ -161,6 +161,15 @@ Probado el 09-12-2026:
   - una ronda explícita debe ser de la central e incluir el tag;
   - sin ronda, si el tag no cae en ninguna ronda ese día, la prueba real se rechaza.
 
+## Etiquetadora (desde el 28-12-2026 vive solo aquí)
+Menú **Etiquetadora** (`#/etiquetadora`): imprimir, diseñar y últimas impresiones. TRAZA ya no la tiene. Plan y decisiones en [PLAN_ETIQUETADORA.md](PLAN_ETIQUETADORA.md).
+- **Código:** `EtiquetadoraEstacion.cs` (rutas `/api/etiquetadora/…`), `CatalogoTags.cs` (lista de tags y datos de verificación), `Etiquetadora\MotorEtiquetas.cs` y `MotorElementos.cs` (dibujo e impresión), `wwwroot\etiquetadora.js`, `etiquetadora_ui.js` y `etiquetadora_disenador.js`.
+- **Plantillas:** las 4 fijas vienen en el código (ids 1–4): no se editan ni se borran, pero se pueden duplicar. Las de cada PC se guardan en `datos\etiquetas\plantillas.json` (ids desde 1001); cualquiera que use la PC las ve y las edita.
+- **Lista de tags:** copia local de `/api/v1/tags` de TRAZA (hoy 4631 tags activos, los mismos que muestra el Taller) en `datos\catalogo_tags.json`. Se actualiza al arrancar, una vez al día y después de **Sincronizar ahora**. Sin conexión se sigue buscando en la copia. También se puede escribir un nombre a mano.
+- **Datos de verificación** (sensor, serie, fecha, vence, resultado): se piden a TRAZA (`/ct/api/tags` y `/cp/api/tags`) al momento de la vista previa o la impresión. Si TRAZA no responde, se usa la copia `datos\etiquetas\verificacion.json` y sale un aviso amarillo con la fecha de la copia. Solo se muestran los de una prueba **aprobada**.
+- **Siempre el nombre actual del tag**; el QR lleva solo texto.
+- **Últimas impresiones:** las últimas 50 en `datos\etiquetas\ultimas.json`, para reimprimir. No es un historial de trazabilidad.
+
 ## Carpetas (`datos\`)
 | Ruta | Contenido |
 |---|---|
@@ -186,7 +195,7 @@ Las pruebas recibidas o descartadas se borran a los 12 meses (`Traza:ConservarDi
 | `Agente754:Url`, `Agente754:TimeoutS` | Agente del 754 y su tiempo máximo (600 s: bajar tareas tarda). |
 | `AgentePozo:Url`, `AgentePozo:TimeoutS` | Agente del pozo (`http://127.0.0.1:5092`, 30 s). |
 | `Datos` | Carpeta de datos. |
-| `Etiqueta:Impresora`, `Etiqueta:MaxCopias` | Brady M511 (mismo código que la Estación: `GestorCT\Estacion\Etiquetas.cs`). |
+| `Etiqueta:Impresora`, `Etiqueta:MaxCopias` | Brady M511: la impresora de la Etiquetadora y del botón «etiqueta» de cada prueba. |
 
 ## En producción (arranque automático)
 Los scripts están en `Traza\produccion\`: igual que TRAZA y la Estación de temperatura, cada pieza arranca oculta al iniciar sesión.

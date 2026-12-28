@@ -58,7 +58,6 @@ flowchart TB
         subgraph NUCLEO["Núcleo"]
             acceso["Usuarios y permisos<br/><i>Nucleo/Acceso.cs</i>"]
             traz["Trazabilidad<br/><i>Nucleo/Trazabilidad.cs</i>"]
-            etiq["Etiquetadora (diseño)<br/><i>Etiquetadora/</i>"]
             m365["Correo y SharePoint<br/><i>Nucleo/Microsoft365.cs</i>"]
             almacen["Almacén y respaldos<br/><i>AlmacenSqlServer.cs</i>"]
         end
@@ -76,7 +75,7 @@ flowchart TB
         bancoP["Banco de presión<br/><i>BancoPresion.cs</i>"]
         bancoT["Banco de temperatura<br/><i>BancoTemperatura.cs</i>"]
         bandeja["Mis pruebas (envío con huella)<br/><i>Registro.cs · Clientes.cs</i>"]
-        etiqE["Impresión de etiquetas<br/><i>EtiquetadoraEstacion.cs</i>"]
+        etiqE["Etiquetadora (diseño e impresión)<br/><i>EtiquetadoraEstacion.cs · Etiquetadora/</i>"]
         a754["Agente Fluke 754<br/><i>Agente754/</i>"]
         apozo["Agente del pozo 9143<br/><i>AgentePozo/</i>"]
     end
@@ -110,7 +109,6 @@ flowchart TB
     m365 --> ms365
     host --> acceso
     host --> traz
-    host --> etiq
     host --> almacen
     almacen -->|"guarda datos"| sql
     traz -->|"registro que no se puede alterar"| sql
@@ -129,14 +127,14 @@ flowchart TB
     etiqE -->|"USB"| m511
     bandeja -->|"envía las pruebas (HTTPS, cuenta de Windows)"| cp
     bandeja -->|"envía las pruebas"| ct
-    portal -.->|"rondas, tags y diseños de etiquetas"| host
+    portal -.->|"rondas, tags y datos de verificación"| host
 
     classDef servidor fill:#dde6fb,stroke:#7d8fd6,color:#1c2a5a
     classDef web fill:#f8dfe6,stroke:#d68aa0,color:#5a1c2c
     classDef estacion fill:#d9efe3,stroke:#7fbf9b,color:#1c4a30
     classDef externo fill:#fdf0d9,stroke:#d6aa6a,color:#5a3a10
     classDef persona fill:#ece4fb,stroke:#9b84d6,color:#2e1c5a
-    class host,gobernador,catalogo,salud,graficas,seguimiento,replica,situacion,ct,cp,rondas,pdf,acceso,traz,etiq,m365,almacen servidor
+    class host,gobernador,catalogo,salud,graficas,seguimiento,replica,situacion,ct,cp,rondas,pdf,acceso,traz,m365,almacen servidor
     class shell,vistas,ficha web
     class portal,bancoP,bancoT,bandeja,etiqE,a754,apozo estacion
     class historian,sql,ms365,fluke754,pozo9143,m511 externo
@@ -155,7 +153,6 @@ flowchart TB
 | **Verificación de temperatura** (`/ct`) | Sensores, pruebas con el pozo Fluke 9143, rondas, patrones e informes PDF |
 | **Verificación de presión** (`/cp`) | Lo mismo con el calibrador Fluke 754: transmisores y presostatos |
 | **Metrología (rondas)** | Calendario de paros por central, informe general de la ronda (temperatura y presión), carpeta en SharePoint y correo |
-| **Etiquetadora** | Diseño de las etiquetas de los tags, con diseñador libre e historial. Se imprimen desde la Estación |
 | **Taller de nombres** | La propuesta de nombres para un renombre futuro de los tags |
 | **Administración** | Usuarios y permisos, carga y salud de HISTORIAN03, respaldos |
 
@@ -168,7 +165,7 @@ Programa local en **cada PC de técnico** (http://localhost:5081, solo esa PC). 
 - **Banco de presión:** controla el Fluke 754 a través de su agente (proceso de 32 bits, por la librería del fabricante).
 - **Banco de temperatura:** controla el pozo Fluke 9143 a través de su agente.
 - **Mis pruebas:** cada prueba se guarda primero en la PC y se envía a TRAZA con una huella SHA-256; si no hay conexión, se reintenta sola.
-- **Etiquetas:** imprime en la Brady M511 los diseños hechos en TRAZA.
+- **Etiquetadora:** diseña e imprime etiquetas de cualquier tag en la Brady M511. Trae 4 plantillas fijas y cada PC puede crear las suyas; guarda las últimas 50 impresiones para reimprimir. La lista de tags se copia de TRAZA (al sincronizar y una vez al día) y sirve sin conexión.
 - Se instala con un paquete propio que trae .NET y los controladores firmados: [`TrazaEstacion/Paquete`](TrazaEstacion/Paquete/).
 
 ---
@@ -206,7 +203,6 @@ Traza/
 ├── Calibraciones/             verificación de temperatura (/ct), PDF, archivo de informes
 ├── Presion/                   verificación de presión (/cp)
 ├── Nucleo/                    acceso, rondas, documentos, trazabilidad, Microsoft 365, revisión del servidor
-├── Etiquetadora/              diseño y motor de etiquetas
 ├── web/app/                   portal (traza.js, vistas/, ficha.js)
 ├── web/taller/                Taller de nombres
 ├── produccion/servidor/       paquete, instalador y guía para el servidor de TI
@@ -236,14 +232,14 @@ Las bases se mudan con respaldos de SQL Server (`.bak`) y se comprueban con `hue
 
 ---
 
-## Estado (22-12-2026)
+## Estado (28-12-2026)
 
 | | Estado |
 |---|---|
 | TRAZA | **En producción** desde el 25-11-2026, por ahora en la PC del responsable (solo localhost) |
 | Verificación de temperatura y de presión | **En producción**, con pruebas reales |
 | Estación | **En producción** en la PC del responsable; paquete listo para las PC de los técnicos |
-| Etiquetadora | Fases 1 a 3 en producción; falta la prueba con la impresora física y las fases 4 y 5 |
+| Etiquetadora | Desde el 28-12-2026 vive solo en la Estación; falta la prueba con la impresora física |
 | Trazabilidad | Fases 1 a 3 en producción |
 | Correo y SharePoint por Microsoft 365 | Programado y apagado; se activa cuando TI entregue la identidad de la aplicación |
 | Mudanza al servidor de TI | Paquete, instalador y revisión listos y ensayados; espera el servidor, la cuenta de servicio, el certificado y los permisos ([ficha](Traza/FICHA_TECNICA_TI.md)) |
@@ -257,7 +253,7 @@ Las bases se mudan con respaldos de SQL Server (`.bak`) y se comprueban con `hue
 | [Diseño de TRAZA](docs/DISENO_TRAZA.md) | Para quién es, qué hace y cómo está armado |
 | [LEEME de TRAZA](Traza/LEEME.md) | Detalle técnico por etapa |
 | [Temperatura](Traza/Calibraciones/LEEME.md) · [Presión](Traza/Presion/LEEME.md) | Módulos de verificación |
-| [Plan de trazabilidad](Traza/PLAN_TRAZABILIDAD.md) · [Plan de la Etiquetadora](Traza/PLAN_ETIQUETADORA.md) | Planes por fases |
+| [Plan de trazabilidad](Traza/PLAN_TRAZABILIDAD.md) · [Plan de la Etiquetadora](TrazaEstacion/Portal/PLAN_ETIQUETADORA.md) | Planes por fases |
 | [Estación](TrazaEstacion/Portal/LEEME.md) · [Agente 754](TrazaEstacion/Agente754/LEEME.md) · [Agente del pozo](TrazaEstacion/AgentePozo/LEEME.md) | Programa de los técnicos |
 | [Medición de carga en HISTORIAN03](docs/PLAN_MEDICION_HISTORIAN.md) · [Piloto de réplica](docs/DISENO_PILOTO_REPLICA_CUBU.md) | Cuidado del servidor del Historian |
 | [Insumos para la revisión de TI](docs/entrega_ti/LEEME.md) | Código, prompts del desarrollo y reglas permanentes, para TI y Ciberseguridad |

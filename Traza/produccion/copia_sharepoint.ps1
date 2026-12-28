@@ -2,7 +2,7 @@
 # de TRAZA y de las verificaciones, y los envíos originales de la Estación.
 #
 #   Origen (Documents\TRAZA_datos)                      -> Destino (DIPE - Documentos\TRAZA\Respaldos)
-#   tags\respaldos\sin_registro_de_actividad\gestor_* -> traza   (base principal: tags, rondas, permisos, informes emitidos y etiquetas.
+#   tags\respaldos\sin_registro_de_actividad\gestor_* -> traza   (base principal: tags, rondas, permisos, informes emitidos.
 #                                                         El registro de actividad de las personas NO va a SharePoint)
 #   calibraciones\respaldos\gestorct_*.json.gz          -> temperatura
 #   presion\respaldos\gestorcp_*.json.gz                -> presion
