@@ -255,9 +255,7 @@ GestorCT.ModuloCalibraciones.Mapear(app);
 // Gestor CP (/cp, verificaciones de presión): mismos roles que Verificaciones, desde la lista central.
 GestorCP.ModuloPresion.RolCentral = ctx => ctx.Items["perfil"] is Perfil p ? GestorCT.ModuloCalibraciones.RolDeNivel(p.Nivel, p.Owner) : null;
 GestorCP.ModuloPresion.Mapear(app);
-// Etiquetadora (fase 1, 16-12-2026): plantillas, datos de cada tag, vista previa, diseñador e historial; se imprime solo en la Estación (PLAN_ETIQUETADORA.md).
-ModuloEtiquetadora.Mapear(app, store.Conexion, ctx => { var u = U(ctx); var p = P(ctx); return new(u.Cuenta, u.Nombre, p.Tecnico, p.Admin); },
-    tid => store.TagsApi(tid).FirstOrDefault(), () => store.TagsApi(null).GroupBy(x => x.Id).Select(g => g.First()));
+// Etiquetadora: desde el 28-12-2026 vive solo en la Estación (TrazaEstacion\Portal\Etiquetadora). TRAZA ya no la tiene.
 // «Buscar tags nuevos en el Historian» (11-12-2026): lee HISTORIAN03 y copia enseguida a CP y CT. Toda revisión que termina bien también copia.
 var actualizacion = new ActualizacionTags(revision, gobernador, hcfg, store.Conexion) { Log = app.Logger };
 if (app.Services.GetService<GestorCP.ModuloPresion.SincroTags>() is { } scp)

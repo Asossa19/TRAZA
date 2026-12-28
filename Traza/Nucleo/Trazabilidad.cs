@@ -21,7 +21,7 @@ public sealed class Trazabilidad : BackgroundService
         string? Donde = null, bool Cuerpo = false, string[]? Hijas = null);
 
     static readonly Dictionary<string, Regla> Reglas = Armar();
-    static readonly HashSet<string> SinRegistro = new(StringComparer.OrdinalIgnoreCase) { "POST /api/perfiles", "POST /api/etiquetas/vista" };   // leen: no cambian nada
+    static readonly HashSet<string> SinRegistro = new(StringComparer.OrdinalIgnoreCase) { "POST /api/perfiles" };   // leen: no cambian nada
     /* Lecturas que se llevan información: descargas y respaldos. */
     static readonly Dictionary<string, (string Accion, string Tipo)> Descargas = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -103,11 +103,7 @@ public sealed class Trazabilidad : BackgroundService
         r["POST /api/seguimiento/copiar"] = new("seguimiento.copiar", "tags");
         r["POST /api/replica/pausar"] = new("replica.pausar", "replica"); r["POST /api/replica/reanudar"] = new("replica.reanudar", "replica");
         r["POST /api/replica/verificar"] = new("replica.verificar", "replica"); r["POST /api/replica/tag/{num}/reintentar"] = new("replica.reintentar", "replica");
-        // Etiquetadora
-        r["POST /api/etiquetas/plantillas"] = new("plantilla_etiqueta.guardar", "plantilla_etiqueta", "GT", "etiquetas.plantilla", Param: "cuerpo:id");
-        r["POST /api/etiquetas/plantillas/{id}/eliminar"] = new("plantilla_etiqueta.eliminar", "plantilla_etiqueta", "GT", "etiquetas.plantilla");
-        r["POST /api/etiquetas/plantillas/{id}/oficial"] = new("plantilla_etiqueta.oficial", "plantilla_etiqueta", "GT", "etiquetas.plantilla");
-        r["POST /api/etiquetas/historial"] = new("etiqueta.imprimir", "impresion", "GT", "etiquetas.impresion", Param: "nueva");
+        // (28-12-2026: la Etiquetadora pasó a la Estación; sus acciones ya no pasan por TRAZA).
         return r;
     }
     static void Ronda(Dictionary<string, Regla> r, string ruta)
