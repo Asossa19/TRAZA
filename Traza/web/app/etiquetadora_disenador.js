@@ -1,4 +1,4 @@
-/* TRAZA · Etiquetadora · DISEÑADOR LIBRE (fase 3, 21-12-2026), compartido por TRAZA y la Estación (lo abre etiquetadora_ui.js).
+/* Etiquetadora · DISEÑADOR LIBRE (fase 3, 21-12-2026; desde el 28-12-2026 solo en la Estación, lo abre etiquetadora_ui.js).
    El lienzo muestra la etiqueta dibujada por el motor que imprime y, encima, un recuadro por elemento para moverlo y dimensionarlo:
    lo que se ve es lo que sale. Lo que se está diseñando queda como borrador en este navegador hasta que se guarda o se descarta. */
 (function () {
@@ -21,21 +21,20 @@
     async function lista() {
       cont.innerHTML = `<div class="${C.sub}">Cargando…</div>`;
       try { info = await json(A + '/disenador'); }
-      catch (e) { cont.innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div><div class="${C.sub}">Para diseñar hace falta que TRAZA responda.${puedeImprimir ? ' Imprimir sigue funcionando.' : ''}</div>`; return; }
+      catch (e) { cont.innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
       const b = leerBorrador();
+      // 28-12-2026: las fijas vienen con la Estación y no se cambian (se duplican); las de esta PC las usa y cambia cualquiera que use esta PC.
       const ficha = p => `<article class="etd-ficha" data-id="${p.id}"><div class="etd-mini"><img alt=""></div><b>${esc(p.nombre)}</b>
-        <span class="${C.sub}">${esc(p.descripcion || '')}${p.descripcion ? ' · ' : ''}${p.ancho_mm} × ${p.alto_mm} mm${!p.oficial && !p.editable ? ` · de ${esc(p.dueno)}` : ''}</span>
+        <span class="${C.sub}">${esc(p.descripcion || '')}${p.descripcion ? ' · ' : ''}${p.ancho_mm} × ${p.alto_mm} mm</span>
         <div class="etd-acc">${p.editable ? '<button class="etq-link" data-a="editar">Editar</button>' : ''}<button class="etq-link" data-a="duplicar">Duplicar</button>
-        ${info.admin && !p.oficial ? '<button class="etq-link" data-a="oficial">Hacer oficial</button>' : ''}${info.admin && p.oficial && p.dueno ? '<button class="etq-link" data-a="personal">Volver personal</button>' : ''}
         ${p.editable ? '<button class="etq-link etq-err" data-a="eliminar">Eliminar</button>' : ''}</div></article>`;
       const grupo = (t, l, vacio) => l.length || vacio ? `<h3>${t}</h3>${l.length ? `<div class="etd-lista">${l.map(ficha).join('')}</div>` : `<div class="${C.sub}" style="margin-bottom:20px">${vacio}</div>`}` : '';
       cont.innerHTML = `<section class="${C.tarjeta} etq-c">
-        <div class="etd-cab"><span class="${C.sub}">Las oficiales las ven todos y solo las cambia un administrador. Las suyas aparecen solo en su lista${info.admin ? '; como administrador puede volver oficial cualquiera' : ''}.${puedeImprimir ? '' : ' Las etiquetas se imprimen desde la Estación.'}</span>
+        <div class="etd-cab"><span class="${C.sub}">Las plantillas fijas vienen con la Estación y no se cambian: duplique una para hacer la suya. Las de esta PC las puede usar y cambiar cualquiera que use esta PC.</span>
           <button class="${C.primario}" id="etd-nueva" type="button">Nueva plantilla</button></div>
         ${b ? `<div class="etd-borr"><span>Tiene un diseño sin guardar: <b>${esc(b.nombre || 'sin nombre')}</b></span><button class="etq-link" id="etd-seguir" type="button">Continuar</button><button class="etq-link" id="etd-tirar" type="button">Descartar</button></div>` : ''}
-        ${grupo('Mis plantillas', info.plantillas.filter(p => !p.oficial && p.editable), 'Todavía no tiene plantillas propias: cree una nueva o duplique una oficial.')}
-        ${grupo('Oficiales', info.plantillas.filter(p => p.oficial))}
-        ${grupo('De otros usuarios', info.plantillas.filter(p => !p.oficial && !p.editable))}</section>`;
+        ${grupo('Plantillas de esta PC', info.plantillas.filter(p => !p.oficial), 'Todavía no hay plantillas en esta PC: cree una nueva o duplique una fija.')}
+        ${grupo('Fijas', info.plantillas.filter(p => p.oficial))}</section>`;
       const abrir = p => { if (!leerBorrador() || confirm('Hay otro diseño sin guardar y se perderá. ¿Seguir?')) { soltarBorrador(); editor(p); } };
       $('#etd-nueva').onclick = () => abrir({ id: 0, nombre: '', descripcion: '', ancho_mm: 25.4, alto_mm: 12.7, marco: false, elementos: [{ ...nuevo('texto'), texto: '{tag}', x: 1, y: 1, w: 23.4, h: 5.5, pt: 9, negrita: true, lineas: 2 }] });
       if (b) { $('#etd-seguir').onclick = () => editor(b); $('#etd-tirar').onclick = () => { soltarBorrador(); lista(); }; }
@@ -45,10 +44,10 @@
           const a = bt.dataset.a;
           if (a === 'editar') return abrir(copia(p));
           if (a === 'duplicar') return abrir({ ...copia(p), id: 0, nombre: p.nombre + ' (copia)', oficial: false });
-          if (a === 'eliminar' && !confirm(`¿Eliminar la plantilla «${p.nombre}»?${p.oficial ? ' Es oficial: dejarán de verla todos.' : ''}`)) return;
+          if (a !== 'eliminar' || !confirm(`¿Eliminar la plantilla «${p.nombre}» de esta PC?`)) return;
           try {
-            await json(`${A}/plantillas/${p.id}/${a === 'eliminar' ? 'eliminar' : 'oficial'}`, post(0, a === 'eliminar' ? {} : { oficial: a === 'oficial' }));
-            avisar(a === 'eliminar' ? 'Plantilla eliminada.' : a === 'oficial' ? 'Ahora es oficial: la ven todos.' : 'Volvió a ser personal.');
+            await json(`${A}/plantillas/${p.id}/eliminar`, post(0, {}));
+            avisar('Plantilla eliminada.');
             await alGuardar(); lista();
           } catch (e) { avisar(e.message, true); }
         });
@@ -234,7 +233,6 @@
 
       async function guardar() {
         if (!p.nombre.trim()) { $('#etd-nombre').focus(); avisar('Póngale nombre a la plantilla.', true); return null; }
-        if (p.id && p.oficial && !confirm(`«${p.nombre}» es oficial: el cambio lo verán todos. ¿Guardar?`)) return null;
         const bs = [$('#etd-ok'), $('#etd-usar')].filter(Boolean); bs.forEach(b => b.disabled = true);
         try {
           const r = await json(A + '/plantillas', post(0, p)); p.id = r.id; foto = JSON.stringify(p); soltarBorrador();

@@ -1,4 +1,5 @@
-/* TRAZA · Etiquetadora · interfaz COMPARTIDA por TRAZA (vistas/etiquetadora.js) y la Estación (se enlaza en su wwwroot).
+/* Etiquetadora · interfaz. Desde el 28-12-2026 vive solo en la Estación (se enlaza en su wwwroot): plantillas fijas y de esta PC,
+   lista de tags de esta PC y últimas impresiones para reimprimir (sin historial).
    Diseñador libre y plantillas personales: etiquetadora_disenador.js (fase 3).
    Fase 2 (16-12-2026): uno o varios tags (filtros o ronda), vista previa de cada etiqueta, impresión en un solo trabajo e historial
    con reimpresión. Cada lado pasa sus rutas y sus clases:
@@ -15,7 +16,7 @@
     const s = document.createElement('style'); s.id = 'etq-estilos';
     s.textContent = `
 .etq [hidden] { display: none !important; }
-.etq-per { font-size: 10.5px; font-weight: 600; color: var(--etq-acento); border: 1px solid currentColor; border-radius: 8px; padding: 0 6px; margin-left: 4px; }
+.etq-per { font-size: 10.5px; font-weight: 600; white-space: nowrap; color: var(--etq-acento); border: 1px solid currentColor; border-radius: 8px; padding: 0 6px; margin-left: 4px; }
 .etq-tz input:not([type=checkbox]), .etq-tz select, .etq-tz textarea { background: var(--panel); color: inherit; border: 1px solid var(--linea-f); border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; }
 .etd { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
 @media (max-width: 1000px) { .etd { grid-template-columns: minmax(0, 1fr); } }
@@ -97,14 +98,14 @@
     const json = async (u, x) => (await pedir(u, x)).json();
     const post = (u, b) => ({ method: 'POST', body: JSON.stringify(b) });
 
-    raiz.innerHTML = `<div class="etq ${C.sub === 'tenue' ? 'etq-tz' : ''}"><nav class="etq-pest">${o.puedeImprimir ? '<button data-p="imprimir" class="activa">Imprimir</button>' : ''}<button data-p="disenar">Diseñar</button><button data-p="historial">Historial</button></nav><div id="etq-cuerpo"></div></div>`;
+    raiz.innerHTML = `<div class="etq ${C.sub === 'tenue' ? 'etq-tz' : ''}"><nav class="etq-pest">${o.puedeImprimir ? '<button data-p="imprimir" class="activa">Imprimir</button>' : ''}<button data-p="disenar">Diseñar</button><button data-p="ultimas">Últimas impresiones</button></nav><div id="etq-cuerpo"></div></div>`;
     raiz.querySelectorAll('.etq-pest button').forEach(b => b.onclick = () => ir(b.dataset.p));
     try { [st.plantillas, st.imp, st.filtros] = await Promise.all([json(A + '/plantillas'), o.puedeImprimir ? json(A + '/impresoras').catch(() => st.imp) : st.imp, json(A + '/filtros').catch(() => st.filtros)]); }
     catch (e) { $('#etq-cuerpo').innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
     st.plantilla = st.plantillas[0] || null;
     function ir(p) {
       st.pest = p; raiz.querySelectorAll('.etq-pest button').forEach(x => x.classList.toggle('activa', x.dataset.p === p));
-      if (p === 'historial') historial(); else if (p === 'disenar') disenar(); else imprimir();
+      if (p === 'ultimas') ultimas(); else if (p === 'disenar') disenar(); else imprimir();
     }
     if (!o.puedeImprimir) return ir('disenar');   // TRAZA: se imprime solo en la Estación (la impresora va en la PC del técnico)
     imprimir();
@@ -220,7 +221,7 @@
     function plantillas() {
       const c = $('#etq-pls'), t = st.sel[0];
       c.innerHTML = st.plantillas.map(p => `<button type="button" class="etq-pl ${p.id === st.plantilla?.id ? 'activa' : ''}" data-id="${p.id}"><img alt="" data-mini="${p.id}">
-        <b>${esc(p.nombre)}${p.oficial ? '' : ' <span class="etq-per">Mía</span>'}</b><span class="${C.sub}">${esc(p.descripcion || '')} · ${p.ancho_mm} × ${p.alto_mm} mm</span></button>`).join('') || `<div class="${C.sub}">No hay plantillas.</div>`;
+        <b>${esc(p.nombre)}${p.oficial ? '' : ' <span class="etq-per">De esta PC</span>'}</b><span class="${C.sub}">${esc(p.descripcion || '')} · ${p.ancho_mm} × ${p.alto_mm} mm</span></button>`).join('') || `<div class="${C.sub}">No hay plantillas.</div>`;
       c.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { st.plantilla = st.plantillas.find(p => p.id === +b.dataset.id); plantillas(); previa(); });
       st.plantillas.forEach(async p => {
         const img = c.querySelector(`[data-mini="${p.id}"]`); if (!img) return;
@@ -302,22 +303,22 @@
         usar: id => { st.plantilla = st.plantillas.find(p => p.id === id) || st.plantilla; ir('imprimir'); } });
     }
 
-    /* ================= Historial ================= */
-    async function historial() {
+    /* ================= Últimas impresiones de esta PC (28-12-2026: no es un historial; solo sirve para reimprimir) ================= */
+    async function ultimas() {
       const c = $('#etq-cuerpo');
-      c.innerHTML = `<section class="${C.tarjeta} etq-hist"><h3>Historial de impresiones</h3><div class="${C.sub}">Cargando…</div></section>`;
-      let l; try { l = await json(A + '/historial?limite=200'); } catch (e) { c.querySelector('.etq-hist').innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
-      c.querySelector('.etq-hist').innerHTML = `<h3>Historial de impresiones</h3><div class="${C.sub}" style="margin-bottom:8px">Lo impreso desde TRAZA y desde la Estación (las últimas 200). ${o.puedeImprimir ? '«Reimprimir» repite las mismas etiquetas, con el diseño y los datos que tenían.' : 'Para imprimir o reimprimir, use la Etiquetadora de la Estación.'}</div>
-        ${l.length ? `<table><thead><tr><th>Fecha</th><th>Quién</th><th>Desde</th><th>Plantilla</th><th>Etiquetas</th><th>Impresora</th><th></th></tr></thead><tbody>${l.map(x => `<tr data-id="${x.id}">
-          <td>${fFecha(x.cuando)}</td><td>${esc(x.nombre || x.cuenta)}</td><td>${esc(x.origen || '')}</td><td>${esc(x.plantilla || '')}</td>
+      c.innerHTML = `<section class="${C.tarjeta} etq-hist"><h3>Últimas impresiones</h3><div class="${C.sub}">Cargando…</div></section>`;
+      let l; try { l = await json(A + '/ultimas'); } catch (e) { c.querySelector('.etq-hist').innerHTML = `<div class="${C.avisoMal}">${esc(e.message)}</div>`; return; }
+      c.querySelector('.etq-hist').innerHTML = `<h3>Últimas impresiones</h3><div class="${C.sub}" style="margin-bottom:8px">Las últimas 50 impresiones de esta PC, para volver a imprimirlas. «Reimprimir» repite las mismas etiquetas, con el diseño y los datos que tenían.</div>
+        ${l.length ? `<table><thead><tr><th>Fecha</th><th>Plantilla</th><th>Etiquetas</th><th>Impresora</th><th></th></tr></thead><tbody>${l.map(x => `<tr data-id="${x.id}">
+          <td>${fFecha(x.cuando)}</td><td>${esc(x.plantilla || '')}</td>
           <td><b>${x.cantidad}</b>${x.copias > 1 ? ` × ${x.copias} copias` : ''}<div class="mono">${esc((x.tags || []).join(', '))}${x.cantidad > (x.tags || []).length ? ` y ${x.cantidad - x.tags.length} más` : ''}</div></td>
-          <td>${esc(x.impresora || '')}</td><td>${o.puedeImprimir ? `<button class="etq-link" data-re="${x.id}" type="button">Reimprimir</button>` : ''}</td></tr>`).join('')}</tbody></table>`
-        : `<div class="${C.sub}">Todavía no se ha impreso ninguna etiqueta.</div>`}`;
+          <td>${esc(x.impresora || '')}</td><td><button class="etq-link" data-re="${x.id}" type="button">Reimprimir</button></td></tr>`).join('')}</tbody></table>`
+        : `<div class="${C.sub}">Todavía no se ha impreso ninguna etiqueta en esta PC.</div>`}`;
       c.querySelectorAll('[data-re]').forEach(b => b.onclick = () => {
         const tr = b.closest('tr'), sig = tr.nextElementSibling;
         if (sig?.classList.contains('etq-re-fila')) { sig.remove(); return; }
         const x = l.find(y => y.id === +b.dataset.re);
-        tr.insertAdjacentHTML('afterend', `<tr class="etq-re-fila"><td colspan="7"><div class="etq-reimp"><label>Impresora<select data-imp></select></label>
+        tr.insertAdjacentHTML('afterend', `<tr class="etq-re-fila"><td colspan="5"><div class="etq-reimp"><label>Impresora<select data-imp></select></label>
           <label>Copias<input data-cop type="number" min="1" max="20" value="${x.copias}" style="width:70px"></label>
           <button class="${C.primario}" data-ok type="button">Reimprimir ${x.cantidad} etiqueta${x.cantidad === 1 ? '' : 's'}</button><span class="${C.sub}" data-est></span></div></td></tr>`);
         const f = tr.nextElementSibling; impresoras(f.querySelector('[data-imp]'), f.querySelector('[data-est]'));
@@ -325,9 +326,9 @@
         f.querySelector('[data-ok]').onclick = async ev => {
           ev.target.disabled = true;
           try {
-            const r = await json(`${A}/historial/${x.id}/reimprimir`, post(0, { impresora: f.querySelector('[data-imp]').value, copias: +f.querySelector('[data-cop]').value || 1 }));
+            const r = await json(`${A}/ultimas/${x.id}/reimprimir`, post(0, { impresora: f.querySelector('[data-imp]').value, copias: +f.querySelector('[data-cop]').value || 1 }));
             o.avisar(`${r.cantidad} etiqueta${r.cantidad === 1 ? '' : 's'} reimpresa${r.cantidad === 1 ? '' : 's'}.`); (r.avisos || []).forEach(a => o.avisar(a, true));
-            historial();
+            ultimas();
           } catch (e) { o.avisar(e.message, true); ev.target.disabled = false; }
         };
       });
