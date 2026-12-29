@@ -35,6 +35,7 @@ builder.Services.AddSingleton(sp => new Registro(datos, sp.GetRequiredService<Cl
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Registro>());
 builder.Services.AddSingleton<BancoPresion>();
 builder.Services.AddSingleton<BancoTemperatura>();
+builder.Services.AddSingleton<PruebasLibres>();   // fase 3 (28-12-2026): pruebas libres solo en esta PC hasta asociarlas
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BancoTemperatura>());
 // Etiquetadora en la Estación (28-12-2026): lista de tags de esta PC, copia de la de TRAZA (CatalogoTags.cs).
 builder.Services.AddSingleton(sp => new CatalogoTags(datos, sp.GetRequiredService<ClienteTraza>(), sp.GetRequiredService<ILogger<CatalogoTags>>()));
@@ -51,6 +52,7 @@ var agente = app.Services.GetRequiredService<ClienteAgente>();
 var registro = app.Services.GetRequiredService<Registro>();
 var banco = app.Services.GetRequiredService<BancoPresion>();
 var temp = app.Services.GetRequiredService<BancoTemperatura>();
+var libres = app.Services.GetRequiredService<PruebasLibres>();
 var pozo = app.Services.GetRequiredService<ClienteAgentePozo>();
 var httpF = app.Services.GetRequiredService<IHttpClientFactory>();
 var catalogo = app.Services.GetRequiredService<CatalogoTags>();
@@ -96,13 +98,15 @@ app.MapGet("/api/info", () => Results.Ok(new
     bancos = new[] { new { id = "presion", nombre = "Presión", instrumento = "Fluke 754" }, new { id = "temperatura", nombre = "Temperatura", instrumento = "Fluke 9143" } },
 }));
 // La página habla solo con esta PC; desde aquí se llama a Gestor CP con la cuenta de Windows. Solo estas rutas; las pruebas se envían desde «Mis pruebas».
-string[] lecturaCp = ["yo", "tablero", "rondas", "tags", "sensores", "plantillas", "patrones", "centrales", "pruebas", "sincronizacion", "historian/buscar", "historian/estado"];
-string[] escrituraCp = ["sensores", "instalaciones", "historian/buscar"];   // 11-12-2026: «Buscar tags nuevos en el Historian»
+string[] lecturaCp = ["yo", "tablero", "rondas", "tags", "plantillas", "patrones", "centrales", "pruebas", "correcciones", "sincronizacion", "historian/buscar", "historian/estado"];
+string[] escrituraCp = ["historian/buscar"];   // 11-12-2026: «Buscar tags nuevos en el Historian» (28-12-2026: sin sensores ni instalaciones)
 async Task PuenteCp(HttpContext ctx, string ruta)
 {
     var lista = ctx.Request.Method == "GET" ? lecturaCp : escrituraCp;
     // 10-12-2026: desde «Preparar» también se eligen los puntos de prueba del tag (plantilla o manuales).
-    var puntosTag = ctx.Request.Method == "PUT" && System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^tags/[A-Za-z0-9_.-]{1,64}/(plantilla|presostato)$");   // 11-12-2026: y el tipo de un tag sin unidad (presostato o transmisor)
+    // 28-12-2026: y los datos del sensor del tag (PUT tags/{tid}/sensor) y la corrección de una prueba enviada (POST pruebas/{id}/corregir).
+    var puntosTag = (ctx.Request.Method == "PUT" && System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^tags/[A-Za-z0-9_.-]{1,64}/(plantilla|presostato|sensor)$"))
+        || (ctx.Request.Method == "POST" && System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^pruebas/[0-9a-f-]{36}/corregir$"));   // 11-12-2026: y el tipo de un tag sin unidad (presostato o transmisor)
     if (!puntosTag && !lista.Any(r => ruta == r || ruta.StartsWith(r + "/"))) { ctx.Response.StatusCode = 404; await ctx.Response.WriteAsJsonAsync(new { error = "Ruta no permitida." }); return; }
     byte[]? cuerpo = null;
     if (ctx.Request.Method != "GET") { using var ms = new MemoryStream(); await ctx.Request.Body.CopyToAsync(ms); cuerpo = ms.ToArray(); }
@@ -119,9 +123,10 @@ app.MapPut("/api/cp/{**ruta}", (HttpContext ctx, string ruta) => PuenteCp(ctx, r
 /* ================= Gestor CT (banco Temperatura): puente con lista de rutas permitidas ================= */
 // Lectura: lo que la Estación de temperatura consultaba. Escritura: solo datos del sensor y su instalación (ficha) y asociar una prueba libre a un tag.
 // Las pruebas nunca pasan por aquí: salen del registro («Mis pruebas») con su huella.
-string[] lecturaCt = ["yo", "mis-rondas", "rondas", "tags", "sensores", "pruebas", "centrales", "patrones", "instalaciones"];
+string[] lecturaCt = ["yo", "mis-rondas", "rondas", "tags", "pruebas", "centrales", "patrones"];   // 28-12-2026: sin sensores ni instalaciones
 // R3: también el certificado del patrón (sonda de referencia del pozo), como en la Estación anterior. R3b: corregir una prueba enviada (TRAZA guarda una revisión nueva).
-bool EscrituraCtPermitida(string ruta) => ruta is "sensores" or "instalaciones" or "patrones" || System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^(sensores/\d+|instalaciones/\d+(/\w+)?|patrones/\d+|pruebas/[0-9a-f-]{36}/(asociar|corregir))$");
+// 28-12-2026: los datos del sensor se guardan en el tag (tags/{tid}/sensor); ya no hay sensores, instalaciones ni «asociar».
+bool EscrituraCtPermitida(string ruta) => ruta is "patrones" || System.Text.RegularExpressions.Regex.IsMatch(ruta, @"^(tags/[A-Za-z0-9_.-]{1,64}/sensor|patrones/\d+|pruebas/[0-9a-f-]{36}/corregir)$");
 async Task PuenteCt(HttpContext ctx, string ruta)
 {
     var ok = ctx.Request.Method == "GET" ? lecturaCt.Any(r => ruta == r || ruta.StartsWith(r + "/")) : EscrituraCtPermitida(ruta);
@@ -261,6 +266,16 @@ app.MapPost("/api/registro/{id}/descartar", (string id, ObservacionesDto? d) => 
 app.MapGet("/api/registro/{id}/json", (string id) => registro.Ruta(id, ".json") is string r ? Results.File(r, "application/json", Path.GetFileName(r)) : Error("No existe el archivo.", 404));
 app.MapGet("/api/registro/{id}/excel", (string id) => registro.Ruta(id, ".xlsx") is string r ? Results.File(r, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Path.GetFileName(r)) : Error("No existe el Excel.", 404));
 
+/* ================= Pruebas libres (fase 3, 28-12-2026; docs\PLAN_SENSORES_EN_TAG.md) ================= */
+// Se preparan sin tag en los dos bancos, quedan solo en esta PC («sin asociar») y el técnico las asocia a un tag antes de enviarlas.
+app.MapPost("/api/presion/libre", (LibreCpDto d) => Atender(async () => await banco.PrepararLibre(d, registro.SiguienteNumeroLibre())));
+app.MapPost("/api/temperatura/libre", (LibreTempDto d) => Atender(async () => await temp.PrepararLibre(d, registro.SiguienteNumeroLibre())));
+app.MapGet("/api/libres", () => Results.Ok(libres.Lista()));
+app.MapGet("/api/libres/{numero}/consultar", (string numero, string? tid) => Atender(async () => await libres.Consultar(numero, tid)));
+app.MapPost("/api/libres/{numero}/asociar", (string numero, AsociarLibreDto d) => Atender(async () => await libres.Asociar(numero, d)));
+app.MapPost("/api/libres/{numero}/desasociar", (string numero) => Atender(() => Task.FromResult<object?>(libres.Desasociar(numero))));
+app.MapPost("/api/libres/{numero}/eliminar", (string numero, EliminarLibreDto d) => Atender(() => Task.FromResult<object?>(libres.Eliminar(numero, d))));
+
 /* ================= Etiquetas (Brady M511; mismo código que la Estación de temperatura) ================= */
 // Etiquetadora (fase 1, 16-12-2026): la herramienta general de etiquetas (plantillas de TRAZA, motor compartido, impresora de esta PC).
 EtiquetadoraEstacion.Mapear(app, traza, catalogo, datos, etiquetadora.Impresora);
@@ -270,6 +285,8 @@ app.MapGet("/api/registro/{id}/etiqueta", (string id) =>
     var e = registro.Buscar(id); if (e == null) return Error("No existe esa prueba en esta PC.", 404);
     if (e.Estado == "descartada") return Error("La prueba fue descartada: no lleva etiqueta.");
     var d = Etiquetadora.Armar(e);
+    // Prueba libre sin asociar (fase 3): la etiqueta lleva su número PL y la serie, si la tiene.
+    if (string.IsNullOrWhiteSpace(e.Tag) && e.NumeroLibre is string pl) d = d.Con(pl + (Etiquetadora.SerieDe(e) is { Length: > 0 } sn ? " S/N " + sn : ""), null, null, null);
     return Results.Ok(new { d.Linea1, d.Linea2, d.Linea3, d.Marco, fechaPrueba = (e.Fin ?? e.Inicio).ToString("dd/MM/yyyy"), hoy = DateTime.Now.ToString("dd/MM/yyyy"), tag = e.Tag, tid = e.Tid, simulada = e.Simulada });
 });
 app.MapGet("/api/etiqueta/vista.png", (HttpContext ctx, string? l1, string? l2, string? l3, bool? marco) =>

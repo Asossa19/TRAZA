@@ -36,7 +36,7 @@ public sealed class EntradaRegistro
     public string Hash { get; set; } = "";
     public long Bytes { get; set; }
     public int NPuntos { get; set; }
-    // sin_enviar · pendiente · enviando · recibida · rechazada · descartada
+    // sin_asociar (prueba libre) · sin_enviar · pendiente · enviando · recibida · rechazada · descartada
     public string Estado { get; set; } = "sin_enviar";
     public string? Observaciones { get; set; }
     public string? TecnicoNombre { get; set; }
@@ -60,6 +60,10 @@ public sealed class EntradaRegistro
     public int NMuestras { get; set; }                       // el acuse de Gestor CT trae n_muestras: tiene que coincidir
     public string? Terminacion { get; set; }                 // completa, detenida por el usuario o interrumpida: …
     public string? OrigenDescarte { get; set; }              // tecnico, detenida o interrumpida
+    // Pruebas libres (fase 3, 28-12-2026): se guardan solo en esta PC, «sin_asociar», hasta que el técnico las asocia a un tag.
+    public string? NumeroLibre { get; set; }                 // PL-0001… (número propio de esta PC)
+    public string? DescripcionLibre { get; set; }            // descripción obligatoria para reconocerla (p. ej. «Repuesto bodega, caja 3»)
+    public DateTime? Asociada { get; set; }                  // cuándo se asoció a su tag
 }
 
 namespace TrazaEstacion.Portal
@@ -118,9 +122,10 @@ namespace TrazaEstacion.Portal
            nombre: nombre base del archivo cuando ya viene armado (el agente del pozo usa el mismo de la Estación anterior). */
         public EntradaRegistro Guardar(EntradaRegistro e, byte[] bytes, Action<string, EntradaRegistro, byte[]>? excel, string? nombre = null)
         {
-            e.Hash = Convert.ToHexStringLower(SHA256.HashData(bytes)); e.Bytes = bytes.Length; e.Estado = "sin_enviar";
+            e.Hash = Convert.ToHexStringLower(SHA256.HashData(bytes)); e.Bytes = bytes.Length;
+            e.Estado = e.Libre && string.IsNullOrEmpty(e.Tid) ? "sin_asociar" : "sin_enviar";   // fase 3: la libre espera a que la asocien a un tag
             e.Archivo = CarpetaDe(e.Banco, e.Central, e.Ronda, e.FueraRonda, e.Simulada, e.Libre) + "/"
-                + (nombre != null ? Seg(nombre, e.Id) : $"{e.Inicio:yyyyMMdd_HHmmss}_{Limpio(e.Tag ?? "SIN_TAG")}_{e.Fase}_{e.Id[..8]}{(e.Simulada ? "_sim" : "")}");
+                + (nombre != null ? Seg(nombre, e.Id) : $"{e.Inicio:yyyyMMdd_HHmmss}_{Limpio(e.Tag ?? e.NumeroLibre ?? "SIN_TAG")}_{e.Fase}_{e.Id[..8]}{(e.Simulada ? "_sim" : "")}");
             var ruta = Path.Combine(datos, e.Archivo + ".json");
             Directory.CreateDirectory(Path.GetDirectoryName(ruta)!);
             lock (lk)
@@ -160,6 +165,7 @@ namespace TrazaEstacion.Portal
         {
             var e = Buscar(id) ?? throw new ArgumentException("No existe esa prueba en esta PC.");
             if (e.Estado == "descartada") throw new InvalidOperationException("La prueba fue descartada: no se puede enviar.");
+            if (e.Estado == "sin_asociar") throw new InvalidOperationException("Es una prueba libre: asóciela primero a un tag (Mis pruebas → Pruebas libres sin asociar).");
             if (e.Estado == "recibida") return e;
             if (e.Estado == "sin_enviar")
             {
@@ -188,10 +194,64 @@ namespace TrazaEstacion.Portal
             {
                 var e = Indice.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("No existe esa prueba en esta PC.");
                 if (e.Estado is "recibida" or "enviando") throw new InvalidOperationException("La prueba ya llegó (o está llegando) a TRAZA: no se puede descartar.");
+                if (e.Estado == "sin_asociar") throw new InvalidOperationException("Una prueba libre sin asociar no se descarta: elimínela (nunca llegó a TRAZA).");
                 if (e.Estado != "descartada") { e.Estado = "descartada"; e.Descartada = DateTime.Now; e.MotivoDescarte = m; e.OrigenDescarte = "tecnico"; e.Error = null; e.DescarteAvisado = false; GuardarIndice(); }
                 _ = Task.Run(() => AvisarDescarte(id));   // el aviso a TRAZA no demora al técnico; si falla, lo reintenta el ciclo de envíos
                 log.LogInformation("Prueba {id} descartada: {m}", id, m);
                 return e;
+            }
+        }
+
+        /* ================= Pruebas libres (fase 3, 28-12-2026; docs\PLAN_SENSORES_EN_TAG.md) ================= */
+        // Número propio de esta PC: PL-0001, PL-0002… Nunca se repite (aunque se elimine una), por eso va en su propio archivo.
+        public string SiguienteNumeroLibre()
+        {
+            lock (lk)
+            {
+                var f = Path.Combine(datos, "pruebas_libres.json");
+                var n = 0;
+                try { if (File.Exists(f)) n = JsonNode.Parse(File.ReadAllText(f))?["ultimo"]?.GetValue<int>() ?? 0; } catch { }
+                // Por si el archivo se perdió: nunca por debajo de los números que ya existen en el registro.
+                foreach (var x in Indice) if (x.NumeroLibre is string s && s.StartsWith("PL-") && int.TryParse(s[3..], out var k)) n = Math.Max(n, k);
+                n++;
+                var tmp = f + ".tmp"; File.WriteAllText(tmp, new JsonObject { ["ultimo"] = n, ["modificado"] = DateTime.Now }.ToJsonString(), Encoding.UTF8); File.Move(tmp, f, true);
+                return $"PL-{n:0000}";
+            }
+        }
+        /* Cambia el JSON guardado de una prueba que todavía no se envió (asociar o desasociar una libre) y la entrada del registro.
+           La huella se recalcula: lo que se envía es exactamente lo que queda en el archivo. */
+        public EntradaRegistro Reescribir(string id, Action<JsonObject> json, Action<EntradaRegistro> entrada)
+        {
+            lock (lk)
+            {
+                var e = Indice.FirstOrDefault(x => x.Id == id) ?? throw new KeyNotFoundException("No existe esa prueba en esta PC.");
+                if (e.Estado is not ("sin_asociar" or "sin_enviar" or "rechazada")) throw new InvalidOperationException("La prueba ya se envió a TRAZA: use «Corregir…».");
+                var ruta = Path.Combine(datos, e.Archivo + ".json");
+                var actual = File.ReadAllBytes(ruta);
+                if (Convert.ToHexStringLower(SHA256.HashData(actual)) != e.Hash) throw new InvalidOperationException("El archivo local de la prueba se modificó después de guardarse (la huella no coincide).");
+                var nodo = JsonNode.Parse(actual)!.AsObject();
+                json(nodo);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(nodo, OpEnvio);
+                var tmp = ruta + ".tmp"; File.WriteAllBytes(tmp, bytes); File.Move(tmp, ruta, true);
+                entrada(e);
+                e.Hash = Convert.ToHexStringLower(SHA256.HashData(bytes)); e.Bytes = bytes.Length; e.Error = null;
+                GuardarIndice();
+                EscribirExcel(null, e, bytes);
+                return e;
+            }
+        }
+        /* Eliminar una prueba libre que nunca llegó a TRAZA (sin asociar, o asociada pero sin enviar / rechazada, o descartada sin tag).
+           Se borran sus archivos y su entrada: no queda nada en esta PC. */
+        public void EliminarLibre(string id)
+        {
+            lock (lk)
+            {
+                var e = Indice.FirstOrDefault(x => x.Id == id) ?? throw new KeyNotFoundException("No existe esa prueba en esta PC.");
+                if (!e.Libre || e.NumeroLibre == null) throw new InvalidOperationException("Solo se eliminan pruebas libres.");
+                if (e.Estado is "recibida" or "enviando" or "pendiente") throw new InvalidOperationException("La prueba ya se envió (o se está enviando) a TRAZA: no se puede eliminar.");
+                foreach (var ext in new[] { ".json", ".xlsx" }) try { File.Delete(Path.Combine(datos, e.Archivo + ext)); } catch { }
+                Indice.Remove(e); GuardarIndice();
+                log.LogWarning("Prueba libre {pl} ({id}) eliminada por el técnico", e.NumeroLibre, id);
             }
         }
 
@@ -204,11 +264,12 @@ namespace TrazaEstacion.Portal
             {
                 var e = Buscar(id);
                 if (e == null || e.Estado != "descartada" || e.DescarteAvisado) return;
+                if (e.Libre && string.IsNullOrEmpty(e.Tid)) { lock (lk) { e.DescarteAvisado = true; e.ErrorAviso = null; GuardarIndice(); } return; }   // TRAZA no conoce las libres sin asociar
                 JsonNode? j = null;
                 try { j = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(datos, e.Archivo + ".json"))); } catch { }
                 var cuerpo = e.Banco == "temperatura" ? AvisoDescarteCt(e, j) : JsonSerializer.SerializeToUtf8Bytes(new
                 {
-                    id = e.Id, tid = e.Tid, tag = e.Tag, central = e.Central, sensor_id = (long?)j?["sensor_id"], sensor = e.Sensor,
+                    id = e.Id, tid = e.Tid, tag = e.Tag, central = e.Central, sensor = e.Sensor,   // 28-12-2026: sin sensor_id (no hay catálogo de sensores)
                     estacion = Environment.MachineName, inicio = e.Inicio.ToString("o"), fin = e.Fin?.ToString("o"), descartada = (e.Descartada ?? DateTime.Now).ToString("o"),
                     tipo = e.Tipo, fase = e.Fase, resultado = e.Resultado, simulada = e.Simulada, n_puntos = e.NPuntos, error_max_pct = e.ErrorMaxPct,
                     ronda_id = e.RondaId, motivo = e.MotivoDescarte, origen = e.OrigenDescarte ?? "tecnico", hash = e.Hash,
@@ -240,7 +301,7 @@ namespace TrazaEstacion.Portal
             static string Iso(DateTime d) => new DateTimeOffset(d).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture);
             return JsonSerializer.SerializeToUtf8Bytes(new
             {
-                id = e.Id, tid = e.Tid, sensor_id = (long?)j?["sensor_id"],
+                id = e.Id, tid = e.Tid,   // 28-12-2026: sin sensor_id (no hay catálogo de sensores)
                 inicio = Iso(e.Inicio), fin = e.Fin is DateTime f ? Iso(f) : null, descartada = e.Descartada is DateTime d ? Iso(d) : null,
                 tipo = e.Tipo, resultado = e.Resultado, simulada = e.Simulada, n_puntos = np, error_max = errMax is double x ? Math.Round(x, 4) : (double?)null,
                 motivo = string.IsNullOrWhiteSpace(e.MotivoDescarte) ? "Sin motivo" : e.MotivoDescarte,
@@ -254,7 +315,7 @@ namespace TrazaEstacion.Portal
             try
             {
                 var e = Buscar(id) ?? throw new ArgumentException("No existe esa prueba en esta PC.");
-                if (e.Estado is "recibida" or "descartada" or "sin_enviar") return e;
+                if (e.Estado is "recibida" or "descartada" or "sin_enviar" or "sin_asociar") return e;
                 if (e.Estado == "rechazada" && !manual) return e;
                 var bytes = await File.ReadAllBytesAsync(Path.Combine(datos, e.Archivo + ".json"));
                 if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != e.Hash)

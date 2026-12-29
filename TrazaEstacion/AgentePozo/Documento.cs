@@ -46,7 +46,7 @@ public static class Documento
         var idn = pc.Idn.Split(',');
         var payload = new
         {
-            id, tipo, momento = t.Momento, sensor_id = t.SensorId, tid = t.Libre ? null : t.Tid,
+            id, tipo, momento = t.Momento, tid = t.Libre ? null : t.Tid,
             inicio = Iso(b.Inicio ?? DateTime.Now), fin = Iso(b.Fin ?? DateTime.Now), terminacion, simulada = pc.Simulado,
             estacion = Environment.MachineName, version_estacion = Version,   // [agente] antes ServidorCT.Version
             equipo = new
@@ -88,10 +88,11 @@ public static class Documento
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var inicio = b.Inicio ?? DateTime.Now;
         // Nombre sugerido del archivo (el portal lo guarda en la carpeta de su ronda, como antes).
-        var nombre = $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? "LIBRE_" + (t.Perfil.Serie.Length > 0 ? t.Perfil.Serie : "sensor" + t.SensorId) : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
+        var nombre = $"{inicio:yyyyMMdd_HHmmss}_{Limpio(t.Libre ? (t.Tag ?? "LIBRE") + (t.Perfil.Serie.Length > 0 ? "_" + t.Perfil.Serie : "") : t.Tag ?? "SIN_TAG")}_{id[..8]}{(pc.Simulado ? "_sim" : "")}";
         var e = new EntradaCerrada
         {
-            Id = id, Nombre = nombre, Inicio = inicio, Fin = b.Fin, Tid = t.Libre ? null : t.Tid, Tag = t.Libre ? null : t.Tag, Central = t.Central,
+            // Prueba libre (fase 3, 28-12-2026): «Tag» lleva su número PL-0001… (el portal lo guarda como número de la libre, sin tag).
+            Id = id, Nombre = nombre, Inicio = inicio, Fin = b.Fin, Tid = t.Libre ? null : t.Tid, Tag = t.Tag, Central = t.Central,
             Sensor = t.Perfil.Serie.Length > 0 ? $"{t.Perfil.Nombre} · {t.Perfil.Serie}" : t.Perfil.Nombre, Tipo = tipo, Momento = t.Momento, Resultado = resultado, Terminacion = terminacion,
             Simulada = pc.Simulado, Hash = hash, Bytes = bytes.Length, NPuntos = puntos.Count, NMuestras = pc.Muestras.Count,
             Tecnico = t.Tecnico, TecnicoNombre = t.TecnicoNombre ?? t.Tecnico, Descripcion = t.Descripcion,

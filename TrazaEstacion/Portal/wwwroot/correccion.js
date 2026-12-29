@@ -1,7 +1,7 @@
 /* TRAZA Estación · corregir una prueba de temperatura ya enviada. Fase 5, etapa R3b (2026-12-09).
    Igual que en la Estación anterior (GestorCT\Estacion\wwwroot\preparar.js, #/preparar/corregir/ID, desde el 28-11-2026):
-     - se corrige el tag (la prueba toma el sensor instalado en ese tag), los datos del sensor (también en el catálogo de Gestor CT),
-       la ficha y las observaciones del informe; las fotos de la prueba no se quitan (son evidencia), solo se agregan;
+     - se corrige el tag (28-12-2026: la prueba conserva los datos de su sensor y los lleva al tag nuevo), los datos del sensor de la
+       prueba (y del tag, si es su prueba más reciente), la ficha y las observaciones del informe; las fotos de la prueba no se quitan (son evidencia), solo se agregan;
      - lo medido no cambia: TRAZA guarda una revisión nueva con su motivo (si la prueba ya está aprobada, la corrección espera al ingeniero);
      - si el tag correcto ya tiene una prueba en la ronda, se elige entre intercambiarlas o dejar las dos;
      - no toca el pozo: se puede corregir con una prueba en curso.
@@ -16,13 +16,13 @@ async function vTempCorregir(v, id) {
   let f0 = {}; try { f0 = JSON.parse(p.ficha_json || '{}') || {}; } catch { f0 = {}; }
   const st = { central: p.central || '', tid: p.tid || null, tagNombre: p.tag_nombre, sensor: null, tags: [] };
   const [centrales] = await Promise.all([ct('centrales'), (async () => { st.tags = st.central ? await ct('tags?central=' + enc(st.central)) : []; })(),
-    (async () => { st.sensor = (await ct('sensores/' + p.sensor_id)).sensor; })()]);
+    (async () => { st.sensor = d.sensor || null; })()]);   // los datos del sensor guardados con la prueba
   const fotos = [];   // fotos nuevas (las de la prueba se quedan)
   const fx = f0.fotos || [];
   const rev0 = f0.revision || {};
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Corregir prueba · ${esc(p.tag_nombre || 'prueba libre')} ${chipRevIng(p)}${p.rev > 0 ? ' ' + chip('info', 'Rev. ' + p.rev) : ''}</h2>
         <div class="sub">${esc(p.central || '')} · ${fFecha(p.inicio)} · ${esc(TIPO_T[p.tipo] || p.tipo)} · ${chipRes(p.resultado)}</div></div>
-      <div class="fila"><a class="boton" href="#/prueba/${enc(id)}">← La prueba</a><a class="boton" href="#/pruebas">Mis pruebas</a></div></div>
+      <div class="fila"><a class="boton" href="#/pruebas">Mis pruebas</a>${volver('#/prueba/' + enc(id), 'La prueba')}</div></div>
       <div class="aviso"><b>No se mide de nuevo:</b> lo medido queda igual. Se corrigen el tag, los datos del sensor y la ficha, y TRAZA guarda una revisión nueva con su motivo.
         ${p.estado === 'aprobada' ? '<br>Como ya está <b>aprobada</b>, la corrección necesita la aprobación del ingeniero; mientras tanto sigue vigente la versión aprobada.' : ''}</div></div>
     <form id="fCorr" novalidate>
@@ -32,7 +32,7 @@ async function vTempCorregir(v, id) {
         <div class="sub" id="crTagNota"></div></div>
       <div class="rejilla-temp">
         <div class="panel"><h3 style="margin-top:0">1. Datos técnicos del sensor</h3>
-          <div class="sub" style="margin-bottom:8px">Si corrige un dato del sensor, se corrige también en el <b>catálogo</b> (afecta las pruebas futuras de este sensor).
+          <div class="sub" style="margin-bottom:8px">Son los datos del sensor guardados con la prueba. Si corrige uno, se corrige en la prueba y también en el tag si esta es su prueba más reciente.
             La clase de aquí es la que se usa para evaluar la prueba (NA = clase C).</div>
           <div id="crSensor"></div></div>
         <div class="panel"><h3 style="margin-top:0">2. Inspección del sensor</h3>
@@ -63,17 +63,17 @@ async function vTempCorregir(v, id) {
   const pintarTags = () => {
     $('#crTag').innerHTML = (st.tags.some(x => x.tid === st.tid) ? '' : '<option value="">— Elija el tag —</option>')
       + st.tags.map(x => `<option value="${esc(x.tid)}" ${x.tid === st.tid ? 'selected' : ''}>${esc(x.tag)} · ${esc(x.descripcion || '')}</option>`).join('');
-    $('#crTagNota').innerHTML = `${st.tid !== (p.tid || null) ? `<b>Antes: ${esc(p.tag_nombre || 'sin tag')}.</b> ` : ''}Si elige otro tag, la prueba toma el sensor instalado en ese tag. Si ese tag ya tiene una prueba en la ronda, se le preguntará si intercambiarlas.`;
+    $('#crTagNota').innerHTML = `${st.tid !== (p.tid || null) ? `<b>Antes: ${esc(p.tag_nombre || 'sin tag')}.</b> ` : ''}Si elige otro tag, la prueba conserva los datos de su sensor y pasan a ese tag (no se permite si ese tag tiene una prueba más reciente). Si ese tag ya tiene una prueba en la ronda, se le preguntará si intercambiarlas.`;
   };
-  // Datos del sensor: se repintan al cambiar de tag (otro sensor). Las confirmaciones se recuerdan de la ficha original solo para el sensor original.
+  // Datos del sensor de la prueba (no cambian al elegir otro tag).
   const pintarSensor = () => {
-    const s = st.sensor, orig = s?.id === p.sensor_id, fija = serieValida(s?.serie);
-    $('#crSensor').innerHTML = s ? `<dl class="datos" style="margin-bottom:8px"><dt>Sensor</dt><dd>${esc(nombreSensor(s))} · n.º ${s.id}${orig ? '' : ' ' + chip('aviso', 'otro sensor')}</dd></dl>
+    const s = st.sensor, orig = true, fija = serieValida(s?.serie);
+    $('#crSensor').innerHTML = s ? `<dl class="datos" style="margin-bottom:8px"><dt>Sensor</dt><dd>${esc(nombreSensor(s))}</dd></dl>
       ${camposSensorHtml(s, { serieFija: fija })}
       ${fija ? `<label class="opcion"><input type="checkbox" name="serieOk" ${orig && f0.serie_confirmada ? 'checked' : ''}> Verifiqué en el sensor físico que su serie es <code>${esc(s.serie)}</code></label>`
         : '<div class="sub">Este sensor no tiene serie registrada (es opcional). Si la encuentra, escríbala arriba.</div>'}
       <label class="opcion"><input type="checkbox" name="dimOk" ${orig && f0.dimensiones_confirmadas ? 'checked' : ''}> Las dimensiones de arriba corresponden al sensor</label>`
-      : '<div class="aviso mal">Elija el tag correcto.</div>';
+      : '<div class="aviso mal">La prueba no tiene los datos de su sensor.</div>';
     if (s) reglasRtd(f);
   };
   const leer = () => ({ obs: f.obs.value, notas: f.notasInf.value, motivo: f.motivoCorr.value, cambio: f.querySelector('[name=cambio]:checked')?.value || '',
@@ -111,21 +111,12 @@ async function vTempCorregir(v, id) {
   $('#crCentral').onchange = async e => {
     st.central = e.target.value;
     try { st.tags = await ct('tags?central=' + enc(st.central)); } catch (er) { toast(er.message, true); st.tags = []; }
-    if (!st.tags.some(x => x.tid === st.tid)) { st.tid = null; st.sensor = null; pintarSensor(); }
+    if (!st.tags.some(x => x.tid === st.tid)) st.tid = null;
     pintarTags(); actualizar();
   };
   $('#crTag').onchange = async e => {
-    const tid = e.target.value || null;
-    try {
-      if (!tid) { st.tid = null; st.sensor = null; }
-      else if (tid === p.tid) { st.tid = tid; st.sensor = (await ct('sensores/' + p.sensor_id)).sensor; }
-      else {
-        const dt = await ct('tags/' + enc(tid)), act = dt.instalaciones.find(i => !i.hasta);
-        if (!act) { toast(`El tag ${dt.tag.tag} no tiene un sensor instalado: regístrelo primero en la ficha del tag.`, true); e.target.value = st.tid || ''; return; }
-        st.tid = tid; st.sensor = (await ct('sensores/' + act.sensor_id)).sensor;
-      }
-    } catch (er) { toast(er.message, true); return; }
-    pintarSensor(); pintarTags(); actualizar();
+    st.tid = e.target.value || null;
+    pintarTags(); actualizar();
   };
   f.oninput = f.onchange = actualizar;
   pintarTags(); pintarSensor(); pintarFotos();
@@ -136,9 +127,9 @@ async function vTempCorregir(v, id) {
     const b = $('#crEnviar'); b.disabled = true; b.textContent = 'Enviando…';
     try {
       const x = leer(), cuerpo = { motivo: x.motivo.trim() };
-      // 1) Datos del sensor corregidos: se actualizan en el catálogo y la prueba toma esa versión (y su clase).
+      // 1) Datos del sensor corregidos (28-12-2026): van en la corrección; TRAZA los aplica a la prueba (y su clase) y, si es la más reciente del tag, al tag.
       const o = leerCamposSensor(f), s = st.sensor;
-      if (sensorCambio(o, s)) { const r = await ct('sensores/' + s.id, { method: 'PUT', json: { ...s, ...o } }); st.sensor = r.sensor || r; cuerpo.actualizar_sensor = true; }
+      if (s && sensorCambio(o, s)) cuerpo.sensor = o;
       // 2) Tag, observaciones del informe y ficha: solo lo que cambió.
       if (st.tid !== (p.tid || null)) cuerpo.tid = st.tid;
       if (x.notas.trim() !== (p.notas || '')) cuerpo.notas = x.notas.trim();

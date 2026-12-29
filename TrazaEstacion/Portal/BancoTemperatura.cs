@@ -12,7 +12,8 @@ namespace TrazaEstacion.Portal;
 
 public sealed record FotoTempDto(string? Mime, string? Datos);
 public sealed record FichaTempDto(string? Observaciones, Dictionary<string, string>? Revision, bool SerieConfirmada, bool DimensionesConfirmadas, List<FotoTempDto>? Fotos, bool? SensorCambiado = null);
-public sealed record TrabajoTempDto(string? Tid, bool Libre, long SensorId, string? Momento, string? MotivoFueraRonda = null, FichaTempDto? Ficha = null);
+public sealed record TrabajoTempDto(string? Tid, bool Libre, long? SensorId, string? Momento, string? MotivoFueraRonda = null, FichaTempDto? Ficha = null);
+public sealed record LibreTempDto(string? Descripcion, JsonElement? Sensor, FichaTempDto? Ficha);
 
 public sealed class BancoTemperatura(ClienteTraza traza, ClienteAgentePozo pozo, Registro registro, ILogger<BancoTemperatura> log) : BackgroundService
 {
@@ -21,40 +22,28 @@ public sealed class BancoTemperatura(ClienteTraza traza, ClienteAgentePozo pozo,
     static long? L(JsonElement o, string p) => o.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
     Task<JsonElement> Ct(string ruta) => traza.Get("ct/api/" + ruta);
 
-    /* ================= Preparar: el trabajo que se entrega al agente ================= */
+    /* ================= Preparar: el trabajo que se entrega al agente =================
+       28-12-2026 (datos del sensor en el tag): ya no hay catálogo de sensores. El sensor de la prueba son los datos del sensor del tag. */
     public async Task<JsonElement> Preparar(TrabajoTempDto d)
     {
         if (d.Momento is not (null or "" or "as_found" or "as_left")) throw new ArgumentException("Momento no válido.");
+        if (d.Libre) throw new InvalidOperationException("La prueba libre se prepara desde «Prueba libre» (sin tag).");
         var yo = await Ct("yo");
         if (yo.TryGetProperty("tecnico", out var esTec) && esTec.ValueKind == JsonValueKind.False) throw new InvalidOperationException("Su cuenta no tiene rol de técnico en el Gestor CT.");
-        var ds = await Ct($"sensores/{d.SensorId}");
-        var s = ds.GetProperty("sensor");
-        if (S(s, "tipo") != "RTD") throw new InvalidOperationException("Por ahora la Estación prueba solo RTD (Pt100 / Pt1000): es lo que mide el canal 2 del 9143.");
-        var faltan = new[] { ("r0", "R0"), ("hilos", "número de hilos"), ("clase", "clase IEC 60751") }.Where(x => !s.TryGetProperty(x.Item1, out var v) || v.ValueKind == JsonValueKind.Null).Select(x => x.Item2).ToList();
-        if (faltan.Count > 0) throw new InvalidOperationException("Faltan datos del sensor: " + string.Join(", ", faltan) + ". Complételos antes de la prueba.");
-        // Perfil de medición: igual que la Estación anterior (marca, modelo y serie opcionales desde el 30-11-2026).
-        string nombre = NombreSensor(s, d.SensorId), serie = SinRelleno(S(s, "serie")) ?? "", notas = S(s, "notas") ?? "";
-        if (nombre.Length > 60) nombre = nombre[..60];
-        if (serie.Length > 40) serie = serie[..40];
-        if (notas.Length > 300) notas = notas[..300];
-        var perfil = new JsonObject
-        {
-            ["id"] = "ct-" + d.SensorId, ["nombre"] = nombre, ["serie"] = serie, ["r0"] = D(s, "r0") ?? 100, ["hilos"] = (int)(L(s, "hilos") ?? 3),
-            ["rCableOhm"] = D(s, "r_cable_ohm") ?? 0, ["claseObjetivo"] = S(s, "clase") is "NA" ? "C" : S(s, "clase") ?? "B",   // clase NA (no aplica): se evalúa como clase C
-            ["notas"] = notas
-        };
+        if (string.IsNullOrWhiteSpace(d.Tid)) throw new ArgumentException("Elija el tag.");
+        var dt = await Ct("tags/" + Uri.EscapeDataString(d.Tid));
+        var tag = dt.GetProperty("tag");
+        if (!dt.TryGetProperty("sensor", out var s) || s.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("Ese tag no tiene los datos de su sensor: regístrelos en el tag antes de la prueba.");
+        var (perfil, serie) = Perfil(s, d.Tid);
         var t = new JsonObject
         {
-            ["libre"] = d.Libre, ["momento"] = d.Momento ?? "", ["sensorId"] = d.SensorId, ["sensor"] = JsonNode.Parse(s.GetRawText()),
+            ["libre"] = false, ["momento"] = d.Momento ?? "", ["sensor"] = SensorConTag(s, tag),
             ["tecnico"] = S(yo, "cuenta"), ["tecnicoNombre"] = S(yo, "nombre"), ["fijado"] = DateTime.Now, ["perfil"] = perfil,
             ["fueraRonda"] = false
         };
-        if (!d.Libre)
         {
-            if (string.IsNullOrWhiteSpace(d.Tid)) throw new ArgumentException("Elija el tag.");
-            var tag = (await Ct("tags/" + Uri.EscapeDataString(d.Tid))).GetProperty("tag");
             if (L(tag, "aplica") == 0) throw new InvalidOperationException("Ese tag está marcado como “no se verifica”.");
-            if (L(tag, "sensor_id") != d.SensorId) throw new InvalidOperationException("Ese sensor no es el que está instalado en el tag. Registre primero el cambio de sensor.");
             t["tid"] = S(tag, "tid"); t["tag"] = S(tag, "tag"); t["central"] = S(tag, "central"); t["descripcion"] = S(tag, "descripcion");
             // Fuera de las rondas en curso asignadas al técnico se puede probar, pero con motivo (el servidor también lo valida).
             var asig = await Ct("tags/" + Uri.EscapeDataString(d.Tid) + "/asignacion");
@@ -71,13 +60,63 @@ public sealed class BancoTemperatura(ClienteTraza traza, ClienteAgentePozo pozo,
         return await pozo.Pedir("POST", "api/trabajo", new { trabajo = t, fotos });
     }
 
+    /* Prueba libre (fase 3, 28-12-2026): sensor sin tag. El técnico escribe los datos del sensor (TRAZA solo los revisa, no guarda nada)
+       y una descripción; la Estación le da su número (PL-0001…). La prueba queda solo en esta PC, «sin asociar», hasta asociarla a un tag. */
+    public async Task<JsonElement> PrepararLibre(LibreTempDto d, string numero)
+    {
+        var desc = (d.Descripcion ?? "").Trim();
+        if (desc.Length < 3) throw new ArgumentException("Escriba una descripción para reconocer la prueba libre (por ejemplo «Repuesto bodega, caja 3»).");
+        if (desc.Length > 200) desc = desc[..200];
+        if (d.Sensor is not { ValueKind: JsonValueKind.Object } sd) throw new ArgumentException("Faltan los datos del sensor.");
+        var yo = await Ct("yo");
+        if (yo.TryGetProperty("tecnico", out var esTec) && esTec.ValueKind == JsonValueKind.False) throw new InvalidOperationException("Su cuenta no tiene rol de técnico en el Gestor CT.");
+        var s = (await traza.Post("ct/api/sensor/validar", new { sensor = sd })).GetProperty("sensor").Clone();
+        var (perfil, serie) = Perfil(s, "libre-" + numero);
+        var t = new JsonObject
+        {
+            ["libre"] = true, ["momento"] = "", ["sensor"] = JsonNode.Parse(s.GetRawText()), ["tid"] = null, ["tag"] = numero, ["central"] = null, ["descripcion"] = desc,
+            ["tecnico"] = S(yo, "cuenta"), ["tecnicoNombre"] = S(yo, "nombre"), ["fijado"] = DateTime.Now, ["perfil"] = perfil, ["fueraRonda"] = false, ["motivoFueraRonda"] = null
+        };
+        // La serie la escribió el técnico leyéndola del sensor: queda confirmada.
+        var (ficha, fotos) = ValidarFicha(d.Ficha is { } f ? f with { SerieConfirmada = serie.Length > 0 } : null, serie);
+        t["ficha"] = ficha;
+        return await pozo.Pedir("POST", "api/trabajo", new { trabajo = t, fotos });
+    }
+
+    /* Copia de los datos del sensor para la prueba, con el tag donde está (misma forma que antes: datos del sensor + tid, tag y central). */
+    static JsonObject SensorConTag(JsonElement s, JsonElement tag)
+    {
+        var o = JsonNode.Parse(s.GetRawText())!.AsObject();
+        foreach (var k in new[] { "desde", "modificado", "modificado_por" }) o.Remove(k);
+        o["tid"] = S(tag, "tid"); o["tag"] = S(tag, "tag"); o["central"] = S(tag, "central");
+        return o;
+    }
+    /* Perfil de medición del agente a partir de los datos del sensor (de un tag o de una prueba libre). Solo RTD (canal 2 del 9143). */
+    public static (JsonObject perfil, string serie) Perfil(JsonElement s, string clave)
+    {
+        if (S(s, "tipo") != "RTD") throw new InvalidOperationException("Por ahora la Estación prueba solo RTD (Pt100 / Pt1000): es lo que mide el canal 2 del 9143.");
+        var faltan = new[] { ("r0", "R0"), ("hilos", "número de hilos"), ("clase", "clase IEC 60751") }.Where(x => !s.TryGetProperty(x.Item1, out var v) || v.ValueKind == JsonValueKind.Null).Select(x => x.Item2).ToList();
+        if (faltan.Count > 0) throw new InvalidOperationException("Faltan datos del sensor: " + string.Join(", ", faltan) + ". Complételos antes de la prueba.");
+        // Perfil de medición: igual que la Estación anterior (marca, modelo y serie opcionales desde el 30-11-2026).
+        string nombre = NombreSensor(s), serie = SinRelleno(S(s, "serie")) ?? "", notas = S(s, "notas") ?? "";
+        if (nombre.Length > 60) nombre = nombre[..60];
+        if (serie.Length > 40) serie = serie[..40];
+        if (notas.Length > 300) notas = notas[..300];
+        var perfil = new JsonObject
+        {
+            ["id"] = "ct-" + clave, ["nombre"] = nombre, ["serie"] = serie, ["r0"] = D(s, "r0") ?? 100, ["hilos"] = (int)(L(s, "hilos") ?? 3),
+            ["rCableOhm"] = D(s, "r_cable_ohm") ?? 0, ["claseObjetivo"] = S(s, "clase") is "NA" ? "C" : S(s, "clase") ?? "B",   // clase NA (no aplica): se evalúa como clase C
+            ["notas"] = notas
+        };
+        return (perfil, serie);
+    }
     // «NA», «N/A», «NA1», «S/N», «GEN-…», «Genérico»…: el dato no existe (marca, modelo y serie son opcionales desde el 30-11-2026).
     public static string? SinRelleno(string? s) => s == null || s.Trim().Length == 0 || s.Trim().StartsWith("GEN-", StringComparison.OrdinalIgnoreCase)
         || System.Text.RegularExpressions.Regex.IsMatch(s.Trim(), @"^(N\.?\s*/?\s*A\.?\d*|S\s*/?\s*N|-+|—|gen[eé]rico|no\s+aplica|sin\s+(serie|marca|modelo))$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? null : s.Trim();
-    static string NombreSensor(JsonElement s, long id)
+    static string NombreSensor(JsonElement s)
     {
         var n = string.Join(' ', new[] { SinRelleno(S(s, "fabricante")), SinRelleno(S(s, "modelo")) }.Where(x => x != null));
-        return n.Length > 0 ? n : $"{S(s, "elemento") ?? "Sensor"} n.º {id}";
+        return n.Length > 0 ? n : $"{S(s, "elemento") ?? "Sensor"} sin marca ni modelo";
     }
     static readonly string[] ItemsRevision = ["vaina", "cabezal", "cable"];
     static readonly string[] ValoresRevision = ["bien", "danado", "na"];
@@ -196,6 +235,8 @@ public sealed class BancoTemperatura(ClienteTraza traza, ClienteAgentePozo pozo,
                         FueraRonda = c.GetProperty("fueraRonda").GetBoolean(), MotivoFueraRonda = S(c, "motivoFueraRonda"), Ronda = S(c, "ronda"),
                         Libre = c.GetProperty("libre").GetBoolean(), Terminacion = S(c, "terminacion"),
                     };
+                    // Prueba libre (fase 3): el agente trae su número en «tag»; queda sin tag hasta que el técnico la asocie.
+                    if (e.Libre) { e.NumeroLibre = e.Tag is string pl && pl.StartsWith("PL-") ? pl : registro.SiguienteNumeroLibre(); e.DescripcionLibre = e.Descripcion; e.Tag = null; e.Tid = null; e.Central = null; e.Descripcion = null; e.FueraRonda = false; e.MotivoFueraRonda = null; e.Ronda = null; }
                     registro.Guardar(e, bytes, null, S(c, "nombre"));
                     if (e.Hash != hash) throw new InvalidOperationException($"La prueba {id} quedó guardada con otra huella.");
                     if (S(c, "origenDescarte") is string origen) registro.DescartarAutomatica(id, origen, S(c, "motivoDescarte") ?? origen);

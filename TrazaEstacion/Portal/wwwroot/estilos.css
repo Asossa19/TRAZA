@@ -252,3 +252,8 @@ tr.fila-rechazada td { background: color-mix(in srgb, var(--critica) 9%, transpa
 .hist-nuevos { margin-top: 12px; border-top: 1px solid var(--linea); padding-top: 10px; } .hist-nuevos h4 { margin: 0 0 6px; font-size: 13px; }
 .hist-nuevos ul { list-style: none; margin: 0; padding: 0; } .hist-nuevos li { padding: 6px 8px; border-radius: 6px; font-size: 12px; display: flex; flex-direction: column; gap: 1px; }
 .hist-nuevos li.sin-ver { background: rgba(95,211,194,.14); border-left: 3px solid #5fd3c2; }
+
+/* 28-12-2026: botón «volver» (← destino [Esc]): arriba a la izquierda de la página, encima del título, en todas las páginas
+   internas. Las páginas lo escriben dentro de la cabecera (volver() en app.js) y aquí se coloca, para que sea igual en todas. */
+.cabecera:has(> .fila > .volver, > .volver) { position: relative; padding-top: 46px; }
+.cabecera .boton.volver { position: absolute; top: 0; left: 0; margin: 0; }

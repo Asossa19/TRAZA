@@ -223,7 +223,7 @@ async function calibracion(f, t) {
     return;
   }
   if (actual !== t.tid) return;
-  const g = c.tag || {}, inst = (c.instalaciones || []).find(i => !i.hasta) || null, pr = c.pruebas || [];
+  const g = c.tag || {}, inst = c.sensor || null   /* 28-12-2026: datos del sensor del tag */, pr = c.pruebas || [];
   // Solo la prueba VIGENTE (02-12-2026): la más reciente aprobada, que es la que define la salud del tag, con su resultado,
   // clase del sensor frente a la alcanzada, mayor |error|, sus dos gráficas (temperaturas y error con la tolerancia) y su PDF.
   // Las demás pruebas (anteriores, rechazadas o por aprobar) quedan en Verificaciones; solo se avisa si hay alguna más nueva por aprobar.
@@ -244,8 +244,8 @@ async function calibracion(f, t) {
   sec.innerHTML = `<h3>Verificación de temperatura ${chipCal(g.estado_cal)}<a class="enlace-h3" href="#" data-visor="ct" title="Abre la ficha de verificación del tag (Esc la cierra)">Temperatura ›</a></h3>
     ${salud}${avisoNuevas}
     <dl>
-      <dt>Sensor</dt><dd>${inst ? `${esc(inst.tipo || "")} ${esc(inst.elemento || "")} · serie <span class="mono">${esc(inst.serie)}</span><br><span class="tenue">${esc([inst.fabricante, inst.modelo].filter(Boolean).join(" · "))}${inst.clase ? " · clase " + esc(inst.clase) : ""}</span>` : '<span class="tenue">Sin sensor instalado</span>'}</dd>
-      ${inst ? `<dt>Instalado</dt><dd>${fecha(inst.desde, false)} <span class="tenue">${esc(inst.motivo || "")}</span></dd>` : ""}
+      <dt>Sensor</dt><dd>${inst ? `${esc(inst.tipo || "")} ${esc(inst.elemento || "")} · ${inst.serie ? `serie <span class="mono">${esc(inst.serie)}</span>` : "sin serie"}<br><span class="tenue">${esc([inst.fabricante, inst.modelo].filter(Boolean).join(" · "))}${inst.clase ? " · clase " + esc(inst.clase) : ""}</span>` : '<span class="tenue">Sin sensor instalado</span>'}</dd>
+      ${inst?.desde ? `<dt>Instalado</dt><dd>${fecha(inst.desde, false)}</dd>` : ""}
       ${g.vence ? `<dt>Vence</dt><dd>${esc(g.vence)} <span class="tenue">${g.dias_para_vencer != null ? (g.dias_para_vencer < 0 ? `hace ${fmt(-g.dias_para_vencer)} días` : `en ${fmt(g.dias_para_vencer)} días`) : ""}</span></dd>` : ""}
     </dl>`;
   sec.querySelectorAll("[data-prueba]").forEach(b => b.onclick = () => abrirPrueba(b.dataset.prueba));
@@ -365,7 +365,7 @@ async function presion(sec, t) {
   if (actual !== t.tid) return;
   if (!d) { sec.innerHTML = '<h3>Verificación</h3><span class="tenue">Este tag no se verifica en Temperatura ni en Presión.</span>'; return; }
   const g = d.tag, ap = (d.pruebas || []).find(p => p.estado === "aprobada"), e = EST_CP[g.estado_cp] || [g.estado_cp, ""];
-  const sensor = g.sensor_id ? esc([g.sensor_marca, g.sensor_modelo].filter(Boolean).join(" ")) + (g.sensor_serie ? ` · serie <span class="mono">${esc(g.sensor_serie)}</span>` : "") : "";
+  const sensor = g.con_sensor ? esc([g.sensor_marca, g.sensor_modelo].filter(Boolean).join(" ")) + (g.sensor_serie ? ` · serie <span class="mono">${esc(g.sensor_serie)}</span>` : "") : "";
   sec.innerHTML = `<h3>Verificación de presión <span class="chip ${e[1]}">${esc(e[0])}</span><a class="enlace-h3" href="#" data-visor="cp" title="Abre la ficha de verificación del tag (Esc la cierra)">Presión ›</a></h3>
     <dl>
       <dt>Sensor</dt><dd>${sensor ? sensor :'<span class="tenue">Sin sensor registrado</span>'}</dd>

@@ -15,9 +15,9 @@ public static class BaseCP
 
     /* Tablas en orden de carga (las referenciadas primero): respaldos y comparaciones. */
     public static readonly string[] Tablas =
-        { "usuarios", "plantillas", "tags", "sensores", "instalaciones", "patrones", "rondas", "ronda_tags", "pruebas", "pruebas_crudo", "puntos",
+        { "usuarios", "plantillas", "tags", "tag_sensor_historial", "patrones", "rondas", "ronda_tags", "pruebas", "pruebas_crudo", "puntos",
           "presostato_resultados", "fotos_prueba", "descartes", "envios", "bitacora" };
-    public static readonly string[] ConIdentidad = { "plantillas", "sensores", "instalaciones", "patrones", "envios", "bitacora" };
+    public static readonly string[] ConIdentidad = { "plantillas", "tag_sensor_historial", "patrones", "envios", "bitacora" };
     /* Respaldo portátil (.json.gz) con el mismo formato y la misma verificación que el Gestor CT (GestorCT.Traspaso). */
     public static readonly GestorCT.EsquemaVolcado Esquema = new("gestorcp-volcado", "Gestor CP", "gestorcp", Tablas, ConIdentidad);
 
@@ -309,7 +309,66 @@ public static class BaseCP
             Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (10, N'Rondas: tags agregados o quitados a mano')");
             t.Commit();
         }
-        // Las versiones siguientes van aquí: if (actual < 11) { ... VALUES (11, ...) }
+        if (actual < 11)
+        {
+            // Versión 11 (28-12-2026, docs\PLAN_SENSORES_EN_TAG.md): los datos del sensor viven en el TAG (igual que Gestor CT v10).
+            // Se quitan sensores, instalaciones y pruebas.sensor_id; cada tag recibe los datos de su sensor instalado y su historial
+            // arranca con un «alta». Las pruebas conservan su copia (sensor_json). Misma marca y serie en dos tags: no se permite.
+            // Además, la tabla correcciones (como Gestor CT v5): el técnico pide desde la Estación corregir una prueba enviada y,
+            // si ya estaba aprobada, la corrección espera al ingeniero. Lo medido y el cuerpo original nunca cambian.
+            using var t = c.BeginTransaction();
+            Exec(c, t, $@"ALTER TABLE dbo.tags ADD sensor_tipo nvarchar(20) {Bin} NULL, sensor_marca nvarchar(100) NULL, sensor_modelo nvarchar(100) NULL,
+                sensor_serie nvarchar(100) NULL, sensor_unidad nvarchar(10) {Bin} NULL, sensor_rango_min float NULL, sensor_rango_max float NULL,
+                sensor_operacion_min float NULL, sensor_operacion_max float NULL, sensor_salida nvarchar(40) NULL, sensor_exactitud_pct float NULL,
+                sensor_tolerancia_pct float NULL, sensor_ajustable bigint NULL, sensor_hart bigint NULL, sensor_lazo_754 bigint NULL,
+                sensor_punto_disparo float NULL, sensor_sube bigint NULL, sensor_normal_cerrado bigint NULL, sensor_tolerancia_disparo float NULL,
+                sensor_banda_min float NULL, sensor_banda_max float NULL, sensor_notas nvarchar(max) NULL,
+                sensor_desde nvarchar(40) {Bin} NULL, sensor_modificado nvarchar(40) {Bin} NULL, sensor_modificado_por nvarchar(128) {Bin} NULL");
+            Exec(c, t, $@"CREATE TABLE dbo.tag_sensor_historial (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_tag_sensor_historial PRIMARY KEY,
+                    tid nvarchar(64) {Bin} NOT NULL CONSTRAINT FK_tag_sensor_historial_tags REFERENCES dbo.tags(tid),
+                    fecha nvarchar(40) {Bin} NOT NULL, por nvarchar(128) {Bin} NULL,
+                    motivo nvarchar(30) {Bin} NOT NULL CONSTRAINT CK_tag_sensor_historial_motivo
+                      CHECK (motivo IN ('alta','correccion','reemplazo','otro','prueba_libre','correccion_prueba')),
+                    comentario nvarchar(max) NULL, antes_json nvarchar(max) NULL, despues_json nvarchar(max) NOT NULL, prueba_id nvarchar(64) {Bin} NULL)");
+            Exec(c, t, "CREATE INDEX IX_tag_sensor_historial ON dbo.tag_sensor_historial (tid, fecha)");
+            Exec(c, t, @"UPDATE t SET sensor_tipo=s.tipo, sensor_marca=s.marca, sensor_modelo=s.modelo, sensor_serie=s.serie, sensor_unidad=s.unidad,
+                    sensor_rango_min=s.rango_min, sensor_rango_max=s.rango_max, sensor_operacion_min=s.operacion_min, sensor_operacion_max=s.operacion_max,
+                    sensor_salida=s.salida, sensor_exactitud_pct=s.exactitud_pct, sensor_tolerancia_pct=s.tolerancia_pct, sensor_ajustable=s.ajustable,
+                    sensor_hart=s.hart, sensor_lazo_754=s.lazo_754, sensor_punto_disparo=s.punto_disparo, sensor_sube=s.sube,
+                    sensor_normal_cerrado=s.normal_cerrado, sensor_tolerancia_disparo=s.tolerancia_disparo, sensor_banda_min=s.banda_min,
+                    sensor_banda_max=s.banda_max, sensor_notas=s.notas, sensor_desde=i.desde,
+                    sensor_modificado=COALESCE(s.modificado, s.creado, i.desde), sensor_modificado_por=COALESCE(s.modificado_por, s.creado_por, i.por)
+                FROM dbo.tags t JOIN dbo.instalaciones i ON i.tid=t.tid AND i.hasta IS NULL JOIN dbo.sensores s ON s.id=i.sensor_id");
+            Exec(c, t, @"INSERT INTO dbo.tag_sensor_historial (tid, fecha, por, motivo, comentario, antes_json, despues_json)
+                SELECT i.tid, i.desde, i.por, 'alta', i.motivo, NULL,
+                    (SELECT s.tipo, s.marca, s.modelo, s.serie, s.unidad, s.rango_min, s.rango_max, s.operacion_min, s.operacion_max, s.salida,
+                            s.exactitud_pct, s.tolerancia_pct, s.ajustable, s.hart, s.lazo_754, s.punto_disparo, s.sube, s.normal_cerrado,
+                            s.tolerancia_disparo, s.banda_min, s.banda_max, s.notas
+                     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
+                FROM dbo.instalaciones i JOIN dbo.sensores s ON s.id=i.sensor_id ORDER BY i.desde, i.id");
+            Exec(c, t, "CREATE UNIQUE INDEX UX_tags_sensor_serie ON dbo.tags (sensor_marca, sensor_serie) WHERE sensor_serie IS NOT NULL");
+            Exec(c, t, "ALTER TABLE dbo.pruebas DROP CONSTRAINT FK_pruebas_sensores");
+            Exec(c, t, "DROP INDEX IX_pruebas_sensor ON dbo.pruebas");
+            Exec(c, t, "ALTER TABLE dbo.pruebas DROP COLUMN sensor_id");
+            Exec(c, t, "ALTER TABLE dbo.descartes DROP COLUMN sensor_id");
+            Exec(c, t, "DROP TABLE dbo.instalaciones");
+            Exec(c, t, "DROP TABLE dbo.sensores");
+            Exec(c, t, $@"CREATE TABLE dbo.correcciones (
+                    id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_correcciones PRIMARY KEY,
+                    grupo nvarchar(64) {Bin} NOT NULL,
+                    prueba_id nvarchar(64) {Bin} NOT NULL CONSTRAINT FK_correcciones_pruebas REFERENCES dbo.pruebas(id),
+                    rev int NULL,
+                    estado nvarchar(20) {Bin} NOT NULL CONSTRAINT CK_correcciones_estado CHECK (estado IN ('aplicada','pendiente','rechazada')),
+                    objetivo_json nvarchar(max) NOT NULL, cambios_json nvarchar(max) NULL, motivo nvarchar(max) NOT NULL,
+                    solicitante nvarchar(128) {Bin} NOT NULL, solicitada nvarchar(40) {Bin} NOT NULL,
+                    revisor nvarchar(128) {Bin} NULL, revisada nvarchar(40) {Bin} NULL, observaciones nvarchar(max) NULL)");
+            Exec(c, t, "CREATE INDEX IX_correcciones_prueba ON dbo.correcciones (prueba_id)");
+            Exec(c, t, "CREATE INDEX IX_correcciones_grupo ON dbo.correcciones (grupo)");
+            Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (11, N'Datos del sensor en el tag con historial; correcciones del técnico')");
+            t.Commit();
+        }
+        // Las versiones siguientes van aquí: if (actual < 12) { ... VALUES (12, ...) }
     }
 
     public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }

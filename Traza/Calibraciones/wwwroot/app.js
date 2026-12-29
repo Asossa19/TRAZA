@@ -82,7 +82,8 @@ const fdObj = fd => Object.fromEntries([...fd.entries()].map(([k, v]) => [k, typ
 const numO = v => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
 
 /* ---------- Enrutador ---------- */
-const RUTAS = { '': inicio, tags, tag, sensores, sensor, pruebas, prueba, corregir, calendario, usuarios, informe, equipo, calpozo, rondas, ronda, "informe-ronda": rondaInforme, archivo };
+// sensores y sensor (28-12-2026): ya no hay catálogo de sensores; los enlaces viejos llevan a Tags.
+const RUTAS = { '': inicio, tags, tag, sensores: () => location.replace('#/tags'), sensor: () => location.replace('#/tags'), pruebas, prueba, corregir, calendario, usuarios, informe, equipo, calpozo, rondas, ronda, "informe-ronda": rondaInforme, archivo };
 async function navegar() {
   const [ruta, qs] = (location.hash.replace(/^#\/?/, '') || '').split('?');
   const [nombre, ...resto] = ruta.split('/');
@@ -133,7 +134,7 @@ document.addEventListener('keydown', e => {
 });
 /* Botón para volver: muestra el nombre de la pantalla de la que se vino ("← Tags · CHAZ", "← Sensores"…) y regresa a ella
    con sus filtros. Si la ficha se abrió desde un enlace directo, lleva a la lista correspondiente. */
-const TITULOS = { '': 'Inicio', tags: 'Verificación por tag', sensores: 'Sensores', pruebas: 'Pruebas', calendario: 'Calendario', usuarios: 'Usuarios', informe: 'Informe', equipo: 'Equipo', rondas: 'Rondas', archivo: 'Pruebas' };
+const TITULOS = { '': 'Inicio', tags: 'Verificación por tag', pruebas: 'Pruebas', calendario: 'Calendario', usuarios: 'Usuarios', informe: 'Informe', equipo: 'Equipo', rondas: 'Rondas', archivo: 'Pruebas' };
 const pila = [];
 let tituloVista = '';
 function apilar() {
@@ -247,7 +248,7 @@ function tablaPruebas(lista, conCentral = true) {
   if (!lista?.length) return '<div class="vacio">Sin pruebas.</div>';
   return `<div class="tabla-env"><table><thead><tr><th>Fecha</th>${conCentral ? '<th>Central</th>' : ''}<th>Tag</th><th>Tipo</th><th>Sensor</th><th>Técnico</th><th>Resultado</th><th>Estado</th></tr></thead><tbody>
     ${lista.map(p => `<tr class="clic" data-ir="#/prueba/${p.id}"><td>${fFecha(p.inicio)}</td>${conCentral ? `<td>${esc(p.central || '—')}</td>` : ''}
-      <td>${p.tid ? `<span class="mono">${esc(p.tag_nombre)}</span>` : '<i class="tenue">Prueba libre</i>'}${p.previa_instalacion ? ' <span class="chip info" title="El sensor se instaló en el tag después de esta prueba">previa a la instalación</span>' : ''}${p.fuera_ronda ? ` <span class="chip por_vencer" title="${esc(p.motivo_fuera_ronda || '')}">Fuera de ronda</span>` : ''}</td>
+      <td>${p.tid ? `<span class="mono">${esc(p.tag_nombre)}</span>` : '<i class="tenue">Prueba libre</i>'}${p.fuera_ronda ? ` <span class="chip por_vencer" title="${esc(p.motivo_fuera_ronda || '')}">Fuera de ronda</span>` : ''}</td>
       <td>${esc(tipoTxt(p))}</td><td>${esc(p.sensor_modelo || '')}<div class="sub mono">${esc(p.sensor_serie || '')}</div></td>
       <td>${esc(p.tecnico_nombre || p.tecnico)}</td><td>${chipRes(p.resultado)}</td><td>${chipPr(p)}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -288,7 +289,7 @@ async function tags(v, _, prm) {
   const filas = lista.map(t => `<tr class="clic" data-ir="#/tag/${t.tid}">
       <td class="mono">${esc(t.tid)}</td><td><span class="mono">${esc(t.tag)}</span><div class="sub">${esc(t.descripcion || '')}</div></td>
       ${prm.central ? '' : `<td>${esc(t.central)}</td>`}
-      <td>${t.sensor_id ? `${esc(t.sensor_modelo)}<div class="sub mono">${esc(t.sensor_serie)}</div>` : '<span class="tenue">Sin sensor registrado</span>'}</td>
+      <td>${t.con_sensor ? `${esc([t.sensor_fabricante, t.sensor_modelo].filter(Boolean).join(' ') || TIPO_SENSOR[t.sensor_tipo] || t.sensor_tipo || 'Sensor')}<div class="sub mono">${esc(t.sensor_serie || 'sin serie')}</div>` : '<span class="tenue">Sin datos del sensor</span>'}</td>
       <td>${fDia(t.ultima_aprobada)}</td><td>${t.vence ? `${fDia(t.vence)}<div class="sub">${t.dias_para_vencer < 0 ? `hace ${-t.dias_para_vencer} días` : `en ${t.dias_para_vencer} días`}</div>` : '—'}</td>
       <td>${chipCal(t.estado_cal)}${t.pendientes ? ` ${chip('recibida', t.pendientes + ' por aprobar')}` : ''}${textoProxima(t, rondas)}</td>
       ${estRonda ? `<td>${t.estado_cal === 'no_aplica' || !enRonda(t) ? '' : estRonda.has(t.tid) ? chip(...EST_TAG_RONDA[estRonda.get(t.tid)]) : chip('sin_prueba', 'Pendiente')}</td>` : ''}</tr>`).join('');
@@ -307,7 +308,7 @@ async function tags(v, _, prm) {
       ${prm.ronda ? `<input type="hidden" name="ronda" value="${esc(prm.ronda)}">` : ''}
       <button class="primario">Filtrar</button><span class="sub">${lista.length} tags</span>
     </form>
-    <section class="tarjeta tabla-env"><table><thead><tr><th>ID</th><th>Tag</th>${prm.central ? '' : '<th>Central</th>'}<th>Sensor instalado</th><th>Última aprobada</th><th>Vence</th><th>Estado</th>${estRonda ? '<th>Ronda</th>' : ''}</tr></thead>
+    <section class="tarjeta tabla-env"><table><thead><tr><th>ID</th><th>Tag</th>${prm.central ? '' : '<th>Central</th>'}<th>Sensor</th><th>Última aprobada</th><th>Vence</th><th>Estado</th>${estRonda ? '<th>Ronda</th>' : ''}</tr></thead>
     <tbody>${filas || '<tr><td colspan="8" class="vacio">Sin resultados.</td></tr>'}</tbody></table></section>`;
   $('#fTags').onsubmit = e => { e.preventDefault(); location.hash = '#/tags?' + new URLSearchParams([...new FormData(e.target)].filter(([, x]) => x)); };
   $('#fTags [name=central]').onchange = $('#fTags [name=estado]').onchange = $('#fTags [name=unidad]').onchange = () => $('#fTags').requestSubmit();
@@ -324,78 +325,7 @@ function tablaDescartes(ds, conTag = false) {
       <td>${esc(x.tecnico_nombre || x.tecnico)}</td><td>${x.resultado ? chipRes(x.resultado) : ''}</td><td class="num">${x.error_max != null ? '±' + fNum(x.error_max, 3) + ' °C' : '—'}</td>
       <td>${chip(x.origen === 'tecnico' ? 'por_vencer' : 'sin_prueba', ORIGEN_DESC[x.origen] || x.origen)}<div class="sub">${esc(x.motivo)}</div></td></tr>`).join('')}</tbody></table></div>`;
 }
-async function tag(v, [tid]) {
-  const [d, rondas, desc] = await Promise.all([api('api/tags/' + encodeURIComponent(tid)), api('api/rondas'), api('api/descartes?tid=' + encodeURIComponent(tid)).catch(() => [])]);
-  const t = d.tag; tituloVista = t.tag;
-  const actual = d.instalaciones.find(i => !i.hasta);
-  const prox = proximaPrueba(t, rondas);
-  v.innerHTML = `
-    ${migas(`#/tags?central=${encodeURIComponent(t.central)}`, `Tags · ${t.central}`)}
-    <div class="cabecera"><h2 class="mono">${esc(t.tag)}</h2>${chipCal(t.estado_cal)}
-      ${YO.admin ? `<button id="btnAlcance">${t.aplica ? 'Marcar como “no se verifica”' : 'Volver a incluir'}</button>` : ''}</div>
-    <div class="rejilla">
-      <section class="tarjeta"><h3>Tag</h3><dl class="kv">
-        <dt>ID</dt><dd class="mono">${esc(t.tid)}</dd><dt>Central</dt><dd>${esc(t.central)}</dd>
-        <dt>Descripción</dt><dd>${esc(t.descripcion || '—')}</dd><dt>Nombre propuesto</dt><dd class="mono">${esc(t.nombre_propuesto || '—')}</dd>
-        <dt>Rango (Historian)</dt><dd>${fNum(t.min_eu, 0)} a ${fNum(t.max_eu, 0)} ${esc(t.unidad || '')}</dd>
-        <dt>Última aprobada</dt><dd>${fDia(t.ultima_aprobada)}</dd><dt>Vence</dt><dd>${fDia(t.vence)}${t.dias_para_vencer != null ? ` (${t.dias_para_vencer < 0 ? 'hace ' + -t.dias_para_vencer : 'en ' + t.dias_para_vencer} días)` : ''}</dd>
-        ${t.aplica ? `<dt>Próxima prueba</dt><dd>${prox ? `<b>${fDia(prox.inicio)}</b> · ronda ${esc(prox.nombre)} (${fDia(prox.inicio)} – ${fDia(prox.fin)})` : t.vence ? `Sin ronda programada · probar antes del ${fDia(t.vence)}` : 'Sin ronda programada'}</dd>`
-          : `<dt>No se verifica</dt><dd>${esc(t.motivo_no_aplica)}</dd>`}
-      </dl></section>
-      <section class="tarjeta"><h3>Sensor instalado</h3>${actual ? `<dl class="kv">
-          <dt>Sensor</dt><dd><a href="#/sensor/${actual.sensor_id}">${esc(nombreSensor(actual))}</a></dd>
-          <dt>Serie</dt><dd class="mono">${serieTxt(actual)}</dd><dt>Tipo</dt><dd>${esc(TIPO_SENSOR[actual.tipo] || actual.tipo)} ${esc(actual.elemento || '')} ${actual.clase ? '· clase ' + esc(actual.clase) : ''}</dd>
-          <dt>Desde</dt><dd>${fFecha(actual.desde)} · ${esc(actual.por_nombre || actual.por)}</dd></dl>`
-        : '<div class="aviso warn">Este tag todavía no tiene un sensor registrado. Se registra desde la Estación, antes de la primera prueba.</div>'}
-        ${YO.tecnico ? `<div class="acciones"><button id="btnInstalar">${actual ? 'Cambiar sensor' : 'Registrar sensor'}</button>${actual ? '<button id="btnRetirar" class="peligro">Retirar sensor</button>' : ''}</div>` : ''}
-      </section>
-    </div>
-    ${d.pruebas.length ? `<section class="tarjeta"><div class="cabecera-tarjeta"><h3>Última prueba</h3><button onclick="location.hash='#/prueba/${d.pruebas[0].id}'">Ver informe</button></div>
-      <div id="ultimaPrueba"><div class="vacio">Cargando gráficas…</div></div></section>` : ''}
-    <section class="tarjeta"><h3>Historial de pruebas</h3>${tablaPruebas(d.pruebas, false)}</section>
-    ${desc.length ? `<section class="tarjeta"><h3>Pruebas no enviadas (${desc.length})</h3>
-      <div class="sub" style="margin-bottom:6px">Pruebas que el técnico hizo en la Estación y no envió: descartadas con su motivo, detenidas o interrumpidas.</div>${tablaDescartes(desc)}</section>` : ''}
-    <section class="tarjeta"><h3>Historial de sensores en este tag</h3>${d.instalaciones.length ? `<div class="tabla-env"><table>
-      <thead><tr><th>Desde</th><th>Hasta</th><th>Sensor</th><th>Serie</th><th>Motivo</th><th>Registró</th></tr></thead><tbody>
-      ${d.instalaciones.map(i => `<tr class="clic" data-ir="#/sensor/${i.sensor_id}"><td>${fFecha(i.desde)}</td><td>${i.hasta ? fFecha(i.hasta) : chip('al_dia', 'Instalado')}</td>
-        <td>${esc(nombreSensor(i))}</td><td class="mono">${serieTxt(i)}</td><td>${esc(i.motivo || '')}${i.motivo_retiro ? `<div class="sub">Retiro: ${esc(i.motivo_retiro)}</div>` : ''}</td><td>${esc(i.por_nombre || i.por)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="vacio">Sin registros.</div>'}</section>`;
-  clicFilas(v);
-  // Gráficas de la última prueba (la más reciente, cualquiera sea su estado), con el mismo dibujo del informe.
-  if (d.pruebas.length) api('api/pruebas/' + d.pruebas[0].id + '?muestras=true')
-    .then(u => { const c = $('#ultimaPrueba'); if (c) c.innerHTML = GestorCTInforme.compacto(paqueteServidor(u), extraServidor(u.prueba)); })
-    .catch(e => { const c = $('#ultimaPrueba'); if (c) c.innerHTML = `<div class="vacio">No se pudo cargar la prueba: ${esc(e.message)}</div>`; });
-  const ba = $('#btnAlcance');
-  if (ba) ba.onclick = () => t.aplica
-    ? dialogo('Este tag no se verifica', `<p class="sub">Queda fuera del conteo de la ronda y del tablero. Ejemplo: RTD de estator embebido, no extraíble.</p>
-        <label class="obligatorio">Motivo<input name="motivo" required minlength="3" maxlength="200"></label>`,
-        { alGuardar: async fd => { await api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: false, motivo: fd.get('motivo') } }); navegar(); } })
-    : api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: true } }).then(navegar).catch(e => toast(e.message, true));
-  const bi = $('#btnInstalar'); if (bi) bi.onclick = () => elegirSensor(t);
-  const br = $('#btnRetirar');
-  if (br) br.onclick = () => dialogo('Retirar el sensor del tag', `<p class="sub">El sensor ${esc(nombreSensor(actual))} (${actual.serie ? 'serie ' + esc(actual.serie) : 'sin serie'}) queda libre (sin tag). Su historial se conserva.</p>
-      <label class="obligatorio">Motivo<input name="motivo" required minlength="3" maxlength="200" placeholder="Dañado, enviado a reparación…"></label>`,
-    { ok: 'Retirar', alGuardar: async fd => { await api(`api/instalaciones/${actual.id}/retirar`, { json: { motivo: fd.get('motivo') } }); navegar(); } });
-}
-
-async function elegirSensor(t) {
-  const libres = await api('api/sensores?libres=true');
-  dialogo(`Sensor para ${t.tag}`, `
-    <p class="sub">Elija un sensor ya registrado que esté libre, o registre uno nuevo con sus datos físicos.</p>
-    <label>Sensor libre<select name="sensor"><option value="">— Registrar uno nuevo —</option>
-      ${libres.map(s => `<option value="${s.id}">${esc(nombreSensor(s))} · ${esc(s.serie || 'sin serie')} (n.º ${s.id})</option>`).join('')}</select></label>
-    <label>Motivo del cambio<input name="motivo" maxlength="200" placeholder="Alta inicial, reemplazo por falla…"></label>`, {
-    ok: 'Continuar', alGuardar: async fd => {
-      const sid = fd.get('sensor'), motivo = fd.get('motivo');
-      if (sid) { await api('api/instalaciones', { json: { tid: t.tid, sensor_id: Number(sid), motivo } }); toast('Sensor instalado.'); navegar(); return; }
-      $('#dlg').close();
-      formSensor(null, async s => { await api('api/instalaciones', { json: { tid: t.tid, sensor_id: s.id, motivo } }); toast('Sensor registrado e instalado.'); navegar(); });
-      return false;
-    }
-  });
-}
-
-/* ================= Sensores ================= */
+/* ================= Datos del sensor (en el tag) ================= */
 // Sugerencias de los campos de texto (se puede escribir otro valor). Dimensiones en pulgadas desde el 28-11-2026.
 const SUGERENCIAS = {
   mm: ['NA', '3', '4.5', '6', '6.35', '8', '9.5', '10', '12.7'],
@@ -421,82 +351,93 @@ function campoSensor([k, et, tipo = 't', req], s) {
     : `<input name="${k}" ${tipo === 'n' ? 'inputmode="decimal"' : ''} value="${esc(val)}" ${req ? 'required' : ''} maxlength="80">`;
   return `<label class="${req ? 'obligatorio' : ''}" data-campo="${k}">${et}${ctl}</label>`;
 }
-function formSensor(s, despues) {
-  const f = dialogo(s ? 'Editar sensor' : 'Nuevo sensor', `<div class="form">
+// Formulario de los datos del sensor de un tag. Con datos previos pide el motivo (corrección, reemplazo u otro con comentario).
+function formSensor(s, t, despues) {
+  const f = dialogo(s ? `Actualizar datos del sensor · ${t.tag}` : `Datos del sensor · ${t.tag}`, `<div class="form">
+    ${s ? `<fieldset><legend>Motivo del cambio</legend>
+      <label class="obligatorio">Motivo<select name="motivo" required><option value=""></option><option value="correccion">Corrección de un dato</option><option value="reemplazo">Se reemplazó el sensor</option><option value="otro">Otro</option></select></label>
+      <label class="ancho">Comentario<input name="comentario" maxlength="1000" placeholder="Obligatorio si el motivo es «Otro»"></label></fieldset>` : ''}
     ${CAMPOS_SENSOR.map(([g, cs]) => `<fieldset data-grupo="${g}"><legend>${g}</legend>${cs.map(c => campoSensor(c, s)).join('')}</fieldset>`).join('')}
     <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(s?.notas || '')}</textarea></label></div>`, {
     ancho: 'min(900px, 96vw)', alGuardar: async fd => {
-      const o = fdObj(fd);
+      const o = fdObj(fd); const motivo = o.motivo, comentario = o.comentario; delete o.motivo; delete o.comentario;
       for (const k of ['r0', 'hilos', 'r_cable_ohm', 'cable_m', 'rango_min', 'rango_max']) o[k] = numO(o[k]);
-      const r = s ? await api('api/sensores/' + s.id, { method: 'PUT', json: o }) : await api('api/sensores', { json: o });
-      toast(s ? 'Sensor actualizado.' : 'Sensor registrado.');
+      const r = await api(`api/tags/${encodeURIComponent(t.tid)}/sensor`, { method: 'PUT', json: { sensor: o, motivo, comentario } });
+      toast(s ? 'Datos del sensor actualizados.' : 'Datos del sensor registrados.');
       await despues?.(r);
     }
   });
+  const mot = f.querySelector('[name=motivo]'), com = f.querySelector('[name=comentario]');
+  if (mot) mot.onchange = () => { com.required = mot.value === 'otro'; com.closest('label').classList.toggle('obligatorio', com.required); };
   // Los campos eléctricos solo son obligatorios para RTD.
   const tipo = f.querySelector('[name=tipo]');
   const rtd = () => f.querySelectorAll('[data-grupo="Eléctrico (RTD)"] select').forEach(x => { x.required = tipo.value === 'RTD'; x.closest('label').classList.toggle('obligatorio', tipo.value === 'RTD'); });
   tipo.onchange = rtd; rtd();
 }
-async function sensores(v, _, prm) {
-  const lista = await api('api/sensores?' + new URLSearchParams({ q: prm.q || '' }));
-  const porTipo = prm.vista !== 'todos';
-  const filaSensor = s => `<tr class="clic" data-ir="#/sensor/${s.id}"><td>${esc(nombreSensor(s))}</td><td class="mono">${serieTxt(s)}</td><td>${esc(s.elemento || s.tipo)}${s.hilos ? ` · ${s.hilos} hilos` : ''}</td>
-      <td>${esc(s.clase || '—')}</td><td>${s.tid ? `<span class="mono">${esc(s.tag)}</span><div class="sub">${esc(s.central)}</div>` : chip('sin_prueba', 'Libre')}</td><td>${fFecha(s.modificado)}</td></tr>`;
-  // Por tipo: fabricante + modelo + elemento + hilos + clase. Cada tipo se despliega para ver sus sensores.
-  const grupos = [...lista.reduce((m, s) => { const k = [s.fabricante, s.modelo, s.elemento || s.tipo, s.hilos, s.clase].join('|'); (m.get(k) || m.set(k, []).get(k)).push(s); return m; }, new Map()).values()]
-    .sort((a, b) => b.length - a.length || nombreSensor(a[0]).localeCompare(nombreSensor(b[0])));
-  const tablaTipos = grupos.map((g, i) => {
-    const s0 = g[0], inst = g.filter(s => s.tid), centrales = [...new Set(inst.map(s => s.central))].sort();
-    return `<tr class="clic grupo" data-grupo="${i}"><td><span class="flecha-grupo">▸</span> <b>${esc(nombreSensor(s0))}</b></td>
-        <td>${esc(s0.elemento || TIPO_SENSOR[s0.tipo] || s0.tipo)}${s0.hilos ? ` · ${s0.hilos} hilos` : ''}</td><td>${esc(s0.clase || '—')}</td>
-        <td class="num"><b>${g.length}</b></td><td class="num">${inst.length}</td><td class="num">${g.length - inst.length || ''}</td><td class="sub">${centrales.map(esc).join(', ') || '—'}</td></tr>
-      <tr class="detalle-grupo" data-detalle="${i}" hidden><td colspan="7"><table><thead><tr><th>Serie</th><th>Instalado en</th><th>Central</th><th>Modificado</th></tr></thead>
-        <tbody>${g.map(s => `<tr class="clic" data-ir="#/sensor/${s.id}"><td class="mono">${serieTxt(s)}</td>
-          <td>${s.tid ? `<span class="mono">${esc(s.tag)}</span>` : chip('sin_prueba', 'Libre')}</td><td>${esc(s.central || '')}</td><td>${fFecha(s.modificado)}</td></tr>`).join('')}</tbody></table></td></tr>`;
-  }).join('');
-  v.innerHTML = `<div class="cabecera"><h2>Sensores</h2>${YO.tecnico ? '<button class="primario" id="btnNuevo">Nuevo sensor</button>' : ''}</div>
-    <form class="filtros tarjeta" id="fS"><label style="flex:1">Buscar<input name="q" value="${esc(prm.q || '')}" placeholder="Serie, fabricante, modelo o tag"></label>
-      <label>Ver<select name="vista"><option value="">Por tipo de sensor</option><option value="todos" ${porTipo ? '' : 'selected'}>Todos los sensores</option></select></label>
-      <button class="primario">Buscar</button><span class="sub">${porTipo ? `${grupos.length} tipos · ` : ''}${lista.length} sensores</span></form>
-    <section class="tarjeta tabla-env">${porTipo
-      ? `<table><thead><tr><th>Tipo de sensor</th><th>Elemento</th><th>Clase</th><th class="num">Cantidad</th><th class="num">Instalados</th><th class="num">Libres</th><th>Centrales</th></tr></thead>
-         <tbody>${tablaTipos || '<tr><td colspan="7" class="vacio">Sin sensores registrados.</td></tr>'}</tbody></table>`
-      : `<table><thead><tr><th>Fabricante / modelo</th><th>Serie</th><th>Tipo</th><th>Clase</th><th>Instalado en</th><th>Modificado</th></tr></thead><tbody>
-         ${lista.map(filaSensor).join('') || '<tr><td colspan="6" class="vacio">Sin sensores registrados.</td></tr>'}</tbody></table>`}</section>`;
-  $('#fS').onsubmit = e => { e.preventDefault(); location.hash = '#/sensores?' + new URLSearchParams([...new FormData(e.target)].filter(([, x]) => x)); };
-  $('#fS [name=vista]').onchange = () => $('#fS').requestSubmit();
-  v.querySelectorAll('tr.grupo').forEach(tr => tr.onclick = () => {
-    const d = v.querySelector(`[data-detalle="${tr.dataset.grupo}"]`); d.hidden = !d.hidden;
-    tr.querySelector('.flecha-grupo').textContent = d.hidden ? '▸' : '▾';
-  });
-  const bn = $('#btnNuevo'); if (bn) bn.onclick = () => formSensor(null, s => location.hash = '#/sensor/' + s.id);
-  clicFilas(v);
-}
-async function sensor(v, [id]) {
-  const d = await api('api/sensores/' + id);
-  const s = d.sensor;
-  const dd = (k, t, u = '') => s[k] != null && s[k] !== '' ? `<dt>${t}</dt><dd>${esc(s[k])}${u}</dd>` : '';
-  tituloVista = `Sensor ${s.serie || 'n.º ' + s.id}`;
-  v.innerHTML = `${migas('#/sensores', 'Sensores')}
-    <div class="cabecera"><h2>${esc(nombreSensor(s))} · <span class="mono">${serieTxt(s)}</span></h2>${YO.tecnico ? '<button id="btnEditar">Editar datos</button>' : ''}</div>
-    <div class="rejilla">
-      <section class="tarjeta"><h3>Datos del sensor</h3><dl class="kv">
-        <dt>Tipo</dt><dd>${esc(TIPO_SENSOR[s.tipo] || s.tipo)}</dd>${dd('elemento', 'Elemento')}${dd('r0', 'R0', ' Ω')}${dd('hilos', 'Hilos')}${dd('clase', 'Clase IEC 60751')}
-        ${dd('r_cable_ohm', 'R de cable', ' Ω')}${dd('cable_m', 'Largo del cable', ' m')}${s.diametro_vaina_mm ? `<dt>Diámetro de vaina</dt><dd>${esc(/^na$/i.test(s.diametro_vaina_mm) ? 'NA' : s.diametro_vaina_mm + ' mm')}</dd>` : ''}${s.longitud_pulg ? `<dt>Longitud total</dt><dd>${esc(conPulg(s.longitud_pulg))}</dd>` : ''}
-        ${s.insercion_pulg ? `<dt>Inserción en la funda</dt><dd>${esc(conPulg(s.insercion_pulg))}</dd>` : ''}${dd('material_vaina', 'Material vaina/funda')}${dd('cabezal', 'Cabezal')}
-        ${s.rango_min != null || s.rango_max != null ? `<dt>Rango de operación</dt><dd>${fNum(s.rango_min, 0)} a ${fNum(s.rango_max, 0)} °C</dd>` : ''}
-        ${dd('notas', 'Notas')}<dt>Registrado</dt><dd>${fFecha(s.creado)} · ${esc(s.creado_por)}</dd><dt>Modificado</dt><dd>${fFecha(s.modificado)} · ${esc(s.modificado_por)}</dd>
-      </dl></section>
-      <section class="tarjeta"><h3>Dónde estuvo instalado</h3>${d.instalaciones.length ? `<table><thead><tr><th>Tag</th><th>Desde</th><th>Hasta</th></tr></thead><tbody>
-        ${d.instalaciones.map(i => `<tr class="clic" data-ir="#/tag/${i.tid}"><td class="mono">${esc(i.tag)}<div class="sub">${esc(i.central)}</div></td><td>${fFecha(i.desde)}</td><td>${i.hasta ? fFecha(i.hasta) : chip('al_dia', 'Actual')}</td></tr>`).join('')}
-        </tbody></table>` : '<div class="vacio">Nunca se instaló en un tag (sensor libre).</div>'}</section>
-    </div>
-    <section class="tarjeta"><h3>Pruebas de este sensor</h3>${tablaPruebas(d.pruebas)}</section>`;
-  const be = $('#btnEditar'); if (be) be.onclick = () => formSensor(s, () => navegar());
-  clicFilas(v);
-}
 
+/* Datos del sensor en el tag (28-12-2026, docs/PLAN_SENSORES_EN_TAG.md): ya no hay catálogo de sensores. El tag guarda los datos
+   de su sensor; «Actualizar datos del sensor» pide el motivo y cada cambio queda en el historial del tag. */
+const MOTIVO_SENSOR = { alta: 'Alta', correccion: 'Corrección de un dato', reemplazo: 'Se reemplazó el sensor', otro: 'Otro', prueba_libre: 'Prueba libre asociada', correccion_prueba: 'Corrección de una prueba' };
+const ETQ_SENSOR = Object.fromEntries(CAMPOS_SENSOR.flatMap(([, cs]) => cs.map(([k, et]) => [k, et])).concat([['notas', 'Notas']]));
+function cambiosSensorTxt(h) {
+  let a = {}, d = {}; try { a = JSON.parse(h.antes_json || '{}') || {}; d = JSON.parse(h.despues_json || '{}') || {}; } catch { }
+  if (!h.antes_json) return '<span class="sub">Datos iniciales del sensor</span>';
+  const c = Object.keys(ETQ_SENSOR).filter(k => String(a[k] ?? '') !== String(d[k] ?? ''));
+  return c.length ? c.map(k => `<div><b>${esc(ETQ_SENSOR[k])}</b>: ${esc(a[k] ?? '—')} → ${esc(d[k] ?? '—')}</div>`).join('') : '<span class="sub">Sin cambios en los datos</span>';
+}
+async function tag(v, [tid]) {
+  const [d, rondas, desc] = await Promise.all([api('api/tags/' + encodeURIComponent(tid)), api('api/rondas'), api('api/descartes?tid=' + encodeURIComponent(tid)).catch(() => [])]);
+  const t = d.tag, s = d.sensor; tituloVista = t.tag;
+  const prox = proximaPrueba(t, rondas);
+  const dd = (k, et, u = '') => s?.[k] != null && s[k] !== '' ? `<dt>${et}</dt><dd>${esc(s[k])}${u}</dd>` : '';
+  v.innerHTML = `
+    ${migas(`#/tags?central=${encodeURIComponent(t.central)}`, `Tags · ${t.central}`)}
+    <div class="cabecera"><h2 class="mono">${esc(t.tag)}</h2>${chipCal(t.estado_cal)}
+      ${YO.admin ? `<button id="btnAlcance">${t.aplica ? 'Marcar como “no se verifica”' : 'Volver a incluir'}</button>` : ''}</div>
+    <div class="rejilla">
+      <section class="tarjeta"><h3>Tag</h3><dl class="kv">
+        <dt>ID</dt><dd class="mono">${esc(t.tid)}</dd><dt>Central</dt><dd>${esc(t.central)}</dd>
+        <dt>Descripción</dt><dd>${esc(t.descripcion || '—')}</dd><dt>Nombre propuesto</dt><dd class="mono">${esc(t.nombre_propuesto || '—')}</dd>
+        <dt>Rango (Historian)</dt><dd>${fNum(t.min_eu, 0)} a ${fNum(t.max_eu, 0)} ${esc(t.unidad || '')}</dd>
+        <dt>Última aprobada</dt><dd>${fDia(t.ultima_aprobada)}</dd><dt>Vence</dt><dd>${fDia(t.vence)}${t.dias_para_vencer != null ? ` (${t.dias_para_vencer < 0 ? 'hace ' + -t.dias_para_vencer : 'en ' + t.dias_para_vencer} días)` : ''}</dd>
+        ${t.aplica ? `<dt>Próxima prueba</dt><dd>${prox ? `<b>${fDia(prox.inicio)}</b> · ronda ${esc(prox.nombre)} (${fDia(prox.inicio)} – ${fDia(prox.fin)})` : t.vence ? `Sin ronda programada · probar antes del ${fDia(t.vence)}` : 'Sin ronda programada'}</dd>`
+          : `<dt>No se verifica</dt><dd>${esc(t.motivo_no_aplica)}</dd>`}
+      </dl></section>
+      <section class="tarjeta"><h3>Datos del sensor</h3>${s ? `<dl class="kv">
+          <dt>Sensor</dt><dd>${esc(nombreSensor(s))}</dd><dt>Serie</dt><dd class="mono">${serieTxt(s)}</dd>
+          <dt>Tipo</dt><dd>${esc(TIPO_SENSOR[s.tipo] || s.tipo)} ${esc(s.elemento || '')}</dd>${dd('r0', 'R0', ' Ω')}${dd('hilos', 'Hilos')}${dd('clase', 'Clase IEC 60751')}
+          ${dd('r_cable_ohm', 'R de cable', ' Ω')}${dd('cable_m', 'Largo del cable', ' m')}${s.diametro_vaina_mm ? `<dt>Diámetro de vaina</dt><dd>${esc(/^na$/i.test(s.diametro_vaina_mm) ? 'NA' : s.diametro_vaina_mm + ' mm')}</dd>` : ''}
+          ${s.longitud_pulg ? `<dt>Longitud total</dt><dd>${esc(conPulg(s.longitud_pulg))}</dd>` : ''}${s.insercion_pulg ? `<dt>Inserción en la funda</dt><dd>${esc(conPulg(s.insercion_pulg))}</dd>` : ''}
+          ${dd('material_vaina', 'Material vaina/funda')}${dd('cabezal', 'Cabezal')}
+          ${s.rango_min != null || s.rango_max != null ? `<dt>Rango de operación</dt><dd>${fNum(s.rango_min, 0)} a ${fNum(s.rango_max, 0)} °C</dd>` : ''}${dd('notas', 'Notas')}
+          <dt>Instalado desde</dt><dd>${fFecha(s.desde)}</dd><dt>Última actualización</dt><dd>${fFecha(s.modificado)} · ${esc(s.modificado_por || '')}</dd></dl>`
+        : '<div class="aviso warn">Este tag todavía no tiene los datos de su sensor. Se registran desde la Estación, antes de la primera prueba.</div>'}
+        ${YO.tecnico ? `<div class="acciones"><button id="btnSensor">${s ? 'Actualizar datos del sensor' : 'Registrar datos del sensor'}</button></div>` : ''}
+      </section>
+    </div>
+    ${d.pruebas.length ? `<section class="tarjeta"><div class="cabecera-tarjeta"><h3>Última prueba</h3><button onclick="location.hash='#/prueba/${d.pruebas[0].id}'">Ver informe</button></div>
+      <div id="ultimaPrueba"><div class="vacio">Cargando gráficas…</div></div></section>` : ''}
+    <section class="tarjeta"><h3>Historial de pruebas</h3>${tablaPruebas(d.pruebas, false)}</section>
+    ${desc.length ? `<section class="tarjeta"><h3>Pruebas no enviadas (${desc.length})</h3>
+      <div class="sub" style="margin-bottom:6px">Pruebas que el técnico hizo en la Estación y no envió: descartadas con su motivo, detenidas o interrumpidas.</div>${tablaDescartes(desc)}</section>` : ''}
+    <section class="tarjeta"><h3>Historial del sensor en este tag</h3>${d.historial.length ? `<div class="tabla-env"><table>
+      <thead><tr><th>Fecha</th><th>Motivo</th><th>Cambios</th><th>Registró</th></tr></thead><tbody>
+      ${d.historial.map(h => `<tr${h.prueba_id ? ` class="clic" data-ir="#/prueba/${esc(h.prueba_id)}"` : ''}><td>${fFecha(h.fecha)}</td>
+        <td>${esc(MOTIVO_SENSOR[h.motivo] || h.motivo)}${h.comentario ? `<div class="sub">${esc(h.comentario)}</div>` : ''}</td><td>${cambiosSensorTxt(h)}</td><td>${esc(h.por_nombre || h.por || '')}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="vacio">Sin registros.</div>'}</section>`;
+  clicFilas(v);
+  // Gráficas de la última prueba (la más reciente, cualquiera sea su estado), con el mismo dibujo del informe.
+  if (d.pruebas.length) api('api/pruebas/' + d.pruebas[0].id + '?muestras=true')
+    .then(u => { const c = $('#ultimaPrueba'); if (c) c.innerHTML = GestorCTInforme.compacto(paqueteServidor(u), extraServidor(u.prueba)); })
+    .catch(e => { const c = $('#ultimaPrueba'); if (c) c.innerHTML = `<div class="vacio">No se pudo cargar la prueba: ${esc(e.message)}</div>`; });
+  const ba = $('#btnAlcance');
+  if (ba) ba.onclick = () => t.aplica
+    ? dialogo('Este tag no se verifica', `<p class="sub">Queda fuera del conteo de la ronda y del tablero. Ejemplo: RTD de estator embebido, no extraíble.</p>
+        <label class="obligatorio">Motivo<input name="motivo" required minlength="3" maxlength="200"></label>`,
+        { alGuardar: async fd => { await api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: false, motivo: fd.get('motivo') } }); navegar(); } })
+    : api(`api/tags/${tid}/alcance`, { method: 'PUT', json: { aplica: true } }).then(navegar).catch(e => toast(e.message, true));
+  const bs = $('#btnSensor'); if (bs) bs.onclick = () => formSensor(s, t, () => navegar());
+}
 /* ================= Pruebas (lista con filtros) =================
    14-12-2026: el historial por rondas y unidades pasó a la pestaña Rondas; aquí, todas las pruebas para buscar y filtrar. */
 async function pruebas(v, _, prm) {
@@ -580,7 +521,8 @@ function correccionesHtml(p, cs) {
   return `${aviso}${hist}${!cs.length ? '<div class="sub">Sin correcciones.</div>' : ''}`;
 }
 /* Corregir una prueba (#/corregir/ID): la misma pantalla de "Preparar prueba" de la Estación, llena con los datos de la prueba.
-   Se corrige el tag (toma el sensor instalado en ese tag), los datos del sensor (también en el catálogo), la ficha y las observaciones;
+   Se corrige el tag (la prueba conserva su sensor y esos datos pasan al tag nuevo), los datos del sensor (también en el tag, si es su
+   prueba más reciente), la ficha y las observaciones;
    las fotos de la prueba no se quitan (son evidencia), solo se agregan. Lo medido no cambia: queda una revisión nueva con su motivo. */
 const REV_VISUAL = [['vaina', 'Vaina / funda', 'Sin golpes, dobleces ni corrosión'], ['cabezal', 'Cabezal y borneras', 'Tapa, borneras y prensaestopas en buen estado'], ['cable', 'Cable y conexión', 'Aislamiento sin cortes; conexión firme']];
 const OPC_REV = [['bien', 'Bien'], ['danado', 'Con daño'], ['na', 'No aplica']];
@@ -641,11 +583,11 @@ async function corregir(v, [id]) {
         <section class="tarjeta"><h3>0 · Tag de la prueba</h3><div class="form">
           <label>Central<select id="cCentral">${centrales.map(c => `<option${c.central === st.central ? ' selected' : ''}>${esc(c.central)}</option>`).join('')}</select></label>
           <label class="ancho">Tag correcto<select id="cTag">${st.tags.some(x => x.tid === st.tid) ? '' : '<option value="">— Elija el tag —</option>'}${st.tags.map(x => `<option value="${x.tid}"${x.tid === st.tid ? ' selected' : ''}>${esc(x.tag)} · ${esc(x.descripcion || '')}</option>`).join('')}</select></label></div>
-          <div class="sub">${st.tid !== p.tid ? `<b>Antes: ${esc(p.tag_nombre || 'sin tag')}.</b> ` : ''}${p.ronda_id ? `<b>La ronda no se cambia:</b> el tag tiene que ser de la ronda ${esc(p.ronda_nombre || "")}. ` : ""}Si elige otro tag, la prueba toma el sensor instalado en ese tag. Si ese tag ya tiene una prueba en la ronda, se le preguntará si intercambiarlas.</div></section>
+          <div class="sub">${st.tid !== p.tid ? `<b>Antes: ${esc(p.tag_nombre || 'sin tag')}.</b> ` : ''}${p.ronda_id ? `<b>La ronda no se cambia:</b> el tag tiene que ser de la ronda ${esc(p.ronda_nombre || "")}. ` : ""}Si elige otro tag, la prueba conserva su sensor y esos datos pasan a ese tag (no se puede si el tag ya tiene una prueba más reciente). Si ese tag ya tiene una prueba en la ronda, se le preguntará si intercambiarlas.</div></section>
         <section class="tarjeta"><h3>1 · Datos técnicos del sensor</h3>
-          <div class="sub" style="margin-bottom:8px">Si corrige un dato del sensor, se corrige también en el <b>catálogo</b> (afecta las pruebas futuras de este sensor). La clase de aquí es la que se usa para evaluar la prueba (NA = clase C).</div>
+          <div class="sub" style="margin-bottom:8px">Si corrige un dato del sensor, se corrige en la prueba y también en el <b>tag</b> si es su prueba más reciente. La clase de aquí es la que se usa para evaluar la prueba (NA = clase C).</div>
           ${s ? `<div class="form">${CAMPOS_SENSOR.map(([g, cs]) => `<fieldset><legend>${g}</legend>${cs.map(c => campoSensor(c, ss)).join('')}</fieldset>`).join('')}
-            <label class="ancho">Notas del sensor<textarea name="notas_sensor" maxlength="1000">${esc(ss.notas || '')}</textarea></label></div>` : '<div class="aviso warn">Ese tag no tiene sensor instalado.</div>'}
+            <label class="ancho">Notas del sensor<textarea name="notas_sensor" maxlength="1000">${esc(ss.notas || '')}</textarea></label></div>` : '<div class="aviso warn">La prueba no tiene datos del sensor.</div>'}
           <div class="form" style="margin-top:8px">
             <div class="ancho"><b>¿Se cambió el sensor o es el mismo que tenía el tag?</b>
               ${[['mismo', 'Es el mismo sensor'], ['cambiado', 'Se cambió por otro']].map(([x, t]) => `<label class="check"><input type="radio" name="sensorCambio" value="${x}" ${val('sensorCambio', f0.sensor_cambiado == null ? '' : f0.sensor_cambiado ? 'cambiado' : 'mismo') === x ? 'checked' : ''}> ${t}</label>`).join('')}</div>
@@ -680,12 +622,9 @@ async function corregir(v, [id]) {
     };
     $('#cCentral').onchange = async () => { const pv = leer(); st.central = $('#cCentral').value; st.tags = await api('api/tags?central=' + encodeURIComponent(st.central)); pintar(pv); };
     $('#cTag').onchange = async () => {
+      // 28-12-2026: la prueba conserva su sensor (el que se midió); al aplicar la corrección, esos datos pasan al tag nuevo.
       const pv = leer(), tid = $('#cTag').value;
-      if (!tid) { st.tid = null; pintar(pv); return; }
-      const t = await api('api/tags/' + tid), act = (t.instalaciones || []).find(i => !i.hasta);
-      if (!act) { toast('Ese tag no tiene un sensor instalado: regístrelo primero en el tag.', true); $('#cTag').value = st.tid || ''; return; }
-      st.tid = tid; st.sensor = tid === p.tid ? d.sensor : (await api('api/sensores/' + act.sensor_id)).sensor;
-      delete pv.sensor; pintar(pv);
+      st.tid = tid || null; pintar(pv);
     };
     $('#cAgregarFoto').onclick = () => $('#cArchivo').click();
     $('#cArchivo').onchange = async ev => {
@@ -716,9 +655,9 @@ async function corregir(v, [id]) {
       const btn = $('#cEnviar'); btn.disabled = true;
       try {
         const cuerpo = { motivo: x.motivo.trim() };
-        // Datos del sensor corregidos: se guardan en el catálogo y la prueba toma esa versión.
+        // Datos del sensor corregidos (28-12-2026): van en la corrección; se aplican a la prueba y, si es la más reciente del tag, al tag.
         const s = st.sensor, cambios = s && [...CAMPOS_SENSOR.flatMap(([, cs]) => cs.map(c => c[0])), 'notas'].some(k => String(x.sensor[k] ?? '') !== String(s[k] ?? ''));
-        if (cambios) { st.sensor = await api('api/sensores/' + s.id, { method: 'PUT', json: x.sensor }); cuerpo.actualizar_sensor = true; }
+        if (cambios) cuerpo.sensor = x.sensor;
         if (st.tid !== p.tid) cuerpo.tid = st.tid;
         if (x.notas.trim() !== (p.notas || '')) cuerpo.notas = x.notas.trim();
         const fi = {}, rev = {};
@@ -772,17 +711,16 @@ async function prueba(v, [id]) {
     ${acciones.trim() ? `<div class="acciones no-imprimir">${acciones}</div>` : ''}
     ${previos.length ? `<div class="aviso warn no-imprimir">Antes de esta prueba se descartaron <b>${previos.length} prueba${previos.length > 1 ? 's' : ''} de este tag</b> en los 30 días previos
       (${previos.filter(x => x.resultado === 'no_cumple').length} con resultado “no cumple”): ver «Descartes» en los datos de la prueba, abajo.</div>` : ''}
-    ${p.previa_instalacion ? '<div class="aviso info">Prueba <b>previa a la instalación</b>: el sensor se instaló en el tag después de esta prueba.</div>' : ''}
     ${p.estado === 'anulada' ? `<div class="aviso err"><b>Prueba anulada</b> por ${esc(p.anulada_por || '')} el ${fFecha(p.anulada_el)} (estaba ${esc(EST_PR[p.estado_previo] || p.estado_previo || '')}). Motivo: ${esc(p.motivo_anulacion || '')}. No aparece en listas, rondas ni informes.</div>` : ''}
     ${avisoSim}
-    ${!p.tid ? `<div class="aviso warn no-imprimir">Prueba libre: todavía no está asociada a un tag. ${YO.tecnico ? '<button type="button" id="btnAsociar">Asociar a un tag</button>' : ''}</div>` : ''}
+    ${!p.tid ? '<div class="aviso warn no-imprimir">Prueba sin tag (anterior al 28-12-2026). Las pruebas libres se asocian a un tag en la Estación antes de enviarse.</div>' : ''}
     ${p.estado === 'recibida' && !YO.admin ? '<div class="sub">Pendiente de aprobación por un administrador.</div>' : ''}
     ${pend.length ? `<section class="tarjeta no-imprimir" id="correcciones"><h3>Corrección por aprobar</h3>${correccionesHtml(p, pend)}</section>` : ''}
     <div class="informe-ct informe-panel">${GestorCTInforme.html(pq, extraServidor(p, cs))}</div>
     <details class="datos-prueba no-imprimir"><summary><b>Datos de la prueba</b> <span class="sub">envíos${previos.length ? ', descartes' : ''}${cs.length ? ', correcciones' : ''}</span></summary>
       <div class="tarjeta"><dl class="kv">
         <dt>Tag</dt><dd>${p.tid ? `<a href="#/tag/${p.tid}">${esc(p.tag_nombre || p.tid)}</a> · ${esc(p.central || '')}` : '—'}</dd>
-        <dt>Sensor</dt><dd><a href="#/sensor/${p.sensor_id}">Ver el sensor</a></dd>
+        <dt>Sensor</dt><dd>${esc(p.sensor_modelo || "Sensor")} · ${p.sensor_serie ? "serie " + esc(p.sensor_serie) : "sin serie"}</dd>
         <dt>Ronda</dt><dd>${p.ronda_id ? esc(p.ronda_nombre || '#' + p.ronda_id) : p.fuera_ronda ? `<b>Fuera de ronda</b>: ${esc(p.motivo_fuera_ronda || '')}` : '—'}</dd>
         <dt>Recibida</dt><dd>${fFecha(p.recibida)}</dd>
         ${p.revisor ? `<dt>Revisión</dt><dd>${esc(p.revisor_nombre || p.revisor)} · ${fFecha(p.revisada)}</dd>` : ''}
@@ -794,7 +732,6 @@ async function prueba(v, [id]) {
     </details>`;
   if (nav) { $('#btnPruebaAnt').onclick = () => irAPrueba(nav.ant); $('#btnPruebaSig').onclick = () => irAPrueba(nav.sig); }
   $('#btnCorregir')?.addEventListener('click', () => location.hash = '#/corregir/' + id);
-  $('#btnAsociar')?.addEventListener('click', () => asociar(p));
   const fc = $('#fCorr');
   if (fc) {
     // Intercambio: se revisa junto con la corrección de la otra prueba.
@@ -834,16 +771,6 @@ async function prueba(v, [id]) {
     if (!confirm(`¿Restaurar la prueba? Vuelve a quedar ${EST_PR[p.estado_previo] || p.estado_previo || 'por aprobar'}.`)) return;
     try { await api(`api/pruebas/${id}/restaurar`, { method: 'POST' }); toast('Prueba restaurada.'); navegar(); } catch (er) { toast(er.message, true); }
   });
-}async function asociar(p) {
-  const centrales = await api('api/centrales');
-  const f = dialogo('Asociar la prueba a un tag', `<div class="form">
-      <label>Central<select name="central">${centrales.map(c => `<option>${esc(c.central)}</option>`).join('')}</select></label>
-      <label class="ancho">Tag<select name="tid" required></select></label>
-      <label class="check ancho"><input type="checkbox" name="instalar" checked> Registrar además que este sensor quedó instalado en el tag</label></div>`, {
-    ok: 'Asociar', alGuardar: async fd => { await api(`api/pruebas/${p.id}/asociar`, { json: { tid: fd.get('tid'), instalar: fd.get('instalar') === 'on' } }); toast('Prueba asociada.'); navegar(); }
-  });
-  const cargar = async () => { const ts = await api('api/tags?central=' + encodeURIComponent(f.central.value)); f.tid.innerHTML = ts.map(t => `<option value="${t.tid}">${esc(t.tag)} · ${esc(t.descripcion || '')}</option>`).join(''); };
-  f.central.onchange = cargar; cargar();
 }
 
 /* ================= Calendario (retirado el 16-12-2026) =================
@@ -1015,7 +942,7 @@ async function informe(v, _, prm) {
       <div class="kpi warn"><b>${cuenta('por_vencer')}</b><span>Por vencer</span></div><div class="kpi err"><b>${cuenta('vencido')}</b><span>Vencidos</span></div><div class="kpi"><b>${cuenta('sin_prueba')}</b><span>Sin prueba</span></div>
       ${ronda ? `<div class="kpi"><b>${ronda.tags_probados}/${ronda.tags_total}</b><span>Probados en la ronda</span></div>` : ''}</section>
     <section><table><thead><tr><th>Tag</th><th>Descripción</th><th>Sensor</th><th>${ronda ? 'Prueba en la ronda' : 'Última prueba'}</th><th>Resultado</th><th>Estado prueba</th><th>Vence</th><th>Estado</th></tr></thead><tbody>
-      ${lista.map(t => { const p = ult[t.tid]; return `<tr><td class="mono">${esc(t.tag)}</td><td>${esc(t.descripcion || '')}</td><td>${t.sensor_id ? `${esc(t.sensor_modelo)}<div class="sub mono">${esc(t.sensor_serie)}</div>` : '—'}</td>
+      ${lista.map(t => { const p = ult[t.tid]; return `<tr><td class="mono">${esc(t.tag)}</td><td>${esc(t.descripcion || '')}</td><td>${t.con_sensor ? `${esc([t.sensor_fabricante, t.sensor_modelo].filter(Boolean).join(" ") || "Sensor")}<div class="sub mono">${esc(t.sensor_serie)}</div>` : '—'}</td>
         <td>${p ? fDia(p.inicio) + `<div class="sub">${esc(tipoTxt(p))}</div>` : '—'}</td><td>${p ? chipRes(p.resultado) : ''}</td><td>${p ? chipPr(p) : ''}</td><td>${fDia(t.vence)}</td>
         <td>${chipCal(t.estado_cal)}${t.estado_cal === 'no_aplica' ? `<div class="sub">${esc(t.motivo_no_aplica)}</div>` : ''}</td></tr>`; }).join('')}
     </tbody></table></section>

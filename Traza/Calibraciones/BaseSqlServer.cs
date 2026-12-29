@@ -26,11 +26,11 @@ namespace GestorCT
     public static class BaseSqlServer
     {
         const string Bin = "COLLATE Latin1_General_100_BIN2";
-        /* Las 16 tablas, en orden de carga (las referenciadas primero). */
+        /* Las tablas (28-12-2026: tag_sensor_historial en lugar de sensores e instalaciones), en orden de carga (las referenciadas primero). */
         public static readonly string[] Tablas =
-            { "usuarios", "tags", "sensores", "rondas", "ronda_tags", "instalaciones", "patrones", "pruebas", "pruebas_crudo", "puntos", "muestras",
+            { "usuarios", "tags", "tag_sensor_historial", "rondas", "ronda_tags", "patrones", "pruebas", "pruebas_crudo", "puntos", "muestras",
               "fotos_prueba", "calibraciones_pozo", "descartes", "envios", "bitacora" };
-        public static readonly string[] ConIdentidad = { "sensores", "rondas", "instalaciones", "patrones", "envios", "bitacora" };
+        public static readonly string[] ConIdentidad = { "tag_sensor_historial", "rondas", "patrones", "envios", "bitacora" };
 
         /* Valida la conexión, crea la base si no existe y aplica las migraciones. Devuelve la cadena de conexión normalizada. */
         public static string Preparar(string conexion)
@@ -308,7 +308,53 @@ namespace GestorCT
                 Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (9, N'Rondas: tags agregados o quitados a mano')");
                 t.Commit();
             }
-            // Las versiones siguientes van aquí: if (actual < 10) { ... VALUES (10, ...) }
+            if (actual < 10)
+            {
+                // Versión 10 (28-12-2026, docs\PLAN_SENSORES_EN_TAG.md): los datos del sensor viven en el TAG. Los sensores dejan de ser
+                // objetos: se quitan las tablas sensores e instalaciones y pruebas.sensor_id. Cada tag recibe los datos de su sensor
+                // instalado (uno a uno: no había instalaciones cerradas ni sensores en más de un tag) y su historial arranca con un
+                // «alta» que conserva fecha, quién y motivo de la instalación. Las pruebas guardan su copia (sensor_json): no cambian.
+                // La misma marca y serie no puede estar en dos tags (índice filtrado, como antes en sensores).
+                using var t = c.BeginTransaction();
+                Exec(c, t, $@"ALTER TABLE dbo.tags ADD sensor_tipo nvarchar(20) {Bin} NULL, sensor_elemento nvarchar(100) NULL,
+                    sensor_fabricante nvarchar(100) NULL, sensor_modelo nvarchar(100) NULL, sensor_serie nvarchar(100) NULL,
+                    sensor_r0 float NULL, sensor_hilos bigint NULL, sensor_clase nvarchar(10) {Bin} NULL,
+                    sensor_diametro_vaina_mm nvarchar(20) NULL, sensor_longitud_pulg nvarchar(20) NULL, sensor_insercion_pulg nvarchar(20) NULL,
+                    sensor_material_vaina nvarchar(100) NULL, sensor_cabezal nvarchar(100) NULL, sensor_cable_m float NULL, sensor_r_cable_ohm float NULL,
+                    sensor_rango_min float NULL, sensor_rango_max float NULL, sensor_notas nvarchar(max) NULL,
+                    sensor_desde nvarchar(40) {Bin} NULL, sensor_modificado nvarchar(40) {Bin} NULL, sensor_modificado_por nvarchar(128) {Bin} NULL");
+                Exec(c, t, $@"CREATE TABLE dbo.tag_sensor_historial (
+                        id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_tag_sensor_historial PRIMARY KEY,
+                        tid nvarchar(64) {Bin} NOT NULL CONSTRAINT FK_tag_sensor_historial_tags REFERENCES dbo.tags(tid),
+                        fecha nvarchar(40) {Bin} NOT NULL, por nvarchar(128) {Bin} NULL,
+                        motivo nvarchar(30) {Bin} NOT NULL CONSTRAINT CK_tag_sensor_historial_motivo
+                          CHECK (motivo IN ('alta','correccion','reemplazo','otro','prueba_libre','correccion_prueba')),
+                        comentario nvarchar(max) NULL, antes_json nvarchar(max) NULL, despues_json nvarchar(max) NOT NULL, prueba_id nvarchar(64) {Bin} NULL)");
+                Exec(c, t, "CREATE INDEX IX_tag_sensor_historial ON dbo.tag_sensor_historial (tid, fecha)");
+                Exec(c, t, @"UPDATE t SET sensor_tipo=s.tipo, sensor_elemento=s.elemento, sensor_fabricante=s.fabricante, sensor_modelo=s.modelo, sensor_serie=s.serie,
+                        sensor_r0=s.r0, sensor_hilos=s.hilos, sensor_clase=s.clase, sensor_diametro_vaina_mm=s.diametro_vaina_mm,
+                        sensor_longitud_pulg=s.longitud_pulg, sensor_insercion_pulg=s.insercion_pulg, sensor_material_vaina=s.material_vaina,
+                        sensor_cabezal=s.cabezal, sensor_cable_m=s.cable_m, sensor_r_cable_ohm=s.r_cable_ohm, sensor_rango_min=s.rango_min,
+                        sensor_rango_max=s.rango_max, sensor_notas=s.notas, sensor_desde=i.desde,
+                        sensor_modificado=COALESCE(s.modificado, s.creado, i.desde), sensor_modificado_por=COALESCE(s.modificado_por, s.creado_por, i.por)
+                    FROM dbo.tags t JOIN dbo.instalaciones i ON i.tid=t.tid AND i.hasta IS NULL JOIN dbo.sensores s ON s.id=i.sensor_id");
+                Exec(c, t, $@"INSERT INTO dbo.tag_sensor_historial (tid, fecha, por, motivo, comentario, antes_json, despues_json)
+                    SELECT i.tid, i.desde, i.por, 'alta', i.motivo, NULL,
+                        (SELECT s.tipo, s.elemento, s.fabricante, s.modelo, s.serie, s.r0, s.hilos, s.clase, s.diametro_vaina_mm, s.longitud_pulg,
+                                s.insercion_pulg, s.material_vaina, s.cabezal, s.cable_m, s.r_cable_ohm, s.rango_min, s.rango_max, s.notas
+                         FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
+                    FROM dbo.instalaciones i JOIN dbo.sensores s ON s.id=i.sensor_id ORDER BY i.desde, i.id");
+                Exec(c, t, "CREATE UNIQUE INDEX UX_tags_sensor_serie ON dbo.tags (sensor_fabricante, sensor_serie) WHERE sensor_serie IS NOT NULL");
+                Exec(c, t, "ALTER TABLE dbo.pruebas DROP CONSTRAINT FK_pruebas_sensores");
+                Exec(c, t, "DROP INDEX IX_pruebas_sensor ON dbo.pruebas");
+                Exec(c, t, "ALTER TABLE dbo.pruebas DROP COLUMN sensor_id");
+                Exec(c, t, "ALTER TABLE dbo.descartes DROP COLUMN sensor_id");
+                Exec(c, t, "DROP TABLE dbo.instalaciones");
+                Exec(c, t, "DROP TABLE dbo.sensores");
+                Exec(c, t, "INSERT INTO dbo.version_esquema (version, descripcion) VALUES (10, N'Datos del sensor en el tag con historial; sin tablas sensores ni instalaciones')");
+                t.Commit();
+            }
+            // Las versiones siguientes van aquí: if (actual < 11) { ... VALUES (11, ...) }
         }
         public static int Version(SqlConnection c) { using var k = new SqlCommand("SELECT ISNULL(MAX(version),0) FROM dbo.version_esquema", c); return (int)k.ExecuteScalar()!; }
 

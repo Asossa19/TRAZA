@@ -88,7 +88,7 @@ const rondaTxt = r => r.nombre.toUpperCase().startsWith(String(r.central).toUppe
 const FASE = { verificacion: 'Verificación', as_found: 'As-found (como se encontró)', as_left: 'As-left (como se dejó)' };
 const RES = { cumple: ['cumple', 'Cumple'], no_cumple: ['no_cumple', 'No cumple'], sin_veredicto: ['info', 'Sin veredicto'] };
 const chipRes = r => r ? chip(...(RES[r] || ['info', r])) : '';
-const EST_REG = { sin_enviar: 'Sin enviar', pendiente: 'Pendiente', enviando: 'Enviando…', recibida: 'Enviada', rechazada: 'Rechazada', descartada: 'Descartada' };
+const EST_REG = { sin_asociar: 'Sin asociar (prueba libre)', sin_enviar: 'Sin enviar', pendiente: 'Pendiente', enviando: 'Enviando…', recibida: 'Enviada', rechazada: 'Rechazada', descartada: 'Descartada' };
 const chipReg = e => chip(e.estado, EST_REG[e.estado] || e.estado);
 const EST_RONDA = { programada: ['info', 'Programada'], en_curso: ['aviso', 'En curso'], atrasada: ['mal', 'Atrasada'], cerrada: ['ok', 'Cerrada'] };
 const chipRonda = r => chip(...(EST_RONDA[r.estado] || ['info', r.estado]));
@@ -159,7 +159,9 @@ const clavePrueba = e => `${e.banco}|${e.tid || 'libre:' + e.sensor}`;
 const porRepetir = (reg, rv) => reg.filter(e => rv[e.id]?.estado === 'rechazada'
   && !reg.some(o => clavePrueba(o) === clavePrueba(e) && o.inicio > e.inicio && o.estado !== 'descartada' && rv[o.id]?.estado !== 'rechazada'));
 // Una prueba de temperatura enviada se puede corregir (tag, datos del sensor, ficha, observaciones) si no está rechazada ni tiene otra corrección esperando.
-const puedeCorregir = (e, sv) => e.banco === 'temperatura' && e.estado === 'recibida' && sv && sv.estado !== 'rechazada' && !(sv.correccion_pendiente > 0) && YO?.tecnico !== false;
+// 28-12-2026: también presión (tag, marca/modelo/serie, ficha, observaciones y fotos nuevas; si ya está aprobada, la revisa el ingeniero).
+const rutaCorregir = e => (e.banco === 'presion' ? '#/presion/corregir/' : '#/temperatura/corregir/') + e.id;
+const puedeCorregir = (e, sv) => (e.banco === 'temperatura' || e.banco === 'presion') && e.estado === 'recibida' && sv && sv.estado !== 'rechazada' && !(sv.correccion_pendiente > 0) && YO?.tecnico !== false;
 function celdaRevision(e, sv, repetir) {
   if (e.estado !== 'recibida') return '<span class="sub">—</span>';
   if (!sv) return '<span class="sub">sin dato de TRAZA</span>';
@@ -211,7 +213,6 @@ const MENU = [
   ['#/banco', 'presion', 'Banco Presión', '<span class="cuenta" id="nTrabajos" hidden></span>'],
   ['#/temperatura', 'temperatura', 'Banco Temperatura', ''],
   ['#/tags', 'tags', 'Tags', ''],
-  ['#/sensores', 'sensores', 'Sensores', ''],
   ['#/etiquetadora', 'etiquetadora', 'Etiquetadora', ''],
   ['#/equipos', 'equipos', 'Equipos', ''],
 ];
@@ -287,7 +288,31 @@ const RUTAS = [
   [/^#\/ronda\/(\d+)$/, (v, id) => location.replace(rutaRonda(id, 'presion'))], [/^#\/prueba\/([^?]+)$/, vPrueba], [/^#\/equipos$/, vEquipos], [/^#\/etiquetadora$/, vEtiquetadora],
 ];
 const params = () => new URLSearchParams(location.hash.split('?')[1] || '');
+
+/* ---------- Volver (28-12-2026): mismo patrón en todas las páginas internas ----------
+   volver(href, texto): botón «← texto» dentro de la cabecera; el CSS lo pone arriba a la izquierda, encima del título. La tecla Esc lo pulsa
+   (si no hay un diálogo abierto; dentro de un campo, el primer Esc solo sale del campo). Las páginas del menú no lo llevan.
+   volverAnterior(href, texto): vuelve a la página de la Estación de donde vino (si es una de las conocidas); si no, a href. */
+let PAG_ACTUAL = null, PAG_PREVIA = null;
+function volver(href, texto) { return `<a class="boton volver" href="${href}" data-volver title="Volver a ${esc(texto)} (tecla Esc)">← ${esc(texto)}</a>`; }
+function nombrePagina(h) {
+  const r = (h || '').split('?')[0];
+  return r === '#/' || r === '' ? 'Inicio' : r === '#/pruebas' || r === '#/pruebas/lista' ? 'Mis pruebas' : /^#\/pruebas\/ronda\//.test(r) ? 'La ronda'
+    : r === '#/tags' || r === '#/tags/temperatura' ? 'Tags' : /^#\/tags\/temperatura\/./.test(r) ? 'Ficha del tag' : r === '#/banco' ? 'Banco Presión'
+    : r === '#/temperatura' ? 'Banco Temperatura' : /^#\/trabajo\//.test(r) ? 'Trabajo' : null;
+}
+function volverAnterior(href, texto) { const n = PAG_PREVIA && nombrePagina(PAG_PREVIA); return n ? volver(PAG_PREVIA, n) : volver(href, texto); }
+addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape' || ev.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if (!$('#menu-usuario')?.classList.contains('oculto')) return;   // ese Esc cierra el menú del usuario
+  const t = ev.target;
+  if (t?.closest?.('input, textarea, select, [contenteditable="true"]')) { t.blur(); return; }
+  const b = $('#vista [data-volver]');
+  if (b) { ev.preventDefault(); b.click(); }
+});
+
 async function navegar() {
+  if ((location.hash || '#/') !== PAG_ACTUAL) { PAG_PREVIA = PAG_ACTUAL; PAG_ACTUAL = location.hash || '#/'; }
   const h = location.hash.split('?')[0] || '#/';
   document.querySelectorAll('#menu a').forEach(a => a.classList.toggle('activo', h === a.getAttribute('href') || (a.getAttribute('href') !== '#/' && h.startsWith(a.getAttribute('href')))));
   const v = $('#vista');
@@ -358,7 +383,7 @@ async function vRonda(v, id) {
       const tr = abiertos.get(t.tid), er = EST_TAG_RONDA[t.estado_ronda] || ['info', t.estado_ronda];
       return `<tr><td><b>${esc(t.tag)}</b><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
         <td>${esc(t.clase === 'transmisor' ? 'Transmisor' : 'Presostato')}</td>
-        <td>${t.sensor_id ? esc([t.sensor_marca, t.sensor_modelo].filter(Boolean).join(' ') || 'Sensor ' + t.sensor_id) + (t.rango_min != null ? `<div class="sub">${rangoTxt(t.rango_min, t.rango_max)}</div>` : '') : '<span class="sub">Sin sensor</span>'}</td>
+        <td>${t.con_sensor ? esc([t.sensor_marca, t.sensor_modelo].filter(Boolean).join(' ') || (t.sensor_serie ? 'S/N ' + t.sensor_serie : 'Sin marca ni modelo')) + (t.rango_min != null ? `<div class="sub">${rangoTxt(t.rango_min, t.rango_max)}</div>` : '') : '<span class="sub">Sin sensor</span>'}</td>
         <td>${chip(...er)}${t.resultado_ronda ? ' ' + chipRes(t.resultado_ronda) : ''}</td>
         <td style="text-align:right">${tr ? `<a class="boton" href="#/trabajo/${tr.id}">Trabajo abierto</a>` : r.estado === 'cerrada' ? '' : `<button class="${t.estado_ronda === 'pendiente' ? 'primario' : ''}" onclick="irA('#/preparar/${t.tid}?ronda=${r.id}')">Preparar</button>`}</td></tr>`;
     }).join('') : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
@@ -366,7 +391,7 @@ async function vRonda(v, id) {
   const mia = esMia(r);
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Ronda ${esc(rondaTxt(r))} · presión</h2>
       <div class="sub">${fDia(r.inicio)} al ${fDia(r.fin)} · ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · técnicos: ${r.tecnicos?.length ? esc(r.tecnicos.join(', ')) : 'todos'}</div></div>
-      <div class="fila">${pestRonda('presion', r.id)}${chipRonda(r)}<a class="boton" href="#/pruebas">← Mis pruebas</a></div></div>
+      <div class="fila">${pestRonda('presion', r.id)}${chipRonda(r)}${volver('#/pruebas', 'Mis pruebas')}</div></div>
       ${r.estado === 'cerrada' ? '<div class="aviso info">Ronda cerrada: queda para consulta.</div>' : !mia ? '<div class="aviso">No está asignado a esta ronda: TRAZA no le dejará preparar sus tags dentro de ella (use «fuera de ronda»).</div>' : ''}
       ${r.estado === 'programada' ? '<div class="aviso">La ronda todavía no empieza.</div>' : ''}
       <div class="barra-av"><span style="width:${r.tags_total ? Math.round(100 * r.tags_probados / r.tags_total) : 0}%"></span></div>
@@ -450,13 +475,13 @@ async function vPreparar(v, tid) {
   const activos = patrones.filter(x => x.activo === 1);
   const fotos = [];
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Preparar · ${esc(cfg.tag)}</h2><div class="sub">${esc(cfg.tid)} · ${esc(cfg.central || '')} ${esc(cfg.unidad_gen || '')} · ${esc(cfg.descripcion || '')}</div></div>
-      <a class="boton" href="#/">← Inicio</a></div>
+      ${rondaParam ? volver(rutaRonda(rondaParam, 'presion'), 'La ronda') : volverAnterior('#/tags', 'Tags')}</div>
     ${cfg.listo ? '' : `<div class="aviso mal"><b>Este tag todavía no se puede probar:</b><ul>${cfg.faltan.map(f => `<li>${esc(f)}</li>`).join('')}</ul>Complete los datos en Gestor CP (TRAZA → Verificaciones de presión).</div>`}
     <dl class="datos">
       <dt>Tipo</dt><dd>${esc(TIPO[cfg.tipo] || cfg.tipo)}</dd>
-      <dt>Sensor instalado</dt><dd>${cfg.sensor ? esc([s.marca, s.modelo].filter(Boolean).join(' ') || 'Sensor n.º ' + s.id) + (s.serie ? ' · S/N ' + esc(s.serie) : ' · sin serie') : '—'}</dd>
+      <dt>Sensor</dt><dd>${cfg.sensor ? esc([s.marca, s.modelo].filter(Boolean).join(' ') || 'Sin marca ni modelo') + (s.serie ? ' · S/N ' + esc(s.serie) : ' · sin serie') : '—'}</dd>
       ${cfg.tipo === 'transmisor' ? `<dt>Rango técnico</dt><dd>${rangoTxt(s.rango_min, s.rango_max)} → 4-20 mA <span class="sub">(la prueba se basa en este)</span></dd>
-        <dt>Rango de operación</dt><dd>${s.operacion_min != null && s.operacion_max != null ? rangoTxt(s.operacion_min, s.operacion_max) : `— <span class="sub">(regístrelo con «Editar datos del sensor»)</span>`}</dd>
+        <dt>Rango de operación</dt><dd>${s.operacion_min != null && s.operacion_max != null ? rangoTxt(s.operacion_min, s.operacion_max) : `— <span class="sub">(regístrelo con «Actualizar datos del sensor»)</span>`}</dd>
         <dt>Lazo 4-20 mA</dt><dd>${s.lazo_754 === false ? 'Fuente propia del transmisor: el 754 solo mide los mA' : 'Lo alimenta el 754 (24 V)'}</dd>
         <dt>Tolerancia</dt><dd>${cfg.tolerancia_pct != null ? '± ' + cfg.tolerancia_pct + ' % del alcance' : '—'}</dd>
         <dt>Puntos</dt><dd>${cfg.plantilla ? esc(cfg.plantilla.nombre) + ': ' + cfg.plantilla.puntos.map(x => +(x * 100).toFixed(1) + ' %').join(' → ')
@@ -466,8 +491,7 @@ async function vPreparar(v, tid) {
       <dt>Fases</dt><dd>${cfg.fases.map(f => esc(FASE[f])).join(' y ')}${s.ajustable ? ' (sensor ajustable)' : ''}</dd>
     </dl>
     ${YO?.tecnico !== false ? `<div class="fila" style="margin-top:10px">
-      ${cfg.sensor ? '<button type="button" id="bEdSensor">Editar datos del sensor…</button>' : ''}
-      <button type="button" id="bCamSensor">${cfg.sensor ? 'Cambiar sensor…' : 'Instalar sensor…'}</button>
+      <button type="button" id="bEdSensor">${cfg.sensor ? 'Actualizar datos del sensor…' : 'Registrar datos del sensor…'}</button>
       ${cfg.tipo === 'transmisor' && cfg.sensor ? '<button type="button" id="bPuntos">Cambiar puntos…</button>' : ''}</div>` : ''}</div>
     <form id="fPrep" class="panel">
       <h3>1. Ronda</h3>
@@ -491,8 +515,8 @@ async function vPreparar(v, tid) {
     </form>`;
   // 10-12-2026: el sensor y los puntos se ajustan aquí mismo (se guardan en TRAZA) y la vista se vuelve a cargar con la configuración nueva.
   const recargar = () => navegar();
-  $('#bEdSensor')?.addEventListener('click', () => editarSensorCp(cfg, recargar).catch(e => toast(e.message, true)));
-  $('#bCamSensor')?.addEventListener('click', () => cambiarSensorCp(cfg, recargar).catch(e => toast(e.message, true)));
+  // 28-12-2026: datos del sensor en el tag (completos: la configuración trae solo lo que usa la prueba).
+  $('#bEdSensor')?.addEventListener('click', () => cp('tags/' + enc(cfg.tid)).then(d => formSensorCp(d.sensor, cfg, recargar)).catch(e => toast(e.message, true)));
   $('#bPuntos')?.addEventListener('click', () => puntosCp(cfg, recargar).catch(e => toast(e.message, true)));
   const f = $('#fPrep');
   f.querySelectorAll('input[name=ronda]').forEach(x => x.onchange = () => { $('#motivoFuera').hidden = f.ronda.value !== 'fuera'; });
@@ -647,7 +671,7 @@ async function vTrabajo(v, id) {
             <td class="num" data-c="esp">—</td><td class="num" data-c="err">—</td><td data-c="ok"></td></tr>`;
 
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(t.tag)} ${chipTrab(t)}</h2>
-      <div class="sub">${esc(t.tid)} · ${esc(t.central || '')} ${esc(t.unidadGen || '')} · ${esc(t.descripcion || '')}</div></div><a class="boton" href="#/banco">← Banco</a></div>
+      <div class="sub">${t.numeroLibre ? `Prueba libre (sensor sin tag) · ${esc(t.descripcionLibre || '')}${t.asociacion ? ' · asociada a <b>' + esc(t.asociacion.tag) + '</b>' : ' · sus pruebas quedan en esta PC hasta asociarlas a un tag'}` : `${esc(t.tid)} · ${esc(t.central || '')} ${esc(t.unidadGen || '')} · ${esc(t.descripcion || '')}`}</div></div>${volverAnterior('#/banco', 'Banco Presión')}</div>
     <div class="pasos">${pasos.map(([n, h], i) => `<span class="${h ? 'hecho' : pasos.findIndex(x => !x[1]) === i ? 'actual' : ''}">${i + 1}. ${n}</span>`).join('')}</div>
     <dl class="datos">
       <dt>Sensor</dt><dd>${esc(t.sensor)} · ${esc(TIPO[t.tipo])}</dd>
@@ -794,11 +818,11 @@ const esFuera = e => e.fueraRonda || e.simulada || e.libre || (!e.ronda && e.ron
 const filaPrueba = (e, rv, repetir) => {
   const sv = rv?.[e.id], corregida = sv?.rev > 0;
   return `<tr class="clic${repetir ? ' fila-rechazada' : ''}" onclick="irA('#/prueba/${e.id}')"><td>${fFecha(e.inicio)}</td><td>${e.banco === 'presion' ? 'Presión' : e.banco === 'temperatura' ? 'Temperatura' : esc(e.banco)}</td>
-    <td><b>${esc(corregida && sv.tid !== e.tid ? sv.tag_nombre || 'Prueba libre' : e.tag || (e.libre ? 'Prueba libre' : '—'))}</b><div class="sub">${esc(corregida && sv.sensor_modelo ? `${sv.sensor_modelo} · ${sv.sensor_serie || ''}` : e.sensor)}</div></td>
+    <td><b>${esc(corregida && sv.tid !== e.tid ? sv.tag_nombre || 'Prueba libre' : e.tag || (e.libre ? e.numeroLibre || 'Prueba libre' : '—'))}</b>${e.numeroLibre ? `<div class="sub">Libre ${esc(e.numeroLibre)} · ${esc(e.descripcionLibre || '')}</div>` : ''}<div class="sub">${esc(corregida && sv.sensor_modelo ? `${sv.sensor_modelo} · ${sv.sensor_serie || ''}` : e.sensor)}</div></td>
     <td>${esc(FASE[e.fase] || e.fase)}<div class="sub">${e.simulada ? chip('sim', 'Práctica') : e.fueraRonda ? 'Fuera de ronda' : esc(e.ronda || '—')}</div></td><td>${chipRes(corregida ? sv.resultado : e.resultado)}${corregida && sv.clase_objetivo ? `<div class="sub">clase ${esc(sv.clase_objetivo)}</div>` : ''}</td>
     <td>${chipReg(e)}${e.error ? `<div class="sub mal-txt">${esc(e.error)}</div>` : ''}</td>
     <td>${rv ? celdaRevision(e, sv, repetir) : e.estado === 'recibida' ? '<span class="sub">consultando…</span>' : '<span class="sub">—</span>'}
-      ${puedeCorregir(e, sv) ? `<div><a href="#/temperatura/corregir/${e.id}" onclick="event.stopPropagation()" title="Tag equivocado, datos o clase del sensor, ficha u observaciones">Corregir…</a></div>` : ''}</td></tr>`;
+      ${puedeCorregir(e, sv) ? `<div><a href="${rutaCorregir(e)}" onclick="event.stopPropagation()" title="Tag equivocado, datos del sensor, ficha u observaciones">Corregir…</a></div>` : ''}</td></tr>`;
 };
 // Tabla de pruebas con la «Revisión en TRAZA», que se consulta después de pintar. reg = todo el registro (para saber si una rechazada ya se repitió).
 async function panelPruebas(cont, lista, titulo, reg, rv = null) {
@@ -833,11 +857,13 @@ async function vPruebas(v) {
     <div id="avisoRevIngMP"></div>
     <div class="panel"><div class="cabecera"><h2>Mis pruebas (en esta PC)</h2><div class="fila"><button onclick="pruebaLibre()" title="Verificar en el pozo un sensor que no está instalado en un tag (repuesto o sensor nuevo)">Prueba libre (sensor sin tag)…</button><a class="boton" href="#/pruebas/lista">Todas en una lista…</a></div></div>
       <div class="sub">Por ronda, como en el Inicio. Clic en una ronda para ver sus tags (y preparar) y sus pruebas, con una pestaña por banco.</div></div>
+    <div id="panelLibres"></div>
     <div class="panel"><h2>Rondas en curso</h2>${curso.length ? `<div class="rejilla ancha">${curso.map(tarjeta).join('')}</div>` : '<div class="vacio">No tiene rondas en curso.</div>'}</div>
     <div class="panel"><h2>Rondas pasadas</h2>${pasadas.length ? `<div class="rejilla ancha">${pasadas.map(tarjeta).join('')}</div>` : '<div class="vacio">Todavía no hay rondas pasadas con pruebas suyas.</div>'}</div>
     <div class="panel"><h2>Fuera de ronda, libres y práctica</h2><div class="rejilla ancha"><div class="tarjeta" onclick="irA('#/pruebas/lista?grupo=fuera&estado=todas')">
       <div class="t-cab"><h3>Pruebas que no son de una ronda</h3></div>
       <div class="sub">Fuera de ronda ${fuera.filter(e => e.fueraRonda).length} · libres ${fuera.filter(e => e.libre).length} · práctica ${fuera.filter(e => e.simulada).length}</div>${resumen(fuera)}</div></div></div>`;
+  panelLibres($('#panelLibres'));   // libres.js (fase 3): las pruebas libres sin asociar de esta PC
   if (reg.some(e => e.estado === 'recibida')) {
     const rep = porRepetir(reg, await revisionServidor(reg)), box = $('#avisoRevIngMP');
     if (rep.length && box?.isConnected) box.innerHTML = `<div class="aviso mal"><b>${rep.length} prueba(s) rechazada(s) por el ingeniero: hay que repetirlas.</b>
@@ -847,22 +873,28 @@ async function vPruebas(v) {
 // La lista completa (antes era «Mis pruebas»): filtros por estado y banco; grupo=fuera deja solo lo que no es de una ronda.
 async function vPruebasLista(v) {
   const reg = await api('/api/registro');
-  const estado = params().get('estado') || 'activas', banco = params().get('banco') || '', grupo = params().get('grupo') || '';
-  // «Rechazadas por el ingeniero» necesita la revisión de TRAZA antes de filtrar; los demás filtros pintan enseguida y la revisión llega después.
-  const rv = estado === 'rechazada_ing' ? await revisionServidor(reg) : null;
-  const filtros = { activas: ['Sin descartadas', e => e.estado !== 'descartada'], sin_enviar: ['Sin enviar', e => e.estado === 'sin_enviar'], pendiente: ['Pendientes', e => e.estado === 'pendiente'],
-    rechazada: ['Rechazadas por la PC', e => e.estado === 'rechazada'], recibida: ['Enviadas', e => e.estado === 'recibida'],
-    rechazada_ing: ['Rechazadas por el ingeniero', e => rv?.[e.id]?.estado === 'rechazada'], descartada: ['Descartadas', e => e.estado === 'descartada'], todas: ['Todas', () => true] };
+  // 28-12-2026: 4 filtros (antes 8). Los enlaces viejos (?estado=sin_enviar, pendiente, rechazada, rechazada_ing) caen en «Por atender»; activas = Todas.
+  const VIEJOS = { activas: 'todas', sin_enviar: 'atender', pendiente: 'atender', rechazada: 'atender', rechazada_ing: 'atender' };
+  const q = params(), estado = VIEJOS[q.get('estado')] || q.get('estado') || 'todas', banco = q.get('banco') || '', grupo = q.get('grupo') || '';
+  // «Por atender» incluye las rechazadas por el ingeniero que hay que repetir: se consulta a TRAZA antes de contar (sin conexión, no se cuentan).
+  const rv = await revisionServidor(reg), repetir = new Set(porRepetir(reg, rv).map(e => e.id));
+  const ATENDER = ['sin_asociar', 'sin_enviar', 'pendiente', 'rechazada'];
+  const filtros = {
+    atender: ['Por atender', e => ATENDER.includes(e.estado) || repetir.has(e.id), 'Sin asociar, sin enviar, pendientes de llegar a TRAZA, rechazadas al recibirlas o rechazadas por el ingeniero (hay que repetirlas)'],
+    recibida: ['Enviadas', e => e.estado === 'recibida', 'Recibidas por TRAZA'],
+    descartada: ['Descartadas', e => e.estado === 'descartada', 'Las que se descartaron con motivo'],
+    todas: ['Todas', e => e.estado !== 'descartada', 'Todas menos las descartadas'] };
   const delBanco = reg.filter(e => (!banco || e.banco === banco) && (grupo !== 'fuera' || esFuera(e)));
-  const lista = delBanco.filter(filtros[estado]?.[1] || (() => true));
+  const lista = delBanco.filter(filtros[estado]?.[1] || filtros.todas[1]);
   const url = (est, ban) => `#/pruebas/lista?estado=${est}${ban ? '&banco=' + ban : ''}${grupo ? '&grupo=' + grupo : ''}`;
   v.innerHTML = `<div class="panel"><div class="cabecera"><h2>${grupo === 'fuera' ? 'Mis pruebas · fuera de ronda, libres y práctica' : 'Mis pruebas · lista completa'}</h2>
-      <div class="fila">${[['', 'Los dos bancos'], ['presion', 'Presión'], ['temperatura', 'Temperatura']].map(([k, n]) => `<a class="boton chico ${k === banco ? 'primario' : ''}" href="${url(estado, k)}">${n}</a>`).join('')}
-        <a class="boton" href="#/pruebas">← Por ronda</a></div></div>
-      <div class="fila">${Object.entries(filtros).map(([k, [n, f]]) => `<a class="boton ${k === estado ? 'primario' : ''}" href="${url(k, banco)}">${n}${k === 'rechazada_ing' && !rv ? '' : ` (${delBanco.filter(f).length})`}</a>`).join('')}</div>
-      <div class="sub" style="margin-top:6px">Cada prueba se guarda aquí antes de enviarse. Las pendientes se reintentan solas cada pocos minutos.
-        «Revisión en TRAZA» es lo que decidió el ingeniero (se consulta al abrir la página). Una prueba de temperatura enviada se puede <b>corregir</b> (tag, datos del sensor, ficha u observaciones) sin medirla de nuevo.</div></div>
+      <div class="fila">${volver('#/pruebas', 'Mis pruebas')}</div></div>
+      <div class="fila">${Object.entries(filtros).map(([k, [n, f, t]]) => { const c = delBanco.filter(f).length;
+        return `<a class="boton ${k === estado ? 'primario' : ''}" href="${url(k, banco)}" title="${esc(t)}">${n} (${c})</a>`; }).join('')}
+        <select id="mpBanco" style="margin-left:auto;width:auto" title="Banco">${[['', 'Los dos bancos'], ['presion', 'Presión'], ['temperatura', 'Temperatura']].map(([k, n]) => `<option value="${k}" ${k === banco ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="sub" style="margin-top:6px">Las pendientes se reintentan solas. Las enviadas se pueden <b>corregir</b> sin medir de nuevo.</div></div>
     <div id="listaMP"></div>`;
+  $('#mpBanco').onchange = ev => irA(url(estado, ev.target.value));
   await panelPruebas($('#listaMP'), lista, '', reg, rv);
 }
 
@@ -882,17 +914,18 @@ async function vPrueba(v, id) {
   } else if (p.presostato) tabla = `<dl class="datos"><dt>Disparo</dt><dd>${fNum(p.presostato.disparo)} bar</dd><dt>Reposición</dt><dd>${fNum(p.presostato.reposicion)} bar</dd>
       <dt>Punto de disparo</dt><dd>${cfg.presostato?.punto_disparo ?? '—'} bar ± ${cfg.presostato?.tolerancia ?? '—'}</dd></dl>`;
   const puedeEnviar = e.estado === 'sin_enviar', puedeReintentar = e.estado === 'pendiente' || e.estado === 'rechazada';
-  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(e.tag || 'Prueba')} · ${esc(FASE[e.fase] || e.fase)} ${chipRes(e.resultado)} ${e.simulada ? chip('sim', 'Práctica') : ''}</h2>
-      <div class="sub">${esc(e.tid || '')} · ${esc(e.central || '')} · ${esc(e.descripcion || '')}</div></div>
-      <div class="fila">${t ? `<a class="boton" href="#/trabajo/${t.id}">← Trabajo</a>` : ''}<a class="boton" href="#/pruebas">Mis pruebas</a></div></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(e.tag || e.numeroLibre || 'Prueba')} · ${esc(FASE[e.fase] || e.fase)} ${chipRes(e.resultado)} ${e.simulada ? chip('sim', 'Práctica') : ''}</h2>
+      <div class="sub">${e.tid ? `${esc(e.tid)} · ${esc(e.central || '')} · ${esc(e.descripcion || '')}` : e.numeroLibre ? 'Prueba libre (sensor sin tag)' : ''}</div></div>
+      <div class="fila">${t && PAG_PREVIA !== `#/trabajo/${t.id}` ? `<a class="boton" href="#/trabajo/${t.id}">Trabajo</a>` : ''}${volverAnterior('#/pruebas', 'Mis pruebas')}</div></div>
     <div class="aviso ${e.estado === 'recibida' ? 'ok' : e.estado === 'rechazada' ? 'mal' : ''}"><b>${esc(EST_REG[e.estado] || e.estado)}</b>
       ${e.estado === 'recibida' ? ` · TRAZA la recibió el ${fFecha(e.recibida)} con la misma huella (${esc(e.hash.slice(0, 16))}…). Estado en TRAZA: ${esc(e.estadoServidor || '')}${e.resultadoServidor ? ' · resultado oficial: ' + esc(e.resultadoServidor) : ''}.` : ''}
       ${e.estado === 'sin_enviar' ? ' · Revísela, escriba sus observaciones y envíela, o descártela.' : ''}
       ${e.error ? `<div>${esc(e.error)}</div>` : ''}${e.estado === 'descartada' ? ` · ${esc(e.motivoDescarte)}<div class="sub">${e.descarteAvisado ? (e.errorAviso ? esc(e.errorAviso) : 'TRAZA tiene el aviso del descarte.') : 'Aviso a TRAZA pendiente' + (e.errorAviso ? ': ' + esc(e.errorAviso) : ' (se envía solo).')}</div>` : ''}</div>
+    ${e.estado === 'recibida' ? '<div id="revP" style="margin:8px 0"></div>' : ''}${cajaLibre(e)}
     <dl class="datos">
       <dt>Sensor</dt><dd>${esc(e.sensor)} · ${esc(TIPO[e.tipo] || e.tipo)}</dd>
       <dt>Fecha</dt><dd>${fFecha(e.inicio)} · ${e.captura === '754' ? `leída del 754 (${esc(p.equipo?.modelo || '')} S/N ${esc(p.equipo?.serie || '')})` : 'captura manual'}</dd>
-      <dt>Ronda</dt><dd>${e.simulada ? 'Práctica' : e.fueraRonda ? `Fuera de ronda: ${esc(e.motivoFueraRonda)}` : esc(e.ronda || '—')}</dd>
+      <dt>Ronda</dt><dd>${e.simulada ? 'Práctica' : e.estado === 'sin_asociar' ? 'Prueba libre: se decide al asociarla a un tag' : e.fueraRonda ? `Fuera de ronda: ${esc(e.motivoFueraRonda)}` : esc(e.ronda || '—')}</dd>
       <dt>Técnico</dt><dd>${esc(e.tecnicoNombre || '')}</dd>
       <dt>Ficha</dt><dd>${esc(p.ficha?.observaciones || '')}${t ? `<div class="fotos" style="margin-top:6px">${t.fotos.map(f => `<a href="/api/presion/trabajos/${t.id}/fotos/${f.n}" target="_blank"><img src="/api/presion/trabajos/${t.id}/fotos/${f.n}" alt=""></a>`).join('')}</div>` : ''}</dd>
       <dt>Archivo</dt><dd><code>${esc(e.archivo)}.json</code> · <a href="/api/registro/${e.id}/json">JSON</a> · <a href="/api/registro/${e.id}/excel">Excel</a></dd>
@@ -921,6 +954,13 @@ async function vPrueba(v, id) {
     ev.target.disabled = true;
     try { const r = await api(`/api/registro/${id}/reintentar`, { method: 'POST' }); toast(r.estado === 'recibida' ? '✔ Enviada con éxito.' : r.error || r.estado, r.estado !== 'recibida'); navegar(); }
     catch (e) { toast(e.message, true); ev.target.disabled = false; }
+  });
+  // 28-12-2026: lo que decidió el ingeniero y, si se puede, «Corregir…» (como en temperatura).
+  if (e.estado === 'recibida') revisionServidor([e]).then(rv => {
+    const box = $('#revP'); if (!box?.isConnected) return;
+    const sv = rv[e.id];
+    box.innerHTML = celdaRevision(e, sv, sv?.estado === 'rechazada') + (sv?.correccion_pendiente > 0 ? ' <span class="sub">· corrección esperando al ingeniero</span>' : '')
+      + (puedeCorregir(e, sv) ? ` <a class="boton chico" href="${rutaCorregir(e)}" title="Tag equivocado, datos del sensor, ficha u observaciones">Corregir…</a>` : '');
   });
   $('#bDescartar')?.addEventListener('click', () => dialogo('Descartar la prueba', `<div class="sub">La prueba no se envía. Queda en esta PC marcada como descartada, por trazabilidad.</div>
       <div class="fila" style="margin:8px 0">${['Práctica', 'Sensor mal conectado', 'Falla del 754 o del módulo', 'Se repetirá'].map(m => `<button type="button" class="chico" onclick="this.form.motivo.value='${m}'">${m}</button>`).join('')}</div>
@@ -962,7 +1002,7 @@ function datosInformeCp(e, pq) {
       cumple_banda: banda == null || (c.banda_min == null && c.banda_max == null) ? null : (c.banda_min == null || banda >= c.banda_min - 1e-9) && (c.banda_max == null || banda <= c.banda_max + 1e-9) };
   }
   return {
-    prueba: { id: e.id, tipo: e.tipo, fase: e.fase, resultado: e.resultado, inicio: pq.inicio || e.inicio, fin: pq.fin || e.fin, tag_nombre: e.tag, tid: e.tid, central: e.central,
+    prueba: { id: e.id, tipo: e.tipo, fase: e.fase, resultado: e.resultado, inicio: pq.inicio || e.inicio, fin: pq.fin || e.fin, tag_nombre: e.tag || (e.numeroLibre ? 'Prueba libre ' + e.numeroLibre : null), tid: e.tid, central: e.central,
       ronda_id: e.rondaId, ronda_nombre: e.ronda, fuera_ronda: e.fueraRonda, motivo_fuera_ronda: e.motivoFueraRonda, tecnico_nombre: e.tecnicoNombre, simulada: e.simulada,
       estacion: pq.estacion, version_estacion: pq.version_estacion, hash: e.hash, n_puntos: e.nPuntos, histeresis_max_pct: hist, estado: e.simulada ? 'simulada' : 'borrador' },
     sensor: { ...s, rango_min: mn, rango_max: mx }, config: { ...cfg, tolerancia_pct: tol, captura: cfg.captura === '754' ? 'automatica' : 'manual' },

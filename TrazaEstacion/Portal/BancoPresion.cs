@@ -22,6 +22,10 @@ public sealed record PuntoDto(int N, string? Sentido, double? NominalPct, double
 public sealed record PresostatoDto(double? Disparo, double? Reposicion);
 public sealed record PruebaDto(string? Fase, List<PuntoDto>? Puntos, PresostatoDto? Presostato, int? Resultado754, string? Notas);
 public sealed record FotoMeta(int N, string Mime, string Sha256, long Bytes);
+/* Prueba libre de presión (fase 3): descripción, datos del sensor escritos por el técnico y puntos (plantilla de Gestor CP o a mano, en fracción del rango). */
+public sealed record LibreCpDto(string? Descripcion, JsonElement? Sensor, long? PlantillaId, List<double>? Puntos, bool Simulada, List<long>? Patrones, FichaDto? Ficha);
+/* A qué tag quedó asociada una prueba libre (lo que necesita su JSON para enviarse como prueba normal de ese tag). */
+public sealed record AsociacionLibre(string Tid, string Tag, string? Central, string? Descripcion, bool FueraRonda, string? MotivoFueraRonda, string? Ronda, long? RondaId, DateTime Fecha);
 
 public sealed class TrabajoPresion
 {
@@ -34,7 +38,8 @@ public sealed class TrabajoPresion
     public string? UnidadGen { get; set; }
     public string? Descripcion { get; set; }
     public string Tipo { get; set; } = "transmisor";            // transmisor o presostato
-    public long SensorId { get; set; }
+    public long SensorId { get; set; }                          // ya no se usa (28-12-2026: sin catálogo de sensores)
+    public JsonElement? SensorDatos { get; set; }              // datos del sensor del tag al preparar (viajan con la prueba)
     public string Sensor { get; set; } = "";
     public string? SerieSensor { get; set; }
     public JsonElement Config { get; set; }                     // configuración de Gestor CP en el momento de preparar
@@ -59,6 +64,11 @@ public sealed class TrabajoPresion
     public DateTime? Cerrado { get; set; }
     public bool CierreAutomatico { get; set; }                  // 28-12-2026: se terminó solo al recibir TRAZA su última prueba
     public string? MotivoAnulado { get; set; }
+    // Prueba libre (fase 3, 28-12-2026): trabajo sin tag. La tarea del 754 se llama LIBRE-<número> y sus pruebas quedan «sin asociar»
+    // en esta PC. Al asociarlas a un tag con el trabajo abierto, las pruebas siguientes de este trabajo ya salen asociadas a ese tag.
+    public string? NumeroLibre { get; set; }
+    public string? DescripcionLibre { get; set; }
+    public AsociacionLibre? Asociacion { get; set; }
     public string NombreEn754 => NombreCargado ?? (Cargado != null ? "G1-" + Clave754 : Clave754);
 }
 
@@ -175,6 +185,8 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         var yo = await traza.Get("cp/api/yo");
         if (!B(yo, "tecnico")) throw new InvalidOperationException("Su cuenta no tiene rol de técnico en Gestor CP.");
         var cfg = await traza.Get("cp/api/tags/" + Uri.EscapeDataString(d.Tid.Trim()) + "/configuracion");
+        // 28-12-2026 (datos del sensor en el tag): la copia completa de los datos del sensor viaja con la prueba (los de este momento).
+        var sensorTag = P(await traza.Get("cp/api/tags/" + Uri.EscapeDataString(d.Tid.Trim())), "sensor");
         if (!B(cfg, "listo"))
             throw new InvalidOperationException("Ese tag todavía no se puede probar: " + string.Join(" ", P(cfg, "faltan").EnumerateArray().Select(x => x.GetString())));
         var tid = S(cfg, "tid")!;
@@ -205,8 +217,42 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         }
         else if (!d.Simulada) throw new ArgumentException("Elija la ronda o marque «fuera de ronda» con el motivo.");
 
-        // Patrones: deben existir y estar activos; en una prueba real, vigentes.
-        var patrones = (d.Patrones ?? []).Distinct().ToList();
+        var (patrones, patInfo) = await ValidarPatrones(d.Patrones, d.Simulada);
+        var (obs, bytesFotos) = ValidarFicha(d.Ficha);
+
+        var sen = P(cfg, "sensor");
+        var serie = S(sen, "serie");
+        var tag = S(cfg, "tag") ?? tid;
+        var t = new TrabajoPresion
+        {
+            Id = Guid.NewGuid().ToString("N")[..12], Tid = tid, Tag = tag, Central = S(cfg, "central"), UnidadGen = S(cfg, "unidad_gen"), Descripcion = S(cfg, "descripcion"),
+            Tipo = S(cfg, "tipo") ?? "transmisor", SensorDatos = sensorTag.ValueKind == JsonValueKind.Object ? sensorTag.Clone() : null, SerieSensor = serie,
+            Sensor = (string.Join(' ', new[] { S(sen, "marca"), S(sen, "modelo") }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } mm ? mm : (S(cfg, "tipo") == "presostato" ? "Presostato" : "Transmisor")) + (serie != null ? " · " + serie : ""),
+            Config = cfg, RondaId = d.FueraRonda ? null : d.RondaId, Ronda = rondaNombre, FueraRonda = d.FueraRonda, MotivoFueraRonda = d.FueraRonda ? motivo : null,
+            Simulada = d.Simulada, Patrones = patrones, PatronesInfo = patInfo,
+            // El nombre de la tarea en el 754 tiene hasta 32 caracteres ASCII: el tag desde la unidad (acortado si no cabe; ver ClaveUnica).
+            Clave754 = ClaveUnica(tag, tid, S(cfg, "central")),
+            Tecnico = S(yo, "cuenta"), TecnicoNombre = S(yo, "nombre"), Observaciones = obs,
+        };
+        return Alta(t, bytesFotos);
+    }
+    TrabajoPresion Alta(TrabajoPresion t, List<(string mime, byte[] b)> bytesFotos)
+    {
+        var carpeta = Path.Combine(dir, "trabajos", t.Id);
+        Directory.CreateDirectory(carpeta);
+        foreach (var ((mime, b), i) in bytesFotos.Select((x, i) => (x, i + 1)))
+        {
+            File.WriteAllBytes(Path.Combine(carpeta, $"foto_{i}.{(mime == "image/png" ? "png" : mime == "image/webp" ? "webp" : "jpg")}"), b);
+            t.Fotos.Add(new FotoMeta(i, mime, Convert.ToHexStringLower(SHA256.HashData(b)), b.Length));
+        }
+        lock (lk) { Trabajos.Add(t); Guardar(); }
+        log.LogInformation("Trabajo {id} preparado: {tag} ({tipo}){sim}", t.Id, t.Tag, t.Tipo, t.Simulada ? " SIMULADO" : "");
+        return t;
+    }
+    // Patrones: deben existir y estar activos; en una prueba real, vigentes.
+    async Task<(List<long>, JsonElement?)> ValidarPatrones(List<long>? elegidos, bool simulada)
+    {
+        var patrones = (elegidos ?? []).Distinct().ToList();
         JsonElement? patInfo = null;
         if (patrones.Count > 0)
         {
@@ -214,16 +260,19 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             var usados = todos.EnumerateArray().Where(x => L(x, "id") is long id && patrones.Contains(id)).ToList();
             if (usados.Count != patrones.Count) throw new ArgumentException("Uno de los patrones elegidos no existe en Gestor CP.");
             if (usados.FirstOrDefault(x => L(x, "activo") == 0) is { ValueKind: JsonValueKind.Object } ina) throw new ArgumentException($"El patrón {S(ina, "serie")} está inactivo.");
-            if (!d.Simulada && usados.FirstOrDefault(x => S(x, "estado") == "vencido") is { ValueKind: JsonValueKind.Object } v)
+            if (!simulada && usados.FirstOrDefault(x => S(x, "estado") == "vencido") is { ValueKind: JsonValueKind.Object } v)
                 throw new InvalidOperationException($"El patrón {S(v, "serie")} tiene el certificado vencido ({S(v, "vence")}): no sirve para una prueba real.");
             patInfo = JsonSerializer.SerializeToElement(usados);
         }
-
-        // Ficha: observaciones y de 1 a 3 fotos.
-        var obs = (d.Ficha?.Observaciones ?? "").Trim();
+        return (patrones, patInfo);
+    }
+    // Ficha: observaciones y de 1 a 3 fotos.
+    static (string obs, List<(string mime, byte[] b)> fotos) ValidarFicha(FichaDto? ficha)
+    {
+        var obs = (ficha?.Observaciones ?? "").Trim();
         if (obs.Length < 3) throw new ArgumentException("Escriba las observaciones del sensor (o use «Sin observaciones»).");
         if (obs.Length > 2000) obs = obs[..2000];
-        var fotos = d.Ficha?.Fotos ?? [];
+        var fotos = ficha?.Fotos ?? [];
         if (fotos.Count is < 1 or > 3) throw new ArgumentException("Agregue entre 1 y 3 fotos del sensor.");
         var bytesFotos = new List<(string mime, byte[] b)>();
         foreach (var (x, i) in fotos.Select((x, i) => (x, i + 1)))
@@ -236,31 +285,86 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             if (b.Length == 0 || b.Length > 4_000_000) throw new ArgumentException($"Foto {i}: demasiado grande (máx. 4 MB).");
             bytesFotos.Add((mime, b));
         }
+        return (obs, bytesFotos);
+    }
 
-        var sen = P(cfg, "sensor");
-        var serie = S(sen, "serie");
-        var tag = S(cfg, "tag") ?? tid;
+    /* ================= Prueba libre (fase 3, 28-12-2026) =================
+       Un sensor sin tag (repuesto, sensor nuevo): el técnico escribe sus datos, TRAZA solo los revisa (no guarda nada) y la Estación
+       arma la misma configuración que daría Gestor CP para un tag. La tarea del 754 se llama LIBRE-<número>. */
+    public async Task<TrabajoPresion> PrepararLibre(LibreCpDto d, string numero)
+    {
+        var desc = (d.Descripcion ?? "").Trim();
+        if (desc.Length < 3) throw new ArgumentException("Escriba una descripción para reconocer la prueba libre (por ejemplo «Repuesto bodega, caja 3»).");
+        if (desc.Length > 200) desc = desc[..200];
+        if (d.Sensor is not { ValueKind: JsonValueKind.Object } sd) throw new ArgumentException("Faltan los datos del sensor.");
+        var yo = await traza.Get("cp/api/yo");
+        if (!B(yo, "tecnico")) throw new InvalidOperationException("Su cuenta no tiene rol de técnico en Gestor CP.");
+        var s = P(await traza.Post("cp/api/sensor/validar", new { sensor = sd }), "sensor").Clone();
+        var tipo = S(s, "tipo") ?? "transmisor";
+        object? plantilla = null; object? presostato = null; double? tol = null;
+        if (tipo == "transmisor")
+        {
+            tol = D(s, "tolerancia_pct") ?? D(s, "exactitud_pct");
+            if (D(s, "rango_min") == null || D(s, "rango_max") == null) throw new ArgumentException("Falta el rango de placa del transmisor.");
+            if (tol == null) throw new ArgumentException("El transmisor no tiene tolerancia ni exactitud: la prueba quedaría sin veredicto.");
+            if (d.Puntos is { Count: > 0 } pm)
+            {
+                if (pm.Count is < 2 or > 21 || pm.Any(x => !double.IsFinite(x) || x < 0 || x > 1)) throw new ArgumentException("Los puntos manuales van de 2 a 21, dentro del rango de placa.");
+                plantilla = new { id = (long?)null, nombre = "Puntos manuales", puntos = pm };
+            }
+            else
+            {
+                var pls = (await traza.Get("cp/api/plantillas")).EnumerateArray().ToList();
+                var pl = d.PlantillaId is long pid ? pls.FirstOrDefault(x => L(x, "id") == pid) : pls.FirstOrDefault(x => L(x, "por_defecto") == 1);
+                if (pl.ValueKind != JsonValueKind.Object) throw new ArgumentException("No se encontró la plantilla de puntos elegida.");
+                plantilla = new { id = L(pl, "id"), nombre = S(pl, "nombre"), puntos = P(pl, "puntos") };
+            }
+        }
+        else
+        {
+            if (D(s, "punto_disparo") == null) throw new ArgumentException("Falta el punto de disparo del presostato.");
+            presostato = new
+            {
+                punto_disparo = D(s, "punto_disparo"), sube = L(s, "sube") is long su ? su == 1 : (bool?)null, normal_cerrado = L(s, "normal_cerrado") is long nc ? nc == 1 : (bool?)null,
+                tolerancia = D(s, "tolerancia_disparo"), banda_min = D(s, "banda_min"), banda_max = D(s, "banda_max"),
+            };
+        }
+        var ajustable = L(s, "ajustable") == 1;
+        // La misma forma que GET /cp/api/tags/{tid}/configuracion (la usan la carga al 754 y el cálculo local).
+        var cfg = JsonSerializer.SerializeToElement(new
+        {
+            version = 1, tid = (string?)null, tag = numero, nombre_propuesto = (string?)null, central = (string?)null, unidad_gen = (string?)null, descripcion = desc, tipo,
+            sensor = new
+            {
+                marca = S(s, "marca"), modelo = S(s, "modelo"), serie = S(s, "serie"), unidad = S(s, "unidad"), rango_min = D(s, "rango_min"), rango_max = D(s, "rango_max"),
+                operacion_min = D(s, "operacion_min"), operacion_max = D(s, "operacion_max"), salida = S(s, "salida"), exactitud_pct = D(s, "exactitud_pct"),
+                tolerancia_pct = D(s, "tolerancia_pct"), ajustable, lazo_754 = L(s, "lazo_754") != 0,
+            },
+            tolerancia_pct = tol, fases = ajustable ? new[] { "as_found", "as_left" } : new[] { "verificacion" },
+            plantilla, presostato, listo = true, faltan = Array.Empty<string>(), prueba_libre = new { numero, descripcion = desc },
+        });
+        var (patrones, patInfo) = await ValidarPatrones(d.Patrones, d.Simulada);
+        var (obs, bytesFotos) = ValidarFicha(d.Ficha);
+        var serie = S(s, "serie");
         var t = new TrabajoPresion
         {
-            Id = Guid.NewGuid().ToString("N")[..12], Tid = tid, Tag = tag, Central = S(cfg, "central"), UnidadGen = S(cfg, "unidad_gen"), Descripcion = S(cfg, "descripcion"),
-            Tipo = S(cfg, "tipo") ?? "transmisor", SensorId = L(sen, "id") ?? 0, SerieSensor = serie,
-            Sensor = (string.Join(' ', new[] { S(sen, "marca"), S(sen, "modelo") }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } mm ? mm : $"Sensor n.º {L(sen, "id")}") + (serie != null ? " · " + serie : ""),
-            Config = cfg, RondaId = d.FueraRonda ? null : d.RondaId, Ronda = rondaNombre, FueraRonda = d.FueraRonda, MotivoFueraRonda = d.FueraRonda ? motivo : null,
-            Simulada = d.Simulada, Patrones = patrones, PatronesInfo = patInfo,
-            // El nombre de la tarea en el 754 tiene hasta 32 caracteres ASCII: el tag desde la unidad (acortado si no cabe; ver ClaveUnica).
-            Clave754 = ClaveUnica(tag, tid, S(cfg, "central")),
+            Id = Guid.NewGuid().ToString("N")[..12], Tid = "", Tag = numero, Descripcion = desc, Tipo = tipo, SensorDatos = s, SerieSensor = serie,
+            Sensor = (string.Join(' ', new[] { S(s, "marca"), S(s, "modelo") }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } mm ? mm : (tipo == "presostato" ? "Presostato" : "Transmisor")) + (serie != null ? " · " + serie : ""),
+            Config = cfg, Simulada = d.Simulada, Patrones = patrones, PatronesInfo = patInfo,
+            Clave754 = "LIBRE-" + numero[3..], NumeroLibre = numero, DescripcionLibre = desc,
             Tecnico = S(yo, "cuenta"), TecnicoNombre = S(yo, "nombre"), Observaciones = obs,
         };
-        var carpeta = Path.Combine(dir, "trabajos", t.Id);
-        Directory.CreateDirectory(carpeta);
-        foreach (var ((mime, b), i) in bytesFotos.Select((x, i) => (x, i + 1)))
+        return Alta(t, bytesFotos);
+    }
+    /* Al asociar las pruebas de una libre con su trabajo todavía abierto, las pruebas siguientes de ese trabajo ya salen asociadas. */
+    public void Asociar(string trabajoId, AsociacionLibre? a)
+    {
+        lock (lk)
         {
-            File.WriteAllBytes(Path.Combine(carpeta, $"foto_{i}.{(mime == "image/png" ? "png" : mime == "image/webp" ? "webp" : "jpg")}"), b);
-            t.Fotos.Add(new FotoMeta(i, mime, Convert.ToHexStringLower(SHA256.HashData(b)), b.Length));
+            var t = Trabajos.FirstOrDefault(x => x.Id == trabajoId);
+            if (t == null || t.NumeroLibre == null) return;
+            t.Asociacion = a; Guardar();
         }
-        lock (lk) { Trabajos.Add(t); Guardar(); }
-        log.LogInformation("Trabajo {id} preparado: {tag} ({tipo}){sim}", t.Id, t.Tag, t.Tipo, t.Simulada ? " SIMULADO" : "");
-        return t;
     }
 
     public TrabajoPresion Anular(string id, string? motivo)
@@ -323,7 +427,7 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         if (ts.FirstOrDefault(t => t.Estado != "preparado") is { } x) throw new InvalidOperationException($"{x.Tag}: el trabajo no está «preparado» ({x.Estado}).");
         if (ts.Select(t => t.Simulada).Distinct().Count() > 1) throw new InvalidOperationException("No mezcle trabajos simulados y reales en la misma carga.");
         // 10-12-2026: nombre corto (sin «G1-» ni central). Los trabajos preparados antes se renombran al cargarlos.
-        foreach (var t in ts) { var c = ClaveUnica(t.Tag, t.Tid, t.Central); lock (lk) t.Clave754 = c; }
+        foreach (var t in ts.Where(x => x.NumeroLibre == null)) { var c = ClaveUnica(t.Tag, t.Tid, t.Central); lock (lk) t.Clave754 = c; }   // libres: LIBRE-<número>
 
         if (ts[0].Simulada)
         {
@@ -464,7 +568,7 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             r754 = rs[ir]; instr = P(m, "instrumento");
             origen = Origen(S(instr, "serie"), r754.Value);
             if (registro.Lista().FirstOrDefault(p => p.Origen754 == origen && p.Estado != "descartada") is { } ya)
-                throw new InvalidOperationException($"Ese resultado del 754 ya se registró en la prueba de {ya.Tag} ({ya.Inicio:dd/MM HH:mm}).");
+                throw new InvalidOperationException($"Ese resultado del 754 ya se registró en la prueba de {ya.Tag ?? ya.NumeroLibre} ({ya.Inicio:dd/MM HH:mm}).");
         }
         else if (!t.Simulada && t.Serie754 is string s754 && s754 != "SIMULADO" && UltimaLectura is { } ul && S(P(ul, "instrumento"), "serie") == s754) instr = P(ul, "instrumento");
 
@@ -489,10 +593,12 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
         var ahora = DateTime.Now;
         var inicio = r754 is { } rr && DateTime.TryParse(S(rr, "fecha"), CI, DateTimeStyles.AssumeLocal, out var f754) ? f754 : ahora;
         var idPrueba = Guid.NewGuid().ToString("D");
+        var libre = t.NumeroLibre != null;
         var payload = new
         {
-            id = idPrueba, tipo = t.Tipo, fase, sensor_id = t.SensorId, tid = t.Tid, ronda_id = t.RondaId,
-            fuera_ronda = t.FueraRonda, motivo_fuera_ronda = t.MotivoFueraRonda,
+            // Prueba libre (fase 3): sin tag ni ronda; si el trabajo ya se asoció a un tag, se asocia abajo (PruebasLibres.Aplicar).
+            id = idPrueba, tipo = t.Tipo, fase, tid = libre ? null : t.Tid, ronda_id = libre ? null : t.RondaId, sensor = t.SensorDatos,
+            fuera_ronda = !libre && t.FueraRonda, motivo_fuera_ronda = libre ? null : t.MotivoFueraRonda,
             inicio = Iso(inicio), fin = Iso(r754 != null ? inicio : ahora), simulada = t.Simulada,
             estacion = Environment.MachineName, version_estacion = version,
             patrones = t.Patrones,
@@ -518,14 +624,18 @@ public sealed class BancoPresion(Registro registro, ClienteTraza traza, ClienteA
             notas = (string?)null,
             formato = 1,
         };
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, Registro.OpEnvio);
+        var nodo = JsonSerializer.SerializeToNode(payload, Registro.OpEnvio)!.AsObject();
         var e = new EntradaRegistro
         {
-            Id = idPrueba, Banco = "presion", TrabajoId = t.Id, Inicio = inicio, Fin = r754 != null ? inicio : ahora, Tid = t.Tid, Tag = t.Tag, Central = t.Central, Descripcion = t.Descripcion,
+            Id = idPrueba, Banco = "presion", TrabajoId = t.Id, Inicio = inicio, Fin = r754 != null ? inicio : ahora,
+            Tid = libre ? null : t.Tid, Tag = libre ? null : t.Tag, Central = libre ? null : t.Central, Descripcion = libre ? null : t.Descripcion,
             Sensor = t.Sensor, Tipo = t.Tipo, Fase = fase, Resultado = calc.resultado, ErrorMaxPct = calc.errMax, Simulada = t.Simulada, Captura = r754 != null ? "754" : "manual",
-            NPuntos = puntos.Count, TecnicoNombre = t.TecnicoNombre ?? t.Tecnico, FueraRonda = t.FueraRonda, MotivoFueraRonda = t.MotivoFueraRonda,
-            RondaId = t.RondaId, Ronda = t.Ronda, Origen754 = origen,
+            NPuntos = puntos.Count, TecnicoNombre = t.TecnicoNombre ?? t.Tecnico, FueraRonda = !libre && t.FueraRonda, MotivoFueraRonda = libre ? null : t.MotivoFueraRonda,
+            RondaId = libre ? null : t.RondaId, Ronda = libre ? null : t.Ronda, Origen754 = origen,
+            Libre = libre, NumeroLibre = t.NumeroLibre, DescripcionLibre = t.DescripcionLibre,
         };
+        if (libre && t.Asociacion is { } a) PruebasLibres.Aplicar(nodo, e, a);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(nodo, Registro.OpEnvio);
         registro.Guardar(e, bytes, null);
         lock (lk) { t.Pruebas.Add(e.Id); Guardar(); }
         return e;

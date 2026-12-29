@@ -1,5 +1,5 @@
 /* TRAZA Estación · banco Temperatura (pozo Fluke 9143, Gestor CT). Fase 5, etapa R2 (2026-12-09).
-   Vistas: #/temperatura (pozo, trabajo, prueba en vivo), #/temperatura/ronda/<id>, #/tags/temperatura (lista de tags, bajo «Tags») y #/temperatura/preparar/<tid | libre?sensor=>.
+   Vistas: #/temperatura (pozo, trabajo, prueba en vivo), #/temperatura/ronda/<id>, #/tags/temperatura (lista de tags, bajo «Tags») y #/temperatura/preparar/<tid> (el sensor son los datos del sensor del tag; 28-12-2026).
    La página habla con el portal: /api/pozo/… (agente del pozo), /api/ct/… (Gestor CT) y /api/temperatura/… (trabajo). La prueba la ejecuta
    el agente: cambiar de página, cerrar el navegador o reiniciar el portal NO la interrumpe. */
 'use strict';
@@ -161,7 +161,7 @@ async function vTemperatura(v) {
   function pintarTrabajo() {
     const t = POZO.est.trabajo, b = POZO.est.barrido;
     $('#tTrabajo').innerHTML = `<h3 style="margin-top:0">1. Tag y sensor</h3>` + (t ? `
-      <dl class="datos"><dt>${t.libre ? 'Prueba libre' : 'Tag'}</dt><dd>${t.libre ? 'Sensor sin tag' : `<b>${esc(t.tag)}</b> · ${esc(t.tid)}<div class="sub">${esc(t.central || '')} · ${esc(t.descripcion || '')}</div>`}</dd>
+      <dl class="datos"><dt>${t.libre ? 'Prueba libre' : 'Tag'}</dt><dd>${t.libre ? `<b>${esc(t.tag || '')}</b> · ${esc(t.descripcion || '')}<div class="sub">Sensor sin tag: la prueba queda en esta PC hasta asociarla a un tag (Mis pruebas).</div>` : `<b>${esc(t.tag)}</b> · ${esc(t.tid)}<div class="sub">${esc(t.central || '')} · ${esc(t.descripcion || '')}</div>`}</dd>
         <dt>Sensor</dt><dd>${esc(t.perfil.nombre)}${t.perfil.serie ? ' · S/N ' + esc(t.perfil.serie) : ' · sin serie'}<div class="sub">Pt${t.perfil.r0} · ${t.perfil.hilos} hilos · clase ${esc(t.perfil.claseObjetivo)}${t.perfil.rCableOhm ? ` · cable ${t.perfil.rCableOhm} Ω` : ''}${POZO.est.correccionCh2Ohm > 0 ? ` · corrección del 9143 −${nf(POZO.est.correccionCh2Ohm, 2)} Ω` : ''}</div></dd>
         <dt>Momento</dt><dd>${esc(MOMENTO[t.momento || ''])}</dd>
         <dt>Ronda</dt><dd>${t.libre ? '—' : t.fueraRonda ? 'Fuera de ronda: ' + esc(t.motivoFueraRonda) : esc(t.ronda || '—')}</dd>
@@ -313,13 +313,13 @@ async function vTempRonda(v, id) {
     const q = filtro.toLowerCase().split(/\s+/).filter(Boolean);
     const l = tags.filter(t => (!unidad || (t.unidad_gen || 'Comunes') === unidad) && q.every(w => `${t.tid} ${t.tag} ${t.descripcion || ''} ${t.sensor_serie || ''}`.toLowerCase().includes(w)));
     $('#tagsRondaT').innerHTML = l.length ? l.map(t => { const u = ult.get(t.tid)?.estado; return `<tr><td><a href="#/tags/temperatura/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td>
-      <td>${t.sensor_id ? esc(t.sensor_modelo || 'Sensor ' + t.sensor_id) + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'} · clase ${esc(t.sensor_clase || '—')}</div>` : '<span class="sub">Sin sensor</span>'}</td>
+      <td>${t.con_sensor ? esc([t.sensor_fabricante, t.sensor_modelo].filter(Boolean).join(' ') || t.sensor_elemento || 'Sin marca ni modelo') + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'} · clase ${esc(t.sensor_clase || '—')}</div>` : '<span class="sub">Sin sensor</span>'}</td>
       <td>${u ? chip(...EST[u]) : chip('info', 'Pendiente')}${!u && prac.has(t.tid) ? `<div class="sub">${chip('sim', 'Práctica')} ${fDia(new Date(prac.get(t.tid)).toISOString())} · no cuenta: el pozo estaba simulado</div>` : ''}</td><td>${t.vence ? fDia(t.vence) : '—'}</td>
-      <td style="text-align:right">${t.sensor_id && r.estado !== 'cerrada' ? `<button class="${!u || u === 'rechazada' ? 'primario' : ''}" onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`; }).join('')
+      <td style="text-align:right">${r.estado !== 'cerrada' ? `<button class="${!u || u === 'rechazada' ? 'primario' : ''}" onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`; }).join('')
       : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
   };
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Ronda ${esc(r.nombre)} · temperatura</h2><div class="sub">${esc(r.central)}${r.unidad_gen ? ' ' + esc(String(r.unidad_gen).split(',').join(' + ')) : ''} · ${fDia(r.inicio)} al ${fDia(r.fin)} · ${r.tipo === 'puntual' ? 'puntual' : 'completa'} · técnicos: ${r.tecnicos?.length ? esc(r.tecnicos.join(', ')) : 'todos'}</div></div>
-      <div class="fila">${pestRonda('temperatura', r.id)}${chipRonda(r)}<a class="boton" href="#/pruebas">← Mis pruebas</a></div></div>
+      <div class="fila">${pestRonda('temperatura', r.id)}${chipRonda(r)}${volver('#/pruebas', 'Mis pruebas')}</div></div>
       ${r.estado === 'cerrada' ? '<div class="aviso info">Ronda cerrada: queda para consulta.</div>' : ''}
       <div class="barra-av"><span style="width:${tags.length ? Math.round(100 * hechos / tags.length) : 0}%"></span></div>
       <div class="sub">${hechos} de ${tags.length} realizadas · ${aprob} aprobadas</div>
@@ -348,19 +348,13 @@ async function vTempTags(v) {
     // 09-12-2026: al entrar se muestran todos los tags; la central y la búsqueda solo filtran.
     const ts = await ct('tags?' + new URLSearchParams({ central: c, q }));
     $('#tcLista').innerHTML = ts.length ? ts.map(t => `<tr><td><a href="#/tags/temperatura/${enc(t.tid)}"><b>${esc(t.tag)}</b></a><div class="sub">${esc(t.tid)} · ${esc(t.descripcion || '')}</div></td><td>${esc(t.central || '')} ${esc(t.unidad_gen || '')}</td>
-      <td>${t.sensor_id ? esc(t.sensor_modelo || '') + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'}</div>` : '<span class="sub">Sin sensor</span>'}</td><td>${esc(t.estado_cal || '')}</td>
-      <td style="text-align:right">${t.sensor_id && t.estado_cal !== 'no_aplica' ? `<button onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
+      <td>${t.con_sensor ? esc([t.sensor_fabricante, t.sensor_modelo].filter(Boolean).join(' ') || t.sensor_elemento || 'Sin marca ni modelo') + `<div class="sub">${t.sensor_serie ? 'S/N ' + esc(t.sensor_serie) : 'sin serie'}</div>` : '<span class="sub">Sin sensor</span>'}</td><td>${esc(t.estado_cal || '')}</td>
+      <td style="text-align:right">${t.estado_cal !== 'no_aplica' ? `<button onclick="irA('#/temperatura/preparar/${enc(t.tid)}')">Preparar</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="vacio">Ningún tag coincide.</td></tr>';
   };
   $('#tcCentral').onchange = buscar; $('#tcBuscar').oninput = () => { clearTimeout(h); h = setTimeout(buscar, 300); };
   await buscar();
 }
-/* Prueba libre (sensor sin tag): desde el 28-12-2026 se ofrece en Inicio y en Mis pruebas (antes estaba en la lista de tags). */
-async function pruebaLibre() {
-    const ss = await ct('sensores?libres=true').catch(() => []);
-    dialogo('Prueba libre: sensor sin tag', `<div class="sub">Para probar un sensor que no está instalado en un tag (repuesto, sensor nuevo).</div>
-      <label>Sensor</label><select name="s">${ss.filter(s => s.tipo === 'RTD').map(s => `<option value="${s.id}">${esc([s.fabricante, s.modelo].filter(Boolean).join(' ') || s.elemento || 'Sensor')} · ${s.serie ? 'S/N ' + esc(s.serie) : 'n.º ' + s.id} · clase ${esc(s.clase || '—')}</option>`).join('')}</select>`,
-      { ok: 'Preparar', alAceptar: async fd => { if (!fd.get('s')) throw new Error('No hay sensores libres de tipo RTD.'); irA('#/temperatura/preparar/libre?sensor=' + fd.get('s')); } });
-}
+/* La prueba libre (sensor sin tag) está en libres.js (fase 3, 28-12-2026): pruebaLibre() elige el banco. */
 
 /* ================= Preparar: ficha obligatoria del sensor ================= */
 let YO_CT = null;
@@ -390,27 +384,22 @@ async function vTempPreparar(v, tid) {
   // Igual que «Preparar prueba» de la Estación anterior (GestorCT\Estacion\wwwroot\preparar.js): datos técnicos del sensor (se revisan y
   // corrigen; marca, modelo y serie opcionales), inspección (fotos, revisión visual, observaciones) y confirmaciones. Sin as-found / as-left:
   // el elemento de un RTD no se ajusta. Lo escrito queda como borrador en este navegador hasta guardar la ficha.
-  const libre = tid === 'libre', sensorParam = Number(params().get('sensor')) || null;
+  // 28-12-2026 (docs/PLAN_SENSORES_EN_TAG.md): el sensor son los datos del sensor del TAG; ya no hay catálogo ni «sensores libres».
+  // Fase 3 (28-12-2026): #/temperatura/preparar/libre = prueba libre (sensor sin tag): se escriben los datos del sensor y una descripción.
+  // La prueba queda solo en esta PC, «sin asociar», con su número PL-0001…, hasta que se asocia a un tag desde «Mis pruebas».
+  const libre = tid === 'libre';
   const est = await pz('estado').catch(() => null);
   if (est?.barrido?.activo) { v.innerHTML = `<div class="panel"><div class="aviso mal">Hay una prueba de temperatura en curso: termine o detenga esa prueba antes de preparar otro tag.</div><a class="boton" href="#/temperatura">Ver la prueba</a></div>`; return; }
-  let tag = null, asig = null, s = null, libres = [];
-  if (libre) {
-    libres = (await ct('sensores?libres=true')).filter(x => !x.tipo || x.tipo === 'RTD');
-    if (sensorParam) s = (await ct('sensores/' + sensorParam)).sensor;
-  } else {
-    const [d, a] = await Promise.all([ct('tags/' + enc(tid)), ct(`tags/${enc(tid)}/asignacion`)]);
-    tag = d.tag; asig = a;
-    const act = d.instalaciones.find(i => !i.hasta);
-    if (act) s = (await ct('sensores/' + act.sensor_id)).sensor;
-  }
-  const fuera = !libre && !asig?.en_ronda, conSerie = serieValida(s?.serie);
-  const clave = 'traza-ficha-' + (libre ? 'libre-' + (s?.id || '') : tid);
+  const clave = 'traza-ficha-' + (libre ? 'libre' : tid);
   let b = {}; try { b = JSON.parse(localStorage.getItem(clave) || '{}'); if (Date.now() - (b.t || 0) > 7 * 864e5) b = {}; } catch { b = {}; }
+  const [d0, asig] = libre ? [{ tag: {}, sensor: null }, { en_ronda: true }] : await Promise.all([ct('tags/' + enc(tid)), ct(`tags/${enc(tid)}/asignacion`)]);
+  const tag = d0.tag, s = libre ? { tipo: 'RTD', elemento: 'Pt100', r0: 100, hilos: 3, ...(b.sensor || {}) } : d0.sensor;
+  const fuera = !libre && !asig?.en_ronda, conSerie = !libre && serieValida(s?.serie);
   const fotos = (b.fotos || []).slice(0, 3);
-  const tr = est?.trabajo, vigente = tr?.ficha && s && (libre ? tr.libre && tr.sensorId === s.id : !tr.libre && tr.tid === tid);
+  const tr = est?.trabajo, vigente = tr?.ficha && s && (libre ? tr.libre : !tr.libre && tr.tid === tid);
   v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>Preparar prueba · ${libre ? 'prueba libre (sensor sin tag)' : esc(tag.tag)} ${libre ? '' : fuera ? chip('aviso', 'Fuera de ronda') : chip('ok', 'Ronda ' + (asig.ronda?.nombre || ''))}</h2>
       <div class="sub">${libre ? 'Para un sensor que no está instalado en un tag (repuesto, sensor nuevo).' : `${esc(tid)} · ${esc(tag.central || '')} ${esc(tag.unidad_gen || '')} · ${esc(tag.descripcion || '')}`}</div></div>
-      <div class="fila">${libre ? '' : `<a class="boton" href="#/tags/temperatura/${enc(tid)}">Ficha del tag</a>`}<a class="boton" href="#/temperatura">← Banco Temperatura</a></div></div>
+      <div class="fila">${libre ? '' : `<a class="boton" href="#/tags/temperatura/${enc(tid)}">Ficha del tag</a>`}${volverAnterior('#/temperatura', 'Banco Temperatura')}</div></div>
     <div class="sub">Antes de probar, complete la <b>ficha del sensor</b> que va a poner en el pozo. Sin la ficha no se puede iniciar la prueba.</div>
     ${vigente ? `<div class="aviso ok" style="margin-top:8px">✔ Este ${libre ? 'sensor' : 'tag'} ya tiene la ficha lista (guardada a las ${new Date(tr.ficha.preparada).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' })}). <a href="#/temperatura">Ir a la prueba →</a> Si algo cambió, corríjala abajo y vuelva a guardarla.</div>` : ''}</div>
     <form id="fFicha" novalidate>
@@ -418,19 +407,22 @@ async function vTempPreparar(v, tid) {
         <label>Motivo *</label><textarea name="motivo" maxlength="500" placeholder="Reemplazo del sensor por falla, solicitud de operación…">${esc(b.motivo || (tr?.tid === tid ? tr?.motivoFueraRonda || '' : ''))}</textarea></div>` : ''}
       <div class="rejilla-temp">
         <div class="panel"><div class="cabecera"><h3 style="margin:0">1. Datos técnicos del sensor</h3>
-            ${libre ? '<button type="button" id="ppNuevo">Nuevo sensor…</button>' : `<button type="button" id="ppCambio">${s ? 'Es otro sensor (cambio)…' : 'Registrar sensor…'}</button>`}</div>
-          ${libre ? `<label>Sensor libre (sin tag)</label><select id="ppLibre"><option value="">— Elija el sensor —</option>
-            ${libres.map(x => `<option value="${x.id}" ${x.id === s?.id ? 'selected' : ''}>${esc(nombreSensor(x))} · ${serieValida(x.serie) ? esc(x.serie) : 'sin serie'} (n.º ${x.id})</option>`).join('')}</select>` : ''}
+            ${s || libre ? '' : '<button type="button" id="ppRegistrar">Registrar datos del sensor…</button>'}</div>
+          ${libre ? `<label class="obligatorio">Descripción de la prueba libre *</label>
+            <input type="text" name="descLibre" maxlength="200" value="${esc(b.descLibre || '')}" placeholder="Por ejemplo: repuesto bodega CHDJ, caja 3">
+            <div class="sub" style="margin-bottom:8px">Para reconocerla después (dónde está el sensor, para qué es). La Estación le da un número propio (PL-0001…).</div>` : ''}
           ${s ? `${camposSensorHtml(s, { serieFija: conSerie })}
-            <div class="sub">Si corrige un dato, se corrige también en el catálogo de TRAZA (queda en la bitácora del sensor).</div>
+            <div class="sub">${libre ? 'Escriba los datos del sensor físico. Quedan en la prueba; al asociarla a un tag pasan a ser los datos del sensor de ese tag.'
+              : 'Si corrige un dato, se corrige también en los datos del sensor del tag en TRAZA (queda en el historial del sensor del tag).'}</div>
             ${libre ? '' : `<div class="pregunta"><b>¿Se cambió el sensor o es el mismo que tenía el tag? *</b>
               <div class="fila"><label class="opcion"><input type="radio" name="cambio" value="mismo" ${b.cambio === 'mismo' ? 'checked' : ''}> Es el mismo sensor</label>
                 <label class="opcion"><input type="radio" name="cambio" value="cambiado" ${b.cambio === 'cambiado' ? 'checked' : ''}> Se cambió por otro</label></div>
-              <div class="sub" id="ppCambioNota" hidden>Registre el sensor nuevo con «Es otro sensor (cambio)…»: el anterior queda en el historial del tag.</div></div>`}
-            ${conSerie ? `<label class="opcion"><input type="checkbox" name="serieOk" ${b.serieOk ? 'checked' : ''}> Verifiqué en el sensor físico que su serie es <code>${esc(s.serie)}</code></label>`
-              : '<div class="sub">Este sensor no tiene serie registrada (es opcional: casi nunca viene en el sensor). Si la encuentra, escríbala arriba.</div>'}
+              <div class="aviso" id="ppCambioNota" hidden>Escriba arriba los datos del sensor <b>nuevo</b> (marca, modelo y serie si los trae; R0, hilos, clase y dimensiones).
+                Al guardar la ficha quedan como los datos del sensor del tag, con motivo «Se reemplazó el sensor»; los anteriores quedan en el historial del tag.</div></div>`}
+            ${conSerie ? `<label class="opcion" id="ppSerieOk"><input type="checkbox" name="serieOk" ${b.serieOk ? 'checked' : ''}> Verifiqué en el sensor físico que su serie es <code>${esc(s.serie)}</code></label>`
+              : libre ? '<div class="sub">La serie es opcional: escríbala si el sensor la trae.</div>' : '<div class="sub">Este sensor no tiene serie registrada (es opcional: casi nunca viene en el sensor). Si la encuentra, escríbala arriba.</div>'}
             <label class="opcion"><input type="checkbox" name="dimOk" ${b.dimOk ? 'checked' : ''}> Las dimensiones de arriba corresponden al sensor (las medí o las corregí)</label>`
-          : `<div class="aviso mal">${libre ? 'Elija el sensor o registre uno nuevo.' : 'Este tag no tiene sensor registrado. Use «Registrar sensor…».'}</div>`}
+          : `<div class="aviso mal">Este tag todavía no tiene los datos de su sensor. Use «Registrar datos del sensor…».</div>`}
         </div>
         <div class="panel"><h3 style="margin-top:0">2. Inspección del sensor</h3>
           <div class="sub">Fotos del sensor (de 1 a 3; obligatoria al menos una)</div>
@@ -449,19 +441,20 @@ async function vTempPreparar(v, tid) {
     </form>`;
   const f = $('#fFicha');
   if (s) reglasRtd(f);
-  const leer = () => ({ motivo: f.motivo?.value || '', obs: f.obs.value, dimOk: !!f.dimOk?.checked, serieOk: f.serieOk ? f.serieOk.checked : null,
+  const leer = () => ({ descLibre: f.descLibre?.value || '', motivo: f.motivo?.value || '', obs: f.obs.value, dimOk: !!f.dimOk?.checked, serieOk: f.serieOk ? f.serieOk.checked : null,
     cambio: f.querySelector('[name=cambio]:checked')?.value || '', rev_vaina: f.rev_vaina.value, rev_cabezal: f.rev_cabezal.value, rev_cable: f.rev_cable.value });
   const guardarBorrador = () => {
-    const d = { ...leer(), t: Date.now() };
+    const d = { ...leer(), t: Date.now(), ...(libre ? { sensor: leerCamposSensor(f) } : {}) };   // libre: también los datos del sensor escritos
     try { localStorage.setItem(clave, JSON.stringify({ ...d, fotos })); } catch { try { localStorage.setItem(clave, JSON.stringify(d)); } catch { } }   // sin espacio: sin las fotos
   };
   const faltan = () => {
     if (!s) return [libre ? 'elegir el sensor' : 'registrar el sensor del tag'];
     const d = leer(), o = leerCamposSensor(f), l = [];
+    if (libre && d.descLibre.trim().length < 3) l.push('la descripción de la prueba libre');
     if (o.tipo !== 'RTD') l.push('tipo RTD (por ahora el banco solo prueba RTD)');
     else if (o.r0 == null || o.hilos == null || !o.clase) l.push('R0, hilos y clase IEC 60751');
     if (!libre && !d.cambio) l.push('responder si se cambió el sensor o es el mismo');
-    if (d.serieOk === false) l.push('confirmar la serie del sensor físico');
+    if (d.serieOk === false && d.cambio !== 'cambiado') l.push('confirmar la serie del sensor físico');
     if (!d.dimOk) l.push('confirmar las dimensiones');
     if (!fotos.length) l.push('al menos una foto del sensor');
     const sinRev = ['vaina', 'cabezal', 'cable'].filter(k => !d['rev_' + k]); if (sinRev.length) l.push('revisión visual: ' + sinRev.join(', '));
@@ -473,7 +466,10 @@ async function vTempPreparar(v, tid) {
   const actualizar = () => {
     const l = faltan(); $('#faltaT').innerHTML = l.length ? `<b>Falta para poder probar (${l.length}):</b> ${l.map(esc).join(' · ')}` : '<b>✔ Ficha completa.</b>';
     $('#faltaT').className = 'aviso ' + (l.length ? '' : 'ok'); $('#bListo').disabled = !!l.length;
-    const n = $('#ppCambioNota'); if (n) n.hidden = leer().cambio !== 'cambiado';
+    // Sensor cambiado: se escriben los datos del nuevo (la serie se puede cambiar) y no se confirma la serie anterior.
+    const otro = leer().cambio === 'cambiado', n = $('#ppCambioNota'); if (n) n.hidden = !otro;
+    const se = f.querySelector('[name=serie]'); if (se && conSerie) { se.readOnly = !otro; se.title = otro ? '' : 'Si el sensor físico es otro, marque «Se cambió por otro»'; }
+    const so = $('#ppSerieOk'); if (so) so.hidden = otro;
   };
   const pintarFotos = () => {
     $('#fotosT').innerHTML = fotos.map((d, i) => `<figure><img src="${d}" alt="Foto ${i + 1}"><button type="button" class="chico" data-i="${i}" title="Quitar la foto">✕</button></figure>`).join('') || '<div class="sub">Sin fotos todavía.</div>';
@@ -485,11 +481,7 @@ async function vTempPreparar(v, tid) {
   $('#bCam').onclick = async () => { if (fotos.length >= 3) { toast('Máximo 3 fotos.', true); return; } try { fotos.push(await camaraFoto()); pintarFotos(); guardarBorrador(); } catch (e) { if (e.message !== 'cancelada') toast(e.message, true); } };
   $('#sinObsT').onclick = () => { f.obs.value = 'Sin observaciones.'; actualizar(); guardarBorrador(); };
   $('#bBorrar').onclick = () => { localStorage.removeItem(clave); navegar(); };
-  $('#ppLibre')?.addEventListener('change', e => irA('#/temperatura/preparar/libre' + (e.target.value ? '?sensor=' + e.target.value : '')));
-  $('#ppNuevo')?.addEventListener('click', () => formSensor(null, r => irA('#/temperatura/preparar/libre?sensor=' + r.id)));
-  const cambio = () => { guardarBorrador(); cambiarSensorTag(tag, s, () => navegar()); };
-  $('#ppCambio')?.addEventListener('click', cambio);
-  f.querySelectorAll('[name=cambio]').forEach(r => r.addEventListener('change', () => { if (r.checked && r.value === 'cambiado') cambio(); }));
+  $('#ppRegistrar')?.addEventListener('click', () => { guardarBorrador(); formSensor(null, tag, () => navegar()); });
   f.oninput = f.onchange = () => { actualizar(); guardarBorrador(); };
   pintarFotos();
   f.onsubmit = async ev => {
@@ -497,16 +489,25 @@ async function vTempPreparar(v, tid) {
     if (faltan().length) return;
     const bt = $('#bListo'); bt.disabled = true; bt.textContent = 'Guardando…';
     try {
-      // 1) Datos técnicos: si se corrigieron, se actualizan en TRAZA (queda en la bitácora del sensor).
-      const o = leerCamposSensor(f); let sen = s;
-      if (sensorCambio(o, s)) { const r = await ct('sensores/' + s.id, { method: 'PUT', json: { ...s, ...o } }); sen = r.sensor || r; }
-      // 2) Trabajo con la ficha: el portal lo valida (y TRAZA otra vez al recibir la prueba). Va al agente del pozo.
-      const d = leer();
+      if (libre) {
+        // Prueba libre: TRAZA solo revisa los datos del sensor (no guarda nada); la prueba queda en esta PC hasta asociarla a un tag.
+        const o = leerCamposSensor(f), d = leer();
+        const r = await api('/api/temperatura/libre', { json: { descripcion: d.descLibre.trim(), sensor: o,
+          ficha: { observaciones: d.obs.trim(), revision: { vaina: d.rev_vaina, cabezal: d.rev_cabezal, cable: d.rev_cable }, serieConfirmada: serieValida(o.serie),
+            dimensionesConfirmadas: d.dimOk, sensorCambiado: null, fotos: fotos.map(x => ({ mime: 'image/jpeg', datos: x })) } } });
+        localStorage.removeItem(clave);
+        toast(`✓ Prueba libre ${r?.trabajo?.tag || ''} preparada. Conecte el pozo y configure la prueba.`);
+        irA('#/temperatura'); return;
+      }
+      // 1) Datos del sensor del tag: si se corrigieron o el sensor es otro, se actualizan en TRAZA (quedan en el historial del sensor del tag).
+      const o = leerCamposSensor(f), d = leer(), otro = d.cambio === 'cambiado';
+      if (sensorCambio(o, s)) await guardarSensorTag(tag, o, otro ? 'reemplazo' : 'correccion', 'Al preparar la prueba en la Estación');
+      // 2) Trabajo con la ficha: el portal lo valida con los datos del sensor del tag (y TRAZA otra vez al recibir la prueba). Va al agente del pozo.
       await api('/api/temperatura/trabajo', { json: {
-        tid: libre ? null : tid, libre, sensorId: sen.id, momento: '', motivoFueraRonda: fuera ? d.motivo.trim() : null,
+        tid, libre: false, momento: '', motivoFueraRonda: fuera ? d.motivo.trim() : null,
         // serieConfirmada: la casilla, o la serie recién escrita (la leyó del sensor físico); sin serie no se confirma nada.
         ficha: { observaciones: d.obs.trim(), revision: { vaina: d.rev_vaina, cabezal: d.rev_cabezal, cable: d.rev_cable },
-          serieConfirmada: d.serieOk ?? (serieValida(o.serie) && !serieValida(s.serie)), dimensionesConfirmadas: d.dimOk,
+          serieConfirmada: otro ? serieValida(o.serie) : d.serieOk ?? (serieValida(o.serie) && !serieValida(s.serie)), dimensionesConfirmadas: d.dimOk,
           sensorCambiado: libre ? null : d.cambio === 'cambiado', fotos: fotos.map(x => ({ mime: 'image/jpeg', datos: x })) } } });
       localStorage.removeItem(clave);
       toast('✓ Ficha guardada. Conecte el pozo y configure la prueba.');
@@ -521,14 +522,15 @@ async function vTempPreparar(v, tid) {
 async function vPruebaTemp(v, d) {
   const e = d.entrada;
   const puedeEnviar = e.estado === 'sin_enviar', puedeReintentar = e.estado === 'pendiente' || e.estado === 'rechazada';
-  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(e.tag || 'Prueba libre')} · ${esc(MOMENTO[e.fase] || e.fase)} ${chipRes(e.resultado)} ${e.simulada ? chip('sim', 'Práctica') : ''}</h2>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><div><h2>${esc(e.tag || e.numeroLibre || 'Prueba libre')} · ${esc(MOMENTO[e.fase] || e.fase)} ${chipRes(e.resultado)} ${e.simulada ? chip('sim', 'Práctica') : ''}</h2>
       <div class="sub">Temperatura · ${esc(TIPO_T[e.tipo] || e.tipo)} · ${esc(e.tid || '')} · ${esc(e.central || '')} · ${esc(e.descripcion || '')}</div></div>
-      <div class="fila"><a class="boton" href="#/pruebas">Mis pruebas</a></div></div>
+      <div class="fila">${volverAnterior('#/pruebas', 'Mis pruebas')}</div></div>
     <div class="aviso ${e.estado === 'recibida' ? 'ok' : e.estado === 'rechazada' ? 'mal' : ''}"><b>${esc(EST_REG[e.estado] || e.estado)}</b>
       ${e.estado === 'recibida' ? ` · TRAZA la recibió el ${fFecha(e.recibida)} con la misma huella (${esc(e.hash.slice(0, 16))}…). Estado en TRAZA: ${esc(e.estadoServidor || '')}.` : ''}
       ${e.estado === 'sin_enviar' ? ' · Revísela, escriba sus observaciones y envíela, o descártela.' : ''}
       ${e.error ? `<div>${esc(e.error)}</div>` : ''}${e.estado === 'descartada' ? ` · ${esc(e.motivoDescarte)}<div class="sub">${e.descarteAvisado ? (e.errorAviso ? esc(e.errorAviso) : 'TRAZA tiene el aviso del descarte.') : 'Aviso a TRAZA pendiente' + (e.errorAviso ? ': ' + esc(e.errorAviso) : ' (se envía solo).')}</div>` : ''}</div>
-    <dl class="datos"><dt>Ronda</dt><dd>${e.libre ? 'Prueba libre' : e.fueraRonda ? `Fuera de ronda: ${esc(e.motivoFueraRonda)}` : esc(e.ronda || '—')}</dd>
+    ${cajaLibre(e)}
+    <dl class="datos"><dt>Ronda</dt><dd>${e.estado === 'sin_asociar' ? 'Prueba libre: se decide al asociarla a un tag' : e.fueraRonda ? `Fuera de ronda: ${esc(e.motivoFueraRonda)}` : esc(e.ronda || '—')}</dd>
       <dt>Terminación</dt><dd>${esc(e.terminacion || '')} · ${e.nPuntos} puntos · ${e.nMuestras} muestras</dd>
       <dt>Archivo</dt><dd><code>${esc(e.archivo)}.json</code> · <a href="/api/registro/${e.id}/json">JSON</a> · <a href="/api/registro/${e.id}/excel">Excel</a></dd>
       <dt>Huella SHA-256</dt><dd><code>${esc(e.hash)}</code></dd>${e.observaciones ? `<dt>Observaciones</dt><dd>${esc(e.observaciones)}</dd>` : ''}

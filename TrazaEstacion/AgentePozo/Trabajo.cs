@@ -28,7 +28,7 @@ public sealed class Trabajo
     public string? Descripcion { get; set; }
     public bool Libre { get; set; }
     public string Momento { get; set; } = "";            // "", "as_found" o "as_left"
-    public long SensorId { get; set; }
+    public long SensorId { get; set; }                   // ya no se usa (28-12-2026: los datos del sensor están en el tag)
     public JsonElement Sensor { get; set; }              // ficha completa del sensor tal como está en el servidor
     public PerfilSensor Perfil { get; set; } = new();    // lo que usa la medición (R0, hilos, R de cable, clase)
     public string? Tecnico { get; set; }
@@ -54,7 +54,6 @@ public sealed class TrabajoAgente
         var t = Trabajo ?? throw new ArgumentException("Falta el trabajo.");
         if (t.Ficha == null) throw new ArgumentException("Falta la ficha del sensor.");
         if (!t.Libre && string.IsNullOrWhiteSpace(t.Tid)) throw new ArgumentException("El trabajo no es libre y no trae tag.");
-        if (t.SensorId <= 0) throw new ArgumentException("El trabajo no trae sensor.");
         if (t.Sensor.ValueKind != JsonValueKind.Object) throw new ArgumentException("El trabajo no trae la ficha del sensor del servidor.");
         t.Perfil.Validar();   // el mismo control que hacía la Estación al armar el trabajo (Pt100/Pt1000, hilos, cable, clase)
         if (t.Ficha.Fotos.Count is < 1 or > 3) throw new ArgumentException("La ficha debe traer entre 1 y 3 fotos.");

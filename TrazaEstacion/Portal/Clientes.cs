@@ -67,9 +67,12 @@ public sealed class ClienteTraza(IHttpClientFactory http, ConfigTraza cfg)
         }
     }
 
-    public async Task<JsonElement> Get(string ruta)
+    public Task<JsonElement> Get(string ruta) => Pedir("GET", ruta, null);
+    /* POST con cuerpo JSON (snake_case, como los módulos de TRAZA). Lanza ErrorRemoto si TRAZA no responde 200. */
+    public Task<JsonElement> Post(string ruta, object cuerpo) => Pedir("POST", ruta, JsonSerializer.SerializeToUtf8Bytes(cuerpo, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower }));
+    async Task<JsonElement> Pedir(string metodo, string ruta, byte[]? cuerpo)
     {
-        var (st, _, b) = await Reenviar("GET", ruta, null);
+        var (st, _, b) = await Reenviar(metodo, ruta, cuerpo);
         JsonElement j = default;
         try { if (b.Length > 0) j = JsonDocument.Parse(b).RootElement.Clone(); } catch (JsonException) { }
         if (st != 200) throw new ErrorRemoto(st, MensajeDe(j, $"TRAZA respondió HTTP {st}."), j.ValueKind == JsonValueKind.Undefined ? null : j);

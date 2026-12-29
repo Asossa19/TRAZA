@@ -42,10 +42,6 @@ public sealed class Trazabilidad : BackgroundService
         foreach (var (p, b, suf) in new[] { ("/ct", "CT", "_temperatura"), ("/cp", "CP", "_presion") })
         {
             string[] hijas = b == "CT" ? ["puntos:prueba_id:n", "fotos_prueba:prueba_id:n"] : ["puntos:prueba_id:n", "presostato_resultados:prueba_id:prueba_id", "fotos_prueba:prueba_id:n"];
-            r[$"POST {p}/api/sensores"] = new("sensor.crear", "sensor" + suf, b, "sensores", Param: "nueva");
-            r[$"PUT {p}/api/sensores/{{id}}"] = new("sensor.editar", "sensor" + suf, b, "sensores");
-            r[$"POST {p}/api/instalaciones"] = new("sensor.instalar", "instalacion" + suf, b, "instalaciones", Param: "nueva");
-            r[$"POST {p}/api/instalaciones/{{id}}/retirar"] = new("sensor.retirar", "instalacion" + suf, b, "instalaciones");
             r[$"POST {p}/api/patrones"] = new("patron.crear", "patron" + suf, b, "patrones", Param: "nueva");
             r[$"PUT {p}/api/patrones/{{id}}"] = new("patron.editar", "patron" + suf, b, "patrones");
             r[$"POST {p}/api/plantillas"] = new("plantilla.crear", "plantilla_puntos", b, "plantillas", Param: "nueva");
@@ -54,7 +50,8 @@ public sealed class Trazabilidad : BackgroundService
             foreach (var (ruta, met, acc) in new[] { ("revisar", "POST", "revisar"), ("observaciones", "PUT", "observaciones"), ("anular", "POST", "anular"), ("restaurar", "POST", "restaurar"), ("asociar", "POST", "asociar"), ("corregir", "POST", "corregir") })
                 r[$"{met} {p}/api/pruebas/{{id}}/{ruta}"] = new("prueba." + acc, "prueba" + suf, b, "pruebas", Hijas: acc == "corregir" ? hijas : null);
             r[$"POST {p}/api/descartes"] = new("prueba.descartar", "descarte" + suf, b, "descartes", "prueba_id", "resp:id");
-            foreach (var x in new[] { "alcance", "presostato", "plantilla" }) r[$"PUT {p}/api/tags/{{tid}}/{x}"] = new("tag." + x, "tag" + suf, b, "tags", "tid", "ruta:tid");
+            // 28-12-2026: «sensor» = datos del sensor del tag (antes sensores e instalaciones, que ya no existen).
+            foreach (var x in new[] { "alcance", "presostato", "plantilla", "sensor" }) r[$"PUT {p}/api/tags/{{tid}}/{x}"] = new("tag." + x, "tag" + suf, b, "tags", "tid", "ruta:tid");
             r[$"POST {p}/api/tags/sincronizar"] = new("tags.sincronizar", "tags");
             r[$"POST {p}/api/historian/buscar"] = new("historian.buscar", "tags");
             r[$"PUT {p}/api/usuarios/{{cuenta}}"] = new("permiso.editar", "persona", b, "usuarios", "cuenta", "ruta:cuenta");
@@ -71,6 +68,7 @@ public sealed class Trazabilidad : BackgroundService
         r["POST /ct/api/calibraciones-pozo"] = new("calibracion_pozo.recibir", "calibracion_pozo", "CT", "calibraciones_pozo", Param: "resp:id");
         r["POST /ct/api/calibraciones-pozo/{id}/revisar"] = new("calibracion_pozo.revisar", "calibracion_pozo", "CT", "calibraciones_pozo");
         r["POST /ct/api/correcciones/{grupo}/revisar"] = new("correccion.revisar", "correccion_temperatura", "CT", "correcciones", "grupo", "ruta:grupo");
+        r["POST /cp/api/correcciones/{grupo}/revisar"] = new("correccion.revisar", "correccion_presion", "CP", "correcciones", "grupo", "ruta:grupo");   // 28-12-2026
         Ronda(r, "/api/rondas");
         r["PUT /api/metrologia/destinatarios"] = new("destinatarios.editar", "destinatarios", "GT", "gestion.ronda_destinatario", "correo", "todo");
         r["PUT /api/acceso/{cuenta}"] = new("permiso.editar", "persona", "GT", "acceso.persona", "cuenta", "ruta:cuenta");

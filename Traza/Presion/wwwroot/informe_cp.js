@@ -251,7 +251,7 @@
       <section><h3>Resultados por tag</h3><table class="ict-tabla icp-tags"><thead><tr><th>Tag</th><th>Unidad</th><th>Tipo</th><th>Sensor</th><th>En la ronda</th><th>Resultado</th><th>Error máx.</th></tr></thead><tbody>
         ${tags.map(t => { const x = det[t.tid], e = EST_TR[t.estado_ronda] || ['', t.estado_ronda];
           return `<tr><td class="ict-mono">${esc(t.tag)}</td><td>${esc(t.unidad_gen || '')}</td><td>${t.clase === 'transmisor' ? 'Transmisor' : 'Presostato'}</td>
-            <td>${t.sensor_id ? esc([t.sensor_marca, t.sensor_modelo].filter(Boolean).join(' ') || '—') + (t.sensor_serie ? ' · ' + esc(t.sensor_serie) : '') : '<span class="ict-tenue">sin sensor</span>'}</td>
+            <td>${t.con_sensor ? esc([t.sensor_marca, t.sensor_modelo].filter(Boolean).join(' ') || '—') + (t.sensor_serie ? ' · ' + esc(t.sensor_serie) : '') : '<span class="ict-tenue">sin sensor</span>'}</td>
             <td><span class="ict-chip ${e[0]}">${e[1]}</span></td><td>${x ? chipRes(x.prueba.resultado) : '—'}</td>
             <td>${x && num(x.prueba.error_max_pct) !== null ? fs(x.prueba.error_max_pct, 3) + ' %' : x?.presostato ? fs(x.presostato.error_disparo, 3) + ' bar' : '—'}</td></tr>`; }).join('')
           || '<tr><td colspan="7" class="ict-vacio">La ronda no abarca tags de presión.</td></tr>'}

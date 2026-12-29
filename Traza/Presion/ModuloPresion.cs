@@ -139,13 +139,13 @@ public static class ModuloPresion
             var porEstado = tags.GroupBy(t => (string)t["estado_cp"]!).ToDictionary(x => x.Key, x => x.Count());
             var porCentral = tags.Where(t => t["central"] != null).GroupBy(t => (string)t["central"]!).OrderBy(x => x.Key)
                 .Select(x => new { central = x.Key, transmisores = x.Count(t => (string?)t["clase"] == "transmisor"), presostatos = x.Count(t => t["es_presostato"] is long v && v == 1),
-                    por_mapear = x.Count(t => (string?)t["estado_cp"] == "por_mapear"), con_sensor = x.Count(t => t["sensor_id"] != null) }).ToList();
+                    por_mapear = x.Count(t => (string?)t["estado_cp"] == "por_mapear"), con_sensor = x.Count(t => Convert.ToInt64(t["con_sensor"] ?? 0) == 1) }).ToList();
             var hoy = DateTime.Today.ToString("yyyy-MM-dd"); var aviso = DateTime.Today.AddDays(cfg.AvisoDias).ToString("yyyy-MM-dd");
             return Results.Json(new
             {
                 tags = tags.Count, transmisores = tags.Count(t => (string?)t["clase"] == "transmisor"), candidatos = tags.Count(t => (string?)t["clase"] == "candidato"),
                 por_estado = porEstado, centrales = porCentral,
-                sensores = db.Q1<long>("SELECT COUNT(*) FROM sensores"),
+                sensores = db.Q1<long>("SELECT COUNT(*) FROM tags WHERE sensor_tipo IS NOT NULL"),   // tags con los datos del sensor (28-12-2026)
                 pruebas_por_aprobar = db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE estado='recibida'"),
                 patrones_vencidos = db.Q1<long>("SELECT COUNT(*) FROM patrones WHERE activo=1 AND vence < @hoy", new { hoy }),
                 patrones_por_vencer = db.Q1<long>("SELECT COUNT(*) FROM patrones WHERE activo=1 AND vence >= @hoy AND vence <= @aviso", new { hoy, aviso }),
@@ -252,10 +252,20 @@ public static class ModuloPresion
         {
             var t = db.TagsEstado(null, tid).FirstOrDefault();
             if (t == null) return Err("No existe ese tag en el Gestor CP.", 404);
-            var inst = db.Q(@"SELECT i.*, s.tipo, s.marca, s.modelo, s.serie, s.rango_min, s.rango_max, s.operacion_min, s.operacion_max, u.nombre AS por_nombre FROM instalaciones i
-                JOIN sensores s ON s.id=i.sensor_id LEFT JOIN usuarios u ON u.cuenta=i.por WHERE i.tid=@t ORDER BY i.desde DESC, i.id DESC", new { t = tid });
             var pruebas = db.Q(Db.SqlPruebas + " WHERE p.tid=@t AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { t = tid });
-            return Results.Json(new { tag = t, instalaciones = inst, pruebas });
+            return Results.Json(new { tag = t, sensor = Db.SensorDeTag(t), historial = db.HistorialSensor(tid), pruebas });
+        });
+        // Datos del sensor del tag (28-12-2026): se registran o actualizan aquí, con motivo (corrección, reemplazo u otro). Queda en el historial.
+        g.MapPut("/api/tags/{tid}/sensor", (HttpContext ctx, string tid, SensorTagDto d) =>
+        {
+            var u = U(ctx); if (!u.Tecnico) return SoloTec();
+            if (d.Sensor == null) return Err("Faltan los datos del sensor.");
+            if (d.Sensor.Validar() is string e) return Err(e);
+            try { db.Transaccion((c, tx) => { Db.GuardarSensorTag(c, tx, tid, d.Sensor, (d.Motivo ?? "").Trim(), d.Comentario, u.Cuenta); }); }
+            catch (ArgumentException ex) { return Err(ex.Message, ex.Message.StartsWith("No existe") ? 404 : 409); }
+            catch (SqlException x) when (x.Number is 2601 or 2627) { return Err("Ese sensor (marca y serie) ya figura en otro tag: actualice primero ese tag.", 409); }
+            var t = db.TagsEstado(null, tid).First();
+            return Results.Json(new { tag = t, sensor = Db.SensorDeTag(t), historial = db.HistorialSensor(tid) });
         });
         g.MapPut("/api/tags/{tid}/alcance", (HttpContext ctx, string tid, AlcanceDto d) =>
         {
@@ -276,16 +286,16 @@ public static class ModuloPresion
             // 11-12-2026: un candidato (sin unidad en el Historian) también puede ser un transmisor 4-20 mA (CHOCO2_U2_PRESION_EQUILIBRADA):
             // clase_manual = 'transmisor' y la sincronización con TRAZA lo respeta. Se deshace volviendo a «sin revisar», presostato o no.
             if (clase != "candidato" && manual == null) return Err("Solo los candidatos (tags sin unidad) se marcan como presostato; este tag es un transmisor en bar.");
-            var instalado = db.Q1<long?>("SELECT sensor_id FROM instalaciones WHERE tid=@t AND hasta IS NULL", new { t = tid }) != null;
+            var instalado = db.Q1<string?>("SELECT sensor_tipo FROM tags WHERE tid=@t", new { t = tid }) != null;   // el tag tiene datos de sensor
             if (d.Transmisor == true)
             {
-                if (instalado && manual == null) return Err("El tag tiene un presostato instalado: primero retírelo.", 409);
+                if (instalado && manual == null) return Err("El tag tiene los datos de un presostato: corríjalos primero.", 409);
                 db.X("UPDATE tags SET clase='transmisor', clase_manual='transmisor', es_presostato=NULL WHERE tid=@t", new { t = tid });
                 db.Bitacora(u.Cuenta, "tag.presostato", tid, "es transmisor 4-20 mA (sin unidad en TRAZA)");
                 return Results.Json(db.TagsEstado(null, tid).FirstOrDefault());
             }
             if (instalado && (manual != null || d.EsPresostato != true))
-                return Err(manual != null ? "El tag tiene un transmisor instalado: primero retírelo." : "El tag tiene un presostato instalado: primero retírelo.", 409);
+                return Err(manual != null ? "El tag tiene los datos de un transmisor: corríjalos primero." : "El tag tiene los datos de un presostato: corríjalos primero.", 409);
             db.X("UPDATE tags SET clase='candidato', clase_manual=NULL, es_presostato=@e WHERE tid=@t", new { e = d.EsPresostato == null ? (long?)null : d.EsPresostato.Value ? 1 : 0, t = tid });
             db.Bitacora(u.Cuenta, "tag.presostato", tid, d.EsPresostato == null ? "sin revisar" : d.EsPresostato.Value ? "es presostato" : "no es presostato");
             return Results.Json(db.TagsEstado(null, tid).FirstOrDefault());
@@ -314,86 +324,18 @@ public static class ModuloPresion
             var c = db.Configuracion(tid);
             return c == null ? Err("No existe ese tag en el Gestor CP.", 404) : Results.Json(c);
         });
+        // Fase 3 (28-12-2026): la Estación revisa los datos del sensor de una prueba libre antes de prepararla (no guarda nada).
+        g.MapPost("/api/sensor/validar", (SensorTagDto d) =>
+            d.Sensor == null ? Err("Faltan los datos del sensor.") : d.Sensor.Validar() is string e ? Err(e) : Results.Json(new { sensor = (d.Sensor.Lazo754 ??= true) is var _ ? d.Sensor.ComoDiccionario() : null }));
+        // Fase 3 (28-12-2026): ¿se puede asociar a este tag una prueba libre hecha en esa fecha, con esa marca y serie?
+        g.MapGet("/api/tags/{tid}/asociar", (string tid, string? inicio, string? marca, string? serie) =>
+        {
+            if (!DateTimeOffset.TryParse(inicio, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var ini)) return Err("Falta la fecha de la prueba libre.");
+            var r = db.ConsultaAsociar(tid, ini.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture), marca, serie);
+            return r == null ? Err("No existe ese tag en el Gestor CP.", 404) : Results.Json(r);
+        });
 
-        /* ================= Sensores e instalaciones ================= */
-        g.MapGet("/api/sensores", (string? q, string? tipo, bool? libres) =>
-        {
-            var r = db.Q(@"SELECT s.*, i.tid, t.tag, t.central FROM sensores s
-                LEFT JOIN instalaciones i ON i.sensor_id=s.id AND i.hasta IS NULL LEFT JOIN tags t ON t.tid=i.tid ORDER BY COALESCE(s.modificado, s.creado) DESC").AsEnumerable();
-            if (!string.IsNullOrWhiteSpace(tipo)) r = r.Where(s => (string?)s["tipo"] == tipo);
-            if (libres == true) r = r.Where(s => s["tid"] == null);
-            if (!string.IsNullOrWhiteSpace(q)) r = r.Where(s => $"{s["id"]} {s["serie"]} {s["marca"]} {s["modelo"]} {s["tag"]} {s["tid"]}".Contains(q, StringComparison.OrdinalIgnoreCase));
-            return Results.Json(r.Take(1000).ToList());
-        });
-        g.MapGet("/api/sensores/{id:long}", (long id) =>
-        {
-            var s = db.Q(@"SELECT s.*, i.tid, t.tag, t.central FROM sensores s LEFT JOIN instalaciones i ON i.sensor_id=s.id AND i.hasta IS NULL
-                LEFT JOIN tags t ON t.tid=i.tid WHERE s.id=@id", new { id }).FirstOrDefault();
-            if (s == null) return Err("No existe ese sensor.", 404);
-            var inst = db.Q("SELECT i.*, t.tag, t.central FROM instalaciones i LEFT JOIN tags t ON t.tid=i.tid WHERE i.sensor_id=@id ORDER BY i.desde DESC, i.id DESC", new { id });
-            var pruebas = db.Q(Db.SqlPruebas + " WHERE p.sensor_id=@id AND p.estado<>'anulada' ORDER BY p.inicio DESC", new { id });
-            return Results.Json(new { sensor = s, instalaciones = inst, pruebas });
-        });
-        g.MapPost("/api/sensores", (HttpContext ctx, SensorDto d) =>
-        {
-            var u = U(ctx); if (!u.Tecnico) return SoloTec();
-            if (d.Validar() is string e) return Err(e);
-            try
-            {
-                var id = db.Insertar(@"INSERT INTO sensores (tipo, marca, modelo, serie, unidad, rango_min, rango_max, salida, exactitud_pct, tolerancia_pct, ajustable, hart,
-                    punto_disparo, sube, normal_cerrado, tolerancia_disparo, banda_min, banda_max, operacion_min, operacion_max, lazo_754, notas, creado, creado_por, modificado, modificado_por)
-                    VALUES (@Tipo,@Marca,@Modelo,@Serie,'bar',@RangoMin,@RangoMax,@Salida,@ExactitudPct,@ToleranciaPct,@Aj,@Ha,
-                    @PuntoDisparo,@Su,@Nc,@ToleranciaDisparo,@BandaMin,@BandaMax,@OperacionMin,@OperacionMax,COALESCE(@Lz,1),@Notas,@t,@u,@t,@u)", d.Param(Db.Ahora(), u.Cuenta));
-                db.Bitacora(u.Cuenta, "sensor.crear", id.ToString(), $"{d.Tipo} {d.Marca} {d.Modelo} {d.Serie}".Trim());
-                return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
-            }
-            catch (SqlException x) when (x.Number is 2601 or 2627) { return Err("Ya existe un sensor con esa marca y número de serie.", 409); }
-        });
-        g.MapPut("/api/sensores/{id:long}", (HttpContext ctx, long id, SensorDto d) =>
-        {
-            var u = U(ctx); if (!u.Tecnico) return SoloTec();
-            if (d.Validar() is string e) return Err(e);
-            var antes = db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).FirstOrDefault();
-            if (antes == null) return Err("No existe ese sensor.", 404);
-            if ((string?)antes["tipo"] != d.Tipo && db.Q1<long>("SELECT COUNT(*) FROM pruebas WHERE sensor_id=@id", new { id }) > 0)
-                return Err("El sensor ya tiene pruebas: no se le puede cambiar el tipo.", 409);
-            try
-            {
-                var p = d.Param(Db.Ahora(), u.Cuenta); p.Add("id", id);
-                db.X(@"UPDATE sensores SET tipo=@Tipo, marca=@Marca, modelo=@Modelo, serie=@Serie, rango_min=@RangoMin, rango_max=@RangoMax, salida=@Salida,
-                    exactitud_pct=@ExactitudPct, tolerancia_pct=@ToleranciaPct, ajustable=@Aj, hart=@Ha, punto_disparo=@PuntoDisparo, sube=@Su, normal_cerrado=@Nc,
-                    tolerancia_disparo=@ToleranciaDisparo, banda_min=@BandaMin, banda_max=@BandaMax, operacion_min=@OperacionMin, operacion_max=@OperacionMax, lazo_754=COALESCE(@Lz, lazo_754), notas=@Notas, modificado=@t, modificado_por=@u WHERE id=@id", p);
-            }
-            catch (SqlException x) when (x.Number is 2601 or 2627) { return Err("Ya existe otro sensor con esa marca y número de serie.", 409); }
-            db.Bitacora(u.Cuenta, "sensor.editar", id.ToString(), Cambios(antes, db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First()));
-            return Results.Json(db.Q("SELECT * FROM sensores WHERE id=@id", new { id }).First());
-        });
-        // Instalar un sensor en un tag. Si el tag tenía otro sensor, o el sensor estaba en otro tag, esas instalaciones se cierran.
-        g.MapPost("/api/instalaciones", (HttpContext ctx, InstalarDto d) =>
-        {
-            var u = U(ctx); if (!u.Tecnico) return SoloTec();
-            var tag = db.Q("SELECT tid, tag, clase, es_presostato FROM tags WHERE tid=@t", new { t = d.Tid }).FirstOrDefault();
-            if (tag == null) return Err("No existe ese tag.", 404);
-            var tipo = db.Q1<string>("SELECT tipo FROM sensores WHERE id=@s", new { s = d.SensorId });
-            if (tipo == null) return Err("No existe ese sensor.", 404);
-            var esperado = (string)tag["clase"]! == "transmisor" ? "transmisor" : tag["es_presostato"] is long v && v == 1 ? "presostato" : null;
-            if (esperado == null) return Err("Este tag todavía no está confirmado como presostato: un administrador debe marcarlo en «Presostatos».");
-            if (tipo != esperado) return Err($"El tag espera un {esperado} y el sensor es un {tipo}.");
-            var motivo = Corta((d.Motivo ?? "").Trim(), 500);
-            db.Instalar(d.Tid!, d.SensorId, motivo, u.Cuenta);
-            db.Bitacora(u.Cuenta, "sensor.instalar", d.Tid, $"sensor {d.SensorId}{(motivo.Length > 0 ? " · " + motivo : "")}");
-            return Results.Json(db.TagsEstado(null, d.Tid).FirstOrDefault());
-        });
-        g.MapPost("/api/instalaciones/{id:long}/retirar", (HttpContext ctx, long id, RetirarDto d) =>
-        {
-            var u = U(ctx); if (!u.Tecnico) return SoloTec();
-            var motivo = (d.Motivo ?? "").Trim();
-            if (motivo.Length < 3) return Err("Indique el motivo del retiro.");
-            if (db.X("UPDATE instalaciones SET hasta=@t, motivo_retiro=@m WHERE id=@id AND hasta IS NULL", new { t = Db.Ahora(), m = Corta(motivo, 500), id }) == 0)
-                return Err("Esa instalación no existe o ya estaba cerrada.", 404);
-            db.Bitacora(u.Cuenta, "sensor.retirar", id.ToString(), motivo);
-            return Results.Ok();
-        });
+        /* Sensores e instalaciones: desde el 28-12-2026 los datos del sensor viven en el tag (PUT /api/tags/{tid}/sensor, docs\PLAN_SENSORES_EN_TAG.md). */
 
         /* ================= Plantillas de puntos ================= */
         g.MapGet("/api/plantillas", () => Results.Json(db.Plantillas()));
@@ -490,23 +432,22 @@ public static class ModuloPresion
             var tag = string.IsNullOrWhiteSpace(d.Tid) ? null : db.Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = d.Tid }).FirstOrDefault();
             static string? Utc(string? s) => DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var x) ? x.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : null;
             static string? C(string? s, int n) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().Length > n ? s.Trim()[..n] : s.Trim();
-            var n = db.X(@"INSERT INTO descartes (prueba_id, tid, tag_nombre, central, sensor_id, sensor, tecnico, estacion, inicio, fin, descartada, tipo, fase, resultado,
+            var n = db.X(@"INSERT INTO descartes (prueba_id, tid, tag_nombre, central, sensor, tecnico, estacion, inicio, fin, descartada, tipo, fase, resultado,
                   simulada, n_puntos, error_max_pct, ronda_id, motivo, origen, hash, recibido)
-                SELECT @id,@tid,@tag,@cen,@sid,@sen,@tec,@est,@ini,@fin,@des,@tipo,@fase,@res,@sim,@np,@em,@rid,@mot,@ori,@h,@t
+                SELECT @id,@tid,@tag,@cen,@sen,@tec,@est,@ini,@fin,@des,@tipo,@fase,@res,@sim,@np,@em,@rid,@mot,@ori,@h,@t
                 WHERE NOT EXISTS (SELECT 1 FROM descartes WHERE prueba_id=@id)",
                 new { id, tid = tag?["tid"] ?? C(d.Tid, 64), tag = tag?["tag"] ?? C(d.Tag, 400), cen = tag?["central"] ?? C(d.Central, 100),
-                    sid = d.SensorId is long s && db.Q1<long?>("SELECT id FROM sensores WHERE id=@s", new { s }) != null ? s : (long?)null, sen = C(d.Sensor, 400),
+                    sen = C(d.Sensor, 400),
                     tec = u.Cuenta, est = C(d.Estacion, 200), ini = Utc(d.Inicio), fin = Utc(d.Fin), des = Utc(d.Descartada) ?? Db.Ahora(),
                     tipo = C(d.Tipo, 20), fase = C(d.Fase, 20), res = C(d.Resultado, 20), sim = d.Simulada ? 1 : 0, np = d.NPuntos,
                     em = d.ErrorMaxPct is double e && double.IsFinite(e) ? e : (double?)null, rid = d.RondaId, mot = C(motivo, 1000), ori = d.Origen, h = C(d.Hash, 128), t = Db.Ahora() });
             if (n > 0) db.Bitacora(u.Cuenta, "descarte.recibir", id, $"{tag?["tag"] ?? d.Tag ?? "sin tag"} · {d.Origen} · {motivo}");
             return Results.Json(new { id, nuevo = n > 0 });
         });
-        g.MapGet("/api/descartes", (string? tid, long? sensor_id, string? central, string? hasta, int? dias, int? limite) =>
+        g.MapGet("/api/descartes", (string? tid, string? central, string? hasta, int? dias, int? limite) =>
         {
             var w = new List<string>(); var prm = new DynamicParameters();
             if (!string.IsNullOrWhiteSpace(tid)) { w.Add("d.tid=@tid"); prm.Add("tid", tid); }
-            if (sensor_id != null) { w.Add("d.sensor_id=@sid"); prm.Add("sid", sensor_id); }
             if (!string.IsNullOrWhiteSpace(central)) { w.Add("d.central=@central"); prm.Add("central", central); }
             // hasta + dias: descartes en los N días anteriores a una fecha (por ejemplo, antes de la prueba que se está revisando).
             if (DateTimeOffset.TryParse(hasta, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var h))
@@ -520,7 +461,7 @@ public static class ModuloPresion
                 + (w.Count > 0 ? " WHERE " + string.Join(" AND ", w) : "") + " ORDER BY d.inicio DESC", prm));
         });
         g.MapGet("/api/pruebas/{id}/acuse", (string id) => db.Q1<string>("SELECT id FROM pruebas WHERE id=@id", new { id }) == null ? Err("El servidor no tiene esa prueba.", 404) : Results.Json(db.Acuse(id, true)));
-        g.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? sensor_id, long? ronda_id, string? tipo, bool? simuladas, int? limite, string? ids) =>
+        g.MapGet("/api/pruebas", (string? estado, string? central, string? tid, long? ronda_id, string? tipo, bool? simuladas, int? limite, string? ids) =>
         {
             var w = new List<string>(); var prm = new DynamicParameters();
             var lista = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => Guid.TryParse(x, out _)).Take(300).ToList();
@@ -530,7 +471,6 @@ public static class ModuloPresion
             if (!string.IsNullOrWhiteSpace(central)) { w.Add("p.central=@central"); prm.Add("central", central); }
             if (!string.IsNullOrWhiteSpace(tid)) { w.Add("p.tid=@tid"); prm.Add("tid", tid); }
             if (!string.IsNullOrWhiteSpace(tipo)) { w.Add("p.tipo=@tipo"); prm.Add("tipo", tipo); }
-            if (sensor_id != null) { w.Add("p.sensor_id=@sid"); prm.Add("sid", sensor_id); }
             if (ronda_id == 0) w.Add("p.ronda_id IS NULL");
             else if (ronda_id != null) { w.Add("p.ronda_id=@rid"); prm.Add("rid", ronda_id); }
             if (simuladas != true) w.Add("p.simulada=0");
@@ -747,50 +687,54 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             return Results.Json(db.Q(Db.SqlPruebas + " WHERE p.id=@id", new { id }).First());
         });
 
-        /* ================= Corregir, anular y restaurar (15-12-2026, solo administradores, con motivo y bitácora) =================
+        /* ================= Corregir, anular y restaurar (15-12-2026, con motivo y bitácora) =================
            Corregir: tag (de la MISMA ronda: la ronda no se cambia), marca/modelo/serie del sensor, observaciones de la ficha y del
-           técnico, y fotos (agregar, girar, reemplazar o quitar). Lo medido y el resultado no cambian. Cada corrección sube la
-           revisión (rev); una prueba aprobada sigue aprobada. La foto anterior pasa a fotos_prueba_original (nunca se pierde).
+           técnico, y fotos (agregar; girar, reemplazar o quitar solo administradores). Lo medido y el resultado no cambian. Cada
+           corrección sube la revisión (rev); una prueba aprobada sigue aprobada. La foto anterior pasa a fotos_prueba_original.
+           28-12-2026 (como en temperatura): el técnico también corrige, desde la Estación; si la prueba ya estaba aprobada, la
+           corrección espera al ingeniero (tabla correcciones). Los datos del sensor de la prueba pasan al tag cuando se cambia de
+           tag o se corrigen, si es la prueba más reciente del tag; un tag con una prueba más reciente no recibe una más vieja.
            Anular: la prueba sale de listas, rondas e informes; guarda quién, cuándo, por qué y su estado, y se puede restaurar. */
-        g.MapPost("/api/pruebas/{id}/corregir", (HttpContext ctx, string id, CorregirCpDto d) =>
+        // Calcula la corrección (no escribe) y devuelve cómo aplicarla dentro de una transacción.
+        (string? error, int status, List<string> cambios, Action<SqlConnection, SqlTransaction, string, int, string>? aplicar) PlanCorreccion(string id, CorregirCpDto d)
         {
-            var u = U(ctx); if (!u.Admin) return SoloAdmin();
-            var motivo = (d.Motivo ?? "").Trim();
-            if (motivo.Length < 5) return Err("Indique el motivo de la corrección (al menos 5 caracteres).");
-            motivo = Corta(motivo, 1000);
-            var p = db.Q("SELECT id, estado, rev, tid, tag_nombre, central, ronda_id, sensor_id, sensor_json, ficha_json, notas FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
-            if (p == null) return Err("No existe esa prueba.", 404);
-            if ((string?)p["estado"] == "anulada") return Err("La prueba está anulada: restáurela antes de corregirla.", 409);
+            List<string> Sin() => [];
+            var p = db.Q("SELECT id, estado, rev, tid, tag_nombre, central, ronda_id, inicio, sensor_json, ficha_json, notas FROM pruebas WHERE id=@id", new { id }).FirstOrDefault();
+            if (p == null) return ("No existe esa prueba.", 404, Sin(), null);
+            if ((string?)p["estado"] == "anulada") return ("La prueba está anulada: restáurela antes de corregirla.", 409, Sin(), null);
+            var inicio = (string)p["inicio"]!;
             var cambios = new List<string>();
             static string? Txt(System.Text.Json.Nodes.JsonNode? n) => n == null ? null : n.GetValueKind() == JsonValueKind.String ? n.GetValue<string>() : n.ToJsonString();
             // Tag: de la misma ronda (o, si la prueba está fuera de ronda, sigue fuera de ronda).
             string? tid = (string?)p["tid"], tagNombre = (string?)p["tag_nombre"], central = (string?)p["central"];
+            var cambiaTag = false;
             if (!string.IsNullOrWhiteSpace(d.Tid) && d.Tid.Trim() != tid)
             {
                 var t = db.Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = d.Tid.Trim() }).FirstOrDefault();
-                if (t == null) return Err("No existe ese tag.", 404);
+                if (t == null) return ("No existe ese tag.", 404, Sin(), null);
                 var rid = p["ronda_id"] is null ? (long?)null : Convert.ToInt64(p["ronda_id"]);
                 if (rid != null && db.Q1<long>($"SELECT COUNT(*) FROM rondas r WHERE r.id=@rid AND r.central=@c AND {Db.RondaIncluyeTag}", new { rid, c = t["central"], t = t["tid"] }) == 0)
-                    return Err($"El tag {t["tag"]} no está en la ronda de esta prueba ({db.Q1<string>("SELECT nombre FROM rondas WHERE id=@rid", new { rid })}): la ronda no se cambia. Elija un tag de esa ronda.");
+                    return ($"El tag {t["tag"]} no está en la ronda de esta prueba ({db.Q1<string>("SELECT nombre FROM rondas WHERE id=@rid", new { rid })}): la ronda no se cambia. Elija un tag de esa ronda.", 400, Sin(), null);
                 cambios.Add($"Tag: {tagNombre ?? "(sin tag)"} → {t["tag"]}");
-                tid = (string)t["tid"]!; tagNombre = (string?)t["tag"]; central = (string?)t["central"];
+                tid = (string)t["tid"]!; tagNombre = (string?)t["tag"]; central = (string?)t["central"]; cambiaTag = true;
             }
-            // Sensor: marca, modelo y serie (en el catálogo y en la copia de la prueba, que es la que sale en el informe).
+            // Sensor: marca, modelo y serie en la copia de la prueba (la que sale en el informe).
             var sensor = (p["sensor_json"] is string sj ? System.Text.Json.Nodes.JsonNode.Parse(sj) as System.Text.Json.Nodes.JsonObject : null) ?? new System.Text.Json.Nodes.JsonObject();
-            var cambiosSensor = new Dictionary<string, string?>();
+            var cambiaSensor = false;
             if (d.Sensor != null)
                 foreach (var (k, v) in new[] { ("marca", d.Sensor.Marca), ("modelo", d.Sensor.Modelo), ("serie", d.Sensor.Serie) })
                 {
                     if (v == null) continue;
-                    var nv = T(v, 100); var av = Txt(sensor[k]);
+                    var nv = SinRelleno(T(v, 100)); var av = Txt(sensor[k]);
                     if ((nv ?? "") == (av ?? "")) continue;
-                    cambios.Add($"Sensor · {k}: {av ?? "—"} → {nv ?? "—"}"); sensor[k] = nv; cambiosSensor[k] = nv;
+                    cambios.Add($"Sensor · {k}: {av ?? "—"} → {nv ?? "—"}"); sensor[k] = nv; cambiaSensor = true;
                 }
+            if (cambiaTag || cambiaSensor) { sensor.Remove("id"); sensor["tid"] = tid; sensor["tag"] = tagNombre; sensor["central"] = central; }
             // Ficha (observaciones del sensor) y observaciones del técnico.
             var ficha = (p["ficha_json"] is string fj ? System.Text.Json.Nodes.JsonNode.Parse(fj) as System.Text.Json.Nodes.JsonObject : null) ?? new System.Text.Json.Nodes.JsonObject();
             if (d.ObservacionesFicha != null)
             {
-                var ob = d.ObservacionesFicha.Trim(); if (ob.Length < 3) return Err("Las observaciones del sensor no pueden quedar vacías (o escriba «Sin observaciones.»).");
+                var ob = d.ObservacionesFicha.Trim(); if (ob.Length < 3) return ("Las observaciones del sensor no pueden quedar vacías (o escriba «Sin observaciones.»).", 400, Sin(), null);
                 ob = Corta(ob, 2000);
                 if (ob != (Txt(ficha["observaciones"]) ?? "")) { cambios.Add($"Ficha · observaciones: «{Txt(ficha["observaciones"])}» → «{ob}»"); ficha["observaciones"] = ob; }
             }
@@ -809,57 +753,136 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             var ops = new List<(long n, string accion, string? mime, string? sha, byte[]? datos, bool nueva)>();
             foreach (var x in (d.CambiosFotos ?? []).GroupBy(x => x.N).Select(g => g.Last()))
             {
-                if (!hayN.Contains(x.N)) return Err($"La foto {x.N} no existe en esta prueba.");
+                if (!hayN.Contains(x.N)) return ($"La foto {x.N} no existe en esta prueba.", 400, Sin(), null);
                 var entrada = lista.FirstOrDefault(e => e?["n"] is { } en && en.GetValue<long>() == x.N);
                 if (x.Accion == "quitar") { ops.Add((x.N, "quitada", null, null, null, false)); if (entrada != null) lista.Remove(entrada); cambios.Add($"Foto {x.N}: quitada"); continue; }
-                if (x.Accion is not ("girar" or "reemplazar")) return Err("Cambio de foto no válido (girar, reemplazar o quitar).");
-                if (Imagen(x.Datos) is not { } im) return Err($"Foto {x.N}: la imagen no es válida (JPEG, PNG o WebP de menos de 4 MB).");
+                if (x.Accion is not ("girar" or "reemplazar")) return ("Cambio de foto no válido (girar, reemplazar o quitar).", 400, Sin(), null);
+                if (Imagen(x.Datos) is not { } im) return ($"Foto {x.N}: la imagen no es válida (JPEG, PNG o WebP de menos de 4 MB).", 400, Sin(), null);
                 var sha = Convert.ToHexStringLower(SHA256.HashData(im.bytes)); var acc = x.Accion == "girar" ? "girada" : "reemplazada";
                 ops.Add((x.N, acc, im.mime, sha, im.bytes, false));
                 var nueva = new System.Text.Json.Nodes.JsonObject { ["n"] = x.N, ["mime"] = im.mime, ["sha256"] = sha, ["bytes"] = im.bytes.Length, ["cambiada_en_correccion"] = acc };
                 if (entrada != null) lista[lista.IndexOf(entrada)] = nueva; else lista.Add(nueva);
                 cambios.Add($"Foto {x.N}: {acc}");
             }
-            if ((d.FotosNuevas?.Count ?? 0) > 3) return Err("Se pueden agregar hasta 3 fotos por corrección.");
+            if ((d.FotosNuevas?.Count ?? 0) > 3) return ("Se pueden agregar hasta 3 fotos por corrección.", 400, Sin(), null);
             var n0 = db.Q1<long?>("SELECT MAX(n) FROM (SELECT n FROM fotos_prueba WHERE prueba_id=@id UNION ALL SELECT n FROM fotos_prueba_original WHERE prueba_id=@id) x", new { id }) ?? 0;
             foreach (var x in d.FotosNuevas ?? [])
             {
-                if (Imagen(x) is not { } im) return Err("Una de las fotos nuevas no es válida (JPEG, PNG o WebP de menos de 4 MB).");
+                if (Imagen(x) is not { } im) return ("Una de las fotos nuevas no es válida (JPEG, PNG o WebP de menos de 4 MB).", 400, Sin(), null);
                 var n = ++n0; var sha = Convert.ToHexStringLower(SHA256.HashData(im.bytes));
                 ops.Add((n, "agregada", im.mime, sha, im.bytes, true));
                 lista.Add(new System.Text.Json.Nodes.JsonObject { ["n"] = n, ["mime"] = im.mime, ["sha256"] = sha, ["bytes"] = im.bytes.Length, ["agregada_en_correccion"] = true });
                 cambios.Add($"Foto {n}: agregada");
             }
             if (ops.Count > 0) ficha["fotos"] = lista.DeepClone();
-            if (cambios.Count == 0) return Err("No hay nada que corregir: los datos son iguales a los actuales.");
-            var ahora = Db.Ahora(); var rev = Convert.ToInt32(p["rev"] ?? 0) + 1;
+            if (cambios.Count == 0) return ("No hay nada que corregir: los datos son iguales a los actuales.", 400, Sin(), null);
+            var estado = (string?)p["estado"];
+            void Aplicar(SqlConnection c, SqlTransaction tx, string cuenta, int rev, string motivo)
+            {
+                if (cambiaTag && Db.PruebaMasReciente(c, tx, tid!, inicio, [id]) is string f)
+                    throw new InvalidOperationException($"No se puede pasar esta prueba al tag {tagNombre}: ese tag ya tiene una prueba más reciente (del {f[..10]}).");
+                var ahora = Db.Ahora();
+                c.Execute(@"UPDATE pruebas SET tid=@tid, tag_nombre=@tag, central=@cen, sensor_json=@sj, ficha_json=@fj, notas=@notas, rev=@rev WHERE id=@id",
+                    new { tid, tag = tagNombre, cen = central, sj = sensor.ToJsonString(), fj = ficha.ToJsonString(), notas, rev, id }, tx);
+                // Los datos del sensor de la prueba pasan al tag si es su prueba más reciente (historial: «correccion_prueba»).
+                if ((cambiaTag || cambiaSensor) && tid != null && Db.PruebaMasReciente(c, tx, tid, inicio, [id]) == null)
+                {
+                    var sd = SensorDto.Desde(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(sensor.ToJsonString())!.ToDictionary(x => x.Key, x => (object?)x.Value));
+                    if (sd.Validar() is string ev) throw new InvalidOperationException("Los datos del sensor de la prueba no son válidos para el tag: " + ev);
+                    try { Db.GuardarSensorTag(c, tx, tid, sd, "correccion_prueba", motivo, cuenta, id); }
+                    catch (ArgumentException x) { throw new InvalidOperationException(x.Message); }
+                }
+                foreach (var o in ops)
+                {
+                    if (!o.nueva)
+                        c.Execute(@"INSERT INTO fotos_prueba_original (prueba_id, n, mime, sha256, bytes, datos, cambio, motivo, cuenta, guardada)
+                            SELECT prueba_id, n, mime, sha256, bytes, datos, @a, @m, @u, @t FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, o.n, a = o.accion, m = motivo, u = cuenta, t = ahora }, tx);
+                    if (o.datos == null) c.Execute("DELETE FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, o.n }, tx);
+                    else if (o.nueva) c.Execute("INSERT INTO fotos_prueba (prueba_id, n, mime, sha256, bytes, datos) VALUES (@id,@n,@m,@s,@b,@d)", new { id, o.n, m = o.mime, s = o.sha, b = (long)o.datos.Length, d = o.datos }, tx);
+                    else c.Execute("UPDATE fotos_prueba SET mime=@m, sha256=@s, bytes=@b, datos=@d WHERE prueba_id=@id AND n=@n", new { id, o.n, m = o.mime, s = o.sha, b = (long)o.datos.Length, d = o.datos }, tx);
+                }
+                c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,'prueba.corregida',@o,@d)",
+                    new { a = ahora, c = cuenta, o = id, d = $"revisión {rev}{(estado == "aprobada" ? " (estaba aprobada)" : "")}: " + string.Join("; ", cambios) + " · motivo: " + motivo }, tx);
+            }
+            return (null, 200, cambios, Aplicar);
+        }
+        g.MapPost("/api/pruebas/{id}/corregir", (HttpContext ctx, string id, CorregirCpDto d) =>
+        {
+            var u = U(ctx); if (!u.Tecnico) return SoloTec();
+            var motivo = (d.Motivo ?? "").Trim();
+            if (motivo.Length < 5) return Err("Indique el motivo de la corrección (al menos 5 caracteres).");
+            motivo = Corta(motivo, 1000);
+            var est = db.Q1<string>("SELECT estado FROM pruebas WHERE id=@id", new { id });
+            if (est == null) return Err("No existe esa prueba.", 404);
+            if (est == "rechazada" && !u.Admin) return Err("Una prueba rechazada no se corrige: hay que repetirla.", 409);
+            // Girar, reemplazar o quitar fotos que ya están: solo administradores (como en temperatura).
+            if (d.CambiosFotos is { Count: > 0 } && !u.Admin) return SoloAdmin();
+            if (db.Q1<long>("SELECT COUNT(*) FROM correcciones WHERE prueba_id=@id AND estado='pendiente'", new { id }) > 0)
+                return Err("Esta prueba ya tiene una corrección esperando al ingeniero: espere a que la revise.", 409);
+            var (error, status, cambios, aplicar) = PlanCorreccion(id, d);
+            if (error != null) return Err(error, status);
+            var pendiente = !u.Admin && est == "aprobada";
+            var ahora = Db.Ahora(); var grupo = Guid.NewGuid().ToString("D"); int? rev = null;
             try
             {
                 db.Transaccion((c, tx) =>
                 {
-                    c.Execute(@"UPDATE pruebas SET tid=@tid, tag_nombre=@tag, central=@cen, sensor_json=@sj, ficha_json=@fj, notas=@notas, rev=@rev WHERE id=@id",
-                        new { tid, tag = tagNombre, cen = central, sj = sensor.ToJsonString(), fj = ficha.ToJsonString(), notas, rev, id }, tx);
-                    if (cambiosSensor.Count > 0)
-                    {
-                        var dp = new DynamicParameters(); foreach (var (k, v) in cambiosSensor) dp.Add(k, v); dp.Add("sid", p["sensor_id"]);
-                        c.Execute("UPDATE sensores SET " + string.Join(", ", cambiosSensor.Keys.Select(k => $"{k}=@{k}")) + " WHERE id=@sid", dp, tx);
-                    }
-                    foreach (var o in ops)
-                    {
-                        if (!o.nueva)
-                            c.Execute(@"INSERT INTO fotos_prueba_original (prueba_id, n, mime, sha256, bytes, datos, cambio, motivo, cuenta, guardada)
-                                SELECT prueba_id, n, mime, sha256, bytes, datos, @a, @m, @u, @t FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, o.n, a = o.accion, m = motivo, u = u.Cuenta, t = ahora }, tx);
-                        if (o.datos == null) c.Execute("DELETE FROM fotos_prueba WHERE prueba_id=@id AND n=@n", new { id, o.n }, tx);
-                        else if (o.nueva) c.Execute("INSERT INTO fotos_prueba (prueba_id, n, mime, sha256, bytes, datos) VALUES (@id,@n,@m,@s,@b,@d)", new { id, o.n, m = o.mime, s = o.sha, b = (long)o.datos.Length, d = o.datos }, tx);
-                        else c.Execute("UPDATE fotos_prueba SET mime=@m, sha256=@s, bytes=@b, datos=@d WHERE prueba_id=@id AND n=@n", new { id, o.n, m = o.mime, s = o.sha, b = (long)o.datos.Length, d = o.datos }, tx);
-                    }
-                    c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,'prueba.corregida',@o,@d)",
-                        new { a = ahora, c = u.Cuenta, o = id, d = $"revisión {rev}{((string?)p["estado"] == "aprobada" ? " (estaba aprobada)" : "")}: " + string.Join("; ", cambios) + " · motivo: " + motivo }, tx);
+                    if (!pendiente) { rev = c.ExecuteScalar<int>("SELECT ISNULL(rev,0) FROM pruebas WHERE id=@id", new { id }, tx) + 1; aplicar!(c, tx, u.Cuenta, rev.Value, motivo); }
+                    c.Execute(@"INSERT INTO correcciones (grupo, prueba_id, rev, estado, objetivo_json, cambios_json, motivo, solicitante, solicitada)
+                        VALUES (@g, @id, @rev, @e, @o, @cj, @m, @s, @t)", new { g = grupo, id, rev, e = pendiente ? "pendiente" : "aplicada",
+                        o = JsonSerializer.Serialize(d), cj = JsonSerializer.Serialize(cambios), m = motivo, s = u.Cuenta, t = ahora }, tx);
+                    if (pendiente)
+                        c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,'prueba.correccion_solicitada',@o,@d)",
+                            new { a = ahora, c = u.Cuenta, o = id, d = string.Join("; ", cambios) + " · motivo: " + motivo }, tx);
                 });
             }
-            catch (SqlException e) when (e.Number is 2601 or 2627) { return Err("Ya hay otro sensor con esa marca y serie en el catálogo.", 409); }
-            return Results.Json(new { rev, cambios });
+            catch (InvalidOperationException e) { return Err(e.Message, 409); }
+            return Results.Json(new { grupo, estado = pendiente ? "pendiente" : "aplicada", rev, cambios });
         });
+        // El ingeniero aprueba o rechaza una corrección pendiente; al aprobar se recalcula con los datos de hoy.
+        g.MapPost("/api/correcciones/{grupo}/revisar", (HttpContext ctx, string grupo, RevisarDto d) =>
+        {
+            var u = U(ctx); if (!u.Admin) return SoloAdmin();
+            bool? aprobar = d.Decision switch { "aprobar" => true, "rechazar" => false, _ => null };
+            if (aprobar == null) return Err("Decisión no válida (aprobar o rechazar).");
+            var obs = (d.Observaciones ?? "").Trim(); if (obs.Length > 2000) obs = obs[..2000];
+            if (aprobar == false && obs.Length < 3) return Err("Indique el motivo del rechazo en las observaciones.");
+            var items = db.Q("SELECT id, prueba_id, objetivo_json, motivo FROM correcciones WHERE grupo=@g AND estado='pendiente'", new { g = grupo });
+            if (items.Count == 0) return Err("No hay ninguna corrección pendiente con ese número (¿ya se revisó?).", 409);
+            var planes = new List<(List<string> cambios, Action<SqlConnection, SqlTransaction, string, int, string> aplicar)>();
+            if (aprobar == true)
+                foreach (var i in items)
+                {
+                    var (error, status, cambios, aplicar) = PlanCorreccion((string)i["prueba_id"]!, JsonSerializer.Deserialize<CorregirCpDto>((string)i["objetivo_json"]!)!);
+                    if (error != null) return Err("La corrección ya no se puede aplicar: " + error, 409);
+                    planes.Add((cambios, aplicar!));
+                }
+            var ahora = Db.Ahora();
+            try
+            {
+                db.Transaccion((c, tx) =>
+                {
+                    for (var k = 0; k < items.Count; k++)
+                    {
+                        var pid = (string)items[k]["prueba_id"]!;
+                        int? rev = null;
+                        if (aprobar == true) { rev = c.ExecuteScalar<int>("SELECT ISNULL(rev,0) FROM pruebas WHERE id=@id", new { id = pid }, tx) + 1; planes[k].aplicar(c, tx, u.Cuenta, rev.Value, (string)items[k]["motivo"]!); }
+                        var n = c.Execute("UPDATE correcciones SET estado=@e, rev=@rev, cambios_json=COALESCE(@cj, cambios_json), revisor=@r, revisada=@t, observaciones=@o WHERE id=@id AND estado='pendiente'",
+                            new { e = aprobar == true ? "aplicada" : "rechazada", rev, cj = aprobar == true ? JsonSerializer.Serialize(planes[k].cambios) : null, r = u.Cuenta, t = ahora, o = obs.Length > 0 ? obs : null, id = items[k]["id"] }, tx);
+                        if (n == 0) throw new InvalidOperationException("La corrección cambió mientras se revisaba: vuelva a cargar la página.");
+                        c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,@ac,@o,@d)",
+                            new { a = ahora, c = u.Cuenta, ac = aprobar == true ? "prueba.correccion_aprobada" : "prueba.correccion_rechazada", o = pid, d = obs }, tx);
+                    }
+                });
+            }
+            catch (InvalidOperationException e) { return Err(e.Message, 409); }
+            return Results.Json(new { n = items.Count });
+        });
+        g.MapGet("/api/correcciones", (bool? pendientes) =>
+            Results.Json(db.Q(@"SELECT TOP 300 k.id, k.grupo, k.prueba_id, k.rev, k.estado, k.cambios_json, k.motivo, k.solicitante, us.nombre AS solicitante_nombre, k.solicitada,
+                k.revisor, ur.nombre AS revisor_nombre, k.revisada, k.observaciones, p.tag_nombre, p.central, p.inicio AS prueba_inicio, p.estado AS prueba_estado
+                FROM correcciones k JOIN pruebas p ON p.id=k.prueba_id LEFT JOIN usuarios us ON us.cuenta=k.solicitante LEFT JOIN usuarios ur ON ur.cuenta=k.revisor"
+                + (pendientes == true ? " WHERE k.estado='pendiente'" : "") + " ORDER BY k.solicitada DESC")));
         g.MapPost("/api/pruebas/{id}/anular", (HttpContext ctx, string id, AnularDto d) =>
         {
             var u = U(ctx); if (!u.Admin) return SoloAdmin();
@@ -920,8 +943,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
     public sealed record AlcanceDto(bool Aplica, string? Motivo);
     public sealed record PresostatoTagDto(bool? EsPresostato, bool? Transmisor = null);
     public sealed record PlantillaTagDto(long? PlantillaId, List<double>? Puntos = null);
-    public sealed record InstalarDto(string? Tid, long SensorId, string? Motivo);
-    public sealed record RetirarDto(string? Motivo);
+    public sealed record SensorTagDto(SensorDto? Sensor, string? Motivo, string? Comentario);
     public sealed record RevisarDto(string? Decision, string? Observaciones);
     public sealed record ObservacionesDto(string? Observaciones);
     public sealed record AnularDto(string? Motivo);
@@ -937,17 +959,34 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
     // «NA», «N/A», «S/N», «-», «Genérico»…: el dato no existe (mismo criterio que el Gestor CT).
     static string? SinRelleno(string? s) => s == null || Regex.IsMatch(s.Trim(), @"^(N\.?\s*/?\s*A\.?\d*|S\s*/?\s*N|-+|—|gen[eé]rico|no\s+aplica|sin\s+(serie|marca|modelo))$", RegexOptions.IgnoreCase) ? null : s;
 
+    /* Sí/no que llega como true/false o como 1/0 (los datos del tag se guardan como 1/0 y la pantalla los devuelve tal cual). 28-12-2026 */
+    public sealed class SiNo : JsonConverter<bool>
+    {
+        public override bool Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o) => r.TokenType switch
+        {
+            JsonTokenType.True => true, JsonTokenType.False => false, JsonTokenType.Null => false,
+            JsonTokenType.Number => r.GetDouble() != 0, JsonTokenType.String => r.GetString() is "1" or "true" or "si" or "sí", _ => throw new JsonException("Valor sí/no no válido."),
+        };
+        public override void Write(Utf8JsonWriter w, bool v, JsonSerializerOptions o) => w.WriteBooleanValue(v);
+    }
+    public sealed class SiNoN : JsonConverter<bool?>
+    {
+        public override bool HandleNull => true;
+        public override bool? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o) => r.TokenType == JsonTokenType.Null ? null : new SiNo().Read(ref r, typeof(bool), o);
+        public override void Write(Utf8JsonWriter w, bool? v, JsonSerializerOptions o) { if (v == null) w.WriteNullValue(); else w.WriteBooleanValue(v.Value); }
+    }
     public sealed class SensorDto
     {
         public string? Tipo { get; set; } public string? Marca { get; set; } public string? Modelo { get; set; } public string? Serie { get; set; }
         public double? RangoMin { get; set; } public double? RangoMax { get; set; } public string? Salida { get; set; }
-        public double? ExactitudPct { get; set; } public double? ToleranciaPct { get; set; } public bool Ajustable { get; set; } public bool Hart { get; set; }
-        public double? PuntoDisparo { get; set; } public bool? Sube { get; set; } public bool? NormalCerrado { get; set; }
+        public double? ExactitudPct { get; set; } public double? ToleranciaPct { get; set; }
+        [JsonConverter(typeof(SiNo))] public bool Ajustable { get; set; } [JsonConverter(typeof(SiNo))] public bool Hart { get; set; }
+        public double? PuntoDisparo { get; set; } [JsonConverter(typeof(SiNoN))] public bool? Sube { get; set; } [JsonConverter(typeof(SiNoN))] public bool? NormalCerrado { get; set; }
         public double? ToleranciaDisparo { get; set; } public double? BandaMin { get; set; } public double? BandaMax { get; set; } public string? Notas { get; set; }
         // Rango de operación (10-12-2026): donde trabaja el sensor en el sistema. Solo se registra; la prueba usa el rango técnico (de placa).
         public double? OperacionMin { get; set; } public double? OperacionMax { get; set; }
         // ¿El 754 alimenta el lazo con 24 V? null = no se dijo (clientes viejos): al crear queda «sí», al editar se conserva.
-        [JsonPropertyName("lazo_754")] public bool? Lazo754 { get; set; }
+        [JsonPropertyName("lazo_754"), JsonConverter(typeof(SiNoN))] public bool? Lazo754 { get; set; }
         public string? Validar()
         {
             Tipo = T(Tipo, 20)?.ToLowerInvariant(); Marca = SinRelleno(T(Marca, 100)); Modelo = SinRelleno(T(Modelo, 100)); Serie = SinRelleno(T(Serie, 100)); Notas = T(Notas, 1000);
@@ -979,13 +1018,33 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             if (Hart) return "HART queda fuera de la versión 1.";
             return null;
         }
-        public DynamicParameters Param(string t, string u)
+        /* Los datos del sensor con los nombres de las columnas (sin «sensor_»), como quedan en el tag, el historial y sensor_json. */
+        public Dictionary<string, object?> ComoDiccionario() => new()
         {
-            var p = new DynamicParameters(this);
-            p.Add("Aj", Ajustable ? 1 : 0); p.Add("Ha", Hart ? 1 : 0); p.Add("Su", Sube == null ? null : Sube.Value ? 1 : 0); p.Add("Nc", NormalCerrado == null ? null : NormalCerrado.Value ? 1 : 0);
-            p.Add("Lz", Lazo754 == null ? null : Lazo754.Value ? 1L : 0L, System.Data.DbType.Int64);
-            p.Add("t", t); p.Add("u", u); return p;
+            ["tipo"] = Tipo, ["marca"] = Marca, ["modelo"] = Modelo, ["serie"] = Serie, ["unidad"] = "bar", ["rango_min"] = RangoMin, ["rango_max"] = RangoMax,
+            ["operacion_min"] = OperacionMin, ["operacion_max"] = OperacionMax, ["salida"] = Salida, ["exactitud_pct"] = ExactitudPct, ["tolerancia_pct"] = ToleranciaPct,
+            ["ajustable"] = Ajustable ? 1L : 0L, ["hart"] = Hart ? 1L : 0L, ["lazo_754"] = Lazo754 == null ? null : Lazo754.Value ? 1L : 0L, ["punto_disparo"] = PuntoDisparo,
+            ["sube"] = Sube == null ? null : Sube.Value ? 1L : 0L, ["normal_cerrado"] = NormalCerrado == null ? null : NormalCerrado.Value ? 1L : 0L,
+            ["tolerancia_disparo"] = ToleranciaDisparo, ["banda_min"] = BandaMin, ["banda_max"] = BandaMax, ["notas"] = Notas,
+        };
+        /* Al revés: de una fila guardada (tag, historial o sensor_json) a SensorDto. */
+        public static SensorDto Desde(IDictionary<string, object?> s)
+        {
+            object? V(string k) => s.TryGetValue(k, out var v) && v is not DBNull ? v is JsonElement j ? Je(j) : v : null;
+            double? D(string k) => V(k) is { } v ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : null;
+            bool? B(string k) => V(k) is { } v ? v is bool b ? b : Convert.ToInt64(v, CultureInfo.InvariantCulture) == 1 : null;
+            return new SensorDto
+            {
+                Tipo = V("tipo") as string, Marca = V("marca") as string, Modelo = V("modelo") as string, Serie = V("serie") as string, RangoMin = D("rango_min"), RangoMax = D("rango_max"),
+                OperacionMin = D("operacion_min"), OperacionMax = D("operacion_max"), Salida = V("salida") as string, ExactitudPct = D("exactitud_pct"), ToleranciaPct = D("tolerancia_pct"),
+                Ajustable = B("ajustable") ?? false, Hart = B("hart") ?? false, Lazo754 = B("lazo_754"), PuntoDisparo = D("punto_disparo"), Sube = B("sube"), NormalCerrado = B("normal_cerrado"),
+                ToleranciaDisparo = D("tolerancia_disparo"), BandaMin = D("banda_min"), BandaMax = D("banda_max"), Notas = V("notas") as string,
+            };
         }
+        static object? Je(JsonElement j) => j.ValueKind switch
+        {
+            JsonValueKind.String => j.GetString(), JsonValueKind.Number => j.GetDouble(), JsonValueKind.True => true, JsonValueKind.False => false, _ => null,
+        };
     }
     public sealed class PlantillaDto
     {
@@ -1041,7 +1100,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
     public sealed class PruebaEnvio
     {
         public string? Id { get; set; } public string? Tipo { get; set; } public string? Fase { get; set; }
-        public long SensorId { get; set; } public string? Tid { get; set; } public long? RondaId { get; set; }
+        public long? SensorId { get; set; } public string? Tid { get; set; } public long? RondaId { get; set; }   // SensorId: ya no se usa (28-12-2026)
+        public JsonElement? Sensor { get; set; }   // datos del sensor con que se hizo la prueba (28-12-2026); sin ellos, los del tag
         public string? Inicio { get; set; } public string? Fin { get; set; } public bool Simulada { get; set; }
         public string? Estacion { get; set; } public string? VersionEstacion { get; set; }
         public JsonElement? Equipo { get; set; } public JsonElement? Config { get; set; } public JsonElement? Resultado754 { get; set; }
@@ -1052,7 +1112,10 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public string? Notas { get; set; }
         /* Fuera de ronda (fase 3): el técnico prueba un tag que no está en una ronda de ese día; el motivo es obligatorio. */
         public bool FueraRonda { get; set; } public string? MotivoFueraRonda { get; set; }
+        /* Fase 3 (28-12-2026): prueba libre hecha en la Estación y asociada después a este tag. Sus datos del sensor pasan al tag. */
+        public PruebaLibreEnvio? PruebaLibre { get; set; }
     }
+    public sealed class PruebaLibreEnvio { public string? Numero { get; set; } public string? Descripcion { get; set; } public string? Asociada { get; set; } }
     public sealed class PuntoEnvio { public int N { get; set; } public string? Sentido { get; set; } public double? NominalPct { get; set; } public double? Presion { get; set; } public double? Salida { get; set; } }
     public sealed class PresostatoEnvio { public double? Disparo { get; set; } public double? Reposicion { get; set; } }
     public sealed class FichaEnvio { public string? Observaciones { get; set; } public List<FotoEnvio> Fotos { get; set; } = new(); }
@@ -1079,6 +1142,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public static string Ahora() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
         public static string CuentaCorta(string cuenta) { var c = (cuenta ?? "").Trim(); var i = c.LastIndexOf('\\'); if (i >= 0) c = c[(i + 1)..]; i = c.IndexOf('@'); if (i >= 0) c = c[..i]; return c.ToLowerInvariant(); }
         static string? Utc(string? s) => s != null && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var d) ? d.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) : null;
+        // Fecha de la prueba (guardada en UTC) en hora local, para los mensajes al técnico.
+        static string Local(string utc) => DateTime.TryParse(utc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) : utc;
         static double? Finito(double? d) => d is double x && double.IsFinite(x) ? x : null;
 
         /* ---- Usuarios: copia local (nombre y última entrada); el rol lo decide la lista central de TRAZA ---- */
@@ -1098,14 +1163,15 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             }
         }
 
-        /* ---- Tags con su sensor instalado, su última prueba y su estado ---- */
-        const string SqlTags = @"SELECT t.tid, t.tag, t.nombre_propuesto, t.central, t.unidad_gen, t.descripcion, t.unidad, t.min_eu, t.max_eu, t.clase, t.clase_manual, t.es_presostato,
+        /* ---- Tags con los datos de su sensor, su última prueba y su estado ---- */
+        // Datos del sensor del tag (28-12-2026): todas las columnas sensor_* (SensorDeTag las lee de la fila).
+        static string ColsSensor => string.Join(", ", CamposSensor.Select(k => "t.sensor_" + k).Concat(["t.sensor_desde", "t.sensor_modificado", "t.sensor_modificado_por"]));
+        static string SqlTags => @"SELECT t.tid, t.tag, t.nombre_propuesto, t.central, t.unidad_gen, t.descripcion, t.unidad, t.min_eu, t.max_eu, t.clase, t.clase_manual, t.es_presostato,
               t.baja, t.en_fuente, t.aplica, t.motivo_no_aplica, t.plantilla_id, pl.nombre AS plantilla, t.puntos_json, t.sincronizado,
-              i.id AS instalacion_id, s.id AS sensor_id, s.tipo AS sensor_tipo, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie,
-              s.rango_min, s.rango_max, s.exactitud_pct, s.tolerancia_pct, s.ajustable, s.punto_disparo,
+              CASE WHEN t.sensor_tipo IS NULL THEN 0 ELSE 1 END AS con_sensor, " + ColsSensor + @",
+              t.sensor_rango_min AS rango_min, t.sensor_rango_max AS rango_max, t.sensor_exactitud_pct AS exactitud_pct, t.sensor_tolerancia_pct AS tolerancia_pct, t.sensor_ajustable AS ajustable, t.sensor_punto_disparo AS punto_disparo,
               p.id AS ultima_prueba, p.inicio AS ultima_inicio, p.resultado AS ultima_resultado, p.estado AS ultima_estado
             FROM tags t LEFT JOIN plantillas pl ON pl.id=t.plantilla_id
-            LEFT JOIN instalaciones i ON i.tid=t.tid AND i.hasta IS NULL LEFT JOIN sensores s ON s.id=i.sensor_id
             OUTER APPLY (SELECT TOP 1 x.id, x.inicio, x.resultado, x.estado FROM pruebas x WHERE x.tid=t.tid AND x.simulada=0 AND x.estado NOT IN ('rechazada','anulada') ORDER BY x.inicio DESC) p";
         public List<Dictionary<string, object?>> TagsEstado(string? central, string? tid)
         {
@@ -1136,7 +1202,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             if ((long)t["aplica"]! == 0) return "no_aplica";
             if ((string?)t["clase"] == "candidato" && t["es_presostato"] is not long) return "por_mapear";
             if ((string?)t["clase"] == "candidato" && (long)t["es_presostato"]! == 0) return "no_presostato";
-            if (t["sensor_id"] == null) return "sin_sensor";
+            if (Convert.ToInt64(t["con_sensor"] ?? 0) == 0) return "sin_sensor";
             if ((string?)t["sensor_tipo"] == "transmisor" && (t["rango_min"] == null || t["rango_max"] == null)) return "sin_rango";
             if ((string?)t["sensor_tipo"] == "presostato" && t["punto_disparo"] == null) return "sin_disparo";
             if (t["ultima_prueba"] == null) return "sin_prueba";
@@ -1152,8 +1218,8 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             var faltan = new List<string>();
             if ((long)t["aplica"]! == 0) faltan.Add("El tag está marcado como «no se verifica»: " + t["motivo_no_aplica"]);
             if ((string?)t["clase"] == "candidato" && !(t["es_presostato"] is long v && v == 1)) faltan.Add("El tag no está confirmado como presostato.");
-            var s = t["sensor_id"] is long sid ? Q("SELECT * FROM sensores WHERE id=@sid", new { sid }).First() : null;
-            if (s == null) faltan.Add("El tag no tiene un sensor instalado.");
+            var s = SensorDeTag(t);
+            if (s == null) faltan.Add("El tag no tiene los datos del sensor: regístrelos en el tag.");
             var pl = t["puntos_json"] is string pm
                 ? new Dictionary<string, object?> { ["id"] = null, ["nombre"] = "Puntos manuales", ["puntos"] = JsonSerializer.Deserialize<double[]>(pm) }
                 : Plantillas().FirstOrDefault(p => t["plantilla_id"] is long pid ? (long)p["id"]! == pid : (long)p["por_defecto"]! == 1);
@@ -1179,29 +1245,95 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 ["descripcion"] = t["descripcion"], ["tipo"] = s?["tipo"] ?? ((string?)t["clase"] == "transmisor" ? "transmisor" : "presostato"),
                 ["sensor"] = s == null ? null : new Dictionary<string, object?>
                 {
-                    ["id"] = s["id"], ["marca"] = s["marca"], ["modelo"] = s["modelo"], ["serie"] = s["serie"], ["unidad"] = s["unidad"], ["rango_min"] = s["rango_min"], ["rango_max"] = s["rango_max"], ["operacion_min"] = s["operacion_min"], ["operacion_max"] = s["operacion_max"], ["lazo_754"] = (long)s["lazo_754"]! == 1,
-                    ["salida"] = s["salida"], ["exactitud_pct"] = s["exactitud_pct"], ["tolerancia_pct"] = s["tolerancia_pct"], ["ajustable"] = (long)s["ajustable"]! == 1,
+                    ["marca"] = s["marca"], ["modelo"] = s["modelo"], ["serie"] = s["serie"], ["unidad"] = s["unidad"], ["rango_min"] = s["rango_min"], ["rango_max"] = s["rango_max"], ["operacion_min"] = s["operacion_min"], ["operacion_max"] = s["operacion_max"], ["lazo_754"] = s["lazo_754"] is not long lz || lz == 1,
+                    ["salida"] = s["salida"], ["exactitud_pct"] = s["exactitud_pct"], ["tolerancia_pct"] = s["tolerancia_pct"], ["ajustable"] = s["ajustable"] is long aj && aj == 1,
                 },
-                ["tolerancia_pct"] = tol, ["fases"] = s != null && (long)s["ajustable"]! == 1 ? new[] { "as_found", "as_left" } : new[] { "verificacion" },
+                ["tolerancia_pct"] = tol, ["fases"] = s != null && s["ajustable"] is long aj2 && aj2 == 1 ? new[] { "as_found", "as_left" } : new[] { "verificacion" },
                 ["plantilla"] = pl == null ? null : new Dictionary<string, object?> { ["id"] = pl["id"], ["nombre"] = pl["nombre"], ["puntos"] = pl["puntos"] },
                 ["presostato"] = presostato, ["listo"] = faltan.Count == 0, ["faltan"] = faltan,
             };
         }
 
-        /* ---- Instalaciones ---- */
-        public void Instalar(string tid, long sensorId, string motivo, string cuenta)
+        /* ---- Datos del sensor en el tag (28-12-2026, docs\PLAN_SENSORES_EN_TAG.md; igual que Gestor CT) ----
+           Ya no hay catálogo de sensores ni instalaciones: el tag guarda los datos de su sensor (sensor_*) y cada cambio queda en
+           tag_sensor_historial. La misma marca y serie no puede figurar en dos tags. */
+        public static readonly string[] CamposSensor = ["tipo", "marca", "modelo", "serie", "unidad", "rango_min", "rango_max", "operacion_min", "operacion_max",
+            "salida", "exactitud_pct", "tolerancia_pct", "ajustable", "hart", "lazo_754", "punto_disparo", "sube", "normal_cerrado", "tolerancia_disparo", "banda_min", "banda_max", "notas"];
+        public static readonly string[] MotivosSensor = ["alta", "correccion", "reemplazo", "otro", "prueba_libre", "correccion_prueba"];
+        public static Dictionary<string, object?>? SensorDeTag(IDictionary<string, object?> t)
         {
-            lock (wlock)
-            {
-                using var c = Open(); using var tx = c.BeginTransaction();
-                var t = Ahora();
-                c.Execute("UPDATE instalaciones SET hasta=@t, motivo_retiro=N'Reemplazado al instalar otro sensor' WHERE tid=@tid AND hasta IS NULL AND sensor_id<>@s", new { t, tid, s = sensorId }, tx);
-                c.Execute("UPDATE instalaciones SET hasta=@t, motivo_retiro=N'Instalado en otro tag' WHERE sensor_id=@s AND hasta IS NULL AND tid<>@tid", new { t, tid, s = sensorId }, tx);
-                c.Execute(@"INSERT INTO instalaciones (tid, sensor_id, desde, motivo, por) SELECT @tid, @s, @t, @m, @c
-                    WHERE NOT EXISTS (SELECT 1 FROM instalaciones WHERE tid=@tid AND sensor_id=@s AND hasta IS NULL)", new { tid, s = sensorId, t, m = motivo.Length == 0 ? null : motivo, c = cuenta }, tx);
-                tx.Commit();
-            }
+            object? V(string k) => t.TryGetValue(k, out var v) && v is not DBNull ? v : null;
+            if (V("sensor_tipo") == null) return null;
+            var s = CamposSensor.ToDictionary(k => k, k => V("sensor_" + k));
+            s["desde"] = V("sensor_desde"); s["modificado"] = V("sensor_modificado"); s["modificado_por"] = V("sensor_modificado_por");
+            return s;
         }
+        public Dictionary<string, object?>? SensorDelTag(string tid) =>
+            Q("SELECT * FROM tags WHERE tid=@t", new { t = tid }).FirstOrDefault() is { } t ? SensorDeTag(t) : null;
+        /* Guarda los datos del sensor de un tag (dentro de una transacción) y deja el cambio en el historial. Sin cambios, no hace nada.
+           Lanza ArgumentException con un mensaje para el usuario. */
+        public static bool GuardarSensorTag(SqlConnection c, SqlTransaction tx, string tid, SensorDto d, string motivo, string? comentario, string por, string? pruebaId = null)
+        {
+            var t = c.Query("SELECT * FROM tags WHERE tid=@t", new { t = tid }, tx).Select(r => new Dictionary<string, object?>((IDictionary<string, object?>)r)).FirstOrDefault()
+                ?? throw new ArgumentException("No existe ese tag.");
+            var esperado = (string?)t["clase"] == "transmisor" ? "transmisor" : t["es_presostato"] is long v && v == 1 ? "presostato" : null;
+            if (esperado == null) throw new ArgumentException("Este tag todavía no está confirmado como presostato: márquelo primero en «Presostatos».");
+            if (d.Tipo != esperado) throw new ArgumentException($"El tag espera un {esperado} y los datos son de un {d.Tipo}.");
+            var antes = SensorDeTag(t);
+            // lazo_754 sin decir (clientes viejos): se conserva el que había; si no había, «sí».
+            d.Lazo754 ??= antes?["lazo_754"] is long lz ? lz == 1 : true;
+            var nuevo = d.ComoDiccionario();
+            if (antes != null && CamposSensor.All(k => Igual(antes[k], nuevo[k]))) return false;
+            if (antes == null) motivo = motivo == "prueba_libre" ? motivo : "alta";
+            else if (!MotivosSensor.Contains(motivo) || motivo == "alta") throw new ArgumentException("Indique el motivo del cambio (corrección de un dato, se reemplazó el sensor u otro).");
+            comentario = string.IsNullOrWhiteSpace(comentario) ? null : comentario.Trim()[..Math.Min(1000, comentario.Trim().Length)];
+            if (motivo == "otro" && comentario == null) throw new ArgumentException("Explique el motivo del cambio.");
+            if (d.Serie != null && c.QueryFirstOrDefault<string?>(@"SELECT tag FROM tags WHERE tid<>@t AND sensor_serie=@s
+                    AND (sensor_marca=@m OR (sensor_marca IS NULL AND @m IS NULL))", new { t = tid, s = d.Serie, m = d.Marca }, tx) is string otro)
+                throw new ArgumentException($"Ese sensor ({d.Marca ?? "sin marca"}, serie {d.Serie}) figura en el tag {otro}: actualice primero ese tag.");
+            var ahora = Ahora();
+            var p = new DynamicParameters();
+            foreach (var k in CamposSensor) p.Add(k, nuevo[k]);
+            p.Add("tid", tid); p.Add("ahora", ahora); p.Add("por", por);
+            p.Add("nuevo_desde", antes == null || motivo is "reemplazo" or "prueba_libre" ? 1 : 0);
+            c.Execute("UPDATE tags SET " + string.Join(", ", CamposSensor.Select(k => $"sensor_{k}=@{k}")) +
+                ", sensor_desde=CASE WHEN @nuevo_desde=1 THEN @ahora ELSE sensor_desde END, sensor_modificado=@ahora, sensor_modificado_por=@por WHERE tid=@tid", p, tx);
+            c.Execute(@"INSERT INTO tag_sensor_historial (tid, fecha, por, motivo, comentario, antes_json, despues_json, prueba_id)
+                VALUES (@tid,@f,@por,@m,@com,@a,@d,@pid)", new { tid, f = ahora, por, m = motivo, com = comentario,
+                a = antes == null ? null : JsonSerializer.Serialize(CamposSensor.ToDictionary(k => k, k => antes[k])), d = JsonSerializer.Serialize(nuevo), pid = pruebaId }, tx);
+            c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,'tag.sensor',@o,@d)",
+                new { a = ahora, c = por, o = tid, d = motivo + (comentario != null ? " · " + comentario : "") }, tx);
+            return true;
+        }
+        static bool Igual(object? a, object? b) => string.Equals(a == null ? null : Convert.ToString(a, CultureInfo.InvariantCulture),
+            b == null ? null : Convert.ToString(b, CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        public List<Dictionary<string, object?>> HistorialSensor(string tid) =>
+            Q("SELECT h.id, h.fecha, h.por, u.nombre AS por_nombre, h.motivo, h.comentario, h.antes_json, h.despues_json, h.prueba_id FROM tag_sensor_historial h LEFT JOIN usuarios u ON u.cuenta=h.por WHERE h.tid=@t ORDER BY h.fecha DESC, h.id DESC", new { t = tid });
+        /* ¿Tiene el tag una prueba real (no anulada, no simulada) más reciente que esa fecha? Devuelve su fecha (regla de la corrección de tag). */
+        /* Fase 3 (28-12-2026): consulta de la Estación antes de asociar una prueba libre a un tag (prueba más reciente, ronda del día,
+           tipo que espera el tag y si la marca y serie ya figuran en otro tag). */
+        public Dictionary<string, object?>? ConsultaAsociar(string tid, string inicioUtc, string? marca, string? serie)
+        {
+            var t = Q("SELECT tid, tag, central, descripcion, clase, es_presostato, aplica FROM tags WHERE tid=@t", new { t = tid }).FirstOrDefault();
+            if (t == null) return null;
+            using var c = Open();
+            var reciente = PruebaMasReciente(c, null, tid, inicioUtc, []);
+            var ronda = RondaPara((string?)t["central"], tid, inicioUtc);
+            serie = string.IsNullOrWhiteSpace(serie) ? null : serie.Trim(); marca = string.IsNullOrWhiteSpace(marca) ? null : marca.Trim();
+            var conflicto = serie == null ? null : c.QueryFirstOrDefault<string?>(@"SELECT tag FROM tags WHERE tid<>@t AND sensor_serie=@s
+                AND (sensor_marca=@m OR (sensor_marca IS NULL AND @m IS NULL))", new { t = tid, s = serie, m = marca });
+            var espera = (string?)t["clase"] == "transmisor" ? "transmisor" : t["es_presostato"] is long v && v == 1 ? "presostato" : null;
+            return new Dictionary<string, object?>
+            {
+                ["tid"] = t["tid"], ["tag"] = t["tag"], ["central"] = t["central"], ["descripcion"] = t["descripcion"], ["aplica"] = t["aplica"], ["espera"] = espera,
+                ["mas_reciente"] = reciente, ["en_ronda"] = ronda != null,
+                ["ronda"] = ronda == null ? null : Q("SELECT id, nombre, central, unidad_gen FROM rondas WHERE id=@r", new { r = ronda }).FirstOrDefault(),
+                ["pide_motivo"] = ronda == null, ["conflicto"] = conflicto,
+            };
+        }
+        public static string? PruebaMasReciente(SqlConnection c, SqlTransaction? tx, string tid, string inicio, IEnumerable<string> excluir) =>
+            c.QueryFirstOrDefault<string?>("SELECT TOP 1 inicio FROM pruebas WHERE tid=@t AND estado<>'anulada' AND simulada=0 AND inicio>@i AND id NOT IN @x ORDER BY inicio DESC",
+                new { t = tid, i = inicio, x = excluir.DefaultIfEmpty("").ToList() }, tx);
 
         /* ---- Plantillas ---- */
         public List<Dictionary<string, object?>> Plantillas()
@@ -1213,10 +1345,10 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public void PorDefecto(long id) => X("UPDATE plantillas SET por_defecto = CASE WHEN id=@id THEN 1 ELSE 0 END, activo = CASE WHEN id=@id THEN 1 ELSE activo END", new { id });
 
         /* ---- Pruebas ---- */
-        public const string SqlPruebas = @"SELECT p.id, p.tipo, p.fase, p.sensor_id, p.tid, p.tag_nombre, p.central, p.ronda_id, rd.nombre AS ronda_nombre, p.ronda_auto, p.fuera_ronda, p.motivo_fuera_ronda, p.tecnico, ut.nombre AS tecnico_nombre, p.estacion,
+        public const string SqlPruebas = @"SELECT p.id, p.tipo, p.fase, p.tid, p.tag_nombre, p.central, p.ronda_id, rd.nombre AS ronda_nombre, p.ronda_auto, p.fuera_ronda, p.motivo_fuera_ronda, p.tecnico, ut.nombre AS tecnico_nombre, p.estacion,
               p.version_estacion, p.inicio, p.fin, p.simulada, p.resultado, p.error_max_pct, p.histeresis_max_pct, p.n_puntos, p.hash, p.bytes, p.recibida, p.estado,
-              p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, p.rev, p.estado_previo, p.anulada_por, p.anulada_el, p.motivo_anulacion, s.marca AS sensor_marca, s.modelo AS sensor_modelo, s.serie AS sensor_serie, (SELECT tg.unidad_gen FROM tags tg WHERE tg.tid=p.tid) AS tag_unidad
-            FROM pruebas p LEFT JOIN usuarios ut ON ut.cuenta=p.tecnico LEFT JOIN usuarios ur ON ur.cuenta=p.revisor LEFT JOIN sensores s ON s.id=p.sensor_id
+              p.revisor, ur.nombre AS revisor_nombre, p.revisada, p.observaciones, p.rev, p.estado_previo, p.anulada_por, p.anulada_el, p.motivo_anulacion, (SELECT COUNT(*) FROM correcciones k WHERE k.prueba_id=p.id AND k.estado='pendiente') AS correccion_pendiente, JSON_VALUE(p.sensor_json, '$.marca') AS sensor_marca, JSON_VALUE(p.sensor_json, '$.modelo') AS sensor_modelo, JSON_VALUE(p.sensor_json, '$.serie') AS sensor_serie, (SELECT tg.unidad_gen FROM tags tg WHERE tg.tid=p.tid) AS tag_unidad
+            FROM pruebas p LEFT JOIN usuarios ut ON ut.cuenta=p.tecnico LEFT JOIN usuarios ur ON ur.cuenta=p.revisor
               LEFT JOIN rondas rd ON rd.id=p.ronda_id";
         public Dictionary<string, object?> Acuse(string id, bool repetido)
         {
@@ -1235,16 +1367,22 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             p.Fase = string.IsNullOrWhiteSpace(p.Fase) ? "verificacion" : p.Fase.Trim();
             if (p.Fase is not ("verificacion" or "as_found" or "as_left")) return ("Fase no válida (verificacion, as_found o as_left).", 400, false);
             if (Utc(p.Inicio) is not string inicio) return ("Falta la fecha de inicio.", 400, false);
-            var s = Q("SELECT * FROM sensores WHERE id=@id", new { id = p.SensorId }).FirstOrDefault();
-            if (s == null) return ("El sensor de la prueba no existe en el servidor.", 400, false);
+            // 28-12-2026 (datos del sensor en el tag): toda prueba llega con tag (la prueba libre se asocia en la Estación antes de
+            // enviarse). El sensor de la prueba es el que manda la Estación (los datos con que se hizo) o, si no lo manda, el del tag.
+            if (string.IsNullOrWhiteSpace(p.Tid)) return ("La prueba no tiene tag: asóciela a un tag en la Estación antes de enviarla.", 400, false);
+            var filaTag = Q("SELECT * FROM tags WHERE tid=@t", new { t = p.Tid }).FirstOrDefault();
+            if (filaTag == null) return ("El tag de la prueba no existe.", 400, false);
+            SensorDto? sd;
+            if (p.Sensor is { ValueKind: JsonValueKind.Object } js)
+                sd = SensorDto.Desde(js.EnumerateObject().ToDictionary(x => x.Name, x => (object?)x.Value));
+            else sd = SensorDeTag(filaTag) is { } st ? SensorDto.Desde(st) : null;
+            if (sd == null) return ("El tag no tiene los datos del sensor: regístrelos en el tag antes de enviar la prueba.", 400, false);
+            if (sd.Validar() is string es) return ("Datos del sensor de la prueba: " + es, 400, false);
+            sd.Lazo754 ??= true;
+            var s = sd.ComoDiccionario();
             if ((string)s["tipo"]! != p.Tipo) return ($"El sensor es un {s["tipo"]} y la prueba es de {p.Tipo}.", 400, false);
             if (p.Fase != "verificacion" && (long)s["ajustable"]! == 0) return ("As-found y as-left son solo para sensores ajustables: este sensor solo se verifica.", 400, false);
-            Dictionary<string, object?>? tag = null;
-            if (!string.IsNullOrWhiteSpace(p.Tid))
-            {
-                tag = Q("SELECT tid, tag, central FROM tags WHERE tid=@t", new { t = p.Tid }).FirstOrDefault();
-                if (tag == null) return ("El tag de la prueba no existe.", 400, false);
-            }
+            Dictionary<string, object?>? tag = new() { ["tid"] = filaTag["tid"], ["tag"] = filaTag["tag"], ["central"] = filaTag["central"] };
             // Ronda: la que eligió el técnico (debe existir, ser de la central del tag e incluirlo) o, si no eligió, la del calendario para ese día.
             // Regla «fuera de ronda» (fase 3): si el tag no cae en ninguna ronda ese día, la prueba real se acepta solo con motivo.
             long? ronda; long rondaAuto;
@@ -1305,15 +1443,15 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
             var calc = p.Tipo == "transmisor" ? Calculo.Transmisor(p.Puntos, (double?)s["rango_min"], (double?)s["rango_max"], (double?)s["tolerancia_pct"] ?? (double?)s["exactitud_pct"])
                                               : Calculo.Presostato(p.Presostato, s);
             if (calc.Error != null) return (calc.Error, 400, false);
-            var sensorJson = JsonSerializer.Serialize(s.Where(k => k.Key is not ("creado_por" or "modificado_por")).ToDictionary());
+            var sensorJson = JsonSerializer.Serialize(new Dictionary<string, object?>(s) { ["tid"] = tag["tid"], ["tag"] = tag["tag"], ["central"] = tag["central"] });
             var patronesJson = filasPat.Count == 0 ? null : JsonSerializer.Serialize(filasPat);
             lock (wlock)
             {
                 using var c = Open(); using var tx = c.BeginTransaction();
-                c.Execute(@"INSERT INTO pruebas (id, tipo, fase, sensor_id, tid, tag_nombre, central, ronda_id, ronda_auto, fuera_ronda, motivo_fuera_ronda, tecnico, estacion, version_estacion, inicio, fin, simulada,
+                c.Execute(@"INSERT INTO pruebas (id, tipo, fase, tid, tag_nombre, central, ronda_id, ronda_auto, fuera_ronda, motivo_fuera_ronda, tecnico, estacion, version_estacion, inicio, fin, simulada,
                     equipo_json, config_json, sensor_json, ficha_json, patrones_json, resultado_754_json, resultado, error_max_pct, histeresis_max_pct, n_puntos, hash, bytes, recibida, estado, notas)
-                    VALUES (@id,@tipo,@fase,@sid,@tid,@tag,@cen,@ronda,@rauto,@fr,@mfr,@tec,@est,@ver,@ini,@fin,@sim,@eq,@cf,@sj,@fj,@pj,@r7,@res,@em,@hm,@np,@h,@b,@t,@estado,@notas)",
-                    new { id = p.Id, tipo = p.Tipo, fase = p.Fase, sid = p.SensorId, tid = tag?["tid"], tag = tag?["tag"], cen = tag?["central"], ronda, rauto = rondaAuto,
+                    VALUES (@id,@tipo,@fase,@tid,@tag,@cen,@ronda,@rauto,@fr,@mfr,@tec,@est,@ver,@ini,@fin,@sim,@eq,@cf,@sj,@fj,@pj,@r7,@res,@em,@hm,@np,@h,@b,@t,@estado,@notas)",
+                    new { id = p.Id, tipo = p.Tipo, fase = p.Fase, tid = tag?["tid"], tag = tag?["tag"], cen = tag?["central"], ronda, rauto = rondaAuto,
                         fr = p.FueraRonda ? 1 : 0, mfr = motivoFuera,
                         tec = u.Cuenta, est = T(p.Estacion, 200), ver = T(p.VersionEstacion, 40), ini = inicio, fin = Utc(p.Fin), sim = p.Simulada ? 1 : 0,
                         eq = p.Equipo?.GetRawText(), cf = p.Config?.GetRawText(), sj = sensorJson, fj = fichaJson, pj = patronesJson, r7 = p.Resultado754?.GetRawText(),
@@ -1338,6 +1476,15 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 }
                 c.Execute("INSERT INTO bitacora (at, cuenta, accion, objeto, detalle) VALUES (@a,@c,'prueba.recibir',@o,@d)",
                     new { a = Ahora(), c = u.Cuenta, o = p.Id, d = $"{p.Tipo} · {p.Fase} · {tag?["tag"] ?? "sin tag"} · {calc.Resultado}{(p.Simulada ? " · SIMULADA" : "")}" }, tx);
+                // Fase 3: prueba libre asociada en la Estación. Si es real, sus datos del sensor pasan a ser los del tag (historial «prueba_libre»),
+                // siempre que el tag no tenga una prueba real más reciente (regla 14; la Estación ya lo revisó, aquí se vuelve a revisar).
+                if (p.PruebaLibre is { } pl && !p.Simulada)
+                {
+                    if (Db.PruebaMasReciente(c, tx, p.Tid!, inicio, [p.Id]) is string f)
+                        return ($"No se puede asociar la prueba libre {pl.Numero}: es del {Local(inicio)} y el tag ya tiene una prueba del {Local(f)}.", 409, false);
+                    try { Db.GuardarSensorTag(c, tx, p.Tid!, sd, "prueba_libre", $"Se instaló el sensor de la prueba libre {pl.Numero}" + (string.IsNullOrWhiteSpace(pl.Descripcion) ? "" : $" ({pl.Descripcion.Trim()})"), u.Cuenta, p.Id); }
+                    catch (ArgumentException ex) { return (ex.Message, 409, false); }
+                }
                 tx.Commit();
             }
             return (null, 200, false);

@@ -87,7 +87,7 @@
     const tablaTags = ts => `<table class="hr-tags"><thead><tr><th>Tag</th><th>Sensor</th><th>Prueba en la ronda</th><th>Resultado</th><th>Estado</th>${m.admin ? '<th></th>' : ''}</tr></thead><tbody>
       ${ts.map(t => `<tr class="clic" data-ir="${t.prueba_ronda ? '#/prueba/' + esc(t.prueba_ronda) : '#/tag/' + encodeURIComponent(t.tid)}">
         <td><span class="mono"><b>${esc(t.tag)}</b></span>${t.agregado ? ' <span class="chip info" title="Agregado a mano a esta ronda">agregado</span>' : ''}<div class="sub">${esc(t.descripcion || t.tid)}</div></td>
-        <td>${t.sensor_id ? esc([t.sensor_marca, t.sensor_modelo].filter(Boolean).join(' ') || 'Sensor') + (t.sensor_serie ? `<div class="sub mono">S/N ${esc(t.sensor_serie)}</div>` : '') : '<span class="sub">sin sensor</span>'}</td>
+        <td>${t.con_sensor ? esc([t.sensor_marca, t.sensor_modelo].filter(Boolean).join(' ') || 'Sensor') + (t.sensor_serie ? `<div class="sub mono">S/N ${esc(t.sensor_serie)}</div>` : '') : '<span class="sub">sin sensor</span>'}</td>
         <td>${t.fecha_ronda ? fFecha(t.fecha_ronda) : '<span class="sub">—</span>'}${t.n_pruebas > 1 ? `<div class="sub">${t.n_pruebas} pruebas en la ronda</div>` : ''}</td>
         <td>${m.chipRes(t.resultado_ronda)}</td><td>${chip(...(ESTADO_TAG[t.estado_ronda] || ['info', t.estado_ronda]))}</td>
         ${m.admin ? `<td class="hr-acc">${quitable(t) ? `<button type="button" class="sec" data-quitar="${esc(t.tid)}" data-nombre="${esc(t.tag)}" title="Quitar este tag de la ronda (se hará en otra ronda)">Quitar</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table>`;

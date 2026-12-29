@@ -150,8 +150,8 @@ flowchart TB
 | **Situación de los tags** | Lee una vez al día la configuración y la salud de los datos de HISTORIAN03. Guarda la historia de cada tag, avisa altas, bajas, renombres y cambios, y lista lo que hay que corregir |
 | **Arquitectura** | El camino de cada señal: del Historian al IDAS, al equipo y al sensor. Los equipos y sensores los cargan los administradores |
 | **Gráficas** | Historia de hasta 24 h al momento y tiempo real cada 5 s. Hasta 100 tags en seguimiento, con copia por minuto durante 1 año |
-| **Verificación de temperatura** (`/ct`) | Sensores, pruebas con el pozo Fluke 9143, rondas, patrones e informes PDF |
-| **Verificación de presión** (`/cp`) | Lo mismo con el calibrador Fluke 754: transmisores y presostatos |
+| **Verificación de temperatura** (`/ct`) | Pruebas con el pozo Fluke 9143, rondas, patrones e informes PDF. Los datos del sensor viven en el tag, con historial de cambios (desde el 28-12-2026 no hay catálogo de sensores) |
+| **Verificación de presión** (`/cp`) | Lo mismo con el calibrador Fluke 754: transmisores y presostatos, y la corrección de pruebas enviadas como en temperatura. Las **pruebas libres** (sensor sin tag) se hacen solo en la Estación y llegan a TRAZA cuando el técnico las asocia a un tag |
 | **Metrología (rondas)** | Calendario de paros por central, informe general de la ronda (temperatura y presión), carpeta en SharePoint y correo |
 | **Taller de nombres** | La propuesta de nombres para un renombre futuro de los tags |
 | **Administración** | Usuarios y permisos, carga y salud de HISTORIAN03, respaldos |

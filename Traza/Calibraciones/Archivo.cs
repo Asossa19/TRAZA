@@ -239,7 +239,7 @@ namespace GestorCT
             }
             var n = System.Text.Json.Nodes.JsonNode.Parse(texto)!.AsObject();
             AplicarCalculos(n, p);
-            n["tid"] = (string?)p["tid"]; n["sensor_id"] = Convert.ToInt64(p["sensor_id"]);
+            n["tid"] = (string?)p["tid"]; n.Remove("sensor_id");   // 28-12-2026: sin número de sensor (los datos van en «sensor»)
             if (p["sensor_json"] is string sj) n["sensor"] = System.Text.Json.Nodes.JsonNode.Parse(sj);
             n["clase_objetivo"] = (string?)p["clase_objetivo"]; n["resultado"] = (string?)p["resultado"]; n["notas"] = (string?)p["notas"];
             n["fuera_ronda"] = Convert.ToInt64(p["fuera_ronda"] ?? 0) == 1; n["motivo_fuera_ronda"] = (string?)p["motivo_fuera_ronda"];

@@ -1,7 +1,7 @@
 // TRAZA · T3 · lectura de calibraciones desde el Gestor CT (solo GET, por su API, con la cuenta de Windows del proceso).
 // Hasta la etapa T6 el Gestor CT sigue con su propio servidor y su base; TRAZA nunca abre esa base.
 // - Estado de calibración de los tags de temperatura (sensor instalado, última aprobada, vence): caché de 5 minutos.
-// - Detalle de un tag (instalaciones y pruebas) y de una prueba (puntos y muestras, para su gráfica).
+// - Detalle de un tag (datos del sensor, su historial y pruebas) y de una prueba (puntos y muestras, para su gráfica).
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -44,7 +44,7 @@ public sealed class Calibraciones(string url)
                 {
                     var tid = (string?)t["tid"]; if (tid == null) continue;
                     var e = new JsonObject();
-                    foreach (var k in new[] { "sensor_id", "sensor_serie", "sensor_tipo", "sensor_modelo", "sensor_clase", "estado_cal", "ultima_aprobada", "ultima_prueba", "vence", "dias_para_vencer", "aplica", "pendientes",
+                    foreach (var k in new[] { "con_sensor", "sensor_serie", "sensor_tipo", "sensor_fabricante", "sensor_modelo", "sensor_clase", "estado_cal", "ultima_aprobada", "ultima_prueba", "vence", "dias_para_vencer", "aplica", "pendientes",
                         "ultima_aprobada_id", "ultimo_resultado", "ultima_clase_objetivo", "ultima_clase_alcanzada", "ultimo_error_max" })
                         e[k] = t[k]?.DeepClone();
                     o[tid] = e;
@@ -55,7 +55,7 @@ public sealed class Calibraciones(string url)
         finally { una.Release(); }
     }
 
-    /* Un tag: su estado, el sensor instalado y su historia de instalaciones, y sus pruebas (más nuevas primero). */
+    /* Un tag: su estado, los datos del sensor y su historial (28-12-2026), y sus pruebas (más nuevas primero). */
     public async Task<JsonObject?> Tag(string tid, CancellationToken ct)
     {
         if (!Regex.IsMatch(tid, "^TG-[0-9]{6}$")) return null;
@@ -68,7 +68,7 @@ public sealed class Calibraciones(string url)
                 x[k] = p[k]?.DeepClone();
             pruebas.Add(x);
         }
-        return new JsonObject { ["url"] = url, ["tag"] = o["tag"]?.DeepClone(), ["instalaciones"] = o["instalaciones"]?.DeepClone(), ["pruebas"] = pruebas };
+        return new JsonObject { ["url"] = url, ["tag"] = o["tag"]?.DeepClone(), ["sensor"] = o["sensor"]?.DeepClone(), ["historial"] = o["historial"]?.DeepClone(), ["pruebas"] = pruebas };
     }
 
     /* Una prueba: resumen, sensor, puntos y muestras (para la gráfica). */

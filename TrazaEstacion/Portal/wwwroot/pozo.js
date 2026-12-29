@@ -100,7 +100,7 @@ async function vCalibracion(v) {
   conectarStream();
   const e = await pz('estado'); POZO.est = e;
   let patron = null, constantes = null, clave = '';
-  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Calibración del pozo · verificación ${e.simulado ? chip('sim', 'Simulador') : ''}</h2><a class="boton" href="#/equipos">← Equipos</a></div>
+  v.innerHTML = `<div class="panel"><div class="cabecera"><h2>Calibración del pozo · verificación ${e.simulado ? chip('sim', 'Simulador') : ''}</h2>${volver('#/equipos', 'Equipos')}</div>
       <div class="sub">Verifica y caracteriza el bloque del 9143 con la sonda de referencia (CH1), según el procedimiento de Fluke (Technical Guide 914X, §7.5) y la guía EURAMET cg-13.
       Mide la desviación de la pantalla, la estabilidad, el gradiente axial y la histéresis, y calcula la incertidumbre. <b>No modifica las constantes del equipo.</b></div></div>
     <div id="calVivo"></div>

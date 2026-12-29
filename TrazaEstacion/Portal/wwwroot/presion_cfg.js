@@ -1,20 +1,19 @@
 /* TRAZA Estación · datos de la prueba de presión que se pueden ajustar desde «Preparar» (10-12-2026):
-   - el sensor instalado en el tag (editar sus datos de placa, o cambiarlo por otro libre o uno nuevo);
+   - los datos del sensor del tag (28-12-2026: ya no hay catálogo de sensores; «Actualizar datos del sensor» pide el motivo y queda en el
+     historial del sensor del tag; docs/PLAN_SENSORES_EN_TAG.md);
    - los puntos de prueba del tag (una plantilla de Gestor CP o puntos escritos a mano, en bar o en % del rango).
    Todo se guarda en TRAZA (Gestor CP) a través del portal (/api/cp/…), con la cuenta de Windows del técnico. */
 'use strict';
 const cp = (ruta, opc) => api('/api/cp/' + ruta, opc);
 const selCp = (nombre, opciones, valor) => `<select name="${nombre}">${opciones.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(valor ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
-const sensorCpTxt = s => [s.marca, s.modelo].filter(Boolean).join(' ') || 'Sensor n.º ' + s.id;
+const sensorCpTxt = s => [s.marca, s.modelo].filter(Boolean).join(' ') || 'Sin marca ni modelo';
 
-/* Alta o edición de un sensor de presión (mismos campos que Gestor CP). tipo: el que espera el tag. */
-function formSensorCp(s, tipo, despues) {
-  const tr = (s?.tipo || tipo) === 'transmisor', v = k => s?.[k] ?? '';
+/* Campos del sensor de presión (mismos que Gestor CP). Se usan en «Actualizar datos del sensor» y en la prueba libre (fase 3). */
+function camposSensorCpHtml(s, tipo) {
+  const tr = tipo === 'transmisor', v = k => s?.[k] ?? '';
   const campo = (k, et, req, extra = '') => `<label class="${req ? 'obligatorio' : ''}">${esc(et)}${req ? ' *' : ''}<input name="${k}" value="${esc(v(k))}" ${extra}></label>`;
   const n = 'inputmode="decimal"';
-  dialogo(s ? `Editar datos del sensor n.º ${s.id}` : `Registrar ${tr ? 'transmisor' : 'presostato'}`, `<div class="sub" style="margin-bottom:8px">Los datos quedan en TRAZA (Gestor CP). Marca, modelo y serie son opcionales.</div>
-    <div class="campos-sensor">
-      <fieldset><legend>Identificación</legend>${campo('marca', 'Marca')}${campo('modelo', 'Modelo')}${campo('serie', 'Serie')}</fieldset>
+  return `<fieldset><legend>Identificación</legend>${campo('marca', 'Marca')}${campo('modelo', 'Modelo')}${campo('serie', 'Serie')}</fieldset>
       ${tr ? `<fieldset><legend>Transmisor (de la placa y la hoja técnica)</legend>
         ${campo('rango_min', 'Rango técnico mínimo (bar)', true, n)}${campo('rango_max', 'Rango técnico máximo (bar)', true, n)}
         ${campo('exactitud_pct', 'Exactitud (% del alcance)', false, n)}${campo('tolerancia_pct', 'Tolerancia de la prueba (%)', false, n + ' placeholder="vacía = la exactitud"')}
@@ -27,41 +26,32 @@ function formSensorCp(s, tipo, despues) {
       <fieldset><legend>Rango de operación (donde trabaja en el sistema; solo se registra, la prueba usa el rango técnico)</legend>
         ${campo('operacion_min', 'Operación mínima (bar)', false, n)}${campo('operacion_max', 'Operación máxima (bar)', false, n)}</fieldset>
       <label class="ancho" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="ajustable" ${s?.ajustable === 1 ? 'checked' : ''}> Ajustable (la prueba es as-found y, si se ajusta, as-left)</label>
-      <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(v('notas'))}</textarea></label></div>`, {
-    ok: s ? 'Guardar cambios' : 'Registrar', ancho: '760px',
+      <label class="ancho">Notas<textarea name="notas" maxlength="1000">${esc(v('notas'))}</textarea></label>`;
+}
+function leerSensorCp(fd, tipo, s) {
+  const tr = tipo === 'transmisor';
+  const t = k => String(fd.get(k) ?? '').trim(), x = k => { const r = num(t(k)); if (Number.isNaN(r)) throw new Error('Hay un número mal escrito.'); return r; };
+  const cuerpo = { tipo, marca: t('marca'), modelo: t('modelo'), serie: t('serie'), ajustable: fd.get('ajustable') === 'on', notas: t('notas'), hart: s?.hart === 1 || s?.hart === true, lazo_754: null };
+  Object.assign(cuerpo, { operacion_min: x('operacion_min'), operacion_max: x('operacion_max') });
+  if (tr) Object.assign(cuerpo, { rango_min: x('rango_min'), rango_max: x('rango_max'), exactitud_pct: x('exactitud_pct'), tolerancia_pct: x('tolerancia_pct'), lazo_754: fd.get('lazo_754') === 'on' });
+  else Object.assign(cuerpo, { punto_disparo: x('punto_disparo'), sube: t('sube') === 'true', normal_cerrado: t('normal_cerrado') === '' ? null : t('normal_cerrado') === 'true',
+    tolerancia_disparo: x('tolerancia_disparo'), banda_min: x('banda_min'), banda_max: x('banda_max') });
+  return cuerpo;
+}
+/* Datos del sensor del tag (mismos campos que Gestor CP). Si el tag ya los tiene, el cambio pide el motivo. */
+function formSensorCp(s, cfg, despues) {
+  const tipo = s?.tipo || cfg.tipo, tr = tipo === 'transmisor';
+  dialogo(s ? `Actualizar datos del sensor · ${cfg.tag}` : `Datos del ${tr ? 'transmisor' : 'presostato'} · ${cfg.tag}`, `<div class="sub" style="margin-bottom:8px">Los datos quedan en el tag, en TRAZA (Gestor CP). Marca, modelo y serie son opcionales.</div>
+    <div class="campos-sensor">
+      ${s ? camposMotivoHtml() : ''}
+      ${camposSensorCpHtml(s, tipo)}</div>`, {
+    ok: s ? 'Guardar cambios' : 'Registrar datos del sensor', ancho: '760px',
+    alAbrir: reglasMotivo,
     alAceptar: async (fd) => {
-      const t = k => String(fd.get(k) ?? '').trim(), x = k => { const r = num(t(k)); if (Number.isNaN(r)) throw new Error('Hay un número mal escrito.'); return r; };
-      const cuerpo = { ...(s || {}), tipo: s?.tipo || tipo, marca: t('marca'), modelo: t('modelo'), serie: t('serie'), ajustable: fd.get('ajustable') === 'on', notas: t('notas'), hart: s?.hart === 1, lazo_754: null };
-      Object.assign(cuerpo, { operacion_min: x('operacion_min'), operacion_max: x('operacion_max') });
-      if (tr) Object.assign(cuerpo, { rango_min: x('rango_min'), rango_max: x('rango_max'), exactitud_pct: x('exactitud_pct'), tolerancia_pct: x('tolerancia_pct'), lazo_754: fd.get('lazo_754') === 'on' });
-      else Object.assign(cuerpo, { punto_disparo: x('punto_disparo'), sube: t('sube') === 'true', normal_cerrado: t('normal_cerrado') === '' ? null : t('normal_cerrado') === 'true',
-        tolerancia_disparo: x('tolerancia_disparo'), banda_min: x('banda_min'), banda_max: x('banda_max') });
-      const r = await cp(s ? 'sensores/' + s.id : 'sensores', { method: s ? 'PUT' : 'POST', json: cuerpo });
-      toast(s ? 'Datos del sensor guardados en TRAZA.' : 'Sensor registrado en TRAZA.');
+      const cuerpo = leerSensorCp(fd, tipo, s), t = k => String(fd.get(k) ?? '').trim();
+      const r = await cp(`tags/${enc(cfg.tid)}/sensor`, { method: 'PUT', json: { sensor: cuerpo, motivo: fd.get('motivo') || null, comentario: t('comentario') || null } });
+      toast(s ? 'Datos del sensor actualizados en TRAZA.' : 'Datos del sensor registrados en TRAZA.');
       await despues?.(r);
-    }
-  });
-}
-
-/* Corregir los datos del sensor instalado (rango de placa, tolerancia, disparo…): se leen completos de Gestor CP. */
-async function editarSensorCp(cfg, despues) {
-  const d = await cp('sensores/' + cfg.sensor.id);
-  formSensorCp(d.sensor, cfg.tipo, despues);
-}
-
-/* Cambiar (o instalar) el sensor del tag: uno libre del mismo tipo o uno nuevo. El anterior queda en el historial del tag en Gestor CP. */
-async function cambiarSensorCp(cfg, despues) {
-  const tipo = cfg.tipo, s = cfg.sensor;
-  const libres = await cp(`sensores?libres=true&tipo=${tipo}`).catch(() => []);
-  dialogo(`${s ? 'Cambiar' : 'Instalar'} el sensor de ${cfg.tag}`, `<div class="sub">${s ? `Sensor actual: ${esc(sensorCpTxt(s))}${s.serie ? ' · S/N ' + esc(s.serie) : ''} (n.º ${s.id}). Use esto solo si el sensor físico es <b>otro</b>; para corregir el rango o la tolerancia use «Editar datos del sensor».` : 'Este tag todavía no tiene sensor en Gestor CP.'}</div>
-    <label>Sensor</label><select name="sensor"><option value="">— Registrar un ${tipo} nuevo —</option>
-      ${libres.map(x => `<option value="${x.id}">${esc(sensorCpTxt(x))}${x.serie ? ' · S/N ' + esc(x.serie) : ''} · ${tipo === 'transmisor' ? rangoTxt(x.rango_min, x.rango_max) : 'disparo ' + (x.punto_disparo ?? '—') + ' bar'} (n.º ${x.id}, libre)</option>`).join('')}</select>
-    <label>Motivo</label><input type="text" name="motivo" maxlength="200" placeholder="${s ? 'Reemplazo por falla, cambio de modelo…' : 'Alta inicial'}">`, {
-    ok: 'Continuar', alAceptar: async fd => {
-      const sid = fd.get('sensor'), motivo = String(fd.get('motivo') || '').trim() || (s ? 'Cambio de sensor' : 'Registro inicial');
-      const instalar = async id => { await cp('instalaciones', { json: { tid: cfg.tid, sensor_id: Number(id), motivo } }); toast('Sensor instalado en el tag.'); await despues?.(); };
-      if (sid) { await instalar(sid); return; }
-      setTimeout(() => formSensorCp(null, tipo, r => instalar(r.id)), 0);
     }
   });
 }
