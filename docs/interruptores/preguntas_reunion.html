@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pruebas predictivas a interruptores · Preguntas para la reunión</title>
+<style>
+:root{--osc:#0f2a30;--osc2:#16363d;--tq:#13857a;--tq2:#5fd3c2;--lima:#ABC91C;--azul:#005CAA;--tinta:#13262b;--tinta2:#4b5f64;--tinta3:#7d8e92;--linea:#dfe6e6;--fondo:#f3f6f6;--panel:#fff;--ok:#1d8a4f;--alerta:#d0661a;--err:#c4263b}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-snap-type:y proximity}
+body{margin:0;font:16px/1.55 "Segoe UI",system-ui,sans-serif;color:var(--tinta);background:var(--fondo)}
+section{min-height:100vh;padding:64px 7vw 56px;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;border-bottom:1px solid var(--linea)}
+section:nth-child(even){background:var(--panel)}
+h1{font-size:50px;line-height:1.08;margin:0 0 14px}
+h2{font-size:32px;margin:0 0 6px;color:var(--osc)}
+h2 small{display:block;font-size:14px;letter-spacing:2px;text-transform:uppercase;color:var(--tq);font-weight:600;margin-bottom:6px}
+h3{font-size:18px;margin:0 0 6px;color:var(--osc)}
+p.lead{font-size:19px;color:var(--tinta2);max-width:980px;margin:6px 0 22px}
+.rejilla{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.tarj{background:var(--panel);border:1px solid var(--linea);border-radius:14px;padding:16px 20px}
+section:nth-child(even) .tarj{background:var(--fondo)}
+.tarj p,.tarj li{color:var(--tinta2);font-size:15px}.tarj ul{margin:6px 0 0;padding-left:18px}
+.portada{background:var(--osc)!important;color:#fff}
+.portada h1{color:#fff}.portada p.lead{color:#c7d6d8}
+.portada .meta{color:#8ea6aa;font-size:15px;margin-top:22px}
+.portada .etq{display:inline-block;font-size:13px;letter-spacing:3px;text-transform:uppercase;color:var(--tq2);font-weight:600;margin-bottom:18px}
+.chip{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;letter-spacing:.3px}
+.chip.ok{background:#e3f4ea;color:var(--ok)}.chip.al{background:#fcebdc;color:var(--alerta)}.chip.mal{background:#f8e1e4;color:var(--err)}.chip.info{background:#e1edf7;color:var(--azul)}
+/* preguntas */
+.preg{list-style:none;margin:0;padding:0;display:grid;gap:12px;max-width:1150px;counter-reset:none}
+.preg li{background:var(--panel);border:1px solid var(--linea);border-left:4px solid var(--tq);border-radius:10px;padding:12px 16px}
+section:nth-child(even) .preg li{background:var(--fondo)}
+.preg .n{display:inline-block;min-width:34px;font-weight:700;color:var(--tq)}
+.preg .q{font-weight:600}
+.preg .por{display:block;color:var(--tinta3);font-size:13.5px;margin:2px 0 0 34px}
+.preg .resp{display:block;margin:8px 0 0 34px;min-height:30px;padding:6px 10px;border:1px dashed #b9c8c9;border-radius:8px;background:#fbfdfd;font-size:15px;color:var(--tinta);outline:none}
+.preg .resp:empty::before{content:"Respuesta…";color:#a3b2b4}
+.preg .resp:focus{border-style:solid;border-color:var(--tq)}
+/* diagrama */
+.flujo{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;align-items:stretch;max-width:1200px}
+.flujo .caja{background:var(--panel);border:1px solid var(--linea);border-radius:12px;padding:12px 14px;position:relative;font-size:14px;color:var(--tinta2)}
+.flujo .caja b{display:block;color:var(--osc);font-size:15px;margin-bottom:4px}
+.flujo .caja:not(:last-child)::after{content:"→";position:absolute;right:-12px;top:42%;font-size:20px;color:var(--tq);font-weight:700}
+.flujo .caja.dest{border-color:var(--tq);box-shadow:0 0 0 2px #13857a22}
+@media (max-width:1000px){.flujo{grid-template-columns:1fr 1fr}.flujo .caja::after{display:none}}
+table{border-collapse:collapse;width:100%;max-width:1150px;font-size:15px;background:var(--panel);border-radius:12px;overflow:hidden;border:1px solid var(--linea)}
+th,td{padding:9px 14px;text-align:left;border-bottom:1px solid var(--linea);vertical-align:top}
+th{background:var(--osc);color:#fff;font-weight:600;font-size:13px;letter-spacing:.5px;text-transform:uppercase}
+tr:last-child td{border-bottom:0}
+code{background:#e9efef;padding:1px 6px;border-radius:5px;font-size:13.5px}
+/* barra */
+.barra{position:fixed;right:18px;bottom:16px;display:flex;gap:8px;z-index:5}
+.barra button{font:600 13px "Segoe UI",sans-serif;padding:8px 14px;border-radius:8px;border:1px solid var(--linea);background:#fff;color:var(--osc);cursor:pointer;box-shadow:0 2px 8px #0002}
+.barra button.pri{background:var(--tq);border-color:var(--tq);color:#fff}
+.pie{font-size:13px;color:var(--tinta3);margin-top:18px}
+@media print{html{scroll-snap-type:none}section{min-height:auto;page-break-after:always;padding:28px 32px}.barra{display:none}.preg .resp{border-style:solid}.preg .resp:empty::before{content:""}}
+</style>
+</head>
+<body>
+
+<section class="portada" id="s1">
+  <span class="etq">TRAZA · Mantenimiento predictivo</span>
+  <h1>Pruebas predictivas a interruptores</h1>
+  <p class="lead">Preguntas para definir el alcance con quienes hacen las pruebas. Con sus respuestas armamos la base de datos y la herramienta para ingresar la próxima ronda de forma más práctica.</p>
+  <p class="meta">Primero interruptores; después transformadores, con la misma estructura.<br>Las respuestas se pueden anotar en esta misma página (se guardan en este navegador) y descargar al final.</p>
+</section>
+
+<section id="s2">
+  <h2><small>Punto de partida</small>Lo que tenemos y lo que ya se decidió</h2>
+  <div class="rejilla" style="margin-top:14px">
+    <div class="tarj"><h3>Información actual</h3><ul>
+      <li>Excel de Andrés: 52 pruebas (2025–2026) de unos 30 interruptores en 9 centrales.</li>
+      <li>Límites de evaluación por central, marca y tipo, y 3 criterios (aceptable, cuestionable, inaceptable).</li>
+      <li>28 fotos de placas.</li>
+      <li>Informe PDF que genera el Megger EGIL200.</li></ul></div>
+    <div class="tarj"><h3>Ya decidido</h3><ul>
+      <li>Base de datos propia (no se envía al Historian).</li>
+      <li>La fuente es el <b>PDF del Egil</b>: el técnico lo sube y el sistema lo guarda como respaldo.</li>
+      <li>El sistema propone el criterio; el <b>ingeniero aprueba</b>.</li>
+      <li>Se carga en la oficina, con red. Mismo calendario de rondas.</li>
+      <li>Datos de placa como campos y con sus fotos.</li></ul></div>
+    <div class="tarj"><h3>Qué saldría del sistema</h3><ul>
+      <li>Ficha de cada interruptor con su historial y tendencias.</li>
+      <li>Tablero por central y ronda: qué falta y qué empeoró.</li>
+      <li>Informe de la ronda.</li>
+      <li>Aviso cuando una prueba es inaceptable.</li></ul></div>
+  </div>
+</section>
+
+<section id="s3">
+  <h2><small>Propuesta</small>Cómo funcionaría</h2>
+  <p class="lead">Del PDF del equipo a una prueba aprobada, sin volver a digitar lo que el Egil ya midió.</p>
+  <div class="flujo">
+    <div class="caja"><b>1. Prueba en campo</b>Egil200 genera el PDF. Aislamiento, temperatura y humedad con sus equipos.</div>
+    <div class="caja"><b>2. Subir el PDF</b>El técnico lo carga en la oficina (uno o varios).</div>
+    <div class="caja"><b>3. Lectura</b>El sistema extrae fecha, serie, contador, tiempos A/B/C, motor y µΩ.</div>
+    <div class="caja"><b>4. Revisión</b>El técnico confirma lo leído y completa lo que el PDF no trae.</div>
+    <div class="caja"><b>5. Evaluación</b>Contra el fabricante y contra la prueba anterior: aceptable, cuestionable o inaceptable.</div>
+    <div class="caja dest"><b>6. Aprobación</b>El ingeniero aprueba o rechaza. Queda en el historial del interruptor.</div>
+  </div>
+  <p class="pie">El PDF original se archiva sin cambios junto a cada prueba, con su huella digital para comprobar que no se alteró.</p>
+</section>
+
+<section id="s4">
+  <h2><small>Preguntas · 1 de 6</small>El equipo Egil y su informe</h2>
+  <ol class="preg">
+    <li><span class="n">1.</span><span class="q">¿El Egil200 guarda o exporta los datos además del PDF (archivo en USB, software de Megger en una laptop)? ¿En qué formato?</span><span class="por">Si exporta datos, la lectura sería exacta y no dependería del diseño del PDF.</span><span class="resp" contenteditable data-id="p1"></span></li>
+    <li><span class="n">2.</span><span class="q">¿Cómo sale el PDF: directo del equipo o pasando por un software en una computadora?</span><span class="resp" contenteditable data-id="p2"></span></li>
+    <li><span class="n">3.</span><span class="q">¿Se genera un PDF por interruptor, o a veces un PDF trae varios interruptores?</span><span class="resp" contenteditable data-id="p3"></span></li>
+    <li><span class="n">4.</span><span class="q">Los ensayos se llaman «Tmpo Cie», «Tmpo Ape», «Tmpo CA», «Motor Cie», «R-estático». ¿Son plantillas que ustedes configuraron? ¿Siempre se llaman igual?</span><span class="resp" contenteditable data-id="p4"></span></li>
+    <li><span class="n">5.</span><span class="q">Los campos «ID 1 a ID 4» del informe (fecha, hora, <code>Q0</code>, <code>CH CHOCO 1</code>) son libres. ¿Se pueden usar siempre de la misma forma (por ejemplo ID 3 = posición, ID 4 = central)?</span><span class="por">Así el sistema reconoce solo a qué interruptor pertenece cada PDF.</span><span class="resp" contenteditable data-id="p5"></span></li>
+    <li><span class="n">6.</span><span class="q">El contador de operaciones (1089 en el ejemplo), ¿se lee del interruptor y se digita en el Egil?</span><span class="resp" contenteditable data-id="p6"></span></li>
+  </ol>
+</section>
+
+<section id="s5">
+  <h2><small>Preguntas · 2 de 6</small>Cómo se identifica cada interruptor</h2>
+  <ol class="preg">
+    <li><span class="n">7.</span><span class="q">¿Todo interruptor tiene un número de serie único y legible en la placa? ¿Lo usamos como su identidad?</span><span class="por">Los interruptores se mueven: el 1VC1AF00042564 estuvo en 52G1, luego en 52G2 y quedó de repuesto.</span><span class="resp" contenteditable data-id="p7"></span></li>
+    <li><span class="n">8.</span><span class="q">¿Existe una lista oficial de posiciones por central (52G1, Q0, CUG1, QFP1, K04…)? ¿Quién la mantiene?</span><span class="resp" contenteditable data-id="p8"></span></li>
+    <li><span class="n">9.</span><span class="q">Cuando un interruptor se cambia de posición o pasa a repuesto, ¿cómo se registra hoy?</span><span class="resp" contenteditable data-id="p9"></span></li>
+    <li><span class="n">10.</span><span class="q">¿Qué datos de placa hay que guardar? Propuesta: marca, tipo, serie, año, tensión nominal, tensión de impulso, corriente nominal, Icc y su tiempo, secuencia, tensión de bobinas de cierre y apertura, tensión del motor, medio de extinción (SF6, vacío).</span><span class="resp" contenteditable data-id="p10"></span></li>
+  </ol>
+</section>
+
+<section id="s6">
+  <h2><small>Preguntas · 3 de 6</small>Los ensayos</h2>
+  <ol class="preg">
+    <li><span class="n">11.</span><span class="q">¿Siempre se hacen los mismos ensayos con el Egil (cierre, apertura, cierre-apertura, motor, resistencia estática)? ¿Varían según el tipo de interruptor?</span><span class="resp" contenteditable data-id="p11"></span></li>
+    <li><span class="n">12.</span><span class="q">El <b>disparo</b> está en el Excel pero no en el PDF de ejemplo. ¿Es otro ensayo del Egil o se anota a mano?</span><span class="resp" contenteditable data-id="p12"></span></li>
+    <li><span class="n">13.</span><span class="q">La «tensión mínima» del Excel (12 V y 24,1 V en Choco 1) coincide con la «tensión de control» del Egil. ¿Es la misma medida, o la tensión mínima es otra prueba?</span><span class="resp" contenteditable data-id="p13"></span></li>
+    <li><span class="n">14.</span><span class="q">En cierre-apertura (CO), ¿qué valores hay que registrar? El Excel tiene columnas para CO, pero no tiene datos.</span><span class="resp" contenteditable data-id="p14"></span></li>
+    <li><span class="n">15.</span><span class="q">El Egil da la corriente pico del motor. ¿De dónde sale la «corriente de carga»?</span><span class="resp" contenteditable data-id="p15"></span></li>
+    <li><span class="n">16.</span><span class="q">Aislamiento: ¿con qué equipo se mide, a qué tensión de prueba y en qué unidad se anota? ¿Ese equipo genera su propio informe?</span><span class="por">En el Excel el mismo interruptor aparece con 1360 en 2025 y con 1,36 en 2026: parece MΩ y GΩ.</span><span class="resp" contenteditable data-id="p16"></span></li>
+    <li><span class="n">17.</span><span class="q">¿Con qué se miden la temperatura y la humedad? ¿Se toman siempre?</span><span class="resp" contenteditable data-id="p17"></span></li>
+  </ol>
+</section>
+
+<section id="s7">
+  <h2><small>Preguntas · 4 de 6</small>Evaluación y límites</h2>
+  <ol class="preg">
+    <li><span class="n">18.</span><span class="q">Las bandas de 5 % y 10 %, ¿se calculan contra el límite del fabricante, contra la prueba anterior del mismo interruptor, o contra los dos?</span><span class="resp" contenteditable data-id="p18"></span></li>
+    <li><span class="n">19.</span><span class="q">¿Cuál es el límite de discrepancia entre polos (diferencia A-B-C) de cada tipo: 1/6 o 1/4 de ciclo?</span><span class="resp" contenteditable data-id="p19"></span></li>
+    <li><span class="n">20.</span><span class="q">Faltan límites para el NW20 H1 (Aguas Zarcas 1), el Areva (QFPS), el aislamiento y algunos del motor. ¿Quién los completa? Mientras tanto, ¿esos valores quedan como «sin evaluar»?</span><span class="resp" contenteditable data-id="p20"></span></li>
+    <li><span class="n">21.</span><span class="q">Los nombres de tipo no coinciden entre hojas: «VD4» y «VD4/R», «Merlin Gerin SF1» y «Schneider SF1». ¿Cuál es el nombre correcto de cada uno?</span><span class="resp" contenteditable data-id="p21"></span></li>
+    <li><span class="n">22.</span><span class="q">¿Quién puede cambiar los límites en el sistema? ¿Hay que guardar el historial de esos cambios?</span><span class="resp" contenteditable data-id="p22"></span></li>
+  </ol>
+</section>
+
+<section id="s8">
+  <h2><small>Preguntas · 5 de 6</small>Datos del Excel para revisar</h2>
+  <p class="lead">Antes de cargar el histórico conviene confirmar estos puntos. No se corrigen sin la confirmación de ustedes.</p>
+  <table>
+    <tr><th style="width:42px">#</th><th>Lo que se ve</th><th style="width:38%">Respuesta</th></tr>
+    <tr><td>23</td><td>Choco 1 (serie 3AH5-00035514): los valores coinciden con el PDF, pero el Excel dice <b>19-02-2026</b> y el PDF <b>26-06-2026</b>. ¿Cuál es la fecha correcta?</td><td><span class="preg"><span class="resp" style="margin:0" contenteditable data-id="p23"></span></span></td></tr>
+    <tr><td>24</td><td>Platanar 52G1 (1VC1CP00037101): la prueba de 2025 y la de 2026 tienen <b>exactamente los mismos valores</b>. ¿Se copió una fila?</td><td><span class="preg"><span class="resp" style="margin:0" contenteditable data-id="p24"></span></span></td></tr>
+    <tr><td>25</td><td>Límite de Platanar VD4/R: «≥28.5 - ≥63». ¿Debería ser «≤28.5 - ≥63»?</td><td><span class="preg"><span class="resp" style="margin:0" contenteditable data-id="p25"></span></span></td></tr>
+    <tr><td>26</td><td>La Esperanza C4 SAUX: la resistencia de contactos subió de 137/636/396 a <b>517/795/749 µΩ</b> en un año. ¿Ya se atendió? Es el tipo de tendencia que el sistema debe avisar solo.</td><td><span class="preg"><span class="resp" style="margin:0" contenteditable data-id="p26"></span></span></td></tr>
+    <tr><td>27</td><td>Hay notas cortadas, como la de Platanar QFP2: «…apertura en mas de según el fabricante». ¿Se puede completar?</td><td><span class="preg"><span class="resp" style="margin:0" contenteditable data-id="p27"></span></span></td></tr>
+  </table>
+</section>
+
+<section id="s9">
+  <h2><small>Preguntas · 6 de 6</small>Histórico, informes y transformadores</h2>
+  <ol class="preg">
+    <li><span class="n">28.</span><span class="q">¿Dónde están los PDF de las rondas pasadas y cuántos son, más o menos? ¿Todos tienen su fila en el Excel?</span><span class="resp" contenteditable data-id="p28"></span></li>
+    <li><span class="n">29.</span><span class="q">¿El informe de la ronda tiene un formato oficial? ¿Qué significan los códigos «UE.I.CU.02» y «EEA-ON-DI-SD-F-004»?</span><span class="resp" contenteditable data-id="p29"></span></li>
+    <li><span class="n">30.</span><span class="q">¿Quiénes hacen las pruebas (técnicos) y quiénes las aprueban (ingenieros)? ¿Ya usan TRAZA?</span><span class="resp" contenteditable data-id="p30"></span></li>
+    <li><span class="n">31.</span><span class="q">¿Cada cuánto se prueba cada interruptor? ¿Se prueban todos en cada ronda de la central?</span><span class="resp" contenteditable data-id="p31"></span></li>
+    <li><span class="n">32.</span><span class="q">Transformadores: ¿qué pruebas se les hacen, con qué equipos y qué informe genera cada uno?</span><span class="por">Para que la base de datos se diseñe pensando también en ellos.</span><span class="resp" contenteditable data-id="p32"></span></li>
+  </ol>
+</section>
+
+<section id="s10">
+  <h2><small>Siguientes pasos</small>Después de la reunión</h2>
+  <div class="rejilla" style="margin-top:14px">
+    <div class="tarj"><h3><span class="chip info">1</span> Plan por fases</h3><p>Con las respuestas se escribe el plan: base de datos, lector del PDF, pantalla de revisión, evaluación, aprobación y salidas.</p></div>
+    <div class="tarj"><h3><span class="chip info">2</span> PDF de muestra</h3><p>Conseguir varios PDF reales de distintas marcas y centrales para probar el lector.</p></div>
+    <div class="tarj"><h3><span class="chip info">3</span> Límites completos</h3><p>Lista de límites revisada por tipo de interruptor, incluido el aislamiento.</p></div>
+    <div class="tarj"><h3><span class="chip info">4</span> Histórico</h3><p>Cuando el sistema esté listo, cargar las 52 pruebas del Excel y sus PDF.</p></div>
+  </div>
+</section>
+
+<div class="barra">
+  <button id="bDesc" class="pri" title="Descargar las respuestas anotadas en un archivo de texto">Descargar respuestas</button>
+  <button onclick="print()">Imprimir</button>
+</div>
+
+<script>
+// Las respuestas se guardan en este navegador (localStorage) y se pueden descargar como texto.
+const CLAVE = 'interruptores-reunion-respuestas';
+const guardadas = JSON.parse(localStorage.getItem(CLAVE) || '{}');
+document.querySelectorAll('.resp').forEach(r => {
+  if (guardadas[r.dataset.id]) r.textContent = guardadas[r.dataset.id];
+  r.addEventListener('input', () => { guardadas[r.dataset.id] = r.textContent.trim(); localStorage.setItem(CLAVE, JSON.stringify(guardadas)); });
+});
+document.getElementById('bDesc').onclick = () => {
+  const lineas = ['Pruebas predictivas a interruptores · respuestas de la reunión', new Date().toLocaleString('es-CR'), ''];
+  document.querySelectorAll('.resp').forEach(r => {
+    const li = r.closest('li, tr'), n = r.dataset.id.slice(1);
+    const q = li.querySelector('.q')?.textContent || li.children[1]?.textContent || '';
+    lineas.push(`${n}. ${q.trim()}`, `   → ${r.textContent.trim() || '(sin respuesta)'}`, '');
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lineas.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'respuestas_reunion_interruptores.txt'; a.click();
+};
+// Flechas y AvPág/RePág pasan de lámina (si no se está escribiendo una respuesta).
+const laminas = [...document.querySelectorAll('section')];
+addEventListener('keydown', e => {
+  if (e.target.isContentEditable) return;
+  const i = laminas.findIndex(s => s.getBoundingClientRect().top > -innerHeight / 2);
+  if (['ArrowDown', 'ArrowRight', 'PageDown'].includes(e.key)) { e.preventDefault(); laminas[Math.min(i + 1, laminas.length - 1)].scrollIntoView(); }
+  if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); laminas[Math.max(i - 1, 0)].scrollIntoView(); }
+});
+</script>
+</body>
+</html>
