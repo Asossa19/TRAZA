@@ -18,6 +18,7 @@ herramienta para ingresarlas rápido en la próxima ronda, evaluarlas contra lí
 | Correo de presentación | (en la conversación) | Se inicia con interruptores; el Excel lo armó Andrés; el PDF lo genera el equipo Egil de Megger |
 | `Datos predictivos interruptores.xlsx` | `Downloads\` y `OneDrive - Coopelesca R. L\Attachments\` | 4 hojas (ver §4) |
 | `Informe generado por equipo de pruebas a interruptores-Egil.pdf` | mismas carpetas | Informe de una prueba (Choco 1, Q0, serie 3AH5-00035514, 26-06-2026) |
+| Manual de usuario y hoja técnica del EGIL200 (Megger) | `docs/interruptores/referencias/` (solo local: ignorada en git por los derechos de Megger) | Manual CM036625AE V01a (2022) y hoja técnica EGIL200_DS_en_V05 (2024), descargados el 29-12-2026; enlaces en §5.1 |
 
 ## 3. Decisiones tomadas (29-12-2026, respuestas del usuario)
 1. **Un técnico sube los datos y un ingeniero (administrador) los aprueba.** Igual que en /ct y /cp.
@@ -94,6 +95,32 @@ El PDF **no trae**: aislamiento, temperatura, humedad, disparo (no aparece en el
 del motor, notas. Esos datos se completarían a mano en la pantalla de revisión.
 Los nombres de los ensayos (`Tmpo Cie`, `Tmpo Ape`…) y los ID 1–4 parecen configurables en el equipo:
 si se estandarizan (central y posición siempre en el mismo ID), el lector identifica el interruptor solo.
+
+### 5.1 Lo que dicen el manual y la hoja técnica (`docs/interruptores/referencias/`)
+- **Enlaces de descarga** (la carpeta `referencias/` no se versiona; si falta, bajar de aquí):
+  - Manual de usuario: https://static.helpjuice.com/helpjuice_production/uploads/upload/image/18888/4105094/1716940133994-Egil200_UG_en.pdf
+    → guardar como `EGIL200_manual_usuario_CM036625AE_V01a_2022.pdf`
+  - Hoja técnica: https://static.helpjuice.com/helpjuice_production/uploads/upload/image/18888/4103316/1716905952736-EGIL200_DS_en.pdf
+    → guardar como `EGIL200_hoja_tecnica_DS_en_V05_2024.pdf`
+  - Página del producto: https://megger.com/en/products/egil200-circuit-breaker-analyser
+- **Modelo:** «CM-21371» es el número de pedido: `CM-2[cámaras/fase][canales analógicos][kit][impresora]`
+  → **EGIL213** (1 cámara por fase, 3 canales analógicos) **con impresora**; el kit «7» no figura en la hoja V05
+  (solo 0, 8 y 9). Confirmar con la etiqueta o la pantalla «About». Calibración recomendada: anual (manual §4.2).
+- **Salidas del equipo:** PDF a USB FAT32 (§12.2); **archivo .zip por interruptor con todo su historial**,
+  exportable/importable por USB (§12.3–12.5; flujo recomendado: un .zip por interruptor en almacenamiento
+  central); **XML solo con la licencia Plus** (CM-8020X; el Standard CM-8010X trae PDF, respaldo del archivo
+  del interruptor y plantillas); programa de PC **EGIL200 Viewer** (CM-8200X) incluido en la memoria USB.
+  RJ45 y USB B «para conectar a una PC», pero el manual no documenta control remoto ni descarga por red.
+- **Identificación:** Breaker ID 1–4 + número de serie (editables, pestaña Metadata); Test info = operador y
+  fecha. El equipo guarda la lista de interruptores (1,4 GB ≈ 6000 mediciones) y permite clonar y plantillas.
+- **Mediciones:** tiempos, bobinas, tensión de estación, movimiento, motor, tensión mínima de operación.
+  **Resistencia estática en modo manual** (se mide con otro equipo y se teclea; automática solo con SDRM).
+  **No mide aislamiento.** Interfaz disponible en español.
+- **Implicación:** si el .zip o el XML traen los datos estructurados, leer eso es más confiable que el PDF;
+  el PDF queda como respaldo y para el histórico. Preguntas nuevas para la reunión: modo de trabajo (archivo
+  por interruptor o prueba rápida), traer un .zip de muestra, licencias (¿Plus?), ¿Viewer instalado?,
+  ¿resistencia tecleada?, ¿histórico aún en la memoria del equipo?, última calibración del Egil
+  (preguntas 7–11 de la presentación; las demás se corrieron: antes 7–32, ahora 12–37).
 
 ## 6. Estructura propuesta (diagrama acordado en la conversación)
 Campo (Egil → PDF; aislamiento, temp./humedad, notas a mano) → **ingreso web**: cargar PDF(s) → lector extrae
