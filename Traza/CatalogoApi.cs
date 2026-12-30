@@ -95,11 +95,15 @@ public sealed class CatalogoDatos(string cs)
         return o;
     }
 
-    public JsonArray Alertas(string estado, int limite)
+    public JsonArray Alertas(string estado, int limite, int[]? corridas = null)
     {
         using var c = Abrir();
+        // 30-12-2026: con «corridas» (enlace del modal de novedades) se muestran las alertas de esas lecturas, pendientes o revisadas.
+        var donde = new List<string>();
+        if (estado != "todas") donde.Add("estado = @e");
+        if (corridas is { Length: > 0 }) donde.Add($"corrida IN ({string.Join(",", corridas)})");
         using var k = new SqlCommand($@"SELECT TOP (@n) id, creada, corrida, tipo, grupo, titulo, cantidad, detalle, estado, revisada_por, revisada_en, comentario, normalizada
-            FROM gestion.alerta {(estado == "todas" ? "" : "WHERE estado = @e")} ORDER BY id DESC", c);
+            FROM gestion.alerta {(donde.Count > 0 ? "WHERE " + string.Join(" AND ", donde) : "")} ORDER BY id DESC", c);
         k.Parameters.Add("@n", SqlDbType.Int).Value = Math.Clamp(limite, 1, 1000); k.Parameters.Add("@e", SqlDbType.VarChar, 20).Value = estado;
         return Filas(k);
     }

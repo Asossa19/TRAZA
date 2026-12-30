@@ -12,9 +12,13 @@ public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, Hist
     public static readonly TimeSpan Reciente = TimeSpan.FromMinutes(1);   // 16-12-2026: hasta una lectura por minuto (antes 10)
     public ILogger? Log { get; set; }
     /* Copias a los gestores: las agrega Program cuando los módulos están activos. */
-    public List<(string Nombre, Func<Task<(bool Ok, string Mensaje)>> Copiar)> Copias { get; } = new();
+    // 30-12-2026: cada copia informa además cuántos tags nuevos llegaron y cuántos salieron (modal de novedades de la sincronización).
+    public List<(string Nombre, Func<Task<(bool Ok, string Mensaje, int Nuevos, int Fuera)>> Copiar)> Copias { get; } = new();
+    public sealed record CopiaHecha(string Nombre, bool Ok, int Nuevos, int Fuera);
 
-    public sealed record Estado(bool EnCurso, string Paso, string? Inicio, string? Fin, bool? Ok, string Mensaje, string[] Nuevos, string? Por, string? UltimaLectura);
+    // Corrida: la lectura de HISTORIAN03 de este pedido (null si no se volvió a leer). Copias: lo que llegó a Temperatura y Presión.
+    public sealed record Estado(bool EnCurso, string Paso, string? Inicio, string? Fin, bool? Ok, string Mensaje, string[] Nuevos, string? Por, string? UltimaLectura,
+        int? Corrida = null, CopiaHecha[]? Copias = null);
     readonly object lk = new();
     Estado actual = new(false, "", null, null, null, "Todavía no se pidió.", [], null, null);
     volatile bool propia;   // la revisión en curso la lanzó este botón (él mismo copia al final)
@@ -48,7 +52,7 @@ public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, Hist
 
     async Task Correr(string por, bool leer)
     {
-        var nuevos = Array.Empty<string>(); var partes = new List<string>(); var ok = true;
+        var nuevos = Array.Empty<string>(); var partes = new List<string>(); var ok = true; int? corrida = null; CopiaHecha[] copias = [];
         try
         {
             if (rev.EnCurso)
@@ -58,13 +62,14 @@ public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, Hist
                 var hasta = DateTime.UtcNow.AddMinutes(10);
                 while (rev.EnCurso && DateTime.UtcNow < hasta) await Task.Delay(2000);
                 partes.Add("HISTORIAN03 se acaba de leer.");
+                corrida = UltimaCorrida();
             }
             else if (leer)
             {
                 Paso("Leyendo HISTORIAN03…");
                 var antes = Vigentes();
                 propia = true;
-                try { await rev.Ejecutar(por, CancellationToken.None); } finally { propia = false; }
+                try { corrida = (await rev.Ejecutar(por, CancellationToken.None)).Corrida; } finally { propia = false; }
                 nuevos = Vigentes().Except(antes, StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(50).ToArray();
                 partes.Add(nuevos.Length == 0 ? "HISTORIAN03 leído: no hay tags nuevos." : $"HISTORIAN03 leído: {nuevos.Length} tag{(nuevos.Length == 1 ? "" : "s")} nuevo{(nuevos.Length == 1 ? "" : "s")}.");
             }
@@ -75,29 +80,75 @@ public sealed class ActualizacionTags(RevisionCatalogo rev, Gobernador gob, Hist
                 partes.Add($"HISTORIAN03 se leyó hace {min} min: no se vuelve a leer todavía (mínimo {(int)Reciente.TotalMinutes} min entre lecturas).");
             }
             Paso("Copiando a los gestores de verificación…");
-            var (okc, msg) = await CopiarTodo();
-            ok &= okc; partes.AddRange(msg);
+            var (okc, msg, hechas) = await CopiarTodo();
+            ok &= okc; partes.AddRange(msg); copias = [.. hechas];
+            if (corrida is int c) GuardarCopias(c, hechas);
         }
         catch (Exception e) { ok = false; partes.Add("No se pudo: " + e.Message); Log?.LogWarning("Buscar tags nuevos (pedido por {p}): {m}", por, e.Message); }
         finally
         {
-            lock (lk) actual = actual with { EnCurso = false, Paso = "", Fin = Fecha(DateTime.UtcNow), Ok = ok, Mensaje = string.Join(" ", partes), Nuevos = nuevos };
+            lock (lk) actual = actual with { EnCurso = false, Paso = "", Fin = Fecha(DateTime.UtcNow), Ok = ok, Mensaje = string.Join(" ", partes), Nuevos = nuevos, Corrida = corrida, Copias = copias };
         }
     }
 
     /* Lo llama toda revisión que termina bien. Si la lanzó este botón, no hace nada: el botón copia al final. */
-    public async Task AlTerminarRevision() { if (!propia) await CopiarTodo(); }
-
-    async Task<(bool, List<string>)> CopiarTodo()
+    public async Task AlTerminarRevision(ResultadoRevision r)
     {
-        var ok = true; var l = new List<string>();
+        if (propia) return;
+        var (_, _, hechas) = await CopiarTodo();
+        GuardarCopias(r.Corrida, hechas);
+    }
+
+    async Task<(bool, List<string>, List<CopiaHecha>)> CopiarTodo()
+    {
+        var ok = true; var l = new List<string>(); var hechas = new List<CopiaHecha>();
         foreach (var (nombre, copiar) in Copias)
         {
-            try { var (o, m) = await copiar(); ok &= o; l.Add($"{nombre}: {m}"); }
-            catch (Exception e) { ok = false; l.Add($"{nombre}: no se pudo copiar ({e.Message})."); }
+            try { var (o, m, n, f) = await copiar(); ok &= o; l.Add($"{nombre}: {m}"); hechas.Add(new(nombre, o, n, f)); }
+            catch (Exception e) { ok = false; l.Add($"{nombre}: no se pudo copiar ({e.Message})."); hechas.Add(new(nombre, false, 0, 0)); }
         }
         Log?.LogInformation("Copia de tags a los gestores tras leer HISTORIAN03: {m}", string.Join(" ", l));
-        return (ok, l);
+        return (ok, l, hechas);
+    }
+
+    /* 30-12-2026: lo que llegó a Temperatura y Presión queda en el resumen de la lectura (ingesta.corrida.resumen → "copias"),
+       para el modal de novedades. Si ya había (la revisión copió y después el botón volvió a copiar), se suman. */
+    void GuardarCopias(int corrida, List<CopiaHecha> hechas)
+    {
+        try
+        {
+            using var c = new SqlConnection(conexionGestor); c.Open();
+            using var t = c.BeginTransaction();
+            string? texto;
+            using (var k = new SqlCommand("SELECT resumen FROM ingesta.corrida WITH (UPDLOCK) WHERE id = @id", c, t))
+            { k.Parameters.AddWithValue("@id", corrida); texto = k.ExecuteScalar() as string; }
+            var resumen = (texto == null ? null : System.Text.Json.Nodes.JsonNode.Parse(texto) as System.Text.Json.Nodes.JsonObject) ?? new();
+            var previas = (resumen["copias"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>()
+                .ToDictionary(x => (string?)x["nombre"] ?? "", x => x) ?? new();
+            foreach (var h in hechas)
+            {
+                if (previas.TryGetValue(h.Nombre, out var p))
+                { p["nuevos"] = ((int?)p["nuevos"] ?? 0) + h.Nuevos; p["fuera"] = ((int?)p["fuera"] ?? 0) + h.Fuera; p["ok"] = h.Ok && ((bool?)p["ok"] ?? true); }
+                else previas[h.Nombre] = new() { ["nombre"] = h.Nombre, ["ok"] = h.Ok, ["nuevos"] = h.Nuevos, ["fuera"] = h.Fuera };
+            }
+            resumen["copias"] = new System.Text.Json.Nodes.JsonArray(previas.Values.Select(x => (System.Text.Json.Nodes.JsonNode)x.DeepClone()).ToArray());
+            using (var k = new SqlCommand("UPDATE ingesta.corrida SET resumen = @r WHERE id = @id", c, t))
+            { k.Parameters.AddWithValue("@r", resumen.ToJsonString()); k.Parameters.AddWithValue("@id", corrida); k.ExecuteNonQuery(); }
+            t.Commit();
+        }
+        catch (Exception e) { Log?.LogWarning("No se guardó en la lectura {c} lo copiado a los gestores: {m}", corrida, e.Message); }
+    }
+
+    int? UltimaCorrida()
+    {
+        try
+        {
+            using var c = new SqlConnection(conexionGestor); c.Open();
+            using var k = new SqlCommand("SELECT MAX(id) FROM ingesta.corrida WHERE tarea = @t AND resultado = 'ok'", c);
+            k.Parameters.AddWithValue("@t", RevisionCatalogo.Tarea);
+            return k.ExecuteScalar() is int n ? n : null;
+        }
+        catch { return null; }
     }
 
     /* ---- Indicador de conexión de la cabecera (16-12-2026) ----

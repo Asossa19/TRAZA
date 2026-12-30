@@ -32,6 +32,7 @@ public static class ModuloPresion
     public static Func<string, CancellationToken, Task<string?>>? BuscarNuevos { get; set; }
     public static Func<object>? EstadoBuscarNuevos { get; set; }
     public static Func<object>? EstadoHistorian { get; set; }   // 16-12-2026: el indicador de la Estación (conexión, última lectura, tags nuevos)
+    public static Func<int, int?, object>? NovedadesHistorian { get; set; }   // 30-12-2026: lo que cambió en las lecturas (modal de novedades de la Estación)
     /* false si falta GestorCP:ConexionSql: TRAZA arranca igual, sin el módulo. */
     public static bool Activo { get; private set; }
 
@@ -217,6 +218,10 @@ public static class ModuloPresion
             : EstadoBuscarNuevos == null ? Err("La lectura de HISTORIAN03 no está disponible en esta instalación.", 503) : Results.Json(EstadoBuscarNuevos()));
         g.MapGet("/api/historian/estado", (HttpContext ctx) => !U(ctx).Tecnico ? SoloTec()
             : EstadoHistorian == null ? Err("El estado de HISTORIAN03 no está disponible en esta instalación.", 503) : Results.Json(EstadoHistorian()));
+        // 30-12-2026: novedades de la sincronización para el modal de la Estación (lecturas con id > desde, o solo «corrida»).
+        g.MapGet("/api/historian/novedades", (HttpContext ctx, int? desde, int? corrida) => !U(ctx).Tecnico ? SoloTec()
+            : NovedadesHistorian == null ? Err("Las novedades de HISTORIAN03 no están disponibles en esta instalación.", 503)
+            : Results.Json(corrida is int c ? NovedadesHistorian(c - 1, c) : NovedadesHistorian(desde ?? 0, null)));
         g.MapPost("/api/historian/buscar", async (HttpContext ctx) =>
         {
             var u = U(ctx); if (!u.Tecnico) return SoloTec();
@@ -1693,6 +1698,10 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
         public EstadoSincro Estado { get; private set; } = new(false, null, null, "Todavía no se sincronizó.", 0);
         readonly SemaphoreSlim una = new(1, 1);
         string? ultimaHuella;
+        /* 30-12-2026: tags nuevos y que salieron desde la última vez que TRAZA preguntó (modal de novedades de la sincronización).
+           Se acumulan en cada sincronización que escribe (también la de cada minuto) y TomarCambios() los entrega y los pone en cero. */
+        int porInformarNuevos, porInformarFuera;
+        public (int Nuevos, int Fuera) TomarCambios() => (Interlocked.Exchange(ref porInformarNuevos, 0), Interlocked.Exchange(ref porInformarFuera, 0));
         public async Task Sincronizar()
         {
             await una.WaitAsync();
@@ -1711,6 +1720,7 @@ ex.foto = n => (ex.fotos || {{}})[n] || ''; document.getElementById('informe').i
                 var ids = bar.Tags.Select(t => t.Id).ToHashSet();
                 lista.AddRange(pres.Tags.Where(t => string.IsNullOrWhiteSpace(t.Unidad) && !ids.Contains(t.Id)).Select(t => (t, "candidato")));
                 var (n, a, f) = db.GuardarTags(lista); ultimaHuella = huella;
+                Interlocked.Add(ref porInformarNuevos, n); Interlocked.Add(ref porInformarFuera, f);
                 var nt = lista.Count(x => x.Item2 == "transmisor");
                 Estado = new(true, Db.Ahora(), Db.Ahora(), $"{nt} transmisores en bar y {lista.Count - nt} candidatos a presostato ({n} nuevos, {a} actualizados, {f} ya no salen en TRAZA).", lista.Count);
                 log.LogInformation("Gestor CP · sincronización con TRAZA: {m}", Estado.Mensaje);

@@ -183,6 +183,13 @@ Menú **Etiquetadora** (`#/etiquetadora`): imprimir, diseñar y últimas impresi
 - **Código:** `EtiquetadoraEstacion.cs` (rutas `/api/etiquetadora/…`), `CatalogoTags.cs` (lista de tags y datos de verificación), `Etiquetadora\MotorEtiquetas.cs` y `MotorElementos.cs` (dibujo e impresión), `wwwroot\etiquetadora.js`, `etiquetadora_ui.js` y `etiquetadora_disenador.js`.
 - **Plantillas:** las 4 fijas vienen en el código (ids 1–4): no se editan ni se borran, pero se pueden duplicar. Las de cada PC se guardan en `datos\etiquetas\plantillas.json` (ids desde 1001); cualquiera que use la PC las ve y las edita.
 - **Lista de tags:** copia local de `/api/v1/tags` de TRAZA (hoy 4631 tags activos, los mismos que muestra el Taller) en `datos\catalogo_tags.json`. Se actualiza al arrancar, una vez al día y después de **Sincronizar ahora**. Sin conexión se sigue buscando en la copia. También se puede escribir un nombre a mano.
+- **Novedades de la sincronización (30-12-2026):** el mismo modal que TRAZA, con lo que cambió en HISTORIAN03.
+  - Tras **Sincronizar ahora** aparece siempre. Espera a que TRAZA termine y a que esta PC actualice su lista, y dice también qué tags se agregaron o quitaron de esa lista.
+  - Tras una lectura automática aparece solo si hubo cambios.
+  - Es solo un aviso visual: no lleva a ninguna página y no guarda nada en TRAZA. Los tags no son enlaces; se cierra con «Cerrar», la ✕ o Esc.
+  - La última lectura mostrada se recuerda en el navegador (`localStorage`, `estacion-nov-vista`). La primera vez no muestra lo anterior.
+  - El contenido es una copia de `cuerpoNovedades()` de `Traza\web\app\novedades.js`: si se cambia uno, cambiar el otro.
+  - Ruta del puente: `historian/novedades`.
 - **Datos de verificación** (sensor, serie, fecha, vence, resultado): se piden a TRAZA (`/ct/api/tags` y `/cp/api/tags`) al momento de la vista previa o la impresión. Si TRAZA no responde, se usa la copia `datos\etiquetas\verificacion.json` y sale un aviso amarillo con la fecha de la copia. Solo se muestran los de una prueba **aprobada**.
 - **Siempre el nombre actual del tag**; el QR lleva solo texto.
 - **Últimas impresiones:** las últimas 50 en `datos\etiquetas\ultimas.json`, para reimprimir. No es un historial de trazabilidad.

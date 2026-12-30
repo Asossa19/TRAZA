@@ -468,6 +468,20 @@ public sealed class AlmacenSqlServer : IAlmacen
             }) Exec(c, t, sql);
             t.Commit();
         }
+        if (actual < 16)
+        {
+            // Novedades de la sincronización (30-12-2026): hasta qué lectura de HISTORIAN03 vio cada persona el modal de novedades
+            // («Entendido»). No es un dato del catálogo: no entra al respaldo portátil.
+            using var t = c.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                @"CREATE TABLE gestion.novedad_vista (
+                    cuenta nvarchar(128) NOT NULL CONSTRAINT PK_novedad_vista PRIMARY KEY,
+                    corrida int NOT NULL, vista datetime2(3) NOT NULL)",
+                "INSERT INTO operacion.version_esquema (version, descripcion) VALUES (16, N'Novedades de la sincronización: lectura vista por persona')",
+            }) Exec(c, t, sql);
+            t.Commit();
+        }
     }
 
     /* Tablas de la etapa 2 que entran al respaldo portátil (la foto diaria y la bitácora de consultas no: se regeneran). */

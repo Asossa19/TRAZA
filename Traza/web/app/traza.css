@@ -633,3 +633,24 @@ body.con-visor { overflow: hidden; }
 .hist-nuevos li.sin-ver { background: var(--acento-suave); border-left: 3px solid var(--acento); }
 
 .error-txt { color: var(--critica); }
+/* Novedades de la sincronización con HISTORIAN03 (30-12-2026): modal tras «Sincronizar ahora» o tras una lectura automática con cambios. */
+.nov-caja { width: min(720px, 100%); display: flex; flex-direction: column; max-height: 88vh; }
+.nov-cuerpo { padding: 14px 18px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.nov-resumen { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radio); background: var(--acento-suave); border-left: 3px solid var(--acento); }
+.nov-resumen.sin { background: var(--panel-2); border-left-color: var(--linea-f); }
+.nov-msj { padding: 8px 12px; border-radius: var(--radio); background: var(--panel-2); font-size: 13px; }
+.nov-msj.error { background: var(--critica-suave); color: var(--critica); }
+.nov-cuentas { display: flex; flex-wrap: wrap; gap: 6px; }
+.nov-cuentas .chip b { margin-left: 2px; }
+.nov-grupo h4 { margin: 0 0 6px; font-size: 13px; }
+.nov-grupo ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.nov-grupo li { font-size: 12.5px; padding: 5px 8px; border-radius: 6px; background: var(--panel-2); word-break: break-word; }
+.nov-cambio { font-size: 12px; padding-left: 10px; }
+.nov-cambio span { color: var(--tinta-2); }
+.nov-cuerpo:not(.nov-ver-todos) .nov-otro { display: none; }
+.nov-todos { font-size: 12.5px; color: var(--tinta-2); display: flex; align-items: center; gap: 6px; }
+.nov-pie { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--linea); }
+#hist-nov { margin-top: 6px; width: 100%; justify-content: center; }
+.aviso-filtro { margin-bottom: 10px; padding: 8px 12px; border-radius: var(--radio); background: var(--acento-suave); font-size: 13px; }
+/* La ficha del tag, de solo lectura para técnicos (las correcciones y las áreas del catálogo son de administradores). */
+[data-perfil="tecnico"] #ficha details.editar, [data-perfil="tecnico"] #ficha #seguir, [data-perfil="tecnico"] #ficha [data-salir], [data-perfil="tecnico"] #ficha .enlace-h3 { display: none; }
