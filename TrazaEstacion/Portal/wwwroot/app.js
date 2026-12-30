@@ -25,13 +25,15 @@ function toast(msg, err = false) {
    por minuto—, detecta tags nuevos y actualiza temperatura y presión). Los tags nuevos sin ver se cuentan sobre el indicador. */
 const HIST_TXT = { conectado: 'Conectado', desconectado: 'Sin conexión (¿VPN?)', pausa: 'En pausa', leyendo: 'Sincronizando…', comprobando: 'Comprobando…', desactivado: 'Desactivado' };
 let LISTA = null, HIST = null, histOk = null, histT = null, histVisto = localStorage.getItem('estacion-hist-visto') || '', histAvisado = '';
+let sincPedida = null;   // 30-12-2026: «Sincronizar ahora» en curso (ver revisarNovedades)
 const hace = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
 async function consultarTraza() {
   clearTimeout(histT);
   try { HIST = await api('/api/cp/historian/estado'); histOk = true; } catch { histOk = false; }
   try { LISTA = await api('/api/etiquetadora/lista'); } catch { }   // 28-12-2026: lista de tags de esta PC (Etiquetadora)
   pintarTraza();
-  histT = setTimeout(consultarTraza, HIST?.conexion === 'leyendo' || LISTA?.actualizando ? 3000 : 60000);
+  revisarNovedades();
+  histT = setTimeout(consultarTraza, sincPedida ? 2000 : HIST?.conexion === 'leyendo' || LISTA?.actualizando ? 3000 : 60000);
 }
 function pintarTraza() {
   const p = $('#punto-traza'), n = $('#hist-n'), b = $('#hist-btn'); if (!p) return;
@@ -61,10 +63,110 @@ function pintarPanelTraza() {
         <span class="sub">${esc([x.tid, x.central, x.unidad].filter(Boolean).join(' · '))} · ${fDia(x.asignado)}</span></li>`).join('')}</ul>` : '<div class="sub">No hay tags nuevos en los últimos 14 días.</div>'}</div>`;
   $('#hist-sinc')?.addEventListener('click', async ev => {
     ev.currentTarget.disabled = true;
-    try { await api('/api/cp/historian/buscar', { method: 'POST' }); toast('TRAZA está sincronizando con HISTORIAN03…'); }
-    catch (x) { toast(x.message, true); }
+    sincPedida = { t: Date.now(), inicio: null };
+    try { const r = await api('/api/cp/historian/buscar', { method: 'POST' }); sincPedida.inicio = r?.inicio || null; sincPedida.listo = true; toast('TRAZA está sincronizando con HISTORIAN03… Al terminar se muestra qué cambió.'); }
+    catch (x) { sincPedida = { t: sincPedida.t, error: x.message, listo: true }; }
     consultarTraza();
   });
+}
+/* Novedades de la sincronización (30-12-2026): el mismo aviso que TRAZA (copia de cuerpoNovedades de Traza\web\app\novedades.js:
+   si se cambia allá, cambiarlo aquí). Solo es un aviso visual: no lleva a ninguna página y no guarda nada en TRAZA; la última lectura
+   mostrada se recuerda en este navegador para no repetirla. «Sincronizar ahora»: aparece siempre (con o sin cambios) y dice también
+   qué tags llegaron a la lista de esta PC. Lecturas automáticas: aparece solo si hubo cambios. */
+const NOV_TIPOS = { alta: ['Tags nuevos', 'ok'], baja: ['Tags eliminados', 'mal'], renombre: ['Renombrados', 'sim'], posible_renombre: ['Posibles renombres', 'sim'],
+  configuracion: ['Cambios de configuración', 'pendiente'], adquisicion: ['Cambios de adquisición', 'pendiente'] };
+const NOV_CAMPOS = { Description: 'Descripción', Unit: 'Unidad', MinEU: 'Mín. EU', MaxEU: 'Máx. EU', TopicKey: 'Topic', nombre: 'Nombre' };
+let novVista = +(localStorage.getItem('estacion-nov-vista') || 0);
+const ponerNovVista = h => { if (h > novVista) { novVista = h; localStorage.setItem('estacion-nov-vista', String(h)); } };
+function cuerpoNovedades(d, extra = {}) {
+  const e = esc, POR = 10;
+  const nombreCopia = n => /presi/i.test(n) ? 'Presión' : /temperatura/i.test(n) ? 'Temperatura' : n;
+  const cambio = c => `<div class="nov-cambio${NOV_CAMPOS[c.campo] ? '' : ' nov-otro'}"><span>${e(NOV_CAMPOS[c.campo] || c.campo)}</span>: <del>${e(c.antes == null || c.antes === '' ? '(vacío)' : c.antes)}</del> → <ins>${e(c.despues == null || c.despues === '' ? '(vacío)' : c.despues)}</ins></div>`;
+  const tag = it => `<b class="mono">${e(it.nombre || it.tid || '')}</b>${it.central ? ` <span class="sub">· ${e(it.central)}</span>` : ''}`;
+  const item = (tipo, it) => {
+    if (tipo === 'posible_renombre')
+      return `<li><span class="sub">Desaparecen:</span> ${(it.desaparecen || []).map(x => `<span class="mono">${e(x.nombre)}</span>`).join(', ') || '—'}
+        <br><span class="sub">Aparecen:</span> ${(it.aparecen || []).map(x => `<span class="mono">${e(x.nombre)}</span>`).join(', ') || '—'}</li>`;
+    if (tipo === 'renombre') return `<li><del class="mono">${e(it.antes || '')}</del> → ${tag(it)}</li>`;
+    if (!it.tid && it.nota) return `<li><b>${e(it.grupo || '')}</b> <span class="sub">· ${e(it.nota)}</span>${(it.cambios || []).map(cambio).join('')}</li>`;
+    return `<li>${tag(it)}${it.descripcion ? ` <span class="sub">· ${e(it.descripcion)}</span>` : ''}${it.nota ? ` <span class="sub">· ${e(it.nota)}</span>` : ''}${(it.cambios || []).map(cambio).join('')}</li>`;
+  };
+  const relevante = it => !it.tid || !(it.cambios || []).length || it.cambios.some(c => NOV_CAMPOS[c.campo]);   // los cambios de topic, IOServer o nodo, siempre
+  const camposOtros = l => { const s = [...new Set(l.flatMap(it => (it.cambios || []).map(c => c.campo)))]; return s.slice(0, 4).join(', ') + (s.length > 4 ? '…' : ''); };
+  const grupos = d?.grupos || [];
+  const copias = (extra.copias || d?.copias || []).filter(c => c.nuevos || c.fuera || c.ok === false);
+  const hay = d?.hay_cambios || copias.some(c => c.nuevos || c.fuera) || extra.local?.nuevos || extra.local?.fuera;
+  const otros = grupos.some(g => g.items.some(it => (it.cambios || []).some(c => !NOV_CAMPOS[c.campo])));
+  const lecturas = d?.corridas || [];
+  const loc = extra.local;
+  return `<div class="nov-cuerpo">
+    ${extra.error ? `<div class="nov-msj error">${e(extra.error)}</div>` : ''}
+    ${extra.mensaje ? `<div class="nov-msj">${e(extra.mensaje)}</div>` : ''}
+    ${!extra.error ? `<div class="nov-resumen ${hay ? '' : 'sin'}">${hay ? '<b>Hubo cambios en HISTORIAN03.</b>' : '<b>Sin cambios:</b> no hay tags nuevos, eliminados, renombrados ni cambios de configuración.'}
+      ${lecturas.length ? `<span class="sub">${lecturas.length === 1 ? `Lectura del ${fFecha(lecturas[0].fin || lecturas[0].inicio)}${lecturas[0].por ? ' · ' + e(lecturas[0].por) : ''}`
+        : `${lecturas.length} lecturas, del ${fFecha(lecturas.at(-1).inicio)} al ${fFecha(lecturas[0].fin || lecturas[0].inicio)}`}</span>` : ''}</div>` : ''}
+    ${grupos.length ? `<div class="nov-cuentas">${grupos.map(g => `<span class="chip ${(NOV_TIPOS[g.tipo] || [])[1] || ''}">${e((NOV_TIPOS[g.tipo] || [g.tipo])[0])} <b>${g.cantidad}</b></span>`).join('')}</div>` : ''}
+    ${grupos.map(g => {
+      // Primero los tags con cambios en los campos importantes; los que solo cambiaron otros campos, con «Ver todos los campos».
+      const rel = g.items.filter(relevante), otr = g.items.filter(it => !relevante(it));
+      const nRel = g.relevantes ?? rel.length, nOtr = g.cantidad - nRel;
+      const mas = nRel - Math.min(rel.length, POR);
+      return `<section class="nov-grupo"><h4>${e((NOV_TIPOS[g.tipo] || [g.tipo])[0])} <span class="sub">(${g.cantidad})</span></h4>
+      <ul>${rel.slice(0, POR).map(it => item(g.tipo, it)).join('')}${otr.slice(0, POR).map(it => item(g.tipo, it).replace('<li>', '<li class="nov-otro">')).join('')}</ul>
+      ${mas > 0 ? `<div class="sub">… y ${mas} más (el detalle completo está en TRAZA).</div>` : ''}
+      ${nOtr > 0 ? `<div class="sub">${nRel ? 'Además, ' : ''}${nOtr} tag${nOtr === 1 ? '' : 's'} con cambios solo en otros campos (${e(camposOtros(otr))}).</div>` : ''}</section>`;
+    }).join('')}
+    ${otros ? `<label class="nov-todos"><input type="checkbox" data-nov-todos> Ver todos los campos que cambiaron</label>` : ''}
+    ${copias.length ? `<section class="nov-grupo"><h4>Temperatura y Presión</h4><ul>${copias.map(c => `<li><b>${e(nombreCopia(c.nombre))}</b>:
+      ${c.ok === false && !c.nuevos && !c.fuera ? 'no se pudo actualizar' : [c.nuevos ? `${c.nuevos} tag${c.nuevos === 1 ? '' : 's'} nuevo${c.nuevos === 1 ? '' : 's'} en su lista` : '',
+        c.fuera ? `${c.fuera} tag${c.fuera === 1 ? '' : 's'} salió de su lista` : ''].filter(Boolean).join(' · ')}</li>`).join('')}</ul></section>` : ''}
+    ${loc ? `<section class="nov-grupo"><h4>Lista de tags de esta PC</h4><ul><li>${loc.error ? e(loc.error)
+      : !loc.nuevos && !loc.fuera ? `Actualizada: sin tags nuevos (${(LISTA?.total || 0).toLocaleString('es-CR')} tags).`
+      : [loc.nuevos ? `${loc.nuevos} tag${loc.nuevos === 1 ? '' : 's'} agregado${loc.nuevos === 1 ? '' : 's'}${(loc.ejemplos || []).length ? `: <span class="mono">${loc.ejemplos.map(e).join(', ')}</span>${loc.nuevos > loc.ejemplos.length ? '…' : ''}` : ''}` : '',
+         loc.fuera ? `${loc.fuera} tag${loc.fuera === 1 ? '' : 's'} quitado${loc.fuera === 1 ? '' : 's'} (dados de baja)` : ''].filter(Boolean).join('<br>')}</li></ul></section>` : ''}</div>`;
+}
+function abrirNovedades(d, extra = {}) {
+  $('#hist-panel').hidden = true;
+  dialogo(extra.titulo || 'Sincronización con HISTORIAN03', cuerpoNovedades(d, extra), {
+    ok: null, ancho: 'min(720px, 94vw)',   // solo «Cerrar», la ✕ de arriba y Esc (30-12-2026)
+    alAbrir: f => {
+      f.insertAdjacentHTML('afterbegin', '<button value="cancelar" formnovalidate class="nov-x" aria-label="Cerrar" title="Cerrar (Esc)">✕</button>');
+      f.querySelector('[data-nov-todos]')?.addEventListener('change', ev => f.querySelector('.nov-cuerpo').classList.toggle('nov-ver-todos', ev.target.checked));
+    },
+  });
+  if (d?.hasta) ponerNovVista(d.hasta);   // se recuerda al mostrarlo (se cierre con «Cerrar», ✕ o Esc): no se repite
+}
+async function verNovedades(manual) {
+  const s = HIST?.sincronizacion || {};
+  if (manual) {
+    if (manual.error) return abrirNovedades(null, { error: manual.error });
+    const desde = s.corrida ? Math.min(novVista || s.corrida - 1, s.corrida - 1) : novVista;
+    const d = await api(`/api/cp/historian/novedades?desde=${desde}`).catch(() => null);
+    const c = LISTA?.cambio, local = LISTA?.error && !LISTA?.actualizando ? { error: LISTA.error } : c && new Date(c.fecha).getTime() >= manual.t - 1000 ? c : null;
+    const sinLeer = s.corrida == null ? (s.mensaje || '').split(' Gestor')[0].split(' Verificaciones')[0] : '';
+    return abrirNovedades(d, { mensaje: sinLeer, copias: s.corrida == null ? s.copias : null, error: s.ok === false && !(s.copias || []).some(c => c.ok === false) ? s.mensaje : null, local });   // si solo falló la copia, lo dice su sección
+  }
+  const d = await api(`/api/cp/historian/novedades?desde=${novVista}`).catch(() => null);
+  if (d?.hay_cambios) abrirNovedades(d, { titulo: 'Cambios en HISTORIAN03' }); else if (d?.hasta) ponerNovVista(d.hasta);
+}
+function revisarNovedades() {
+  if (!histOk || !HIST) return;
+  const s = HIST.sincronizacion || {}, nov = HIST.novedades;
+  if (sincPedida?.listo) {
+    if (s.en_curso && !sincPedida.inicio) sincPedida.inicio = s.inicio;
+    const tarde = Date.now() - sincPedida.t > 12 * 60000;
+    const trazaLista = !s.en_curso && s.fin && (!sincPedida.inicio || s.inicio === sincPedida.inicio);
+    // Después de TRAZA, esta PC actualiza su lista de tags: se espera también a eso.
+    const listaLista = LISTA && !LISTA.actualizando && LISTA.ultimo_intento && new Date(LISTA.ultimo_intento).getTime() >= sincPedida.t - 1000;
+    if (sincPedida.error || (trazaLista && listaLista) || tarde) { const p = sincPedida; sincPedida = null; verNovedades(p); }
+    return;
+  }
+  if (sincPedida || !nov) return;
+  if (!novVista) { ponerNovVista(nov.ultima_lectura || 0); return; }   // la primera vez en este navegador no se muestra lo anterior
+  if (nov.ultima_con_cambios > novVista && !document.querySelector('dialog[open]') && !revisarNovedades.pidiendo) {
+    revisarNovedades.pidiendo = true;
+    verNovedades().finally(() => { revisarNovedades.pidiendo = false; ponerNovVista(nov.ultima_con_cambios); });
+  }
 }
 document.addEventListener('click', ev => {
   if (ev.target.closest?.('#hist-btn')) {

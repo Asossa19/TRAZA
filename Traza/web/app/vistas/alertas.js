@@ -4,14 +4,15 @@ import { $, esc, fmt, fecha, api, icono, chipSalud, TIPO_ALERTA, avisar, cambios
 import { abrirFicha } from "../ficha.js";
 
 const COLOR = { alta: "bien", baja: "g-critica", renombre: "g-taller", posible_renombre: "g-taller", configuracion: "g-media", adquisicion: "g-media", salud: "g-alta" };
-let raiz, estado, tipo, q, alertas = [], abiertas = new Set(), sel = new Set(), tempo;
+let raiz, estado, tipo, q, corrida, alertas = [], abiertas = new Set(), sel = new Set(), tempo;   // corrida: lecturas de HISTORIAN03 (enlace del modal de novedades)
 
 export default {
   async entrar(cont, params) {
-    raiz = cont; estado = params.get("estado") || "pendiente"; tipo = params.get("tipo") || ""; q = params.get("q") || "";
+    raiz = cont; corrida = (params.get("corrida") || "").replace(/[^0-9,]/g, ""); estado = params.get("estado") || (corrida ? "todas" : "pendiente"); tipo = params.get("tipo") || ""; q = params.get("q") || "";
     abiertas = new Set(); sel = new Set();
     raiz.innerHTML = `
       <div class="tarjeta">
+        ${corrida ? `<div class="aviso-filtro">Solo las alertas de ${corrida.includes(",") ? "las lecturas" : "la lectura"} de HISTORIAN03 del aviso de novedades. <button type="button" class="enlace" id="a-sin-corrida">Ver todas las alertas</button></div>` : ""}
         <div class="filtros">
           <div class="segmentos" id="a-estado" role="group" aria-label="Estado">${[["pendiente", "Pendientes"], ["revisada", "Revisadas"], ["todas", "Todas"]]
             .map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>
@@ -33,6 +34,7 @@ export default {
     $("#a-nada", raiz).onclick = () => { sel.clear(); pintar(); };
     $("#a-com", raiz).oninput = () => $("#a-error", raiz).classList.add("oculto");
     $("#a-marcar", raiz).onclick = marcar;
+    $("#a-sin-corrida", raiz)?.addEventListener("click", () => { corrida = ""; estado = "pendiente"; raiz.querySelector(".aviso-filtro")?.remove(); cargar(); });
     await cargar();
   },
   salir() { clearTimeout(tempo); },
@@ -40,7 +42,7 @@ export default {
 
 function guardar() {
   const p = new URLSearchParams();
-  if (estado !== "pendiente") p.set("estado", estado); if (tipo) p.set("tipo", tipo); if (q) p.set("q", q);
+  if (corrida) p.set("corrida", corrida); if (estado !== (corrida ? "todas" : "pendiente")) p.set("estado", estado); if (tipo) p.set("tipo", tipo); if (q) p.set("q", q);
   history.replaceState(null, "", "#/alertas" + (p.toString() ? "?" + p : ""));
 }
 
@@ -48,8 +50,8 @@ async function cargar() {
   guardar();
   raiz.querySelectorAll("#a-estado button").forEach(b => b.classList.toggle("activo", b.dataset.v === estado));
   try {
-    alertas = await api(`/api/catalogo/alertas?estado=${estado}&limite=${estado === "pendiente" ? 1000 : 500}`);
-    if (estado === "pendiente") actualizarCuentas({ ordenar: { alertasPendientes: alertas.length } });
+    alertas = await api(`/api/catalogo/alertas?estado=${estado}&limite=${estado === "pendiente" || corrida ? 1000 : 500}${corrida ? "&corrida=" + corrida : ""}`);
+    if (estado === "pendiente" && !corrida) actualizarCuentas({ ordenar: { alertasPendientes: alertas.length } });
     pintar();
   } catch (e) { $("#a-lista", raiz).innerHTML = `<div class="aviso">${esc(e.message)}</div>`; }
 }

@@ -257,3 +257,22 @@ tr.fila-rechazada td { background: color-mix(in srgb, var(--critica) 9%, transpa
    internas. Las páginas lo escriben dentro de la cabecera (volver() en app.js) y aquí se coloca, para que sea igual en todas. */
 .cabecera:has(> .fila > .volver, > .volver) { position: relative; padding-top: 46px; }
 .cabecera .boton.volver { position: absolute; top: 0; left: 0; margin: 0; }
+
+/* Novedades de la sincronización con HISTORIAN03 (30-12-2026): el mismo aviso que TRAZA (Traza\web\app\traza.css). */
+.nov-cuerpo { display: flex; flex-direction: column; gap: 12px; max-height: 62vh; overflow: auto; margin-bottom: 8px; }
+.nov-resumen { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radio); background: var(--acento-suave); border-left: 3px solid var(--acento); }
+.nov-resumen.sin { background: var(--panel-2); border-left-color: var(--linea-f); }
+.nov-msj { padding: 8px 12px; border-radius: var(--radio); background: var(--panel-2); font-size: 13px; }
+.nov-msj.error { background: var(--critica-suave); color: var(--critica); }
+.nov-cuentas { display: flex; flex-wrap: wrap; gap: 6px; }
+.nov-grupo h4 { margin: 0 0 6px; font-size: 13px; }
+.nov-grupo ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.nov-grupo li { font-size: 12.5px; padding: 5px 8px; border-radius: 6px; background: var(--panel-2); word-break: break-word; }
+.nov-cambio { font-size: 12px; padding-left: 10px; }
+.nov-cambio span { color: var(--tinta-2); }
+.nov-cambio del, .nov-grupo del { color: var(--critica); } .nov-cambio ins { color: var(--bien); text-decoration: none; }
+.nov-cuerpo:not(.nov-ver-todos) .nov-otro { display: none; }
+.nov-todos { font-size: 12.5px; color: var(--tinta-2); display: flex; align-items: center; gap: 6px; }
+.nov-cuerpo .mono { font-family: var(--mono); font-size: 12px; }
+.nov-x { position: absolute; top: 14px; right: 14px; border: 0; background: none; color: var(--tinta-2); font-size: 16px; line-height: 1; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.nov-x:hover { background: var(--panel-2); color: var(--tinta); }

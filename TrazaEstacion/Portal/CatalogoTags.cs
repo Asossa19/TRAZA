@@ -37,6 +37,8 @@ public sealed class CatalogoTags(string carpetaDatos, ClienteTraza traza, ILogge
     public string? UltimoError { get; private set; }
     public DateTime? UltimoIntento { get; private set; }
     public bool Actualizando { get; private set; }
+    public sealed record CambioLista(DateTime Fecha, string Motivo, int Nuevos, int Fuera, string[] Ejemplos);
+    public CambioLista? UltimoCambio { get; private set; }   // la última actualización de la lista (desde que arrancó la Estación)
 
     /* ===== Consultas (todas en memoria) ===== */
     public TagLocal? Tag(string tid) => est.PorTid.GetValueOrDefault(tid);
@@ -68,6 +70,7 @@ public sealed class CatalogoTags(string carpetaDatos, ClienteTraza traza, ILogge
     {
         total = Total, actualizado = Actualizado, actualizando = Actualizando, ultimo_intento = UltimoIntento, error = UltimoError,
         temperatura = est.Temp.Count, presion = est.Pres.Count,
+        cambio = UltimoCambio is { } c ? new { fecha = c.Fecha, motivo = c.Motivo, nuevos = c.Nuevos, fuera = c.Fuera, ejemplos = c.Ejemplos } : null,
     };
 
     /* ===== Actualización ===== */
@@ -128,6 +131,14 @@ public sealed class CatalogoTags(string carpetaDatos, ClienteTraza traza, ILogge
             var pres = g?.Pres ?? anterior.Pres;
             if (g != null) GuardarVerificacion(g.Value.Ver);
 
+            // 30-12-2026: cuántos tags entraron y salieron de la lista de esta PC (modal de novedades de la Estación).
+            if (anterior.Tags.Count > 0)
+            {
+                var nuevosTids = tags.Where(t => !anterior.PorTid.ContainsKey(t.Tid)).ToList();
+                var ids = tags.Select(t => t.Tid).ToHashSet();
+                var fuera = anterior.Tags.Count(t => !ids.Contains(t.Tid));
+                UltimoCambio = new(DateTime.UtcNow, motivo, nuevosTids.Count, fuera, [.. nuevosTids.Take(10).Select(t => t.Tag)]);
+            }
             var a = new Archivo { Actualizado = DateTime.UtcNow, Origen = traza.Url, Tags = tags, Temperatura = [.. temp.Order()], Presion = [.. pres.Order()] };
             Directory.CreateDirectory(carpetaDatos);
             await File.WriteAllBytesAsync(ruta + ".tmp", JsonSerializer.SerializeToUtf8Bytes(a, Opc));

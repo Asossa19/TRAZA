@@ -336,6 +336,54 @@ Prueba del 23-11-2026, sobre `GestorTags_prueba` con la foto real y una copia mo
 - funcionaron la confirmación de renombre, la corrección manual, el reconocimiento de alertas y el bloqueo para quien no es administrador (403);
 - el respaldo portátil incluye el catálogo vivo, y la mudanza de ida y vuelta salió idéntica.
 
+### Novedades de la sincronización (30-12-2026, rama `feature/novedades-sincronizacion`)
+
+Al terminar una lectura de HISTORIAN03 aparece un **modal con lo que cambió**. Lo ven los técnicos y los administradores, en TRAZA y en la Estación.
+
+**Cuándo aparece**
+- **«Sincronizar ahora»:** siempre, haya cambios o no. Si no se volvió a leer porque la última lectura fue hace menos de 1 min, el modal lo dice.
+- **Lecturas automáticas** (la diaria o «Revisar ahora»): solo si hubo cambios que la persona no ha visto.
+
+**Qué muestra**
+- Cuántos tags hay por tipo: nuevos, eliminados, renombrados, posibles renombres, cambios de configuración y cambios de adquisición.
+- Los primeros 10 tags de cada tipo, con su valor antes → después.
+- Primero van los cambios en los campos que importan: Descripción, Unidad, Mín./Máx. EU, Topic y nombre. Los cambios en otros campos (por ejemplo `ChannelStatus`) se cuentan aparte y se ven con «Ver todos los campos».
+- Cuántos tags nuevos llegaron a Temperatura y a Presión, y cuántos salieron de su lista.
+- En la Estación, además, los tags que se agregaron o quitaron de la lista de esa PC.
+- No incluye las alertas de salud de los datos.
+
+**En TRAZA**
+- «Ver en «Cambios y alertas»» abre esa vista filtrada por esas lecturas: `#/alertas?corrida=…`.
+- El aviso es **solo informativo**: los tags no son enlaces. Tiene «Ver en «Cambios y alertas»», «Cerrar» y la ✕, y Esc también lo cierra; clic fuera no lo cierra. Al cerrarlo, esas lecturas quedan vistas para esa persona y el aviso no vuelve a salir solo. **No** marca las alertas como revisadas; eso se sigue haciendo en «Cambios y alertas», con comentario.
+- «Ver los últimos cambios», en el panel del Historian, vuelve a abrir el modal de la última lectura con cambios.
+
+**En la Estación**
+- Es solo un aviso visual: no lleva a ninguna página y no guarda nada en TRAZA.
+- La última lectura mostrada se recuerda en el navegador (`localStorage`, clave `estacion-nov-vista`).
+
+**Técnicos**
+- Desde esta versión entran a «Cambios y alertas» con el mismo acceso que los administradores, incluido marcar alertas como revisadas.
+- Ven la ficha del tag en solo lectura: sin corregir la clasificación, sin excepciones, sin confirmar renombres y sin seguimiento.
+- Tags, Situación, Arquitectura y Gráficas siguen siendo solo para administradores.
+
+**Datos**
+- No hay datos nuevos del Historian: se leen las alertas que ya guarda cada lectura (`gestion.alerta.corrida`).
+- Lo que se copió a Temperatura y Presión queda en el resumen de la lectura: `ingesta.corrida.resumen` → `"copias"`.
+- Para eso `SincroTags` de CT y CP acumula los nuevos y los que salieron (`TomarCambios()`). Así no se pierden aunque la copia de cada minuto se adelante.
+- Lo único nuevo que se guarda es hasta qué lectura vio cada persona: tabla `gestion.novedad_vista`, **esquema v16**. La primera vez se toma la última lectura, para no mostrarle todo lo anterior.
+
+**API**
+- `GET /api/historian/estado`: agrega `novedades`, con `ultima_lectura`, `ultima_con_cambios`, `vista` y `pendientes`. Los dos últimos solo para técnicos y administradores.
+- `GET /api/historian/novedades?desde=N` o `?corrida=N`.
+- `POST /api/historian/novedades/vista {hasta}`.
+- Para la Estación: `GET /cp/api/historian/novedades`, por el puente `/api/cp/…`.
+- `GET /api/catalogo/alertas` acepta `corrida=1,2,…`.
+- Pasaron de administrador a técnico: `alertas`, `alertas/revisar`, `tags/{tid}`, `situacion/tag/{tid}`, `arquitectura/camino/{tid}` y las consultas de verificación de la ficha.
+
+**Probado el 30-12-2026** en copias de ensayo: TRAZA en el puerto 5086 con `GestorTags_prueba` (sin HISTORIAN03) y la Estación en el 5087.
+- Se probaron una lectura automática simulada con cambios, «Sincronizar ahora» con y sin lectura, el error cuando la lectura está desactivada, el enlace filtrado y la vista de técnico (`jmarin`).
+- Falta verlo con una lectura real de HISTORIAN03 en producción.
+
 ## Salud de los datos (etapa 3)
 
 **En el Gestor real desde el 23-11-2026, 10:42.**

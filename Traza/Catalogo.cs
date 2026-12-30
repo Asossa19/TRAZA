@@ -210,7 +210,7 @@ public sealed class RevisionCatalogo
     readonly string cs; readonly Gobernador gob;
     public ILogger? Log { get; set; }
     /* 11-12-2026: al terminar bien, copia enseguida los tags a los gestores de verificación (ActualizacionTags). */
-    public Func<Task>? AlTerminarOk { get; set; }
+    public Func<ResultadoRevision, Task>? AlTerminarOk { get; set; }   // 30-12-2026: recibe la lectura (para guardar lo copiado en su resumen)
     readonly SemaphoreSlim una = new(1, 1);
     public RevisionCatalogo(string conexionGestor, Gobernador g, ILogger? l) { cs = conexionGestor; gob = g; Log = l; }
     public bool EnCurso => una.CurrentCount == 0;
@@ -268,7 +268,7 @@ public sealed class RevisionCatalogo
         try { r = await EjecutarUna(por, ct); }
         finally { una.Release(); }
         if (AlTerminarOk is { } f)
-            try { await f(); } catch (Exception e) { Log?.LogWarning("Copia a los gestores tras la revisión: {m}", e.Message); }
+            try { await f(r); } catch (Exception e) { Log?.LogWarning("Copia a los gestores tras la revisión: {m}", e.Message); }
         return r;
     }
 

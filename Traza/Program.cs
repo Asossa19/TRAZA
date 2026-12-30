@@ -259,30 +259,54 @@ GestorCP.ModuloPresion.Mapear(app);
 // «Buscar tags nuevos en el Historian» (11-12-2026): lee HISTORIAN03 y copia enseguida a CP y CT. Toda revisión que termina bien también copia.
 var actualizacion = new ActualizacionTags(revision, gobernador, hcfg, store.Conexion) { Log = app.Logger };
 if (app.Services.GetService<GestorCP.ModuloPresion.SincroTags>() is { } scp)
-    actualizacion.Copias.Add(("Gestor CP (presión)", async () => { await scp.Sincronizar(); return (scp.Estado.Ok, scp.Estado.Mensaje); }));
+    actualizacion.Copias.Add(("Gestor CP (presión)", async () => { await scp.Sincronizar(); var (n, f) = scp.TomarCambios(); return (scp.Estado.Ok, scp.Estado.Mensaje, n, f); }));
 if (app.Services.GetService<GestorCT.SincroTags>() is { } sct)
-    actualizacion.Copias.Add(("Verificaciones (temperatura)", async () => { await sct.Sincronizar(); return (sct.Estado.Ok, sct.Estado.Mensaje); }));
+    actualizacion.Copias.Add(("Verificaciones (temperatura)", async () => { await sct.Sincronizar(); var (n, f) = sct.TomarCambios(); return (sct.Estado.Ok, sct.Estado.Mensaje, n, f); }));
 revision.AlTerminarOk = actualizacion.AlTerminarRevision;
 GestorCP.ModuloPresion.BuscarNuevos = (por, ct) => actualizacion.Pedir(por, ct);
 GestorCP.ModuloPresion.EstadoBuscarNuevos = () => actualizacion.Actual;
 // Indicador de HISTORIAN03 en la cabecera (16-12-2026): conexión (se comprueba cada minuto), última lectura, tags nuevos y «Sincronizar ahora»
 // (lee HISTORIAN03 —máx. una vez por minuto—, detecta tags nuevos y copia a temperatura y presión; la Estación lo pide por /cp).
 _ = Task.Run(() => actualizacion.Vigilar(app.Lifetime.ApplicationStopping));
-object EstadoHistorian()
+// Novedades de la sincronización (30-12-2026): modal con lo que cambió en cada lectura (ver Novedades.cs). «novedades» en el estado:
+// la última lectura con cambios (la Estación recuerda en el navegador cuál mostró) y, en TRAZA, hasta cuál vio esta persona y cuántas faltan.
+var novedades = new NovedadesSincro(store.Conexion);
+object EstadoHistorian(string? cuenta = null)
 {
     var (con, comp, pausa) = actualizacion.Conexion();
     var desc = store.TagsApi(null).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First().Descripcion);
     var nuevos = actualizacion.Recientes(14).Select(x => new { tid = x.Tid, nombre = x.Nombre, central = x.Central, unidad = x.Unidad,
         descripcion = desc.GetValueOrDefault(x.Tid), asignado = x.Asignado.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") }).ToList();
-    return new { conexion = con, comprobado = comp, pausa_hasta = pausa, ultima_lectura = actualizacion.Actual.UltimaLectura, sincronizacion = actualizacion.Actual, nuevos };
+    object? nov = null;
+    try
+    {
+        var vista = cuenta == null ? (int?)null : novedades.Vista(cuenta);
+        nov = new { ultima_lectura = novedades.UltimaLectura(), ultima_con_cambios = novedades.UltimaConCambios(), vista, pendientes = vista is int v ? novedades.Pendientes(v) : (int?)null };
+    }
+    catch (Exception e) { app.Logger.LogWarning("Novedades de la sincronización: {m}", e.Message); }
+    return new { conexion = con, comprobado = comp, pausa_hasta = pausa, ultima_lectura = actualizacion.Actual.UltimaLectura, sincronizacion = actualizacion.Actual, nuevos, novedades = nov };
 }
-GestorCP.ModuloPresion.EstadoHistorian = EstadoHistorian;
-app.MapGet("/api/historian/estado", (HttpContext ctx) => Results.Json(EstadoHistorian()));
+GestorCP.ModuloPresion.EstadoHistorian = () => EstadoHistorian();
+GestorCP.ModuloPresion.NovedadesHistorian = (desde, hasta) => novedades.Leer(desde, hasta);
+app.MapGet("/api/historian/estado", (HttpContext ctx) => Results.Json(EstadoHistorian(P(ctx).Tecnico ? P(ctx).Cuenta : null)));
 app.MapPost("/api/historian/sincronizar", async (HttpContext ctx) =>
 {
     if (NoTecnico(ctx) is { } no) return no;
     var error = await actualizacion.Pedir($"{P(ctx).Cuenta} desde la cabecera de TRAZA", ctx.RequestAborted);
-    return error != null ? Results.Json(new { code = "historian", message = error }, statusCode: 409) : Results.Json(EstadoHistorian());
+    return error != null ? Results.Json(new { code = "historian", message = error }, statusCode: 409) : Results.Json(EstadoHistorian(P(ctx).Cuenta));
+});
+// Lo que cambió en las lecturas con id > desde (o solo en la lectura «corrida»). Técnicos y administradores.
+app.MapGet("/api/historian/novedades", (HttpContext ctx, int? desde, int? corrida) =>
+    NoTecnico(ctx) ?? Results.Json(corrida is int c ? novedades.Leer(c - 1, c) : novedades.Leer(desde ?? novedades.Vista(P(ctx).Cuenta), null)));
+// «Entendido» en el modal: esta persona ya vio hasta la lectura «hasta».
+app.MapPost("/api/historian/novedades/vista", async (HttpContext ctx) =>
+{
+    if (NoTecnico(ctx) is { } no) return no;
+    var b = await Cuerpo(ctx);
+    var hasta = (b?["hasta"] as JsonValue)?.TryGetValue<int>(out var h) == true ? h : 0;
+    if (hasta <= 0) return Err(400, "invalid_argument", "Falta «hasta» (la última lectura vista).");
+    novedades.Marcar(P(ctx).Cuenta, Math.Min(hasta, novedades.UltimaLectura()));
+    return Results.NoContent();
 });
 // Rondas compartidas (fase 1b, 06-12-2026): el calendario de paros vive en la base de TRAZA (gestion.ronda). La primera vez se importan las
 // rondas que ya tenía Verificaciones (mismos ids); después CT y CP guardan solo una copia y la ronda_id de cada prueba.
@@ -610,11 +634,13 @@ cat.MapPost("/buscar-nuevos", async (HttpContext ctx) =>
     var error = await actualizacion.Pedir(Quien(ctx), ctx.RequestAborted);
     return error != null ? Err(409, "failed_precondition", error) : Results.Json(actualizacion.Actual, J, statusCode: 202);
 });
-cat.MapGet("/alertas", (HttpContext ctx, string? estado, int? limite) =>
-    NoAdmin(ctx) ?? Results.Json(catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", limite ?? 300)));
+// 30-12-2026: técnicos también (ven y revisan como los administradores); «corrida» filtra por lecturas (enlace del modal de novedades).
+cat.MapGet("/alertas", (HttpContext ctx, string? estado, int? limite, string? corrida) =>
+    NoTecnico(ctx) ?? Results.Json(catDatos.Alertas(estado is "revisada" or "todas" ? estado : "pendiente", limite ?? 300,
+        corrida?.Split(',').Select(x => int.TryParse(x, out var n) ? n : 0).Where(n => n > 0).Take(50).ToArray())));
 cat.MapPost("/alertas/revisar", async (HttpContext ctx) =>
 {
-    if (NoAdmin(ctx) is { } no) return no;
+    if (NoTecnico(ctx) is { } no) return no;
     var b = await Cuerpo(ctx);
     var comentario = (b?["comentario"] as JsonValue)?.TryGetValue<string>(out var s) == true ? s.Trim() : "";
     if (comentario.Length < 3) return Err(400, "invalid_argument", "El comentario es obligatorio.");
@@ -624,8 +650,9 @@ cat.MapPost("/alertas/revisar", async (HttpContext ctx) =>
 });
 cat.MapGet("/tags", (HttpContext ctx, string? q, string? central, string? estado, string? clasif, string? salud, string? topic, int? pagina, int? porPagina) =>
     NoAdmin(ctx) ?? Results.Json(catDatos.Tags(q, central, estado, clasif, salud, topic, pagina ?? 0, porPagina ?? 100)));
+// 30-12-2026: la ficha (solo lectura) también para técnicos: se abre desde Cambios y alertas y desde el panel del Historian.
 cat.MapGet("/tags/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (catDatos.Tag(tid) is { } t ? Results.Json(t) : Err(404, "not_found", "No existe un tag con ese ID.")));
+    NoTecnico(ctx) ?? (catDatos.Tag(tid) is { } t ? Results.Json(t) : Err(404, "not_found", "No existe un tag con ese ID.")));
 cat.MapPut("/tags/{tid}/clasificacion", async (HttpContext ctx, string tid) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
@@ -714,8 +741,9 @@ sit.MapGet("", (HttpContext ctx) =>
 sit.MapGet("/reglas", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(Situacion.ListaReglas()));
 sit.MapGet("/hallazgos", (HttpContext ctx, string? regla, string? gravedad, string? grupo, string? central, string? q, int? pagina, int? porPagina) =>
     NoAdmin(ctx) ?? Results.Json(situacion.Hallazgos(N(regla), N(gravedad), N(grupo), N(central), N(q), pagina ?? 0, porPagina ?? 100)));
+// 30-12-2026: la ficha del tag (solo lectura) también para técnicos: hallazgos, origen del dato y verificación.
 sit.MapGet("/tag/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? Results.Json(situacion.DeTag(tid)));
+    NoTecnico(ctx) ?? Results.Json(situacion.DeTag(tid)));
 sit.MapGet("/buscar", (HttpContext ctx, string? q, int? max, string? central, int? desde, bool? lista) =>
     NoAdmin(ctx) ?? Results.Json(situacion.Buscar(q ?? "", max ?? 12, N(central), desde ?? 0, lista ?? false)));
 sit.MapPost("/evaluar", (HttpContext ctx) =>
@@ -733,7 +761,7 @@ arq.MapGet("", (HttpContext ctx) => NoAdmin(ctx) ?? Results.Json(arquitectura.Ma
 arq.MapGet("/topic/{clave:int}/tags", (HttpContext ctx, int clave) => NoAdmin(ctx) ?? Results.Json(arquitectura.TagsDeTopic(clave)));
 arq.MapGet("/equipos/{id:int}/tags", (HttpContext ctx, int id) => NoAdmin(ctx) ?? Results.Json(arquitectura.TagsDeEquipo(id)));
 arq.MapGet("/camino/{tid}", (HttpContext ctx, string tid) =>
-    NoAdmin(ctx) ?? (arquitectura.Camino(tid) is { } o ? Results.Json(o) : Err(404, "not_found", "No existe un tag con ese ID.")));
+    NoTecnico(ctx) ?? (arquitectura.Camino(tid) is { } o ? Results.Json(o) : Err(404, "not_found", "No existe un tag con ese ID.")));
 arq.MapPost("/equipos", async (HttpContext ctx) =>
 {
     if (NoAdmin(ctx) is { } no) return no;
@@ -761,7 +789,7 @@ arq.MapDelete("/tags/{tid}", (HttpContext ctx, string tid) =>
 
 async Task<IResult> DesdeCT(HttpContext ctx, Func<CancellationToken, Task<JsonObject?>> leer, string noExiste)
 {
-    if (NoAdmin(ctx) is { } no) return no;
+    if (NoTecnico(ctx) is { } no) return no;   // 30-12-2026: lectura; también técnicos (ficha del tag)
     try { return await leer(ctx.RequestAborted) is { } o ? Results.Json(o) : Err(404, "not_found", noExiste); }
     catch (Calibraciones.SinGestorCT e) { return Err(503, "unavailable", e.Message); }
 }

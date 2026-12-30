@@ -10,7 +10,7 @@ import { abrirFicha, cerrarFicha } from "./ficha.js";
 const AREAS = [
   { id: "situacion", titulo: "Situación", sub: "Qué hay que corregir hoy en HISTORIAN03", icono: "situacion", vista: () => import("./vistas/situacion.js"), perfil: "admin" },
   { id: "tags", titulo: "Tags", sub: "Catálogo vivo de HISTORIAN03: todos los tags, con su historia y su clasificación", icono: "tags", vista: () => import("./vistas/tags.js"), perfil: "admin" },
-  { id: "alertas", titulo: "Cambios y alertas", sub: "Altas, bajas, renombres, configuración y salud de los datos", icono: "alertas", vista: () => import("./vistas/alertas.js"), perfil: "admin" },
+  { id: "alertas", titulo: "Cambios y alertas", sub: "Altas, bajas, renombres, configuración y salud de los datos", icono: "alertas", vista: () => import("./vistas/alertas.js"), perfil: "tecnico" },   // 30-12-2026: también técnicos (novedades de la sincronización)
   { id: "arquitectura", titulo: "Arquitectura", sub: "Del Historian hasta el sensor: nodos IDAS, IOServers, topics, equipos y sensores", icono: "arquitectura", vista: () => import("./vistas/arquitectura.js"), perfil: "admin" },
   { id: "graficas", titulo: "Gráficas", sub: "Historia, tiempo real, rangos largos, vistas guardadas y lista de seguimiento", icono: "graficas", vista: () => import("./vistas/graficas.js"), perfil: "admin" },
   { rotulo: "Herramientas" },
@@ -137,11 +137,13 @@ addEventListener("message", e => {
    Los tags nuevos que este usuario no ha visto se cuentan sobre el indicador y se avisan al aparecer. */
 const HIST_TXT = { conectado: "Conectado", desconectado: "Sin conexión", pausa: "En pausa", leyendo: "Sincronizando…", comprobando: "Comprobando…", desactivado: "Desactivado" };
 let hist = null, histTimer = null, histVisto = localStorage.getItem("traza-hist-visto") || "", histAvisado = "";
+let sincPedida = null, novMostrada = 0;   // novedades de la sincronización (ver verNovedades)
 async function consultarHistorian() {
   clearTimeout(histTimer);
   try { hist = await api("/api/historian/estado"); } catch { hist = hist ? { ...hist, conexion: "desconectado" } : null; }
   pintarHistorian();
-  histTimer = setTimeout(consultarHistorian, hist?.conexion === "leyendo" ? 3000 : 60000);
+  revisarNovedades();
+  histTimer = setTimeout(consultarHistorian, sincPedida ? 2000 : hist?.conexion === "leyendo" ? 3000 : 60000);
 }
 function pintarHistorian() {
   if (!hist) return;
@@ -169,18 +171,62 @@ function pintarPanelHistorian() {
     ${s.en_curso || h.conexion === "leyendo" ? `<div class="hist-msj">${esc(s.paso || "Sincronizando…")}</div>`
       : s.fin && s.ok === false ? `<div class="hist-msj error">${esc(s.mensaje)}</div>` : s.fin ? `<div class="hist-msj ok">${esc((s.mensaje || "").split(" Gestor")[0].split(" Verificaciones")[0])}</div>` : ""}
     ${puede ? `<button class="boton primario" id="hist-sinc" type="button" ${h.conexion === "leyendo" ? "disabled" : ""}>${icono("refrescar")} Sincronizar ahora</button>
-      <p class="tenue hist-nota">Lee HISTORIAN03, detecta tags nuevos y actualiza TRAZA, Temperatura y Presión.</p>` : ""}
+      <p class="tenue hist-nota">Lee HISTORIAN03, detecta tags nuevos y actualiza TRAZA, Temperatura y Presión. Al terminar muestra qué cambió.</p>`
+      + (h.novedades?.ultima_con_cambios ? `<button class="boton" id="hist-nov" type="button">Ver los últimos cambios</button>` : "") : ""}
     <div class="hist-nuevos"><h4>Tags nuevos <span class="tenue">(últimos 14 días)</span>${sinVer.size ? ` <span class="chip nuevo">${sinVer.size} sin ver</span>` : ""}</h4>
       ${(h.nuevos || []).length ? `<ul>${h.nuevos.slice(0, 40).map(x => `<li class="${sinVer.has(x.tid) ? "sin-ver" : ""}"><a href="#" data-tid="${esc(x.tid)}"><b class="mono">${esc(x.nombre || x.tid)}</b></a>
           <span class="tenue">${esc([x.central, x.unidad].filter(Boolean).join(" · "))}${x.descripcion ? " · " + esc(x.descripcion) : ""} · ${fecha(x.asignado, false)}</span></li>`).join("")}</ul>`
         : '<div class="tenue">No hay tags nuevos en los últimos 14 días.</div>'}</div>`;
   p.querySelectorAll("[data-tid]").forEach(a => a.onclick = async ev => { ev.preventDefault(); cerrarHistorian(); (await import("./ficha.js")).abrirFicha(a.dataset.tid); });
+  $("#hist-nov", p)?.addEventListener("click", () => { cerrarHistorian(); verNovedades({ ultima: true }); });
   $("#hist-sinc", p)?.addEventListener("click", async ev => {
     ev.currentTarget.disabled = true;
-    try { hist = await api("/api/historian/sincronizar", { metodo: "POST", cuerpo: {} }); avisar("Sincronizando con HISTORIAN03…"); }
-    catch (e) { avisar(e.message, "error"); }
+    sincPedida = { t: Date.now(), inicio: null };
+    try { hist = await api("/api/historian/sincronizar", { metodo: "POST", cuerpo: {} }); sincPedida.inicio = hist?.sincronizacion?.inicio || null; sincPedida.listo = true; avisar("Sincronizando con HISTORIAN03… Al terminar se muestra qué cambió."); }
+    catch (e) { sincPedida = { error: e.message, listo: true }; }
     consultarHistorian();
   });
+}
+/* ---- Novedades de la sincronización (30-12-2026) ----
+   Tras «Sincronizar ahora» el modal aparece siempre (con o sin cambios). Las lecturas automáticas con cambios que esta persona
+   no vio lo abren solas; al cerrarlo («Cerrar», ✕ o Esc) quedan vistas en TRAZA para esta cuenta. Solo informativo: sin enlaces a los tags. */
+async function verNovedades({ manual = false, ultima = false } = {}) {
+  cerrarHistorian();
+  const { abrirNovedades } = await import("./novedades.js");
+  const s = hist?.sincronizacion || {}, nov = hist?.novedades || {};
+  const marcar = hasta => hasta > 0 && api("/api/historian/novedades/vista", { metodo: "POST", cuerpo: { hasta } })
+    .then(() => { if (hist?.novedades) hist.novedades = { ...hist.novedades, vista: Math.max(hasta, hist.novedades.vista || 0), pendientes: 0 }; pintarHistorian(); }).catch(() => { });
+  if (manual) {
+    novMostrada = Math.max(novMostrada, nov.ultima_con_cambios || 0);   // cerrado con ✕ no vuelve a abrirse solo
+    if (s.ok === false && s.corrida == null && !(s.copias || []).length) return abrirNovedades(null, { error: s.mensaje || "No se pudo sincronizar." });   // ni leyó ni copió
+    // Lo de esta lectura y lo anterior que esta persona no había visto. Si no se volvió a leer (se leyó hace menos de un minuto),
+    // lo que no había visto y lo que llegó ahora a Temperatura y Presión.
+    const desde = s.corrida ? Math.min(nov.vista ?? s.corrida - 1, s.corrida - 1) : nov.vista ?? nov.ultima_lectura ?? 0;
+    const d = await api(`/api/historian/novedades?desde=${desde}`).catch(() => null);
+    const sinLeer = s.corrida == null ? (s.mensaje || "").split(" Gestor")[0].split(" Verificaciones")[0] : "";
+    abrirNovedades(d, { mensaje: sinLeer, copias: s.corrida == null ? s.copias : null, error: s.ok === false && !(s.copias || []).some(c => c.ok === false) ? s.mensaje : null }, () => marcar(d?.hasta || 0));   // si solo falló la copia, lo dice su sección
+    return;
+  }
+  if (ultima) {   // «Ver los últimos cambios» del panel: la última lectura con cambios, aunque ya se haya visto
+    const d = await api(`/api/historian/novedades?corrida=${nov.ultima_con_cambios}`).catch(e => ({ error: e.message }));
+    return abrirNovedades(d?.error ? null : d, { titulo: "Últimos cambios en HISTORIAN03", error: d?.error }, () => marcar(d?.hasta || 0));
+  }
+  const d = await api(`/api/historian/novedades?desde=${nov.vista || 0}`).catch(() => null);
+  if (!d?.hay_cambios) { if (d?.hasta) marcar(d.hasta); return; }
+  abrirNovedades(d, { titulo: "Cambios en HISTORIAN03" }, () => marcar(d.hasta));
+}
+function revisarNovedades() {
+  if (!hist) return;
+  const s = hist.sincronizacion || {};
+  if (sincPedida?.listo) {
+    if (s.en_curso && !sincPedida.inicio) sincPedida.inicio = s.inicio;   // «listo»: ya respondió el pedido (antes se ve la sincronización anterior)
+    const termino = !s.en_curso && s.fin && (!sincPedida.inicio || s.inicio === sincPedida.inicio || Date.now() - sincPedida.t > 12 * 60000);
+    if (termino || sincPedida.error) { const err = sincPedida.error; sincPedida = null; err ? (cerrarHistorian(), import("./novedades.js").then(m => m.abrirNovedades(null, { error: err }))) : verNovedades({ manual: true }); }
+    return;
+  }
+  if (sincPedida) return;
+  const nov = hist.novedades;
+  if (nov?.pendientes > 0 && nov.ultima_con_cambios > novMostrada && !document.querySelector("#nov-modal")) { novMostrada = nov.ultima_con_cambios; verNovedades(); }
 }
 function abrirHistorian() {
   const p = $("#hist-panel"); if (!hist) return;
@@ -288,6 +334,7 @@ addEventListener("hashchange", mostrar);
   try { portal.yo = await api("/api/portal"); }
   catch (e) { $("#vista").innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
   const y = portal.yo;
+  document.documentElement.dataset.perfil = y.admin ? "admin" : y.tecnico ? "tecnico" : "dominio";   // 30-12-2026: la ficha del tag, de solo lectura para técnicos
   areas = AREAS.filter(a => a.id && puede(a)); porId = Object.fromEntries(areas.map(a => [a.id, a]));
   $("#avatar").textContent = iniciales(y.nombre);
   $("#nombre-sup").textContent = y.nombre;

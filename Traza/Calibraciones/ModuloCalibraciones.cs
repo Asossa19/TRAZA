@@ -2115,6 +2115,10 @@ namespace GestorCT
         public EstadoSincro Estado { get; private set; } = new(false, null, null, "Todavía no se sincronizó.", 0);
         readonly SemaphoreSlim una = new(1, 1);
         string? ultimaHuella;
+        /* 30-12-2026: tags nuevos y que salieron desde la última vez que TRAZA preguntó (modal de novedades de la sincronización).
+           Se acumulan en cada sincronización que escribe (también la de cada minuto) y TomarCambios() los entrega y los pone en cero. */
+        int porInformarNuevos, porInformarFuera;
+        public (int Nuevos, int Fuera) TomarCambios() => (Interlocked.Exchange(ref porInformarNuevos, 0), Interlocked.Exchange(ref porInformarFuera, 0));
         public async Task Sincronizar()
         {
             await una.WaitAsync();
@@ -2128,6 +2132,7 @@ namespace GestorCT
                 var r = JsonSerializer.Deserialize<RespuestaGestor>(texto, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (r == null || r.Version != 1) throw new InvalidOperationException("Respuesta inesperada de TRAZA.");
                 var (n, a, f) = db.GuardarTags(r.Tags); ultimaHuella = huella;
+                Interlocked.Add(ref porInformarNuevos, n); Interlocked.Add(ref porInformarFuera, f);
                 Estado = new(true, Db.Ahora(), Db.Ahora(), $"{r.Tags.Count} tags ({n} nuevos, {a} actualizados, {f} fuera de alcance).", r.Tags.Count);
                 log.LogInformation("Sincronización con el Gestor de Tags: {m}", Estado.Mensaje);
             }
